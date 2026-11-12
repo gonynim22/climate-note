@@ -82,12 +82,13 @@ class History:
         self._frames.append(frame)
         self._tick += 1
 
-    def _button_index(self, button: str) -> int | None:
-        """아직 쓰지 않았고 기억하고 있는 가장 최근 단추의 자리(기록 안 번호)."""
+    def _button_index(self, button: str, reuse: bool = False) -> int | None:
+        """기억하고 있는 가장 최근 단추의 자리(기록 안 번호). reuse가 아니면 이미 쓴 누름은 건너뛴다."""
         frames = self._frames
         first_tick = self._tick - len(frames) + 1
         for index in range(len(frames) - 1, max(-1, len(frames) - 1 - BUTTON_BUFFER), -1):
-            if getattr(frames[index], f"{button}_pressed") and first_tick + index > self._consumed[button]:
+            if getattr(frames[index], f"{button}_pressed") and (
+                    reuse or first_tick + index > self._consumed[button]):
                 return index
         return None
 
@@ -102,9 +103,12 @@ class History:
         found = self.commands(button)
         return found[0] if found else None
 
-    def commands(self, button: str) -> tuple:
-        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, qcf, qcb."""
-        pressed_at = self._button_index(button)
+    def commands(self, button: str, *, reuse: bool = False) -> tuple:
+        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, qcf, qcb.
+
+        reuse는 이미 기본기에 쓴 누름도 다시 본다(단추를 먼저 누르고 커맨드를 뒤에 마친 경우).
+        """
+        pressed_at = self._button_index(button, reuse)
         if pressed_at is None:
             return ()
         directions = [frame.direction for frame in self._frames]

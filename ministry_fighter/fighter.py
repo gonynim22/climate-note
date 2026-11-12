@@ -1,0 +1,417 @@
+"""캐릭터 한 명의 상태 기계. Qt를 쓰지 않는다.
+
+틱마다 step(입력)을 한 번 부른다. 서로 부딪히는 일(맞기·막기·잡기·밀치기)은 match가 판정해 take_hit 등을 부른다.
+좌표는 1/16 도트 정수다. x는 무대의 가로, y는 땅에서의 높이, facing은 보는 쪽(+1 오른쪽, -1 왼쪽).
+
+상태: intro, idle, walk_f, walk_b, crouch, prejump, air, land, attack, block_stand, block_crouch, hit_high, hit_low,
+held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
+"""
+from ministry_fighter.content import Character, Move
+from ministry_fighter.inputs import BUTTON_BUFFER, History, InputFrame
+from ministry_fighter.view_math import SUB
+
+NEUTRAL = ("idle", "walk_f", "walk_b", "crouch")
+LOCKED = ("intro", "held", "exhausted", "win")                       # 입력을 받지 않는 상태
+UNTOUCHABLE = ("intro", "held", "fall", "down", "getup", "exhausted", "win")
+NORMALS = ("light", "heavy", "crouch_attack")
+LAND_TICKS, ATTACK_LAND_TICKS = 3, 4
+PUSH_TICKS = 8          # 맞거나 막은 뒤 밀려나는 틱
+HELD_TICKS = 8          # 잡혀 있는 틱
+FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
+DOWN_TICKS, GETUP_TICKS = 30, 20
+SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력
+MAX_METER = 100
+_DOWN, _UP = (1, 2, 3), (7, 8, 9)
+
+
+class Fighter:
+    def __init__(self, character: Character, x: int, facing: int, *, intro: bool = False):
+        self.character = character
+        self.stats = character.stats
+        self.x, self.y, self.facing = x, 0, facing
+        self.health = self.stats.health
+        self.meter = 0
+        self.state = "idle"
+        self.state_tick = 0
+        self.move: Move | None = None
+        self.move_tick = 0
+        self.direction = 5
+        self.history = History()
+        self.connected: set[int] = set()         # 이번 동작에서 이미 닿은 타격 번호
+        self._specials = {name for buttons in character.commands.values() for name in buttons.values()}
+        self._button = "light"                   # 지금 동작을 낸 단추
+        self._stun = 0
+        self._push_left = self._push_ticks = self._push_dir = 0
+        self._air_tick = self._air_vx = 0
+        self._air_attacked = False
+        self._jump_dir = 0
+        self._land_left = 0
+        self._held_left = 0
+        self._fall_tick = self._fall_from = self._fall_dir = 0
+        self._projectile = None
+        self._freeze = 0
+        self._ko = False
+        self._celebrating = False
+        if intro:
+            self.state, self.move = "intro", character.moves["intro"]
+
+    # ── 틱 ──
+    def step(self, frame: InputFrame, *, throwable: bool = False, projectile_free: bool = True) -> None:
+        """한 틱. throwable은 잡을 수 있는 거리에 상대가 서 있는가, projectile_free는 내 탄이 화면에 없는가."""
+        if self.state in LOCKED:
+            frame = InputFrame()
+        self.history.push(frame)
+        self.direction = frame.direction
+        handler = getattr(self, f"_in_{self.state}", None) or self._in_neutral
+        handler(frame, throwable, projectile_free)
+        self._slide()
+
+    def _enter(self, state: str) -> None:
+        if self.state == state:
+            self.state_tick += 1
+        else:
+            self.state, self.state_tick = state, 0
+
+    def _in_neutral(self, frame, throwable, projectile_free) -> None:
+        if self._celebrating:
+            self._enter("win")
+            return
+        if self._try_attack(frame, throwable, projectile_free, normals=True):
+            return
+        direction = frame.direction
+        if direction in _UP:
+            self._jump_dir = {7: -1, 8: 0, 9: 1}[direction]
+            self._enter("prejump")
+        elif direction in _DOWN:
+            self._enter("crouch")
+        elif direction == 6:
+            self._enter("walk_f")
+            self.x += self.facing * self.stats.walk_forward
+        elif direction == 4:
+            self._enter("walk_b")
+            self.x -= self.facing * self.stats.walk_back
+        else:
+            self._enter("idle")
+
+    def _back_to_neutral(self, frame, throwable, projectile_free) -> None:
+        self.move = None
+        self.state, self.state_tick = "idle", 0
+        self._in_neutral(frame, throwable, projectile_free)
+
+    def _in_prejump(self, frame, throwable, projectile_free) -> None:
+        if self._try_attack(frame, throwable, projectile_free, normals=False):   # 점프 준비 중에는 특수기가 점프를 대신한다
+            return
+        self.state_tick += 1
+        if self.state_tick >= self.stats.prejump:
+            self.state, self.state_tick = "air", 0
+            self._air_tick, self._air_attacked = 0, False
+            self._air_vx = self._jump_dir * self.facing * self.stats.jump_speed
+            self._fly()
+
+    def _in_air(self, frame, throwable, projectile_free) -> None:
+        if self.move is not None:
+            self.move_tick += 1
+        elif not self._air_attacked:
+            for button in ("heavy", "light"):
+                if self.history.pressed(button):
+                    self._begin("jump_attack", button)
+                    self.state, self._air_attacked = "air", True
+                    break
+        self.state_tick += 1
+        self._fly()
+
+    def _fly(self) -> None:
+        total, peak = self.stats.air_ticks, self.stats.jump_height * SUB
+        self._air_tick += 1
+        self.x += self._air_vx
+        self.y = 4 * peak * self._air_tick * (total - self._air_tick) // (total * total)
+        if self._air_tick >= total:
+            self.y = 0
+            self._land_left = ATTACK_LAND_TICKS if self.move is not None else LAND_TICKS
+            self.move = None
+            self.state, self.state_tick = "land", 0
+
+    def _in_land(self, frame, throwable, projectile_free) -> None:
+        self._land_left -= 1
+        if self._land_left <= 0:
+            self._back_to_neutral(frame, throwable, projectile_free)
+        else:
+            self.state_tick += 1
+
+    def _in_intro(self, frame, throwable, projectile_free) -> None:
+        self.move_tick += 1
+        if self.move_tick >= self.move.total:
+            self.move = None
+            self.state, self.state_tick = "idle", 0
+
+    def _in_attack(self, frame, throwable, projectile_free) -> None:
+        move = self.move
+        if move.name in NORMALS and not self.connected and self.move_tick + 1 < BUTTON_BUFFER:
+            # 단추를 먼저 누르고 커맨드를 바로 뒤에 마쳤다: 나가던 기본기를 특수기로 바꾼다
+            special = self._special_for(self._button, projectile_free, reuse=True)
+            if special is not None:
+                self._begin(special, self._button)
+                return
+        self.move_tick += 1
+        if self.move_tick >= move.total:
+            self._back_to_neutral(frame, throwable, projectile_free)
+            return
+        for first, last, speed in move.advance:
+            if first <= self.move_tick <= last:
+                self.x += self.facing * speed
+        if move.projectile is not None and self.move_tick == move.projectile.at:
+            self._projectile = move.projectile
+
+    def _in_stun(self, frame, throwable, projectile_free) -> None:
+        self._stun -= 1
+        if self._stun <= 0:
+            self._back_to_neutral(frame, throwable, projectile_free)
+        else:
+            self.state_tick += 1
+
+    _in_block_stand = _in_block_crouch = _in_hit_high = _in_hit_low = _in_stun
+
+    def _in_held(self, frame, throwable, projectile_free) -> None:
+        self._held_left -= 1
+        if self._held_left <= 0:
+            self._launch(self._fall_dir)
+        else:
+            self.state_tick += 1
+
+    def _in_fall(self, frame, throwable, projectile_free) -> None:
+        self._fall_tick += 1
+        left = FALL_TICKS - self._fall_tick
+        self.x += self._fall_dir * FALL_SPEED
+        self.y = (self._fall_from * left // FALL_TICKS
+                  + 4 * FALL_RISE * self._fall_tick * left // (FALL_TICKS * FALL_TICKS))
+        self.state_tick += 1
+        if left <= 0:
+            self.y = 0
+            self.state, self.state_tick = ("exhausted" if self._ko else "down"), 0
+
+    def _in_down(self, frame, throwable, projectile_free) -> None:
+        self.state_tick += 1
+        if self.state_tick >= DOWN_TICKS:
+            self.state, self.state_tick = "getup", 0
+
+    def _in_getup(self, frame, throwable, projectile_free) -> None:
+        self.state_tick += 1
+        if self.state_tick >= GETUP_TICKS:
+            self.state, self.state_tick = "idle", 0
+
+    def _in_exhausted(self, frame, throwable, projectile_free) -> None:
+        self.state_tick += 1
+
+    _in_win = _in_exhausted
+
+    def _slide(self) -> None:
+        """맞거나 막은 뒤 밀려나는 거리를 몇 틱에 나눠 옮긴다."""
+        if self._push_ticks > 0:
+            amount = -(-self._push_left // self._push_ticks)
+            self.x += self._push_dir * amount
+            self._push_left -= amount
+            self._push_ticks -= 1
+
+    # ── 공격 고르기 ──
+    def _try_attack(self, frame, throwable, projectile_free, *, normals: bool) -> bool:
+        for button in ("heavy", "light"):
+            if not self.history.pressed(button):
+                continue
+            name = self._special_for(button, projectile_free)
+            if name is None and normals:
+                if frame.direction in _DOWN:
+                    name = "crouch_attack"
+                elif button == "heavy" and frame.direction == 6 and throwable:
+                    name = "throw"
+                else:
+                    name = button
+            if name is not None:
+                self._begin(name, button)
+                return True
+        return False
+
+    def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False) -> str | None:
+        for motion in self.history.commands(button, reuse=reuse):
+            name = self.character.commands.get(motion, {}).get(button)
+            move = self.character.moves.get(name)
+            if move is None or move.cost > self.meter or (move.projectile is not None and not projectile_free):
+                continue
+            return name
+        return None
+
+    def _begin(self, name: str, button: str) -> None:
+        move = self.character.moves[name]
+        self.move, self.move_tick = move, 0
+        self.state, self.state_tick = "attack", 0
+        self.connected = set()
+        self._button = button
+        self._projectile = None
+        self.history.consume(button)
+        if move.cost:
+            self.meter -= move.cost
+        elif name in self._specials:
+            self.gain(SPECIAL_METER)
+        self._freeze = move.freeze
+
+    def begin_toss(self) -> None:
+        """잡기가 들어갔다: 넘기는 동작으로 이어 간다."""
+        self.move, self.move_tick = self.character.moves["throw_toss"], 0
+        self.state, self.state_tick = "attack", 0
+        self.connected = set()
+
+    # ── 판정에 쓰는 것 ──
+    def actionable(self) -> bool:
+        return self.state in NEUTRAL
+
+    def can_turn(self) -> bool:
+        return self.state in NEUTRAL or self.state == "land"
+
+    def grounded(self) -> bool:
+        return self.y == 0 and self.state not in ("air", "fall")
+
+    def blocking(self) -> str | None:
+        """지금 막고 있는가: 'stand'(서서)·'crouch'(앉아서)·None."""
+        if self.state in ("block_stand", "block_crouch"):
+            return "crouch" if self.direction in _DOWN else "stand"
+        if self.state in NEUTRAL or self.state == "land":
+            return {4: "stand", 1: "crouch"}.get(self.direction)
+        return None
+
+    def _crouching(self) -> bool:
+        return (self.state in ("crouch", "block_crouch", "hit_low")
+                or (self.state == "attack" and self.move.anim == "crouch_attack"))
+
+    def _world(self, box: tuple) -> tuple:
+        x1, y1, x2, y2 = (value * SUB for value in box)
+        if self.facing < 0:
+            x1, x2 = -x2, -x1
+        return self.x + x1, self.y + y1, self.x + x2, self.y + y2
+
+    def hurtbox(self) -> tuple | None:
+        """맞을 수 있는 몸 상자 (왼쪽, 아래, 오른쪽, 위). 무적이면 None."""
+        if self.state in UNTOUCHABLE:
+            return None
+        if self.move is not None and self.move.invulnerable is not None:
+            first, last = self.move.invulnerable
+            if first <= self.move_tick <= last:
+                return None
+        if self.state == "air":
+            return self._world(self.stats.hurt_air)
+        return self._world(self.stats.hurt_crouch if self._crouching() else self.stats.hurt_stand)
+
+    def active_hits(self) -> list:
+        """이 틱에 살아 있고 아직 닿지 않은 타격: [(번호, 상자, Hit), ...]."""
+        if self.move is None or self.state not in ("attack", "air"):
+            return []
+        return [(index, self._world(hit.box), hit) for index, hit in enumerate(self.move.hits)
+                if index not in self.connected and hit.active[0] <= self.move_tick <= hit.active[1]]
+
+    def hitbox(self) -> tuple | None:
+        hits = self.active_hits()
+        return hits[0][1] if hits else None
+
+    def take_projectile(self):
+        """이 틱에 내보낼 탄(Projectile)을 한 번만 꺼낸다."""
+        shot, self._projectile = self._projectile, None
+        return shot
+
+    def take_freeze(self) -> int:
+        """이번에 시작한 동작이 화면을 멈추는 틱을 한 번만 꺼낸다."""
+        ticks, self._freeze = self._freeze, 0
+        return ticks
+
+    def gain(self, amount: int) -> None:
+        self.meter = min(MAX_METER, self.meter + amount)
+
+    def shove(self, distance: int, toward: int) -> None:
+        """distance(1/16 도트)만큼 toward 쪽으로 밀려난다."""
+        self._push_left, self._push_ticks, self._push_dir = distance, PUSH_TICKS, toward
+
+    # ── 맞기 ──
+    def take_hit(self, hit, *, blocked: bool, toward: int) -> None:
+        """hit는 Hit 또는 Projectile. toward는 밀려나는 쪽(+1 오른쪽)."""
+        crouching = self._crouching()
+        airborne = self.y > 0 or self.state == "air"
+        self.move, self._projectile = None, None
+        if blocked:
+            if hit.chip:
+                self.health = max(1, self.health - hit.chip)         # 막은 피해로는 지지 않는다
+            self.state = "block_crouch" if self.direction in _DOWN else "block_stand"
+            self.state_tick, self._stun = 0, hit.blockstun
+            self.shove(hit.push * SUB, toward)
+            return
+        self.health = max(0, self.health - hit.damage)
+        if airborne or hit.knockdown:
+            self._launch(toward)
+            return
+        self.state = "hit_low" if crouching else "hit_high"
+        self.state_tick, self._stun = 0, hit.hitstun
+        self.shove(hit.push * SUB, toward)
+
+    def take_throw(self, hit, *, toward: int) -> None:
+        self.health = max(0, self.health - hit.damage)
+        self.move, self._projectile = None, None
+        self.state, self.state_tick = "held", 0
+        self._held_left, self._fall_dir = HELD_TICKS, toward
+        self._push_ticks = 0
+
+    def _launch(self, toward: int) -> None:
+        self.state, self.state_tick = "fall", 0
+        self._fall_tick, self._fall_from, self._fall_dir = 0, self.y, toward
+        self._push_ticks = 0
+
+    def exhaust(self) -> None:
+        """체력이 다했다. 공중이면 떨어진 뒤에, 아니면 바로 지쳐 주저앉는다."""
+        self._ko = True
+        self.move, self._projectile = None, None
+        if self.state in ("fall", "held"):
+            return
+        if self.y > 0 or self.state == "air":
+            self._launch(-self.facing)
+        else:
+            self.state, self.state_tick = "exhausted", 0
+            self._push_ticks = 0
+
+    def celebrate(self) -> None:
+        """이겼다. 하던 동작을 마치고 땅에 서면 기뻐한다."""
+        self._celebrating = True
+
+    # ── 그릴 장 ──
+    @property
+    def anim(self) -> str:
+        return self._frame()[0]
+
+    @property
+    def anim_frame(self) -> int:
+        return self._frame()[1]
+
+    def _frame(self) -> tuple:
+        state, tick = self.state, self.state_tick
+        if state in ("attack", "intro") or (state == "air" and self.move is not None):
+            return self.move.anim, self.move.frame_at(self.move_tick)
+        if state == "idle":
+            return "idle", tick // 5 % 16
+        if state in ("walk_f", "walk_b", "crouch", "win"):
+            return state, tick // 5 % 8
+        if state == "prejump":
+            return "jump", 0
+        if state == "air":
+            third = self.stats.air_ticks // 3
+            return "jump", 1 + min(2, self._air_tick // third)
+        if state == "land":
+            return "jump", 4
+        if state in ("block_stand", "block_crouch"):
+            return state, min(2, tick // 4)
+        if state in ("hit_high", "hit_low"):
+            return state, min(2, tick // 5)
+        if state == "held":
+            return "hit_high", 1
+        if state == "fall":
+            return "fall", 0 if self._fall_tick < 10 else 1
+        if state == "down":
+            return "fall", min(4, 2 + tick // 6)
+        if state == "getup":
+            return "getup", min(3, tick // 5)
+        if state == "exhausted":
+            return "exhausted", tick // 6 if tick < 24 else 4 + (tick - 24) // 10 % 4
+        return "idle", 0

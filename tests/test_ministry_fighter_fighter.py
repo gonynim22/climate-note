@@ -1,0 +1,374 @@
+"""「정부대전」 캐릭터 한 명의 상태 기계(이동·점프·공격·맞기·넘어지기). 실제 기후부 자료로 본다."""
+import ast
+from pathlib import Path
+
+import pytest
+
+from ministry_fighter import content, fighter as fighter_module
+from ministry_fighter.fighter import Fighter
+from ministry_fighter.inputs import InputFrame
+from ministry_fighter.view_math import SUB
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+START = 100 * SUB
+
+
+@pytest.fixture(scope="module")
+def climate():
+    return content.load_edition(DATA).characters["climate"]
+
+
+@pytest.fixture
+def me(climate):
+    return Fighter(climate, START, 1)
+
+
+def hold(direction=5, light=False, heavy=False) -> InputFrame:
+    return InputFrame(direction, light, heavy)
+
+
+def tap(direction=5, button="light") -> InputFrame:
+    return InputFrame(direction, button == "light", button == "heavy", button == "light", button == "heavy")
+
+
+def run(who: Fighter, frame: InputFrame, ticks: int = 1, **options) -> None:
+    for _ in range(ticks):
+        who.step(frame, **options)
+
+
+def motion(who: Fighter, *directions, button=None, **options) -> None:
+    """방향을 한 틱씩 넣고 마지막 방향에서 단추를 누른다."""
+    for index, direction in enumerate(directions):
+        last = index == len(directions) - 1
+        who.step(tap(direction, button) if last and button else hold(direction), **options)
+
+
+# ── 이동 ──
+
+def test_walks_forward_twenty_and_back_sixteen_per_tick(me):
+    run(me, hold(6), 5)
+    assert (me.state, me.x) == ("walk_f", START + 5 * 20)
+    run(me, hold(4), 5)
+    assert (me.state, me.x) == ("walk_b", START + 5 * 20 - 5 * 16)
+    run(me, hold(5))
+    assert me.state == "idle"
+
+
+def test_facing_left_walks_the_other_way(climate):
+    left = Fighter(climate, START, -1)
+    run(left, hold(6), 2)
+    assert left.x == START - 40
+
+
+def test_jump_takes_four_ticks_to_leave_and_thirty_eight_to_land(me):
+    run(me, hold(8), 4)
+    assert (me.state, me.y) == ("prejump", 0)
+    run(me, hold(5))
+    assert me.state == "air" and me.y > 0
+    heights = [me.y]
+    for _ in range(37):
+        run(me, hold(5))
+        heights.append(me.y)
+    assert max(heights) == 34 * SUB                       # 꼭대기 34 도트
+    assert (me.state, me.y) == ("land", 0)
+    assert me.x == START                                  # 제자리 점프
+    run(me, hold(5), 3)
+    assert me.state == "idle"
+
+
+def test_forward_jump_travels_and_keeps_direction_in_the_air(me):
+    run(me, hold(9), 5)
+    run(me, hold(4), 37)                                  # 공중에서 뒤를 눌러도 방향은 그대로
+    assert me.x == START + 38 * 24
+
+
+def test_down_crouches_and_lowers_the_hurt_box(me):
+    standing = me.hurtbox()
+    run(me, hold(2))
+    assert me.state == "crouch"
+    assert me.hurtbox()[3] < standing[3]
+    assert standing == (START - 7 * SUB, 0, START + 7 * SUB, 34 * SUB)
+
+
+# ── 기본기 ──
+
+def test_light_attack_follows_startup_active_recovery(me):
+    run(me, tap(5, "light"))
+    assert (me.state, me.move.name) == ("attack", "light")
+    boxes = [me.hitbox()]
+    for _ in range(13):
+        run(me, hold(5))
+        boxes.append(me.hitbox())
+    assert [box is not None for box in boxes] == [False] * 4 + [True] * 3 + [False] * 7     # 4/3/7
+    assert me.state == "attack"
+    run(me, hold(5))
+    assert me.state == "idle"
+
+
+def test_hit_box_reaches_forward_and_mirrors_when_facing_left(climate):
+    right, left = Fighter(climate, START, 1), Fighter(climate, START, -1)
+    for who in (right, left):
+        run(who, tap(5, "heavy"))
+        run(who, hold(5), 9)
+    assert right.hitbox() == (START + 10 * SUB, 14 * SUB, START + 29 * SUB, 25 * SUB)
+    assert left.hitbox() == (START - 29 * SUB, 14 * SUB, START - 10 * SUB, 25 * SUB)
+
+
+def test_cannot_walk_or_jump_during_an_attack(me):
+    run(me, tap(5, "heavy"))
+    run(me, hold(6), 3)
+    run(me, hold(8), 3)
+    assert (me.state, me.x, me.y) == ("attack", START, 0)
+
+
+def test_crouching_button_is_the_crouch_attack(me):
+    run(me, hold(2), 2)
+    run(me, tap(2, "heavy"))
+    assert me.move.name == "crouch_attack"
+
+
+def test_air_button_is_the_jump_attack_and_it_ends_on_landing(me):
+    run(me, hold(8), 5)
+    run(me, hold(5), 10)
+    run(me, tap(5, "light"))
+    assert (me.state, me.move.name) == ("air", "jump_attack")
+    run(me, hold(5), 5)
+    assert me.hitbox() is not None
+    while me.state == "air":
+        run(me, hold(5))
+    assert me.state == "land" and me.hitbox() is None
+    run(me, hold(5), 4)                                   # 점프 치기의 착지는 4틱
+    assert me.state == "idle"
+
+
+def test_only_one_attack_per_jump(me):
+    run(me, hold(8), 5)
+    run(me, tap(5, "light"))
+    first = me.move_tick
+    run(me, hold(5), 2)
+    run(me, tap(5, "heavy"))
+    assert me.move.name == "jump_attack" and me.move_tick == first + 3
+
+
+def test_button_pressed_just_before_recovery_ends_comes_out_right_after(me):
+    run(me, tap(5, "light"))
+    run(me, hold(5), 9)
+    run(me, tap(5, "heavy"))                              # 끝나기 4틱 전
+    run(me, hold(5), 4)
+    assert (me.state, me.move.name) == ("attack", "heavy")
+
+
+def test_forward_heavy_next_to_the_opponent_is_a_throw(me):
+    run(me, tap(6, "heavy"), throwable=True)
+    assert me.move.name == "throw"
+
+
+def test_forward_heavy_out_of_range_is_just_heavy(me):
+    run(me, tap(6, "heavy"), throwable=False)
+    assert me.move.name == "heavy"
+
+
+# ── 특수기와 필살기 ──
+
+def test_quarter_circle_forward_light_is_the_breeze(me):
+    motion(me, 2, 3, 6, button="light")
+    assert (me.state, me.move.name) == ("attack", "special_breeze_light")
+    assert me.meter == 4                                  # 특수기를 쓰면 기력 +4
+    run(me, hold(5), 11)
+    assert me.take_projectile() is None
+    run(me, hold(5))
+    shot = me.take_projectile()
+    assert shot is not None and shot.effect == "breeze"
+    assert me.take_projectile() is None                   # 한 번만 나간다
+
+
+def test_no_second_breeze_while_one_is_on_screen(me):
+    motion(me, 2, 3, 6, button="light", projectile_free=False)
+    assert me.move.name == "crouch_attack" or me.move.name == "light"
+
+
+def test_quarter_circle_back_is_the_spin_and_it_advances(me):
+    motion(me, 2, 1, 4, button="heavy")
+    assert me.move.name == "special_spin_heavy"
+    start = me.x
+    run(me, hold(5), 20)
+    assert me.x == start + 10 * 64                        # 8~17틱 동안 64씩
+
+
+def test_charge_up_during_prejump_replaces_the_jump(me):
+    run(me, hold(2), 40)
+    run(me, hold(8))
+    assert me.state == "prejump"
+    run(me, tap(8, "heavy"))
+    assert (me.state, me.move.name, me.y) == ("attack", "special_rise_heavy", 0)
+    assert me.hurtbox() is None                           # 시동부터 무적
+    run(me, hold(5), 8)
+    assert me.hurtbox() is not None
+
+
+def test_super_needs_a_full_meter(me):
+    me.meter = 99
+    motion(me, 2, 3, 6, 2, 3, 6, button="heavy")
+    assert me.move.name == "special_breeze_heavy"         # 기력이 모자라면 같은 입력의 특수기
+
+
+def test_super_spends_the_whole_meter_and_freezes_the_screen(me):
+    me.meter = 100
+    motion(me, 2, 3, 6, 2, 3, 6, button="heavy")
+    assert (me.move.name, me.meter) == ("super", 0)
+    assert me.take_freeze() == 20
+    assert me.take_freeze() == 0
+
+
+def test_button_first_then_motion_turns_the_normal_into_the_special(me):
+    run(me, tap(2, "light"))                              # 단추가 먼저 들어가 앉아 치기가 나갔다
+    assert me.move.name == "crouch_attack"
+    run(me, hold(3))
+    run(me, hold(6))
+    assert me.move.name == "special_breeze_light"
+
+
+def test_normal_is_not_replaced_after_the_buffer(me):
+    run(me, tap(2, "light"))
+    run(me, hold(2), 5)
+    run(me, hold(3))
+    run(me, hold(6))
+    assert me.move.name == "crouch_attack"
+
+
+# ── 막기와 맞기 ──
+
+def test_holding_back_blocks_standing_and_down_back_blocks_crouching(me):
+    run(me, hold(4))
+    assert me.blocking() == "stand"
+    run(me, hold(1))
+    assert me.blocking() == "crouch"
+    run(me, hold(6))
+    assert me.blocking() is None
+    run(me, tap(4, "light"))
+    assert me.blocking() is None                          # 공격 중에는 막지 못한다
+
+
+def test_cannot_block_in_the_air(me):
+    run(me, hold(7), 6)
+    assert me.state == "air" and me.blocking() is None
+
+
+def test_blocked_hit_costs_only_chip_and_puts_me_in_block_stun(me, climate):
+    hit = climate.moves["special_spin_light"].hits[1]       # 막으면 1
+    run(me, hold(4))
+    me.take_hit(hit, blocked=True, toward=-1)
+    assert (me.state, me.health) == ("block_stand", 99)
+    run(me, hold(4), hit.blockstun - 1)
+    assert me.state == "block_stand"
+    run(me, hold(4))
+    assert me.state == "walk_b"
+    assert me.x < START                                   # 뒤로 밀렸다
+
+
+def test_chip_damage_never_finishes(me, climate):
+    me.health = 1
+    me.take_hit(climate.moves["special_spin_light"].hits[1], blocked=True, toward=-1)
+    assert me.health == 1
+
+
+def test_standing_hit_and_crouching_hit(me, climate):
+    hit = climate.moves["heavy"].hits[0]
+    me.take_hit(hit, blocked=False, toward=-1)
+    assert (me.state, me.health) == ("hit_high", 91)
+    run(me, hold(6), hit.hitstun - 1)
+    assert me.state == "hit_high"
+    run(me, hold(5))
+    assert me.state == "idle"
+    assert me.x == START - 10 * SUB                       # 10 도트 밀렸다
+    run(me, hold(2))
+    me.take_hit(hit, blocked=False, toward=-1)
+    assert me.state == "hit_low"
+
+
+def test_knockdown_falls_lies_gets_up_and_cannot_be_hit_meanwhile(me, climate):
+    me.take_hit(climate.moves["special_rise_light"].hits[0], blocked=False, toward=-1)
+    seen = []
+    for _ in range(200):
+        if me.state == "idle":
+            break
+        assert me.hurtbox() is None, me.state
+        if not seen or seen[-1] != me.state:
+            seen.append(me.state)
+        run(me, hold(5))
+    assert seen == ["fall", "down", "getup"]
+    assert me.y == 0 and me.x < START                     # 뒤로 날아가 앉았다 일어난다
+
+
+def test_any_hit_in_the_air_knocks_down(me, climate):
+    run(me, hold(8), 10)
+    me.take_hit(climate.moves["light"].hits[0], blocked=False, toward=-1)
+    assert me.state == "fall"
+
+
+def test_being_thrown_holds_then_launches(me, climate):
+    me.take_throw(climate.moves["throw"].hits[0], toward=1)
+    assert (me.state, me.health) == ("held", 88)
+    assert me.hurtbox() is None
+    run(me, hold(5), fighter_module.HELD_TICKS)
+    assert me.state == "fall"
+    run(me, hold(5), 5)
+    assert me.x > START                                   # 던진 쪽이 보는 방향으로 날아간다
+
+
+# ── 끝 ──
+
+def test_exhausted_fighter_takes_no_input(me):
+    me.exhaust()
+    run(me, tap(6, "light"), 30)
+    assert (me.state, me.x) == ("exhausted", START)
+    assert me.hurtbox() is None
+
+
+def test_exhausted_in_the_air_falls_first_then_sits(me):
+    run(me, hold(8), 10)
+    me.exhaust()
+    assert me.state == "fall"
+    while me.state == "fall":
+        run(me, hold(5))
+    assert me.state == "exhausted"
+
+
+def test_winner_celebrates_once_back_on_the_ground_and_idle(me):
+    run(me, tap(5, "light"))
+    me.celebrate()
+    assert me.state == "attack"
+    run(me, hold(5), 14)
+    assert me.state == "win"
+    run(me, tap(6, "heavy"), 5)
+    assert me.state == "win"
+
+
+def test_intro_plays_ninety_ticks_without_input(climate):
+    who = Fighter(climate, START, 1, intro=True)
+    run(who, tap(6, "light"), 89)
+    assert (who.state, who.x) == ("intro", START)
+    run(who, hold(5))
+    assert who.state == "idle"
+
+
+# ── 그릴 장 ──
+
+def test_animation_frames_follow_the_state(me):
+    assert (me.anim, me.anim_frame) == ("idle", 0)
+    run(me, hold(5), 5)
+    assert me.anim_frame == 1
+    run(me, hold(5), 75)
+    assert me.anim_frame == 0                             # 16장을 돌고 처음으로
+    run(me, tap(5, "light"))
+    run(me, hold(5), 4)
+    assert (me.anim, me.anim_frame) == ("light", 2)
+    run(me, hold(8), 30)
+    assert me.anim == "jump"
+
+
+def test_rules_do_not_use_qt_or_random():
+    tree = ast.parse(Path(fighter_module.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert "PySide6" not in names and "random" not in names
