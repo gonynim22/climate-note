@@ -1,0 +1,172 @@
+"""키 상태 → 방향, 입력 기록, 커맨드 판정. Qt를 쓰지 않는다.
+
+방향은 바라보는 쪽 기준의 숫자판 표기다: 5 중립, 6 앞, 4 뒤, 2 아래, 8 위, 3 아래·앞, 1 아래·뒤, 9 위·앞, 7 위·뒤.
+
+사무용 키보드에서 잘 나가게 하려고 판정을 넉넉히 둔다(설계 4절):
+- 대각선은 건너뛰어도 되고(아래를 뗀 뒤 STEP_GAP 틱 안에 앞), 대각선에서 끝나도 된다(아래 → 아래·앞 + 단추).
+- 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
+- 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
+- 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
+"""
+from collections import deque
+from dataclasses import dataclass
+
+STEP_GAP = 10           # 아래를 뗀 뒤 앞이 들어와야 하는 틱
+MOTION_SPAN = 24        # 아래를 뗀 뒤 단추까지의 틱(앉았다가 한참 걸은 뒤의 단추는 커맨드가 아니다)
+BUTTON_GAP = 10         # 마지막 방향 뒤 단추가 들어와야 하는 틱
+BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
+CHARGE_TICKS = 40       # 모으는 틱
+CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
+SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
+HISTORY_TICKS = 90
+
+KEYS = ("up", "down", "left", "right", "light", "heavy")
+BUTTONS = ("light", "heavy")
+_NUMPAD = {(-1, -1): 1, (0, -1): 2, (1, -1): 3, (-1, 0): 4, (0, 0): 5, (1, 0): 6, (-1, 1): 7, (0, 1): 8, (1, 1): 9}
+_FORWARD, _BACK, _DOWNS, _UPS = (3, 6), (1, 4), (1, 2, 3), (7, 8, 9)
+
+
+@dataclass(frozen=True)
+class InputFrame:
+    """한 틱의 입력. *_pressed는 이 틱에 새로 누른 것이다."""
+    direction: int = 5
+    light: bool = False
+    heavy: bool = False
+    light_pressed: bool = False
+    heavy_pressed: bool = False
+
+
+class KeyState:
+    """창이 알려 주는 누름·뗌을 모아 틱마다 InputFrame으로 낸다."""
+
+    def __init__(self):
+        self._held: dict[str, int] = {}      # 키 → 누른 순서
+        self._fresh: dict[str, int] = {}     # 지난 틱 뒤에 새로 누른 키(그새 뗐어도 한 틱은 센다)
+        self._order = 0
+
+    def press(self, key: str) -> None:
+        if key not in KEYS or key in self._held:     # 누르고 있는 키의 자동 반복은 새 입력이 아니다
+            return
+        self._order += 1
+        self._held[key] = self._fresh[key] = self._order
+
+    def release(self, key: str) -> None:
+        self._held.pop(key, None)
+
+    def clear(self) -> None:
+        self._held.clear()
+        self._fresh.clear()
+
+    def frame(self, facing: int) -> InputFrame:
+        active = {**self._fresh, **self._held}
+        fresh, self._fresh = self._fresh, {}
+
+        def axis(negative: str, positive: str) -> int:
+            a, b = active.get(negative, 0), active.get(positive, 0)
+            return 0 if not a and not b else (1 if b > a else -1)
+
+        forward = axis("left", "right") * (1 if facing >= 0 else -1)
+        return InputFrame(_NUMPAD[(forward, axis("down", "up"))], "light" in active, "heavy" in active,
+                          "light" in fresh, "heavy" in fresh)
+
+
+class History:
+    """최근 입력을 기억하고 단추에 붙은 커맨드를 찾는다. 틱마다 push를 한 번 부른다."""
+
+    def __init__(self, limit: int = HISTORY_TICKS):
+        self._frames: deque = deque(maxlen=limit)
+        self._tick = -1                              # 마지막으로 넣은 틱(절대 번호)
+        self._consumed = {button: -1 for button in BUTTONS}
+
+    def push(self, frame: InputFrame) -> None:
+        self._frames.append(frame)
+        self._tick += 1
+
+    def _button_index(self, button: str) -> int | None:
+        """아직 쓰지 않았고 기억하고 있는 가장 최근 단추의 자리(기록 안 번호)."""
+        frames = self._frames
+        first_tick = self._tick - len(frames) + 1
+        for index in range(len(frames) - 1, max(-1, len(frames) - 1 - BUTTON_BUFFER), -1):
+            if getattr(frames[index], f"{button}_pressed") and first_tick + index > self._consumed[button]:
+                return index
+        return None
+
+    def pressed(self, button: str) -> bool:
+        return self._button_index(button) is not None
+
+    def consume(self, button: str) -> None:
+        """이 단추를 동작에 썼다. 같은 누름이 다시 쓰이지 않게 한다."""
+        self._consumed[button] = self._tick
+
+    def command(self, button: str) -> str | None:
+        found = self.commands(button)
+        return found[0] if found else None
+
+    def commands(self, button: str) -> tuple:
+        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, qcf, qcb."""
+        pressed_at = self._button_index(button)
+        if pressed_at is None:
+            return ()
+        directions = [frame.direction for frame in self._frames]
+        found = []
+        forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD)
+        if forward is not None and _doubled(directions, forward, pressed_at):
+            found.append("super")
+        if _charged(directions, pressed_at):
+            found.append("charge_up")
+        if forward is not None:
+            found.append("qcf")
+        if _quarter(directions, len(directions) - 1, pressed_at, _BACK) is not None:
+            found.append("qcb")
+        return tuple(found)
+
+
+def _run_start(directions: list, index: int, members: tuple) -> int:
+    while index > 0 and directions[index - 1] in members:
+        index -= 1
+    return index
+
+
+def _last(directions: list, before: int, members: tuple) -> int | None:
+    for index in range(before, -1, -1):
+        if directions[index] in members:
+            return index
+    return None
+
+
+def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple) -> tuple | None:
+    """until 자리까지에서 가장 최근의 4분의 1 돌리기(아래 → side). (아래를 뗀 자리, 옆이 시작된 자리)를 돌려준다.
+
+    pressed_at을 주면 단추와의 간격도 본다.
+    """
+    last_side = _last(directions, until, side)
+    if last_side is None:
+        return None
+    side_start = _run_start(directions, last_side, side)
+    down = _last(directions, side_start - 1, (2,))
+    if down is None or side_start - down > STEP_GAP:
+        return None
+    if pressed_at is not None:
+        if pressed_at - last_side > BUTTON_GAP or max(pressed_at, side_start) - down > MOTION_SPAN:
+            return None
+    return down, side_start
+
+
+def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:
+    """앞 돌리기 바로 앞에 앞 돌리기가 하나 더 있고 전체가 SUPER_SPAN 안인가."""
+    second_down_start = _run_start(directions, second[0], (2,))
+    first = _quarter(directions, second_down_start - 1, None, _FORWARD)
+    return first is not None and max(pressed_at, second[1]) - first[0] <= SUPER_SPAN
+
+
+def _charged(directions: list, pressed_at: int) -> bool:
+    last_up = _last(directions, len(directions) - 1, _UPS)
+    if last_up is None or pressed_at - last_up > BUTTON_GAP:
+        return False
+    up_start = _run_start(directions, last_up, _UPS)
+    if max(pressed_at, up_start) - up_start > MOTION_SPAN:
+        return False
+    down_end = _last(directions, up_start - 1, _DOWNS)
+    if down_end is None or up_start - down_end > CHARGE_RELEASE:
+        return False
+    return down_end - _run_start(directions, down_end, _DOWNS) + 1 >= CHARGE_TICKS
