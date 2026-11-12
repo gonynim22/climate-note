@@ -21,6 +21,8 @@
 - 2026-11-13: 사용자가 1단계 계획을 승인했다. 이 세션에서 과제 순서대로 직접 구현한다.
 - 2026-11-13: 작업 폴더에 `.venv`가 없어 main 작업 폴더의 `.venv\Scripts\python.exe`로 실행한다. 과제마다 관련 시험 파일을 pytest로 돌리고, 단계 끝에 하네스 `full`을 돌린다.
 - 2026-11-13: 과제 1. `ministry_fighter/view_math.py`(224×126, 땅 y 104, 무대 320, 도트 정수배, 카메라)와 점검 대상 폴더 등록.
+- 2026-11-13: 과제 2. 시안 `character-motion.html`의 그림 방식을 `tools/ministry_fighter_art/`(rig·raster·looks/climate·reference_reel)로 옮겼다. 기준 그림 `tests/data/ministry_fighter/reference_36.png`는 Chrome(chrome-devtools)으로 시안 파일을 열어 `__scene(36, t)` 48장을 한 캔버스에 가로로 이어 `toDataURL`로 받은 것이다(2976×48). Qt로 다시 그린 48장과 칸 단위로 비교해 장마다 다른 칸이 11~27칸(최대 0.9%)이고 모두 가장자리 한 칸씩이다(Chrome과 Qt의 안티앨리어싱 차이). 시험 기준은 1.5%. 비교 영상 `output/design/ministry-fighter-20261113/01-parity.mp4`를 사용자에게 보냈다.
+- 2026-11-13: 겉모습은 `tools/` 아래 Python 그리기 코드로 둔다(배포 EXE에 안 들어감). 그리기 도구는 numpy를 쓴다(이미 lock에 있는 패키지, 게임 실행 코드는 쓰지 않는다).
 
 ## 검증 증거
 
