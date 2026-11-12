@@ -65,7 +65,7 @@ def test_source_startup_command_runs_root_main():
 _PREVIEW_TOOL = "dev_holiday_theme_preview"
 
 
-@pytest.mark.parametrize("tool", [_PREVIEW_TOOL, "dev_update_check_preview"])
+@pytest.mark.parametrize("tool", [_PREVIEW_TOOL, "dev_update_check_preview", "dev_ministry_fighter_bake"])
 def test_preview_tools_stay_out_of_the_build(tool):
     """날짜·버전을 바꾸는 개발 도구가 EXE에 섞이면 사용자 화면이 우회로 바뀐다."""
     assert (ROOT / "tools" / f"{tool}.py").is_file()

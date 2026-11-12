@@ -105,3 +105,99 @@ def test_render_is_repeatable(qapp):
     look = reference_reel.LOOK
     first, second = raster.render(look, skeleton, 36), raster.render(look, skeleton, 36)
     assert np.array_equal(_rgba(first.image), _rgba(second.image))
+
+
+# ── 과제 3: 뼈대 확장, 장비 자세 공통 동작, 시트 ──
+
+from tools.ministry_fighter_art import poses, sheet  # noqa: E402
+
+COMMON = ("idle", "walk_f", "walk_b", "jump", "crouch", "block_stand", "block_crouch", "light", "heavy",
+          "crouch_attack", "jump_attack", "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup",
+          "exhausted", "win")
+ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
+
+
+def test_new_pose_values_default_to_the_reference_stance():
+    pose = rig.Pose()
+    assert (pose.tilt, pose.face, pose.sit, pose.hx, pose.hy, pose.free) == (0, "open", 0, 0, 0, None)
+
+
+def test_interpolation_keeps_words_from_the_nearer_key_and_resolves_a_free_hand():
+    a, b = rig.Pose(), rig.Pose().but(face="shut", free=(30, 40))
+    assert rig.interpolate([(0, a), (4, b)], 1).face == "open"
+    assert rig.interpolate([(0, a), (4, b)], 3).face == "shut"
+    assert rig.interpolate([(0, a), (4, b)], 4).free == (30, 40)
+    halfway = rig.interpolate([(0, a), (4, b)], 2).free         # 손을 떼기 전에는 봉 잡은 자리에서 출발한다
+    assert halfway == pytest.approx(((21 + 30) / 2, (50 + 40) / 2))
+
+
+def test_equipped_stance_has_every_common_move():
+    moves = poses.load("equipped")
+    assert set(COMMON) <= set(moves)
+    assert moves["idle"].frames == 16 and moves["idle"].loop
+    assert not moves["heavy"].loop
+
+
+@pytest.mark.parametrize("name", COMMON)
+def test_hands_and_feet_stay_within_reach_of_the_bones(name):
+    """손·발을 너무 먼 자리에 두면 팔다리가 늘어나 보인다. 승인된 시안의 찌르기(뒷다리 4% 늘어남)까지 받는다."""
+    for index, k in enumerate(poses.skeletons(poses.load("equipped")[name])):
+        limbs = {"뒷손": (k.sh_b, k.bh, ARM_REACH), "앞손": (k.sh_f, k.fh, ARM_REACH),
+                 "뒷발": (k.hip_b, k.an_b, LEG_REACH), "앞발": (k.hip_f, k.an_f, LEG_REACH)}
+        for label, (root, end, reach) in limbs.items():
+            distance = float(np.hypot(end[0] - root[0], end[1] - root[1]))
+            assert distance <= reach * 1.06, f"{name} {index}번 장 {label}: {distance:.1f} > {reach}"
+
+
+def test_head_moves_in_whole_dots_in_every_common_move():
+    for name in COMMON:
+        for k in poses.skeletons(poses.load("equipped")[name]):
+            for value in (k.ux, k.uy, k.hx, k.hy):
+                assert abs(value * 0.36 - round(value * 0.36)) < 1e-9, name
+
+
+@pytest.fixture(scope="module")
+def climate_sheet(qapp):
+    return sheet.build("climate")
+
+
+def test_sheet_lists_every_common_move_with_one_cell_per_frame(climate_sheet):
+    moves = poses.load("equipped")
+    animations = climate_sheet.manifest["animations"]
+    for name in COMMON:
+        assert len(animations[name]) == moves[name].frames, name
+    cells = [cell for name in animations for cell in animations[name]]
+    assert sorted(cells) == list(range(len(cells)))            # 칸 번호가 겹치거나 비지 않는다
+    width, height = climate_sheet.manifest["cell"]
+    columns = climate_sheet.manifest["columns"]
+    assert climate_sheet.image.width() == width * columns
+    assert climate_sheet.image.height() == height * -(-len(cells) // columns)
+
+
+def test_no_frame_is_empty_or_cut_at_the_cell_edge(climate_sheet):
+    for name, frames in climate_sheet.frames.items():
+        for index, frame in enumerate(frames):
+            alpha = _rgba(frame.image)[:, :, 3]
+            assert alpha.any(), f"{name} {index}번 장이 비었다"
+            edge = np.concatenate([alpha[0], alpha[-1], alpha[:, 0], alpha[:, -1]])
+            assert not edge.any(), f"{name} {index}번 장이 칸 밖으로 잘렸다"
+
+
+def test_sheet_dots_are_palette_colors_only(climate_sheet):
+    palette = {_hex(color) for color in climate.PAL.values()}
+    art = _rgba(climate_sheet.image)
+    assert set(np.unique(art[:, :, 3])) <= {0, 255}
+    assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
+
+
+def test_both_eyes_keep_the_same_width_in_every_common_frame(qapp):
+    """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다)."""
+    head_only = raster.Look(climate.PAL, tuple(part for part in climate.PARTS if part.face), climate.face)
+    eye = np.array(_hex(climate.PAL["eye"]))
+    for name in COMMON:
+        for index, k in enumerate(poses.skeletons(poses.load("equipped")[name])):
+            art = _rgba(raster.render(head_only, k, 36, sheet.BOUNDS).image)
+            columns = np.flatnonzero(np.all(art[:, :, :3] == eye, axis=2).any(axis=0))
+            groups = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)
+            widths = {len(group) for group in groups}
+            assert len(groups) == 2 and len(widths) == 1, f"{name} {index}번 장: 눈 칸 {columns.tolist()}"

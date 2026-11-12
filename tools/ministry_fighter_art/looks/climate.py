@@ -31,13 +31,13 @@ def _ponytail(c, k):
         p.cubicTo(-26, -1, -45 + s, 9, -46 + s, 31)
         p.cubicTo(-39 + s, 25, -29, 28, -16, 27)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.hx, k.hy):
         c.shade(shape, "hair", "hairS", 2, -3)
 
 
 def _ribbons(c, k):
     t = k.fl
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.hx, k.hy):
         c.fill(lambda p: poly(p, [(-19, 14), (-37 + t, 15), (-36 + t, 20), (-19, 19)]), "yel")
         c.fill(lambda p: poly(p, [(-19, 17), (-33 - t * 0.6, 26), (-30 - t * 0.6, 30), (-18, 21)]), "yelS")
 
@@ -99,7 +99,7 @@ def _head(c, k):
         p.lineTo(24.5, 18.5)
         p.quadTo(2, 11.5, -21.5, 20.5)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.hx, k.hy):
         c.shade(lambda p: ell(p, 0, 22, 22, 20.5), "hair", "hairS", 3, -3)
         c.fill(lambda p: ell(p, 5, 27.5, 17.5, 15), "skin")
         c.fill(fringe, "hair")
@@ -108,7 +108,7 @@ def _head(c, k):
 
 
 def _sprout(c, k):
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.hx, k.hy):
         c.fill(lambda p: caps(p, 3, 3, 3, -1, 1.8), "leafS")
         with c.moved(-1.5, -3, -0.6):
             c.fill(lambda p: ell(p, 0, 0, 5.2, 2.7), "leaf")
@@ -143,21 +143,36 @@ def _front_hand(c, k):
     c.fill(lambda p: ell(p, k.fh[0], k.fh[1], 4.4, 4.4), "skin")
 
 
-def face(put, s: float, ox: int, oy: int) -> None:
-    """눈·볼·입을 칸 수로 찍는다(두 눈의 폭이 달라지지 않게). (ox, oy)는 윗몸 기준점의 칸이다."""
+def face(put, s: float, ox: int, oy: int, mood: str = "open") -> None:
+    """눈·볼·입을 칸 수로 찍는다(두 눈의 폭이 달라지지 않게). (ox, oy)는 머리 기준점의 칸이다.
+
+    표정: open(뜬 눈), shut(질끈 감은 눈), happy(웃는 눈과 벌린 입), tired(처진 눈과 땀방울).
+    """
     ew, eh = max(1, js_round(4.2 * s)), max(2, js_round(7 * s))
     ey, e1, e2 = js_round(oy + 26.6 * s), js_round(ox + 0.4 * s), js_round(ox + 11.6 * s)
+    lid = max(1, eh // 3)
     for ex in (e1, e2):
-        put(ex, ey, ew, eh, "eye")
-        if ew >= 2:
-            put(ex, ey, max(1, js_round(ew / 3)), max(1, js_round(eh / 4)), "white")
+        if mood == "open":
+            put(ex, ey, ew, eh, "eye")
+            if ew >= 2:
+                put(ex, ey, max(1, js_round(ew / 3)), max(1, js_round(eh / 4)), "white")
+        else:                            # 감은 눈은 가로 한 줄: 웃으면 위, 질끈 감으면 가운데, 지치면 아래
+            row = {"happy": 0, "shut": eh // 2, "tired": eh - lid}[mood]
+            put(ex, ey + row, ew, lid, "eye")
         if s >= 0.48:
             put(ex - 1, ey - max(2, js_round(3 * s)), ew + 1, max(1, js_round(1.2 * s)), "hairS")
     bh, by = max(1, js_round(1.7 * s)), ey + eh + max(0, js_round(0.6 * s))
-    put(e1 - max(1, js_round(1.6 * s)), by, ew, bh, "blush")
-    put(e2 + max(1, js_round(1.2 * s)), by, ew, bh, "blush")
+    if mood != "tired":
+        put(e1 - max(1, js_round(1.6 * s)), by, ew, bh, "blush")
+        put(e2 + max(1, js_round(1.2 * s)), by, ew, bh, "blush")
     mw, mh = max(2, js_round(3.6 * s)), max(1, js_round(1.8 * s))
-    put(js_round((e1 + e2 + ew) / 2 - mw / 2) + 1, by + bh + max(0, js_round(0.7 * s)), mw, mh, "mouth")
+    mx, my = js_round((e1 + e2 + ew) / 2 - mw / 2) + 1, by + bh + max(0, js_round(0.7 * s))
+    if mood == "happy":
+        put(mx - 1, my - 1, mw + 1, mh + 1, "mouth")
+    else:
+        put(mx, my, mw, mh, "mouth")
+    if mood == "tired":                  # 관자놀이의 땀방울
+        put(e2 + ew + max(1, js_round(4 * s)), ey - 1, 1, max(2, js_round(5 * s)), "sky")
 
 
 PARTS = (

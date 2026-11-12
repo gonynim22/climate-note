@@ -124,7 +124,7 @@ class Part:
 class Look:
     palette: dict
     parts: tuple
-    face: Callable | None = None         # face(put, s, x, y): put(x, y, w, h, 색 이름)으로 칸을 찍는다
+    face: Callable | None = None         # face(put, s, x, y, mood): put(x, y, w, h, 색 이름)으로 칸을 찍는다
 
 
 @dataclass(frozen=True)
@@ -158,6 +158,17 @@ def _touches(mask: np.ndarray) -> np.ndarray:
     return near
 
 
+def _tilted_shift(skeleton, s: float) -> tuple[int, int]:
+    """온몸을 기울였을 때 얼굴 가운데가 옮겨 가는 칸 수(얼굴 칸은 돌리지 않고 자리만 옮긴다)."""
+    if not skeleton.tilt:
+        return 0, 0
+    cx, cy = skeleton.hx + 7.5, skeleton.hy + 30
+    rx, ry = cx - skeleton.pivot[0], cy - skeleton.pivot[1]
+    cos, sin = math.cos(skeleton.tilt), math.sin(skeleton.tilt)
+    return (js_round((rx * cos - ry * sin + skeleton.pivot[0] - cx) * s),
+            js_round((rx * sin + ry * cos + skeleton.pivot[1] - cy) * s))
+
+
 def render(look: Look, skeleton, n: int = 36, bounds: tuple = BOUNDS) -> Frame:
     s = n / 100
     origin_ux, origin_uy, span_w, span_h = bounds
@@ -175,6 +186,10 @@ def render(look: Look, skeleton, n: int = 36, bounds: tuple = BOUNDS) -> Frame:
         try:
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setTransform(QTransform(s * SS, 0, 0, s * SS, ox * SS, oy * SS))
+            if skeleton.tilt:
+                painter.translate(*skeleton.pivot)
+                painter.rotate(math.degrees(skeleton.tilt))
+                painter.translate(-skeleton.pivot[0], -skeleton.pivot[1])
             part.draw(Canvas(painter, look.palette), skeleton)
         finally:
             painter.end()
@@ -191,7 +206,8 @@ def render(look: Look, skeleton, n: int = 36, bounds: tuple = BOUNDS) -> Frame:
                 if x1 > x0 and y1 > y0:
                     _layer[y0:y1, x0:x1] = hex_rgb(look.palette[color])
                     _mask[y0:y1, x0:x1] = True
-            look.face(put, s, ox + skeleton.ux_px, oy + skeleton.uy_px)
+            dx, dy = _tilted_shift(skeleton, s)
+            look.face(put, s, ox + skeleton.hx_px + dx, oy + skeleton.hy_px + dy, skeleton.face)
         rim = _touches(mask) & ~mask
         out[mask] = layer[mask]
         out[rim] = hex_rgb(look.palette[part.tint])

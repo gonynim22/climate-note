@@ -10,6 +10,7 @@ import math
 TAU = math.pi * 2
 BOB = (0, 0, 1, 1, 1, 1, 0, 0)          # 숨 고르기: 8장 주기로 윗몸이 한 칸 내려간다
 THIGH, SHIN, UPPER_ARM, FOREARM = 16, 12.5, 9.5, 8
+FLOOR_Y = 94                             # 무릎이 이보다 내려가면 땅에 묻힌다
 
 
 def js_round(value: float) -> int:
@@ -31,6 +32,13 @@ class Pose:
     spin: float = TAU / 16               # 바람개비가 한 장에 도는 각
     amp: float = 1                       # 머리끈·묶은 머리 흔들림 크기
     bob: float = 1                       # 숨 고르기(0.5 넘으면 켬)
+    tilt: float = 0                      # 엉덩이를 중심으로 온몸을 기울인다(라디안, 앞으로 +). 넘어지기용
+    face: str = "open"                   # 표정: open·shut·happy·tired
+    sit: float = 0                       # 0.5 넘으면 무릎을 위로 세운다(바닥에 앉은 자세)
+    hx: float = 0                        # 머리만 따로 움직이는 양(윗몸 기준)
+    hy: float = 0
+    free: tuple | None = None            # 앞손을 봉에서 뗀 자리(없으면 봉을 잡은 fh)
+    freeb: tuple | None = None           # 뒷손을 봉에서 뗀 자리(없으면 봉을 잡은 bh)
 
     def but(self, **changes) -> "Pose":
         return replace(self, **{key: tuple(value) if isinstance(value, list) else value
@@ -38,9 +46,29 @@ class Pose:
 
 
 def _mix(a, b, u: float):
+    if isinstance(a, str):
+        return a if u < 0.5 else b       # 낱말은 가까운 키의 것
     if isinstance(a, tuple):
         return tuple(x + (y - x) * u for x, y in zip(a, b))
     return a + (b - a) * u
+
+
+_FREE_HANDS = {"free": "fh", "freeb": "bh"}
+
+
+def _blend(a: "Pose", b: "Pose", u: float) -> "Pose":
+    values = {}
+    for f in fields(Pose):
+        x, y = getattr(a, f.name), getattr(b, f.name)
+        grip = _FREE_HANDS.get(f.name)
+        if grip is not None:             # 뗀 손은 봉을 잡은 자리에서 출발하고 그 자리로 돌아온다
+            if x is None and y is None:
+                values[f.name] = None
+                continue
+            x = getattr(a, grip) if x is None else x
+            y = getattr(b, grip) if y is None else y
+        values[f.name] = _mix(x, y, u)
+    return Pose(**values)
 
 
 def interpolate(keys: list, t: float) -> Pose:
@@ -49,7 +77,7 @@ def interpolate(keys: list, t: float) -> Pose:
         if t0 <= t <= t1:
             u = 0 if t1 == t0 else (t - t0) / (t1 - t0)
             u = u * u * (3 - 2 * u)
-            return Pose(**{f.name: _mix(getattr(a, f.name), getattr(b, f.name), u) for f in fields(Pose)})
+            return _blend(a, b, u)
     return keys[0][1] if t < keys[0][0] else keys[-1][1]
 
 
@@ -76,6 +104,16 @@ def _down(a, b):
 
 def _back(a, b):
     return a[0] <= b[0]
+
+
+def _up(a, b):
+    return a[1] <= b[1]
+
+
+def _knee_above_ground(a, b):
+    """무릎은 앞으로 굽힌다. 다만 깊이 앉아 그 무릎이 땅 밑으로 가면 위쪽 답을 고른다."""
+    front, other = (a, b) if a[0] >= b[0] else (b, a)
+    return (front if front[1] <= FLOOR_Y or other[1] > front[1] else other) is a
 
 
 def staff_of(pose: Pose):
@@ -111,6 +149,13 @@ class Skeleton:
     tail: tuple
     tip: tuple
     shadow_x: float
+    hx: float = 0                        # 머리 무리(머리·묶은 머리·머리끈·새싹)의 이동. 윗몸 이동을 포함한다
+    hy: float = 0
+    hx_px: int = 0
+    hy_px: int = 0
+    tilt: float = 0
+    pivot: tuple = (0, 70)
+    face: str = "open"
     fx: dict = field(default_factory=dict)      # 효과 부위가 쓰는 값(회오리·별)
 
 
@@ -120,17 +165,23 @@ def solve(pose: Pose, *, n: int, tick: int, vel: float, angle: float) -> Skeleto
     bob_px = BOB[tick % 8] if pose.bob > 0.5 else 0
     ux_px, uy_px = js_round(pose.ux * s), bob_px + js_round(pose.uy * s)
     ux, uy = ux_px / s, uy_px / s
+    hx_px, hy_px = ux_px + js_round(pose.hx * s), uy_px + js_round(pose.hy * s)
     sh_b, sh_f = (-9 + ux, 50 + uy), (9 + ux, 50 + uy)
     hip_b, hip_f = (-5 + ux * 0.6, 70 + uy), (5 + ux * 0.6, 70 + uy)
     an_b, an_f = (pose.bfx, 93 - pose.bfl), (pose.ffx, 93 - pose.ffl)
     tail, tip = staff_of(pose)
+    knee = _up if pose.sit > 0.5 else _knee_above_ground
+    back_hand = pose.bh if pose.freeb is None else pose.freeb
+    front_hand = pose.fh if pose.free is None else pose.free
     return Skeleton(
-        s=s, ux_px=ux_px, uy_px=uy_px, ux=ux, uy=uy, bh=pose.bh, fh=pose.fh, ang=angle,
+        s=s, ux_px=ux_px, uy_px=uy_px, ux=ux, uy=uy, bh=back_hand, fh=front_hand, ang=angle,
+        hx=hx_px / s, hy=hy_px / s, hx_px=hx_px, hy_px=hy_px,
+        tilt=pose.tilt, pivot=(ux * 0.6, 70 + uy), face=pose.face,
         sw=math.sin(tick / 16 * TAU) * 2.4 * pose.amp - vel * 1.4,
         fl=math.sin(tick / 8 * TAU + 1) * 2.2 * pose.amp - vel * 1.2,
         sh_b=sh_b, sh_f=sh_f, hip_b=hip_b, hip_f=hip_f, an_b=an_b, an_f=an_f,
-        kn_b=ik(hip_b, an_b, THIGH, SHIN, _forward), kn_f=ik(hip_f, an_f, THIGH, SHIN, _forward),
-        el_b=ik(sh_b, pose.bh, UPPER_ARM, FOREARM, _back), el_f=ik(sh_f, pose.fh, UPPER_ARM, FOREARM, _down),
+        kn_b=ik(hip_b, an_b, THIGH, SHIN, knee), kn_f=ik(hip_f, an_f, THIGH, SHIN, knee),
+        el_b=ik(sh_b, back_hand, UPPER_ARM, FOREARM, _back), el_f=ik(sh_f, front_hand, UPPER_ARM, FOREARM, _down),
         tail=tail, tip=tip, shadow_x=ux * 0.6,
     )
 
