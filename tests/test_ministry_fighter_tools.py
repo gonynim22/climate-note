@@ -1,7 +1,10 @@
-"""「정부대전」 개발 도구: 시트 굽기, 동작 모음."""
+"""「정부대전」 개발 도구: 시트 굽기, 동작 모음·대전 녹화, 미리보기."""
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 
 from tools import dev_ministry_fighter_bake as bake
 from tools import dev_ministry_fighter_reel as reel
@@ -51,3 +54,46 @@ def test_reel_sheet_writes_a_labelled_overview_and_frames_without_ffmpeg(qapp, t
 def test_reel_reports_a_missing_ffmpeg(qapp, tmp_path, capsys):
     assert reel.main(["--sheet", "--out", str(tmp_path), "--ffmpeg", str(tmp_path / "none.exe")]) == 1
     assert "ffmpeg" in capsys.readouterr().out
+
+
+def test_reel_match_records_a_scripted_fight(qapp, tmp_path):
+    assert reel.main(["--match", "--seconds", "4", "--out", str(tmp_path)]) == 0
+    frames = sorted((tmp_path / "match_frames").glob("*.png"))
+    assert len(frames) == 4 * 30                               # 초당 30장
+    from PySide6.QtGui import QImage
+    image = QImage(str(frames[-1]))
+    assert (image.width(), image.height()) == (224 * 4, 126 * 4)
+    assert not list(tmp_path.glob("*.mp4"))
+
+
+def test_reel_needs_something_to_do(qapp, tmp_path, capsys):
+    assert reel.main(["--out", str(tmp_path)]) == 2
+    assert "--sheet" in capsys.readouterr().out
+
+
+def test_preview_tool_uses_synthetic_appdata(tmp_path):
+    """바깥 LOCALAPPDATA가 실제 AppData여도 미리보기는 output/harness 합성 폴더만 본다."""
+    sentinel = tmp_path / "real-appdata"
+    sentinel.mkdir()
+    env = {**os.environ, "LOCALAPPDATA": str(sentinel), "PYTHONIOENCODING": "utf-8"}
+    env.pop("CLIMATENOTE_TEST_APPDATA", None)
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--opponent", "attack", "--show-input", "--check-only"],
+                          cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    run_dir = Path(report["run_dir"]).resolve()
+    try:
+        assert run_dir.parent == (ROOT / "output" / "harness").resolve()
+        assert Path(report["app_dir"]).resolve() == run_dir / "appdata" / "MyDesktopCalendar"
+        assert (report["opponent"], report["show_input"]) == ("attack", True)
+        assert list(sentinel.iterdir()) == [], "바깥 LOCALAPPDATA에는 아무것도 만들지 않는다"
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+def test_preview_tool_rejects_an_unknown_opponent():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--opponent", "fly", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 2

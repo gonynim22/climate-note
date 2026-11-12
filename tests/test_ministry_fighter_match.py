@@ -7,7 +7,7 @@ import pytest
 from ministry_fighter import content, controllers, match as match_module
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
-from ministry_fighter.view_math import STAGE_W, SUB
+from ministry_fighter.view_math import STAGE_W, SUB, camera_x
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 NEUTRAL = InputFrame()
@@ -49,6 +49,12 @@ def until(game: Match, condition, limit: int = 300, left: InputFrame = NEUTRAL, 
     raise AssertionError("조건이 되지 않았다")
 
 
+def render_x(game: Match, x: int) -> int:
+    """무대 x → 화면 x(도트)."""
+    left, right = game.fighters
+    return x // SUB - camera_x(left.x, right.x)
+
+
 def qcf(game: Match, button: str = "light", side: int = 0) -> None:
     for frame in (hold(2), hold(3), tap(6, button)):
         game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
@@ -74,11 +80,20 @@ def test_bodies_do_not_overlap_and_walking_pushes_the_other(game):
 def test_stage_edges_and_screen_width_hold_both_in(game):
     left, right = game.fighters
     run(game, 400, left=hold(4), right=hold(4))
-    assert right.x - left.x == 200 * SUB                  # 화면에 함께 들어오는 거리까지만 벌어진다
+    assert right.x - left.x == 188 * SUB                  # 화면에 함께 들어오는 거리까지만 벌어진다
+    assert render_x(game, left.x) == 18 and render_x(game, right.x) == 224 - 18
     run(game, 600, left=hold(4), right=hold(6))           # 둘 다 왼쪽으로
-    assert left.x == 7 * SUB and right.x - left.x == 14 * SUB
+    assert left.x == 18 * SUB and right.x - left.x == 14 * SUB      # 무대 끝에서도 몸이 화면 안에 다 보인다
     run(game, 900, left=hold(6), right=hold(4))           # 둘 다 오른쪽으로
-    assert right.x == (STAGE_W - 7) * SUB
+    assert right.x == (STAGE_W - 18) * SUB
+
+
+def test_walking_away_does_not_drag_the_other(game):
+    left, right = game.fighters
+    place(game, 70, at=180)                               # 왼쪽 벽에 닿기 전에 화면 폭에 걸리게
+    spot = right.x
+    run(game, 400, left=hold(4))
+    assert right.x == spot and right.x - left.x == 188 * SUB
 
 
 def test_fighters_turn_to_face_each_other_after_switching_sides(game):
@@ -157,12 +172,12 @@ def test_same_tick_attacks_both_land(game):
 
 def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
     left, right = game.fighters
-    place(game, 20, at=STAGE_W - 7 - 20)
+    place(game, 20, at=STAGE_W - 18 - 20)
     start = left.x
     game.step(tap(5, "heavy"), NEUTRAL)
     until(game, lambda: right.health < 100)
     run(game, 30)
-    assert right.x == (STAGE_W - 7) * SUB and left.x < start
+    assert right.x == (STAGE_W - 18) * SUB and left.x < start
 
 
 # ── 잡기 ──

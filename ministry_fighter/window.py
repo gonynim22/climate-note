@@ -12,7 +12,7 @@ from pathlib import Path
 import time
 
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QPainter
+from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ministry_fighter import content as game_content
@@ -498,28 +498,14 @@ class MinistryFighterWindow(QWidget):
         painter = QPainter(image)
         try:
             for text in texts:
-                self._draw_text(painter, text, k)
+                render.draw_text(painter, text, k)
             if dim:
                 painter.fillRect(image.rect(), _DIM)
                 for text in (self._menu_texts() if self.mode == "paused" else self._move_list_texts()):
-                    self._draw_text(painter, text, k)
+                    render.draw_text(painter, text, k)
         finally:
             painter.end()
         return image
-
-    @staticmethod
-    def _draw_text(painter: QPainter, text: Text, k: int) -> None:
-        font = QFont()
-        font.setFamilies(["Malgun Gothic", "Segoe UI Symbol"])
-        font.setStyleStrategy(QFont.NoSubpixelAntialias)          # 그림 위에 그리므로 색 번짐(ClearType) 없이 그린다
-        font.setPixelSize(max(8, text.px * k))
-        font.setBold(text.bold)
-        painter.setFont(font)
-        painter.setPen(QColor(text.color))
-        metrics = painter.fontMetrics()
-        width = metrics.horizontalAdvance(text.text)
-        left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
-        painter.drawText(left, text.y * k + metrics.ascent(), text.text)
 
     def _menu_texts(self) -> list:
         middle = view_math.VIEW_W // 2

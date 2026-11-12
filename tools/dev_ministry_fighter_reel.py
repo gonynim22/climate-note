@@ -5,6 +5,8 @@
 - `--sheet`: `<out>/moves.png`(동작마다 한 줄)와 `<out>/moves_frames/`(영상용 장)를 만든다. `--ffmpeg`를 주면
   `<out>/moves.mp4`도 만든다(주지 않으면 장만 남긴다). 사용자는 정지 그림이 아니라 영상으로 캐릭터를 승인한다(설계 13절).
 - 영상은 동작마다 이름을 붙여 두 번씩, 초당 12장(게임에서 한 장이 5틱)으로 보여 준다.
+- `--match`: 정해 둔 입력으로 한 판을 돌려 실제 게임 화면을 `<out>/match_frames/`(초당 30장, 4배)와
+  `<out>/match.mp4`로 낸다. 걷기·기본기·점프 치기·잡기·특수기 셋·필살기·막기·끝내기 순서다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -32,6 +34,8 @@ NAMES = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sheet", action="store_true", help="동작 모음 그림과 영상용 장을 만든다.")
+    parser.add_argument("--match", action="store_true", help="정해 둔 입력으로 한 판을 돌려 게임 화면을 녹화한다.")
+    parser.add_argument("--seconds", type=int, metavar="N", help="--match: 처음 N초만 녹화한다.")
     parser.add_argument("--character", default="climate")
     parser.add_argument("--out", required=True, metavar="DIR", help="결과 폴더.")
     parser.add_argument("--ffmpeg", metavar="EXE", help="ffmpeg 실행 파일. 주면 MP4까지 만든다.")
@@ -85,11 +89,123 @@ def write_sheet(character: str, out: Path) -> Path:
     return folder
 
 
-def encode(ffmpeg: str, frames: Path, target: Path) -> bool:
+MATCH_ZOOM, MATCH_FPS, MATCH_EVERY = 4, 30, 2          # 두 틱마다 한 장
+
+
+def write_match(out: Path, seconds: int | None = None) -> Path:
+    """정해 둔 입력으로 한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
+    from PySide6.QtGui import QPainter
+
+    from ministry_fighter import content, render
+    from ministry_fighter.controllers import Dummy
+    from ministry_fighter.inputs import InputFrame
+    from ministry_fighter.match import Match
+    from ministry_fighter.view_math import SUB
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.ScenePainter(edition)
+    climate = edition.characters["climate"]
+    match = Match(climate, climate)
+    me, other = match.fighters
+    opponent = [Dummy("stand")]
+    folder = out / "match_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    limit = None if seconds is None else seconds * MATCH_FPS
+    written = [0]
+
+    class Done(Exception):
+        pass
+
+    def step(frame=InputFrame(), ticks: int = 1) -> None:
+        for _ in range(ticks):
+            match.step(frame, opponent[0].frame(match, 1))
+            if match.tick % MATCH_EVERY:
+                continue
+            image = render.upscale(painter.paint(match), MATCH_ZOOM)
+            brush = QPainter(image)
+            try:
+                for text in painter.texts(match):
+                    render.draw_text(brush, text, MATCH_ZOOM)
+            finally:
+                brush.end()
+            image.save(str(folder / f"{written[0]:04d}.png"))
+            written[0] += 1
+            if limit is not None and written[0] >= limit:
+                raise Done
+
+    def hold(direction: int, ticks: int = 1) -> None:
+        step(InputFrame(direction), ticks)
+
+    def tap(direction: int, button: str) -> None:
+        step(InputFrame(direction, button == "light", button == "heavy", button == "light", button == "heavy"))
+
+    def gap() -> int:
+        return abs(other.x - me.x) // SUB
+
+    def close_in(distance: int) -> None:
+        for _ in range(300):
+            if gap() <= distance or not me.actionable():
+                break
+            hold(6)
+
+    def back_off(distance: int) -> None:
+        for _ in range(300):
+            if gap() >= distance:
+                break
+            hold(4)
+
+    def settle() -> None:
+        for _ in range(240):
+            if me.actionable() and other.actionable():
+                break
+            step()
+
+    try:
+        step(ticks=100)                                  # 등장
+        close_in(24)
+        tap(5, "light"); step(ticks=24)                  # 가볍게
+        tap(5, "heavy"); step(ticks=44)                  # 세게
+        hold(2, 6); tap(2, "light"); hold(2, 30)         # 앉아 치기
+        settle(); back_off(52)
+        hold(9, 5); step(ticks=14); tap(5, "heavy")      # 점프 치기
+        settle(); close_in(15)
+        tap(6, "heavy"); step(ticks=30); settle()        # 잡기
+        back_off(90)
+        hold(2); hold(3); tap(6, "light"); step(ticks=70)          # 산들바람
+        settle(); close_in(50)
+        hold(2); hold(1); tap(4, "heavy"); step(ticks=50)          # 바람개비 돌려치기
+        settle(); close_in(22)
+        hold(2, 42); tap(8, "heavy"); step(ticks=50)               # 솟바람
+        settle(); back_off(70)
+        me.meter = 100                                             # 보여 주려고 기력을 채운다
+        for direction in (2, 3, 6, 2, 3):
+            hold(direction)
+        tap(6, "heavy"); step(ticks=130)                           # 맑은 하늘 큰바람
+        settle()
+        opponent[0] = Dummy("attack")                              # 상대가 치고 나는 막는다
+        back_off(40)
+        hold(4, 200)
+        opponent[0] = Dummy("stand")
+        for _ in range(12):                                        # 끝내기
+            if match.phase == "over":
+                break
+            settle(); close_in(24)
+            tap(5, "heavy"); step(ticks=40)
+        step(ticks=180)
+    except Done:
+        pass
+    return folder
+
+
+def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
         return False
-    command = [ffmpeg, "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", str(frames / "%04d.png"),
+    command = [ffmpeg, "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(frames / "%04d.png"),
                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14", "-movflags", "+faststart", str(target)]
     done = subprocess.run(command, check=False)
     if done.returncode != 0:
@@ -104,10 +220,18 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
+    if not args.sheet and not args.match:
+        print("할 일을 골라 주세요: --sheet(동작 모음) 또는 --match(대전 녹화)")
+        return 2
     if args.sheet:
         frames = write_sheet(args.character, out)
         print(f"동작 모음: {out / 'moves.png'}, 장 {len(list(frames.glob('*.png')))}개")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "moves.mp4"):
+            return 1
+    if args.match:
+        frames = write_match(out, args.seconds)
+        print(f"대전 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", MATCH_FPS):
             return 1
     return 0
 

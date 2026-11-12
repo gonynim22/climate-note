@@ -6,7 +6,7 @@
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
 from ministry_fighter.content import Edition, Sheet
 from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W, camera_x
@@ -48,6 +48,21 @@ def screen_x(match, x: int) -> int:
 def upscale(image: QImage, k: int) -> QImage:
     """도트 하나를 k×k 기기 픽셀로(보간 없음)."""
     return image.scaled(image.width() * k, image.height() * k, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+
+
+def draw_text(painter: QPainter, text: Text, k: int) -> None:
+    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다."""
+    font = QFont()
+    font.setFamilies(["Malgun Gothic", "Segoe UI Symbol"])
+    font.setStyleStrategy(QFont.NoSubpixelAntialias)          # 그림 위에 그리므로 색 번짐(ClearType) 없이 그린다
+    font.setPixelSize(max(8, text.px * k))
+    font.setBold(text.bold)
+    painter.setFont(font)
+    painter.setPen(QColor(text.color))
+    metrics = painter.fontMetrics()
+    width = metrics.horizontalAdvance(text.text)
+    left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
+    painter.drawText(left, text.y * k + metrics.ascent(), text.text)
 
 
 class Atlas:

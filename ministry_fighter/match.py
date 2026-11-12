@@ -15,7 +15,8 @@ from ministry_fighter.inputs import InputFrame
 from ministry_fighter.view_math import STAGE_W, SUB
 
 START_GAP = 70          # 시작할 때 두 사람 사이(도트)
-MAX_SPREAD = 200        # 두 사람이 벌어질 수 있는 거리(도트). 화면 224 안에 함께 든다
+WALL = 18               # 무대 끝에서 이만큼(도트) 안쪽까지만 간다. 끝에 서도 몸이 화면에 다 보인다
+MAX_SPREAD = 188        # 두 사람이 벌어질 수 있는 거리(도트). 화면 224에서 양쪽 18씩 남는다
 JUMP_OVER = 20          # 높이가 이만큼(도트) 다르면 몸이 부딪히지 않는다
 HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
 EFFECT_TICKS = 12
@@ -103,6 +104,7 @@ class Match:
             if me.can_turn() and me.x != other.x:
                 me.facing = 1 if other.x > me.x else -1
         before = [fighter.state for fighter in self.fighters]
+        places = (a.x, b.x)
         for index, (me, other, frame) in enumerate(((a, b, left_frame), (b, a, right_frame))):
             me.step(frame, throwable=self._throwable(me, other),
                     projectile_free=all(shot.owner != index for shot in self.projectiles))
@@ -116,7 +118,7 @@ class Match:
                 self.freeze = self.flash = pause
             if before[index] in ("air", "fall") and fighter.state in ("land", "down", "exhausted"):
                 self.effects.append(Effect("dust", fighter.x // SUB, 0))
-        self._keep_apart()
+        self._keep_apart(places)
         self._resolve_hits()
         self._move_shots()
         self.clock += 1
@@ -128,34 +130,37 @@ class Match:
                 and (other.x - me.x) * me.facing > 0)
 
     # ── 자리 ──
-    def _keep_apart(self) -> None:
+    def _keep_apart(self, before: tuple | None = None) -> None:
+        """무대 안에 두고, 겹치면 밀어내고, 한 화면 폭보다 벌어지지 않게 한다. before는 이 틱에 움직이기 전의 x."""
         a, b = self.fighters
-        low_a, low_b = a.stats.width * SUB // 2, b.stats.width * SUB // 2
-        high_a, high_b = STAGE_W * SUB - low_a, STAGE_W * SUB - low_b
-        a.x, b.x = min(max(a.x, low_a), high_a), min(max(b.x, low_b), high_b)
+        low, high = WALL * SUB, (STAGE_W - WALL) * SUB
+        a.x, b.x = min(max(a.x, low), high), min(max(b.x, low), high)
         solid = (abs(a.y - b.y) < JUMP_OVER * SUB
                  and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
-        need = low_a + low_b
+        need = (a.stats.width + b.stats.width) * SUB // 2
         if solid and abs(b.x - a.x) < need:
             side = 1 if b.x > a.x or (b.x == a.x and a.facing > 0) else -1       # b가 있는 쪽
             gap = need - abs(b.x - a.x)
             a.x -= side * (gap // 2)
             b.x += side * (gap - gap // 2)
-            if a.x < low_a or a.x > high_a:                                      # 벽에 막힌 쪽 대신 다른 쪽이 물러난다
-                a.x = min(max(a.x, low_a), high_a)
+            if a.x < low or a.x > high:                                          # 벽에 막힌 쪽 대신 다른 쪽이 물러난다
+                a.x = min(max(a.x, low), high)
                 b.x = a.x + side * need
-            elif b.x < low_b or b.x > high_b:
-                b.x = min(max(b.x, low_b), high_b)
+            elif b.x < low or b.x > high:
+                b.x = min(max(b.x, low), high)
                 a.x = b.x - side * need
         spread = abs(b.x - a.x) - MAX_SPREAD * SUB
-        if spread > 0:
+        if spread > 0:                                                           # 멀어진 쪽을 되돌린다
             side = 1 if b.x > a.x else -1
-            a.x += side * (spread // 2)
-            b.x -= side * (spread - spread // 2)
+            went_a = max(0, (before[0] - a.x) * side) if before else 0
+            went_b = max(0, (b.x - before[1]) * side) if before else 0
+            total = went_a + went_b
+            back_a = spread * went_a // total if total else spread // 2
+            a.x += side * back_a
+            b.x -= side * (spread - back_a)
 
     def _at_wall(self, fighter: Fighter, toward: int) -> bool:
-        edge = fighter.stats.width * SUB // 2
-        return fighter.x <= edge if toward < 0 else fighter.x >= STAGE_W * SUB - edge
+        return fighter.x <= WALL * SUB if toward < 0 else fighter.x >= (STAGE_W - WALL) * SUB
 
     # ── 판정 ──
     def _resolve_hits(self) -> None:

@@ -1,0 +1,82 @@
+"""「정부대전」 개발 미리보기: 주머니에 등록하기 전의 게임 창을 합성 데이터 폴더에서 띄운다.
+
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --opponent attack --show-input
+
+- 조작: 방향키(또는 WASD) 이동, Z(J) 가볍게, X(K) 세게, Esc 멈춤 메뉴(기술표). 뒤로 가는 방향을 누르고 있으면 막는다.
+- `--opponent`: 연습 상대. stand 가만히(기본), crouch 앉기, block 막기, jump 점프, attack 번갈아 치기.
+- `--show-input`: 아래 띠에 최근 입력과 인식된 기술 이름을 보인다(커맨드가 잘 나가는지 볼 때).
+- 데이터 폴더는 `output/harness/<run-id>/appdata`(합성)다. 실제 AppData·일정 DB·salt를 건드리지 않는다.
+  이 단계의 게임은 파일을 쓰지 않는다.
+- 배포 EXE에는 진행 상태를 바꾸는 옵션이나 환경 변수를 두지 않는다. 이 도구는 `build.spec`·`build_app.py`에
+  넣지 않는다(tests/test_source_layout.py가 막는다).
+- 시작할 때 {"run_dir": ..., "app_dir": ..., "opponent": ..., "show_input": ...}를 한 줄 JSON으로 찍는다.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # `python tools/...` 직접 실행에서 `tools`·`ministry_fighter`를 찾게 한다.
+
+from tools import dev_holiday_theme_preview as theme_preview  # noqa: E402  (합성 폴더 만들기 공유)
+
+OPPONENTS = ("stand", "crouch", "block", "jump", "attack")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--opponent", choices=OPPONENTS, default="stand", help="연습 상대가 하는 일.")
+    parser.add_argument("--show-input", action="store_true", help="최근 입력과 인식된 기술을 아래 띠에 보인다.")
+    parser.add_argument("--check-only", action="store_true", help="창을 띄우지 않고 격리 경로만 JSON으로 출력한다.")
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    run_dir = theme_preview.prepare_run()                 # 앱 모듈을 import하기 전에 격리 환경을 건다
+    appdata = run_dir / "appdata"
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    import security
+
+    if Path(security.APP_DIR).resolve().parent != appdata.resolve():
+        raise SystemExit(f"격리 실패: 앱 데이터 폴더가 합성 폴더가 아닙니다: {security.APP_DIR}")
+    print(json.dumps({"run_dir": str(run_dir), "app_dir": str(security.APP_DIR), "opponent": args.opponent,
+                      "show_input": args.show_input}, ensure_ascii=False), flush=True)
+    if args.check_only:
+        return 0
+
+    from PySide6.QtCore import QEvent, QObject, QRect
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from ministry_fighter import window as game_window
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    font = QFont("Malgun Gothic")
+    font.setPixelSize(13)
+    app.setFont(font)
+    win = game_window.MinistryFighterWindow(opponent=args.opponent, show_input=args.show_input)
+
+    class _QuitOnClose(QObject):
+        def eventFilter(self, watched, event):
+            if watched is win and event.type() == QEvent.Close:
+                app.quit()
+            return False
+
+    closer = _QuitOnClose(app)
+    win.installEventFilter(closer)
+    screen = app.primaryScreen().availableGeometry()
+    anchor = QRect(screen.center().x() - 380, screen.center().y() - 260, 1, 1)
+    win.show_near(anchor, screen)
+    code = app.exec()
+    win.shutdown()
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
