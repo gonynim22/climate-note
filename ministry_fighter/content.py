@@ -1,0 +1,360 @@
+"""연도판 자료 읽기와 검사. Qt를 쓰지 않는다.
+
+    data/<연도>/edition.json                 판 연도·제목·명단(정식 이름, 약칭, 계보)
+    data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드
+    data/<연도>/sprites/<id>.png·.json       구운 그림 시트와 목록(tools/dev_ministry_fighter_bake.py가 만든다)
+    data/<연도>/sprites/effects.png·.json    효과 시트
+
+새 연도판은 이 자료만 바꿔서 낸다(설계 6절). 자료가 맞지 않으면 문제를 모두 모아 ContentError로 알린다.
+
+단위: 타격 범위·몸 상자는 발 기준 도트 [x1, y1, x2, y2](오른쪽을 볼 때, y는 위로). 속도는 1/16 도트/틱.
+막는 법(guard): any 서서·앉아서, low 앉아서만, high 서서만, none 막을 수 없음(잡기).
+"""
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+from app_paths import resource_root
+
+REQUIRED_COMMON = (
+    "idle", "walk_f", "walk_b", "jump", "crouch", "block_stand", "block_crouch", "light", "heavy", "crouch_attack",
+    "jump_attack", "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win",
+)
+REQUIRED_UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
+REQUIRED_MOVES = ("light", "heavy", "crouch_attack", "jump_attack", "throw", "throw_toss", "intro")
+REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
+MOTIONS = ("super", "charge_up", "qcf", "qcb")
+GUARDS = ("any", "low", "high", "none")
+STANCES = ("equipped", "bare")
+BUTTONS = ("light", "heavy")
+
+
+class ContentError(Exception):
+    def __init__(self, problems: list[str]):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class Sheet:
+    path: Path
+    cell: tuple
+    origin: tuple
+    columns: int
+    animations: dict                     # 이름 → (칸 번호, ...)
+
+
+@dataclass(frozen=True)
+class Hit:
+    active: tuple                        # (첫 틱, 마지막 틱)
+    box: tuple
+    damage: int
+    chip: int
+    guard: str
+    hitstun: int
+    blockstun: int
+    push: int                            # 밀려나는 거리(도트)
+    knockdown: bool
+
+
+@dataclass(frozen=True)
+class Projectile:
+    at: int                              # 나가는 틱
+    effect: str
+    x: int                               # 나오는 자리(발 기준 도트)
+    y: int
+    speed: int
+    box: tuple                           # 탄 가운데 기준
+    hits: int
+    gap: int                             # 여러 번 맞는 탄의 타격 간격(틱)
+    damage: int
+    chip: int
+    guard: str
+    hitstun: int
+    blockstun: int
+    push: int
+    knockdown: bool                      # 마지막 타격이 넘어뜨린다
+    life: int
+
+
+@dataclass(frozen=True)
+class Move:
+    name: str
+    anim: str
+    ticks: tuple                         # 장마다 보이는 틱
+    hits: tuple = ()
+    advance: tuple = ()                  # ((첫 틱, 마지막 틱, 속도), ...)
+    invulnerable: tuple | None = None
+    cost: int = 0
+    freeze: int = 0                      # 시작할 때 화면이 멈추는 틱(필살기)
+    throw: bool = False
+    projectile: Projectile | None = None
+
+    @property
+    def total(self) -> int:
+        return sum(self.ticks)
+
+    def frame_at(self, tick: int) -> int:
+        """tick번째 틱에 보일 장. 끝난 뒤에는 마지막 장."""
+        passed = 0
+        for index, length in enumerate(self.ticks):
+            passed += length
+            if tick < passed:
+                return index
+        return len(self.ticks) - 1
+
+
+@dataclass(frozen=True)
+class Stats:
+    health: int
+    walk_forward: int
+    walk_back: int
+    prejump: int
+    air_ticks: int
+    jump_height: int
+    jump_speed: int
+    width: int
+    throw_range: int
+    hurt_stand: tuple
+    hurt_crouch: tuple
+    hurt_air: tuple
+
+
+@dataclass(frozen=True)
+class Character:
+    id: str
+    name: str
+    short_name: str
+    lineage: tuple
+    stance: str
+    stats: Stats
+    moves: dict
+    commands: dict                       # 커맨드 → {단추: 동작 이름}
+    sheet: Sheet
+
+
+@dataclass(frozen=True)
+class Edition:
+    year: int
+    title: str
+    characters: dict
+    effects: Sheet
+
+
+def data_folder() -> Path:
+    return resource_root() / "ministry_fighter" / "data"
+
+
+def _read(path: Path, problems: list[str]):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        problems.append(f"{path.name}: 읽지 못했습니다")
+        return None
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _box(value) -> bool:
+    return (isinstance(value, list) and len(value) == 4 and all(_is_int(item) for item in value)
+            and value[0] < value[2] and value[1] < value[3])
+
+
+def _window(value, total: int) -> bool:
+    return (isinstance(value, list) and len(value) == 2 and all(_is_int(item) for item in value)
+            and 0 <= value[0] <= value[1] < total)
+
+
+def _amounts(raw: dict, names: tuple, where: str, problems: list[str]) -> bool:
+    bad = [name for name in names if not _is_int(raw.get(name, 0)) or raw.get(name, 0) < 0]
+    if bad:
+        problems.append(f"{where}: 0 이상의 정수여야 합니다({', '.join(bad)})")
+    return not bad
+
+
+def _sheet(folder: Path, name: str, required: tuple, problems: list[str]) -> Sheet | None:
+    listing, image = folder / f"{name}.json", folder / f"{name}.png"
+    raw = _read(listing, problems)
+    if not image.is_file():
+        problems.append(f"{image.name}: 그림 시트가 없습니다")
+    if not isinstance(raw, dict):
+        return None
+    cell, origin, columns, animations = raw.get("cell"), raw.get("origin"), raw.get("columns"), raw.get("animations")
+    ok = (isinstance(cell, list) and len(cell) == 2 and all(_is_int(v) and v > 0 for v in cell)
+          and isinstance(origin, list) and len(origin) == 2 and all(_is_int(v) for v in origin)
+          and _is_int(columns) and columns > 0 and isinstance(animations, dict)
+          and all(isinstance(cells, list) and cells and all(_is_int(c) and c >= 0 for c in cells)
+                  for cells in animations.values()))
+    if not ok:
+        problems.append(f"{listing.name}: 목록 형식이 맞지 않습니다")
+        return None
+    missing = [item for item in required if item not in animations]
+    if missing:
+        problems.append(f"{listing.name}: 동작 그림이 없습니다({', '.join(missing)})")
+    return Sheet(image, tuple(cell), tuple(origin), columns, {key: tuple(cells) for key, cells in animations.items()})
+
+
+def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: 타격 형식이 맞지 않습니다")
+        return None
+    good = _amounts(raw, ("damage", "chip", "hitstun", "blockstun", "push"), where, problems)
+    if not _window(raw.get("active"), total):
+        problems.append(f"{where}: 타격 틱(active)이 동작 길이 밖입니다")
+        good = False
+    if not _box(raw.get("box")):
+        problems.append(f"{where}: 타격 범위(box)가 맞지 않습니다")
+        good = False
+    if raw.get("guard") not in GUARDS:
+        problems.append(f"{where}: 막는 법(guard)을 알 수 없습니다({raw.get('guard')})")
+        good = False
+    if not good:
+        return None
+    return Hit(tuple(raw["active"]), tuple(raw["box"]), raw["damage"], raw.get("chip", 0), raw["guard"],
+               raw.get("hitstun", 0), raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)))
+
+
+def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: list[str]) -> Projectile | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: 탄 형식이 맞지 않습니다")
+        return None
+    names = ("at", "speed", "hits", "gap", "damage", "chip", "hitstun", "blockstun", "push", "life")
+    good = _amounts(raw, names, where, problems)
+    if good and not (raw.get("at", -1) < total and raw.get("speed", 0) > 0 and raw.get("hits", 0) > 0
+                     and raw.get("life", 0) > 0):
+        problems.append(f"{where}: 탄의 틱·속도·횟수·수명이 맞지 않습니다")
+        good = False
+    if not _is_int(raw.get("x")) or not _is_int(raw.get("y")) or not _box(raw.get("box")):
+        problems.append(f"{where}: 탄의 자리·범위가 맞지 않습니다")
+        good = False
+    if raw.get("guard") not in GUARDS:
+        problems.append(f"{where}: 막는 법(guard)을 알 수 없습니다({raw.get('guard')})")
+        good = False
+    if effects is not None and raw.get("effect") not in effects.animations:
+        problems.append(f"{where}: 효과 그림이 없습니다({raw.get('effect')})")
+        good = False
+    if not good:
+        return None
+    return Projectile(raw["at"], raw["effect"], raw["x"], raw["y"], raw["speed"], tuple(raw["box"]), raw["hits"],
+                      raw.get("gap", 0), raw["damage"], raw.get("chip", 0), raw["guard"], raw.get("hitstun", 0),
+                      raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)), raw["life"])
+
+
+def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: list[str]) -> Move | None:
+    where = f"동작 {name}"
+    if not isinstance(raw, dict) or not isinstance(raw.get("anim"), str):
+        problems.append(f"{where}: 형식이 맞지 않습니다")
+        return None
+    ticks = raw.get("ticks")
+    if not (isinstance(ticks, list) and ticks and all(_is_int(tick) and tick > 0 for tick in ticks)):
+        problems.append(f"{where}: 장마다의 틱(ticks)이 맞지 않습니다")
+        return None
+    total = sum(ticks)
+    before = len(problems)
+    if sheet is not None:
+        cells = sheet.animations.get(raw["anim"])
+        if cells is None:
+            problems.append(f"{where}: 그림 {raw['anim']}이 시트에 없습니다")
+        elif len(cells) != len(ticks):
+            problems.append(f"{where}: 틱 {len(ticks)}개와 그림 {len(cells)}장이 맞지 않습니다")
+    hits = tuple(_hit(item, total, where, problems) for item in raw.get("hits", ()))
+    advance = raw.get("advance", [])
+    if not (isinstance(advance, list) and all(
+            isinstance(item, list) and len(item) == 3 and _window(item[:2], total) and _is_int(item[2])
+            for item in advance)):
+        problems.append(f"{where}: 전진(advance)이 맞지 않습니다")
+    invulnerable = raw.get("invulnerable")
+    if invulnerable is not None and not _window(invulnerable, total):
+        problems.append(f"{where}: 무적 틱(invulnerable)이 동작 길이 밖입니다")
+    if not _amounts(raw, ("cost", "freeze"), where, problems) or raw.get("cost", 0) > 100:
+        problems.append(f"{where}: 기력(cost)은 0~100입니다")
+    projectile = None
+    if raw.get("projectile") is not None:
+        projectile = _projectile(raw["projectile"], total, effects, where, problems)
+    if len(problems) > before:
+        return None
+    return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
+                None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
+                bool(raw.get("throw", False)), projectile)
+
+
+def _stats(raw, problems: list[str]) -> Stats | None:
+    numbers = ("health", "walk_forward", "walk_back", "prejump", "air_ticks", "jump_height", "jump_speed", "width",
+               "throw_range")
+    boxes = ("hurt_stand", "hurt_crouch", "hurt_air")
+    if not (isinstance(raw, dict) and all(_is_int(raw.get(name)) and raw[name] > 0 for name in numbers)
+            and all(_box(raw.get(name)) for name in boxes)):
+        problems.append("수치(stats)가 맞지 않습니다")
+        return None
+    return Stats(*(raw[name] for name in numbers), *(tuple(raw[name]) for name in boxes))
+
+
+def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[str]) -> Character | None:
+    identity = entry["id"]
+    before = len(problems)
+    raw = _read(folder / "characters" / f"{identity}.json", problems)
+    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + REQUIRED_UNIQUE, problems)
+    if not isinstance(raw, dict):
+        if raw is not None:
+            problems.append(f"{identity}.json: 형식이 맞지 않습니다")
+        return None
+    local: list[str] = []
+    if raw.get("id") != identity:
+        local.append(f"파일의 id가 명단의 {identity}와 다릅니다")
+    if raw.get("stance") not in STANCES:
+        local.append(f"자세 벌(stance)을 알 수 없습니다({raw.get('stance')})")
+    stats = _stats(raw.get("stats"), local)
+    moves = {}
+    raw_moves = raw.get("moves") if isinstance(raw.get("moves"), dict) else {}
+    for name, item in raw_moves.items():
+        move = _move(name, item, sheet, effects, local)
+        if move is not None:
+            moves[name] = move
+    missing = [name for name in REQUIRED_MOVES if name not in raw_moves]
+    if missing:
+        local.append(f"필수 동작이 없습니다({', '.join(missing)})")
+    commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
+    for motion, buttons in commands.items():
+        if motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(BUTTONS):
+            local.append(f"커맨드 {motion}: 형식이 맞지 않습니다")
+            continue
+        for button, target in buttons.items():
+            if target not in raw_moves:
+                local.append(f"커맨드 {motion}: 없는 동작을 가리킵니다({target})")
+    problems.extend(f"{identity}: {problem}" for problem in local)
+    if len(problems) > before or stats is None or sheet is None:
+        return None
+    return Character(identity, entry["name"], entry["short_name"], tuple(entry.get("lineage", ())), raw["stance"],
+                     stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()}, sheet)
+
+
+def load_edition(folder: Path, year: int = 2026) -> Edition:
+    """folder는 data 폴더다. 문제가 하나라도 있으면 ContentError."""
+    base = Path(folder) / str(year)
+    problems: list[str] = []
+    raw = _read(base / "edition.json", problems)
+    if raw is None:
+        raise ContentError(problems)
+    roster = raw.get("characters") if isinstance(raw, dict) else None
+    if not (isinstance(raw, dict) and raw.get("year") == year and isinstance(raw.get("title"), str)
+            and isinstance(roster, list) and roster):
+        raise ContentError(["edition.json: 연도·제목·명단이 맞지 않습니다"])
+    effects = _sheet(base / "sprites", "effects", REQUIRED_EFFECTS, problems)
+    characters, seen = {}, set()
+    for entry in roster:
+        valid = (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key]
+                                                 for key in ("id", "name", "short_name"))
+                 and isinstance(entry.get("lineage", []), list))
+        if not valid or entry["id"] in seen:
+            problems.append("edition.json: 명단 항목이 맞지 않거나 id가 겹칩니다")
+            continue
+        seen.add(entry["id"])
+        character = _character(base, entry, effects, problems)
+        if character is not None:
+            characters[entry["id"]] = character
+    if problems or effects is None:
+        raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
+    return Edition(year, raw["title"], characters, effects)

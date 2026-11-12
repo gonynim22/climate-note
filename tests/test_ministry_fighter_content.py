@@ -1,0 +1,203 @@
+"""「정부대전」 연도판 자료 읽기와 검사."""
+import ast
+import json
+from pathlib import Path
+import shutil
+
+import pytest
+
+from ministry_fighter import content
+from ministry_fighter.content import ContentError
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "ministry_fighter" / "data"
+
+
+@pytest.fixture(scope="module")
+def edition():
+    return content.load_edition(DATA)
+
+
+@pytest.fixture
+def copy(tmp_path):
+    folder = tmp_path / "data"
+    shutil.copytree(DATA, folder)
+    return folder
+
+
+def _edit(folder: Path, relative: str, change) -> None:
+    path = folder / "2026" / relative
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _problems(folder: Path) -> str:
+    with pytest.raises(ContentError) as caught:
+        content.load_edition(folder)
+    assert caught.value.problems
+    return "\n".join(caught.value.problems)
+
+
+# ── 실제 자료 ──
+
+def test_data_folder_is_found_through_resource_root():
+    assert content.data_folder() == DATA
+
+
+def test_edition_2026_loads_without_problems(edition):
+    assert (edition.year, edition.title) == (2026, "정부대전 2026")
+    climate = edition.characters["climate"]
+    assert (climate.name, climate.short_name, climate.lineage, climate.stance) == (
+        "기후에너지환경부", "기후부", (), "equipped")
+
+
+def test_climate_numbers_are_the_planned_ones(edition):
+    climate = edition.characters["climate"]
+    stats = climate.stats
+    assert (stats.health, stats.walk_forward, stats.walk_back) == (100, 20, 16)
+    assert (stats.prejump, stats.air_ticks, stats.jump_height, stats.jump_speed, stats.width) == (4, 38, 34, 24, 14)
+    assert stats.throw_range == 18
+
+    def timing(name):                    # (시동, 유지, 회복)
+        move = climate.moves[name]
+        first, last = move.hits[0].active
+        return first, last - first + 1, move.total - last - 1
+
+    assert timing("light") == (4, 3, 7) and climate.moves["light"].hits[0].damage == 4
+    assert timing("heavy") == (9, 4, 15) and climate.moves["heavy"].hits[0].damage == 9
+    assert timing("crouch_attack") == (6, 4, 12) and climate.moves["crouch_attack"].hits[0].guard == "low"
+    assert climate.moves["jump_attack"].hits[0].guard == "high" and climate.moves["jump_attack"].hits[0].damage == 7
+    assert timing("throw") == (3, 2, 20) and climate.moves["throw"].hits[0].guard == "none"
+    assert climate.moves["throw"].throw and climate.moves["throw"].hits[0].damage == 12
+
+
+def test_climate_specials_and_super(edition):
+    moves = edition.characters["climate"].moves
+    breeze_light, breeze_heavy = moves["special_breeze_light"], moves["special_breeze_heavy"]
+    assert (breeze_light.projectile.at, breeze_light.total) == (12, 30)
+    assert (breeze_light.projectile.speed, breeze_heavy.projectile.speed) == (32, 52)        # 2, 3.25 도트/틱
+    assert (breeze_light.projectile.damage, breeze_light.projectile.chip) == (8, 1)
+    assert breeze_heavy.projectile.at == 15                                                  # 세게는 시동 +3
+    assert [hit.damage for hit in moves["special_spin_light"].hits] == [5, 5]
+    assert moves["special_rise_light"].invulnerable == (0, 5)
+    assert moves["special_rise_light"].hits[0].knockdown and moves["special_rise_light"].hits[0].damage == 11
+    assert (moves["super"].cost, moves["super"].projectile.hits, moves["super"].projectile.damage) == (100, 4, 6)
+    assert moves["intro"].total == 90 and not moves["intro"].hits
+
+
+def test_commands_map_motions_and_buttons_to_moves(edition):
+    commands = edition.characters["climate"].commands
+    assert commands["qcf"] == {"light": "special_breeze_light", "heavy": "special_breeze_heavy"}
+    assert commands["qcb"] == {"light": "special_spin_light", "heavy": "special_spin_heavy"}
+    assert commands["charge_up"] == {"light": "special_rise_light", "heavy": "special_rise_heavy"}
+    assert commands["super"] == {"light": "super", "heavy": "super"}
+
+
+def test_every_move_has_one_duration_per_sheet_frame(edition):
+    climate = edition.characters["climate"]
+    for name, move in climate.moves.items():
+        assert len(move.ticks) == len(climate.sheet.animations[move.anim]), name
+    assert set(content.REQUIRED_COMMON) | set(content.REQUIRED_UNIQUE) <= set(climate.sheet.animations)
+    assert len(content.REQUIRED_COMMON) == 19 and len(content.REQUIRED_UNIQUE) == 5
+
+
+def test_frame_at_follows_the_durations(edition):
+    light = edition.characters["climate"].moves["light"]
+    assert light.ticks == (2, 2, 3, 4, 3)
+    assert [light.frame_at(tick) for tick in (0, 1, 2, 4, 6, 7, 13)] == [0, 0, 1, 2, 2, 3, 4]
+    assert light.frame_at(99) == 4                         # 끝난 뒤에는 마지막 장
+
+
+def test_effects_sheet_is_loaded(edition):
+    assert set(edition.effects.animations) >= {"breeze", "gale", "hit_star", "block_puff", "dust"}
+    assert edition.effects.path.is_file()
+
+
+# ── 고장 난 자료는 문제 목록과 함께 거절한다 ──
+
+def test_missing_required_move(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("heavy"))
+    assert "heavy" in _problems(copy)
+
+
+def test_missing_required_animation(copy):
+    _edit(copy, "sprites/climate.json", lambda data: data["animations"].pop("getup"))
+    assert "getup" in _problems(copy)
+
+
+def test_tick_count_must_match_sheet_frames(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"]["ticks"].append(3))
+    assert "light" in _problems(copy)
+
+
+def test_active_window_outside_the_move(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"]["hits"][0].update(active=[4, 99]))
+    assert "light" in _problems(copy)
+
+
+def test_negative_damage(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(damage=-1))
+    assert "heavy" in _problems(copy)
+
+
+def test_unknown_guard_value(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(guard="middle"))
+    assert "heavy" in _problems(copy)
+
+
+def test_inverted_hit_box(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(box=[28, 14, 12, 25]))
+    assert "heavy" in _problems(copy)
+
+
+def test_missing_sheet_image(copy):
+    (copy / "2026" / "sprites" / "climate.png").unlink()
+    assert "climate.png" in _problems(copy)
+
+
+def test_roster_id_without_character_file(copy):
+    _edit(copy, "edition.json", lambda data: data["characters"].append(
+        {"id": "ghost", "name": "없는 부", "short_name": "없는부", "lineage": []}))
+    assert "ghost" in _problems(copy)
+
+
+def test_character_file_id_must_match_roster(copy):
+    _edit(copy, "characters/climate.json", lambda data: data.update(id="other"))
+    assert "climate" in _problems(copy)
+
+
+def test_command_pointing_at_a_missing_move(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["qcf"].update(light="nothing"))
+    assert "nothing" in _problems(copy)
+
+
+def test_projectile_effect_must_exist(copy):
+    _edit(copy, "characters/climate.json",
+          lambda data: data["moves"]["super"]["projectile"].update(effect="tornado"))
+    assert "tornado" in _problems(copy)
+
+
+def test_broken_json_is_reported_not_raised_raw(copy):
+    (copy / "2026" / "edition.json").write_text("{", encoding="utf-8")
+    assert "edition.json" in _problems(copy)
+
+
+def test_missing_edition_folder(tmp_path):
+    assert "edition.json" in _problems(tmp_path)
+
+
+def test_all_problems_are_collected_at_once(copy):
+    def spoil(data):
+        data["moves"].pop("heavy")
+        data["moves"]["light"]["hits"][0]["damage"] = -1
+    _edit(copy, "characters/climate.json", spoil)
+    text = _problems(copy)
+    assert "heavy" in text and "light" in text
+
+
+def test_content_module_does_not_use_qt_or_random():
+    tree = ast.parse(Path(content.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert "PySide6" not in names and "random" not in names
