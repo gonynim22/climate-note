@@ -1,7 +1,7 @@
 """연도판 자료 읽기와 검사. Qt를 쓰지 않는다.
 
     data/<연도>/edition.json                 판 연도·제목·명단(정식 이름, 약칭, 계보)
-    data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드
+    data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드·기술 이름
     data/<연도>/sprites/<id>.png·.json       구운 그림 시트와 목록(tools/dev_ministry_fighter_bake.py가 만든다)
     data/<연도>/sprites/effects.png·.json    효과 시트
 
@@ -130,6 +130,7 @@ class Character:
     stats: Stats
     moves: dict
     commands: dict                       # 커맨드 → {단추: 동작 이름}
+    command_names: dict                  # 커맨드 → 기술표에 보일 기술 이름
     sheet: Sheet
 
 
@@ -324,11 +325,16 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
         for button, target in buttons.items():
             if target not in raw_moves:
                 local.append(f"커맨드 {motion}: 없는 동작을 가리킵니다({target})")
+    names = raw.get("names") if isinstance(raw.get("names"), dict) else {}
+    unnamed = [motion for motion in commands if not (isinstance(names.get(motion), str) and names[motion])]
+    if unnamed:
+        local.append(f"기술 이름(names)이 없습니다({', '.join(unnamed)})")
     problems.extend(f"{identity}: {problem}" for problem in local)
     if len(problems) > before or stats is None or sheet is None:
         return None
     return Character(identity, entry["name"], entry["short_name"], tuple(entry.get("lineage", ())), raw["stance"],
-                     stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()}, sheet)
+                     stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()},
+                     {motion: names[motion] for motion in commands}, sheet)
 
 
 def load_edition(folder: Path, year: int = 2026) -> Edition:

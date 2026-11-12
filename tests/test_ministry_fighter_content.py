@@ -94,6 +94,17 @@ def test_commands_map_motions_and_buttons_to_moves(edition):
     assert commands["super"] == {"light": "super", "heavy": "super"}
 
 
+def test_every_command_has_a_display_name_for_the_move_list(edition):
+    climate = edition.characters["climate"]
+    assert climate.command_names == {"qcf": "산들바람", "qcb": "바람개비 돌려치기", "charge_up": "솟바람",
+                                     "super": "맑은 하늘 큰바람"}
+
+
+def test_command_without_a_name_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["names"].pop("qcb"))
+    assert "qcb" in _problems(copy)
+
+
 def test_every_move_has_one_duration_per_sheet_frame(edition):
     climate = edition.characters["climate"]
     for name, move in climate.moves.items():

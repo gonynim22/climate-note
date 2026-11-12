@@ -1,0 +1,401 @@
+"""「정부대전」 창: 키 입력, 시간, 멈춤 메뉴, 화면 배율, 선택형 미니앱 수명."""
+import contextlib
+import hashlib
+from pathlib import Path
+import shutil
+import sqlite3
+
+import pytest
+from PySide6.QtCore import QEvent, QRect, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import QApplication
+
+from ministry_fighter import window as w
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+BIG = QRect(0, 0, 1920, 1040)
+
+
+@pytest.fixture
+def make(qapp, app_dir):
+    made = []
+
+    def build(**options):
+        win = w.MinistryFighterWindow(**options)
+        win.setAttribute(Qt.WA_DontShowOnScreen)
+        made.append(win)
+        return win
+
+    yield build
+    for win in made:
+        win.shutdown()
+        win.deleteLater()
+
+
+def shown(win):
+    win.show()
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    return win
+
+
+def fighting(win):
+    """등장 장면을 지나 겨루는 상태까지 간다."""
+    shown(win)
+    win.advance(95)
+    assert win.match.phase == "fight"
+    return win
+
+
+def key(code, native=0, auto=False, kind=QEvent.KeyPress):
+    return QKeyEvent(kind, code, Qt.NoModifier, 0, native, 0, "", auto)
+
+
+# ── 키 ──
+
+@pytest.mark.parametrize("codes, action", [
+    ((Qt.Key_Up, Qt.Key_W), "up"), ((Qt.Key_Down, Qt.Key_S), "down"),
+    ((Qt.Key_Left, Qt.Key_A), "left"), ((Qt.Key_Right, Qt.Key_D), "right"),
+    ((Qt.Key_Z, Qt.Key_J), "light"), ((Qt.Key_X, Qt.Key_K), "heavy"),
+    ((Qt.Key_Escape,), "menu"), ((Qt.Key_Return, Qt.Key_Enter), "confirm"),
+])
+def test_both_key_layouts_map_to_the_same_actions(codes, action):
+    assert {w.key_action(key(code)) for code in codes} == {action}
+
+
+@pytest.mark.parametrize("native, action", [
+    (0x5A, "light"), (0x58, "heavy"), (0x4A, "light"), (0x4B, "heavy"),
+    (0x57, "up"), (0x41, "left"), (0x53, "down"), (0x44, "right"),
+])
+def test_hangul_input_state_still_reads_the_letter_keys(native, action):
+    """한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 본다."""
+    assert w.key_action(key(0, native)) == action
+    assert w.key_action(key(0x3147, native)) == action
+
+
+def test_other_keys_are_not_game_keys():
+    assert w.key_action(key(Qt.Key_Q, 0x51)) is None
+
+
+def test_arrow_key_walks_and_releasing_stops(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    start = me.x
+    win.keyPressEvent(key(Qt.Key_Right))
+    win.advance(10)
+    assert me.x == start + 200
+    win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
+    win.advance(10)
+    assert me.x == start + 200
+
+
+def test_auto_repeat_is_not_a_new_press(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.keyPressEvent(key(Qt.Key_Z))
+    win.advance(20)                                       # 가볍게 한 번이 끝났다
+    assert me.state == "idle"
+    win.keyPressEvent(key(Qt.Key_Z, auto=True))
+    win.advance(2)
+    assert me.state == "idle"
+
+
+def test_wasd_and_j_work_like_arrows_and_z(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.keyPressEvent(key(Qt.Key_J))
+    win.advance(1)
+    assert me.move.name == "light"
+
+
+# ── 창이 비활성·숨김이면 멈춘다 ──
+
+def test_deactivating_forgets_held_keys_and_pauses(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.press("right")
+    win.advance(5)
+    assert win.timer.isActive()
+    QApplication.sendEvent(win, QEvent(QEvent.WindowDeactivate))
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+    spot, tick = me.x, win.match.tick
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    assert (win.mode, win.timer.isActive()) == ("paused", False)      # 계속하기를 고르기 전에는 흐르지 않는다
+    win.advance(10)
+    assert (me.x, win.match.tick) == (spot, tick)
+    win.press("confirm")                                  # 계속하기
+    assert (win.mode, win.timer.isActive()) == ("fight", True)
+    win.advance(10)
+    assert me.x == spot                                   # 떼기 이벤트를 못 받은 키는 잊었다
+
+
+def test_hiding_pauses_and_stops_the_timer(make):
+    win = fighting(make())
+    win.hide()
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+
+
+def test_cancel_work_pauses(make):
+    win = fighting(make())
+    win.press("right")
+    win.cancel_work()
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+    assert win.keys.frame(1).direction == 5
+
+
+def test_shutdown_stops_everything_for_good(make):
+    win = fighting(make())
+    win.shutdown()
+    tick = win.match.tick
+    win.press("confirm")
+    win.press("right")
+    win.advance(10)
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    assert (win.match.tick, win.timer.isActive()) == (tick, False)
+
+
+# ── 시간 ──
+
+def test_a_long_stall_runs_at_most_five_ticks(make):
+    win = fighting(make())
+    tick = win.match.tick
+    assert win.catch_up(2.0) == 5
+    assert win.match.tick == tick + 5
+
+
+def test_elapsed_time_becomes_sixty_ticks_a_second(make):
+    win = fighting(make())
+    tick = win.match.tick
+    total = sum(win.catch_up(0.016) for _ in range(125))  # 2초
+    assert total == 120 and win.match.tick == tick + 120
+
+
+def test_timer_runs_only_while_visible_active_and_fighting(make):
+    win = make()
+    assert not win.timer.isActive()
+    shown(win)
+    assert win.timer.isActive()
+    win.press("menu")
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+
+
+# ── 멈춤 메뉴와 기술표 ──
+
+def test_escape_opens_the_menu_and_escape_again_resumes(make):
+    win = fighting(make())
+    win.press("menu")
+    assert (win.mode, win.menu_labels()) == ("paused", [w.MENU_RESUME, w.MENU_MOVES, w.MENU_RESTART])
+    win.press("menu")
+    assert win.mode == "fight"
+
+
+def test_move_list_shows_every_command_of_the_character(make):
+    win = fighting(make())
+    win.press("menu")
+    win.press("down")
+    win.press("light")                                    # Z로 고른다
+    assert win.mode == "movelist"
+    text = "\n".join(win.move_list_lines())
+    for name in ("산들바람", "바람개비 돌려치기", "솟바람", "맑은 하늘 큰바람", "↓↘→", "↓↙←"):
+        assert name in text
+    win.press("heavy")                                    # X로 돌아간다
+    assert win.mode == "paused"
+
+
+def test_restart_begins_a_fresh_match(make):
+    win = fighting(make())
+    win.match.fighters[1].health = 30
+    win.press("menu")
+    win.press("up")                                       # 맨 아래로 돈다
+    assert win.menu_label() == w.MENU_RESTART
+    win.press("confirm")
+    assert (win.mode, win.match.phase, win.match.fighters[1].health) == ("fight", "intro", 100)
+
+
+def test_light_button_starts_again_after_the_round_ends(make):
+    win = fighting(make())
+    win.match.fighters[1].health = 0
+    win.advance(1)
+    assert win.match.phase == "over"
+    win.advance(w.AGAIN_DELAY)
+    win.press("light")
+    assert win.match.phase == "intro"
+
+
+def test_buttons_right_after_the_finish_do_not_restart(make):
+    win = fighting(make())
+    win.match.fighters[1].health = 0
+    win.advance(1)
+    win.press("light")                                    # 마지막 타격에 이어 누른 단추
+    assert win.match.phase == "over"
+
+
+# ── 그림과 배율 ──
+
+@pytest.mark.parametrize("dpr, size", [(1.0, (672, 378)), (1.25, (896, 504)), (1.5, (1120, 630))])
+def test_dots_are_whole_device_pixels_at_every_display_scale(make, dpr, size):
+    win = make()
+    win.fit(QRect(0, 0, 2560, 1400), dpr)
+    image = win.frame_image()
+    assert (image.width(), image.height()) == size
+    assert win.view.width() * dpr >= size[0] and win.view.height() * dpr >= size[1]
+
+
+def test_small_screen_shrinks_the_dots_and_keeps_the_window_inside(make):
+    win = make()
+    area = QRect(0, 0, 853, 480)                          # 1280×720의 150%
+    win.fit(area, 1.5)
+    assert win.dot_scale == 4
+    assert win.width() <= area.width() and win.height() <= area.height()
+    assert area.contains(win.geometry())
+
+
+def test_moving_to_a_screen_with_another_scale_refits(make, qtbot):
+    win = shown(make())
+    win.fit(BIG, 1.5)
+    assert win.dot_scale == 5
+    win.schedule_refit()                                  # 그릴 때 화면 배율이 달라진 것을 보면 부른다
+    qtbot.waitUntil(lambda: win.dot_scale == 3 or win.fit_dpr == win.devicePixelRatioF(), timeout=2000)
+    assert win.fit_dpr == pytest.approx(win.screen().devicePixelRatio())
+
+
+def test_paused_and_move_list_screens_paint_without_error(make):
+    win = fighting(make())
+    win.press("menu")
+    assert not win.frame_image().isNull()
+    win.press("down")
+    win.press("confirm")
+    assert not win.frame_image().isNull()
+
+
+def test_show_input_reports_recent_keys_and_the_recognised_move(make):
+    win = fighting(make(show_input=True))
+    for direction in ("down", "right"):
+        win.press(direction)
+        win.advance(1)
+    win.release("down")
+    win.press("light")
+    win.advance(1)
+    assert win.match.fighters[0].move.name == "special_breeze_light"
+    assert "↓" in win.status_label.text() and "산들바람" in win.status_label.text()
+
+
+def test_status_stays_empty_without_show_input(make):
+    win = fighting(make())
+    win.press("light")
+    win.advance(3)
+    assert win.status_label.text() == ""
+
+
+# ── 연습 상대 ──
+
+def test_opponent_option_picks_the_dummy(make):
+    win = fighting(make(opponent="crouch"))
+    win.advance(5)
+    assert win.match.fighters[1].state == "crouch"
+
+
+# ── 자료가 깨졌을 때 ──
+
+def test_broken_content_shows_a_notice_instead_of_crashing(make, tmp_path):
+    folder = tmp_path / "data"
+    shutil.copytree(DATA, folder)
+    (folder / "2026" / "edition.json").write_text("{", encoding="utf-8")
+    win = shown(make(content_folder=folder))
+    assert (win.mode, win.match) == ("notice", None)
+    win.press("light")
+    win.press("menu")
+    win.advance(5)
+    assert not win.frame_image().isNull()
+    assert not win.timer.isActive()
+
+
+# ── 일정 데이터에 손대지 않는다 ──
+
+def _snapshot(app_dir):
+    files = {}
+    for path in sorted(app_dir.rglob("*")):
+        relative = path.relative_to(app_dir).as_posix()
+        if path.is_file() and not relative.endswith(("-wal", "-shm", ".log")):
+            files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    settings = []
+    if (app_dir / "calendar.db").is_file():
+        with contextlib.closing(sqlite3.connect(f"file:{(app_dir / 'calendar.db').as_posix()}?mode=ro", uri=True)) as conn:
+            settings = conn.execute("SELECT key, value FROM app_settings ORDER BY key").fetchall()
+    return files, settings
+
+
+def test_playing_and_closing_writes_nothing_to_the_app_folder(qapp, app_dir):
+    import database as db
+    db.migrate()
+    before = _snapshot(app_dir)
+    win = w.MinistryFighterWindow()
+    win.setAttribute(Qt.WA_DontShowOnScreen)
+    fighting(win)
+    win.press("light")
+    win.advance(120)
+    win.press("menu")
+    win.close()
+    win.shutdown()
+    win.deleteLater()
+    assert _snapshot(app_dir) == before                   # 새 파일 0개, 일정 DB·설정 그대로
+
+
+# ── 메인 창의 선택형 미니앱 공용 연결 ──
+
+@pytest.fixture
+def isolated_main(app_dir, qapp, qtbot, monkeypatch):
+    import database as db
+    import optional_mini_apps
+    import ui_main
+    from app_fonts import apply_app_font
+    from PySide6.QtTest import QTest
+    from qfluentwidgets.common.font import fontFamilies, setFontFamilies
+
+    previous_font, previous_families = qapp.font(), fontFamilies()
+    apply_app_font(db.DEFAULT_APP_FONT, qapp)
+    db.save_setting(db.SETTING_KEEP_ON_SHOW_DESKTOP, "0")
+    db.save_setting(db.SETTING_SHOW_SIDEBAR, "1")
+    db.save_setting(db.SETTING_CALENDAR_SCALE, "compact")
+    monkeypatch.setattr(ui_main.InfoBar, "error", lambda **kw: None)
+
+    def build(spec):
+        monkeypatch.setattr(optional_mini_apps, "OPTIONAL_MINI_APPS", (spec,))
+        main = ui_main.MainCalendarWindow()
+        qtbot.addWidget(main)
+        main.show()
+        main.activateWindow()
+        assert QTest.qWaitForWindowExposed(main)
+        return main
+
+    yield build
+    qapp.setFont(previous_font)
+    setFontFamilies(previous_families, save=False)
+
+
+def test_real_window_follows_the_main_window(isolated_main):
+    from app_paths import resource_root
+    from ui_mini_apps import MiniAppSpec
+
+    spec = MiniAppSpec(
+        app_id="ministry_fighter", title="정부대전\n2026", accessible_name="정부대전 2026 실행",
+        description="부처 대항 친선 대전",
+        icon_path=resource_root() / "resources" / "icons" / "mini_apps" / "upcoming.svg",
+        create_window=lambda parent: w.MinistryFighterWindow(parent))
+    main = isolated_main(spec)
+    main._open_optional_mini_app("ministry_fighter")
+    game = main._optional_windows["ministry_fighter"]
+    assert game.isVisible() and game.mode == "fight"
+    game.advance(95)
+    main._hide_optional_mini_apps()                       # 트레이·사이드바 숨김·잠금이 쓰는 경로
+    assert not game.isVisible() and not game.timer.isActive() and game.mode == "paused"
+    main._disable_optional_mini_apps()                    # 잠금
+    assert not game.isEnabled()
+    main._open_optional_mini_app("ministry_fighter")
+    assert game.isVisible() and game.isEnabled() and game.mode == "paused"      # 숨겼다 보이면 멈춤 메뉴에서 이어진다
+    main._fit_optional_mini_apps()                        # 화면 변경
+    assert game.isVisible()
+    main._discard_optional_mini_apps()                    # 초기화 성공·종료
+    assert main._optional_windows == {}
+    tick = game.match.tick
+    game.advance(5)
+    assert game.match.tick == tick and not game.timer.isActive()
