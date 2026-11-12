@@ -1,0 +1,269 @@
+"""1대1 한 판. Qt를 쓰지 않는다.
+
+틱마다 step(왼쪽 입력, 오른쪽 입력)을 한 번 부른다. 입력은 각자 바라보는 쪽 기준의 InputFrame이다.
+같은 입력 기록이면 같은 결과가 나온다(시계·난수를 쓰지 않는다).
+
+- 두 사람은 서로 겹치지 않고, 무대 끝과 한 화면 폭(MAX_SPREAD) 밖으로 나가지 못한다.
+- 같은 틱의 타격은 양쪽 모두 판정한 뒤에 한꺼번에 적용한다(서로 때리면 둘 다 맞는다).
+- 체력이 다하거나 시간이 끝나면 phase가 "over"가 되고 그 뒤에는 입력이 먹지 않는다.
+"""
+from dataclasses import dataclass, replace
+
+from ministry_fighter.content import Character
+from ministry_fighter.fighter import Fighter
+from ministry_fighter.inputs import InputFrame
+from ministry_fighter.view_math import STAGE_W, SUB
+
+START_GAP = 70          # 시작할 때 두 사람 사이(도트)
+MAX_SPREAD = 200        # 두 사람이 벌어질 수 있는 거리(도트). 화면 224 안에 함께 든다
+JUMP_OVER = 20          # 높이가 이만큼(도트) 다르면 몸이 부딪히지 않는다
+HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
+EFFECT_TICKS = 12
+TICKS_PER_SECOND = 60
+_STUNNED = ("block_stand", "block_crouch", "hit_high", "hit_low")
+_NEUTRAL = InputFrame()
+
+
+@dataclass
+class Shot:
+    """날아가는 탄."""
+    owner: int
+    spec: object                         # content.Projectile
+    x: int                               # 1/16 도트
+    y: int
+    direction: int
+    hits_left: int
+    cooldown: int = 0
+    age: int = 0
+
+    def box(self) -> tuple:
+        x1, y1, x2, y2 = (value * SUB for value in self.spec.box)
+        return self.x + x1, self.y + y1, self.x + x2, self.y + y2
+
+
+@dataclass
+class Effect:
+    """별·바람 고리·먼지. 자리는 도트."""
+    name: str
+    x: int
+    y: int
+    age: int = 0
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _guarded(stance: str | None, guard: str) -> bool:
+    if stance is None or guard == "none":
+        return False
+    return guard == "any" or (guard == "low" and stance == "crouch") or (guard == "high" and stance == "stand")
+
+
+class Match:
+    def __init__(self, left: Character, right: Character, *, round_ticks: int = 3600, intro: bool = True):
+        middle = STAGE_W * SUB // 2
+        half = START_GAP * SUB // 2
+        self.fighters = (Fighter(left, middle - half, 1, intro=intro), Fighter(right, middle + half, -1, intro=intro))
+        self.projectiles: list[Shot] = []
+        self.effects: list[Effect] = []
+        self.round_ticks = round_ticks
+        self.tick = 0                    # 지나간 모든 틱
+        self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
+        self.phase = "intro" if intro else "fight"
+        self.result: str | None = None   # "left"·"right"·"draw"
+        self.reason: str | None = None   # "ko"·"time"
+        self.freeze = 0                  # 화면이 멈춘 남은 틱(필살기·타격 순간)
+        self.flash = 0                   # 필살기 번쩍임이 남은 틱(그리기용)
+
+    # ── 틱 ──
+    def step(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
+        self.tick += 1
+        self._age_effects()
+        if self.freeze > 0:
+            self.freeze -= 1
+            self.flash = max(0, self.flash - 1)
+            return
+        if self.phase == "intro":
+            for fighter in self.fighters:
+                fighter.step(_NEUTRAL)
+            if all(fighter.state != "intro" for fighter in self.fighters):
+                self.phase = "fight"
+            return
+        if self.phase == "over":
+            for fighter in self.fighters:
+                fighter.step(_NEUTRAL)
+            self._keep_apart()
+            return
+        self._fight(left_frame, right_frame)
+
+    def _fight(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
+        a, b = self.fighters
+        for me, other in ((a, b), (b, a)):
+            if me.can_turn() and me.x != other.x:
+                me.facing = 1 if other.x > me.x else -1
+        before = [fighter.state for fighter in self.fighters]
+        for index, (me, other, frame) in enumerate(((a, b, left_frame), (b, a, right_frame))):
+            me.step(frame, throwable=self._throwable(me, other),
+                    projectile_free=all(shot.owner != index for shot in self.projectiles))
+        for index, fighter in enumerate(self.fighters):
+            shot = fighter.take_projectile()
+            if shot is not None:
+                self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
+                                             shot.y * SUB, fighter.facing, shot.hits))
+            pause = fighter.take_freeze()
+            if pause:
+                self.freeze = self.flash = pause
+            if before[index] in ("air", "fall") and fighter.state in ("land", "down", "exhausted"):
+                self.effects.append(Effect("dust", fighter.x // SUB, 0))
+        self._keep_apart()
+        self._resolve_hits()
+        self._move_shots()
+        self.clock += 1
+        self._judge()
+
+    def _throwable(self, me: Fighter, other: Fighter) -> bool:
+        return (other.grounded() and other.hurtbox() is not None and other.state not in _STUNNED
+                and abs(other.x - me.x) <= me.stats.throw_range * SUB
+                and (other.x - me.x) * me.facing > 0)
+
+    # ── 자리 ──
+    def _keep_apart(self) -> None:
+        a, b = self.fighters
+        low_a, low_b = a.stats.width * SUB // 2, b.stats.width * SUB // 2
+        high_a, high_b = STAGE_W * SUB - low_a, STAGE_W * SUB - low_b
+        a.x, b.x = min(max(a.x, low_a), high_a), min(max(b.x, low_b), high_b)
+        solid = (abs(a.y - b.y) < JUMP_OVER * SUB
+                 and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
+        need = low_a + low_b
+        if solid and abs(b.x - a.x) < need:
+            side = 1 if b.x > a.x or (b.x == a.x and a.facing > 0) else -1       # b가 있는 쪽
+            gap = need - abs(b.x - a.x)
+            a.x -= side * (gap // 2)
+            b.x += side * (gap - gap // 2)
+            if a.x < low_a or a.x > high_a:                                      # 벽에 막힌 쪽 대신 다른 쪽이 물러난다
+                a.x = min(max(a.x, low_a), high_a)
+                b.x = a.x + side * need
+            elif b.x < low_b or b.x > high_b:
+                b.x = min(max(b.x, low_b), high_b)
+                a.x = b.x - side * need
+        spread = abs(b.x - a.x) - MAX_SPREAD * SUB
+        if spread > 0:
+            side = 1 if b.x > a.x else -1
+            a.x += side * (spread // 2)
+            b.x -= side * (spread - spread // 2)
+
+    def _at_wall(self, fighter: Fighter, toward: int) -> bool:
+        edge = fighter.stats.width * SUB // 2
+        return fighter.x <= edge if toward < 0 else fighter.x >= STAGE_W * SUB - edge
+
+    # ── 판정 ──
+    def _resolve_hits(self) -> None:
+        a, b = self.fighters
+        landed = []
+        for attacker, defender in ((a, b), (b, a)):
+            body = defender.hurtbox()
+            if body is None:
+                continue
+            for index, box, hit in attacker.active_hits():
+                if not _overlap(box, body):
+                    continue
+                grab = attacker.move.throw
+                if grab and not (defender.grounded() and defender.state not in _STUNNED):
+                    continue
+                landed.append((attacker, defender, index, box, body, hit, grab))
+                break
+        if len(landed) == 2 and all(item[6] for item in landed):     # 서로 잡으면 둘 다 풀린다
+            for attacker, _defender, index, _box, _body, _hit, _grab in landed:
+                attacker.connected.add(index)
+                attacker.shove(8 * SUB, -attacker.facing)
+            return
+        # 막았는지는 아무도 맞기 전의 자세로 정한다(서로 때리면 둘 다 맞는다)
+        blocks = [_guarded(defender.blocking(), hit.guard) for _a, defender, _i, _b, _body, hit, _g in landed]
+        for (attacker, defender, index, box, body, hit, grab), blocked in zip(landed, blocks):
+            attacker.connected.add(index)
+            toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
+            if grab:
+                defender.take_throw(hit, toward=attacker.facing)
+                attacker.begin_toss()
+            else:
+                defender.take_hit(hit, blocked=blocked, toward=toward)
+                if self._at_wall(defender, toward) and attacker.grounded():
+                    attacker.shove(hit.push * SUB, -toward)
+            self._reward(attacker, defender, hit.damage, blocked)
+            x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
+            y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
+            self._impact(x, y, blocked)
+
+    def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
+        attacker.gain(damage // 2 if blocked else damage * 3 // 2)
+        if not blocked:
+            defender.gain(damage)
+
+    def _impact(self, x: int, y: int, blocked: bool) -> None:
+        self.effects.append(Effect("block_puff" if blocked else "hit_star", x, y))
+        self.freeze = max(self.freeze, BLOCK_PAUSE if blocked else HIT_PAUSE)
+
+    def _move_shots(self) -> None:
+        for shot in self.projectiles:
+            if shot.cooldown:                                     # 여러 번 맞는 탄은 맞히는 동안 그 자리에 머문다
+                shot.cooldown -= 1
+            else:
+                shot.x += shot.direction * shot.spec.speed
+            shot.age += 1
+        for index, shot in enumerate(self.projectiles):          # 서로 만난 탄은 한 번씩 깎인다
+            for other in self.projectiles[index + 1:]:
+                if (shot.owner != other.owner and shot.hits_left > 0 and other.hits_left > 0
+                        and _overlap(shot.box(), other.box())):
+                    shot.hits_left -= 1
+                    other.hits_left -= 1
+                    self.effects.append(Effect("block_puff", (shot.x + other.x) // (2 * SUB), shot.y // SUB))
+        for shot in self.projectiles:
+            defender = self.fighters[1 - shot.owner]
+            body = defender.hurtbox()
+            if shot.hits_left <= 0 or shot.cooldown or body is None or not _overlap(shot.box(), body):
+                continue
+            last = shot.hits_left == 1
+            blow = shot.spec if last else replace(shot.spec, knockdown=False)
+            blocked = _guarded(defender.blocking(), blow.guard)
+            defender.take_hit(blow, blocked=blocked, toward=shot.direction)
+            self._reward(self.fighters[shot.owner], defender, blow.damage, blocked)
+            self._impact(shot.x // SUB, shot.y // SUB, blocked)
+            shot.hits_left -= 1
+            shot.cooldown = shot.spec.gap
+        self.projectiles = [shot for shot in self.projectiles
+                            if shot.hits_left > 0 and shot.age < shot.spec.life
+                            and -16 * SUB < shot.x < (STAGE_W + 16) * SUB]
+
+    def _judge(self) -> None:
+        a, b = self.fighters
+        if a.health <= 0 or b.health <= 0:
+            self._finish("draw" if a.health <= 0 and b.health <= 0 else ("right" if a.health <= 0 else "left"), "ko")
+        elif self.clock >= self.round_ticks:
+            self._finish("draw" if a.health == b.health else ("left" if a.health > b.health else "right"), "time")
+
+    def _finish(self, result: str, reason: str) -> None:
+        self.phase, self.result, self.reason = "over", result, reason
+        self.projectiles = []
+        for index, fighter in enumerate(self.fighters):
+            won = result == ("left", "right")[index]
+            if won:
+                fighter.celebrate()
+            elif reason == "ko" or result != "draw":
+                fighter.exhaust()            # 진 쪽은 쓰러지지 않고 지쳐 주저앉는다
+
+    def _age_effects(self) -> None:
+        for effect in self.effects:
+            effect.age += 1
+        self.effects = [effect for effect in self.effects if effect.age < EFFECT_TICKS]
+
+    # ── 보기 ──
+    def seconds_left(self) -> int:
+        return -(-max(0, self.round_ticks - self.clock) // TICKS_PER_SECOND)
+
+    def snapshot(self) -> tuple:
+        """비교·재현용: 같은 입력이면 틱마다 같다."""
+        fighters = tuple((f.x, f.y, f.facing, f.health, f.meter, f.state, f.state_tick,
+                          f.move.name if f.move is not None else None, f.move_tick) for f in self.fighters)
+        shots = tuple((s.owner, s.x, s.y, s.hits_left) for s in self.projectiles)
+        return self.tick, self.clock, self.phase, self.result, fighters, shots

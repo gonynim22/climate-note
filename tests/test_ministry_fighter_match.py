@@ -1,0 +1,396 @@
+"""「정부대전」 1대1 한 판: 두 사람·탄·판정·시간·결과, 그리고 연습 상대."""
+import ast
+from pathlib import Path
+
+import pytest
+
+from ministry_fighter import content, controllers, match as match_module
+from ministry_fighter.inputs import InputFrame
+from ministry_fighter.match import Match
+from ministry_fighter.view_math import STAGE_W, SUB
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+NEUTRAL = InputFrame()
+
+
+@pytest.fixture(scope="module")
+def climate():
+    return content.load_edition(DATA).characters["climate"]
+
+
+@pytest.fixture
+def game(climate):
+    return Match(climate, climate, intro=False)
+
+
+def hold(direction=5) -> InputFrame:
+    return InputFrame(direction)
+
+
+def tap(direction=5, button="light") -> InputFrame:
+    return InputFrame(direction, button == "light", button == "heavy", button == "light", button == "heavy")
+
+
+def run(game: Match, ticks: int, left: InputFrame = NEUTRAL, right: InputFrame = NEUTRAL) -> None:
+    for _ in range(ticks):
+        game.step(left, right)
+
+
+def place(game: Match, gap: int, at: int = 150) -> None:
+    """왼쪽 사람을 at 도트에, 오른쪽 사람을 gap 도트 떨어진 곳에 세운다."""
+    game.fighters[0].x, game.fighters[1].x = at * SUB, (at + gap) * SUB
+
+
+def until(game: Match, condition, limit: int = 300, left: InputFrame = NEUTRAL, right: InputFrame = NEUTRAL) -> int:
+    for count in range(limit):
+        if condition():
+            return count
+        game.step(left, right)
+    raise AssertionError("조건이 되지 않았다")
+
+
+def qcf(game: Match, button: str = "light", side: int = 0) -> None:
+    for frame in (hold(2), hold(3), tap(6, button)):
+        game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
+
+
+# ── 자리 ──
+
+def test_starts_facing_each_other_seventy_dots_apart(game):
+    left, right = game.fighters
+    assert (right.x - left.x, left.facing, right.facing) == (70 * SUB, 1, -1)
+    assert (left.x + right.x) // 2 == STAGE_W * SUB // 2
+    assert (game.phase, game.result, game.seconds_left()) == ("fight", None, 60)
+
+
+def test_bodies_do_not_overlap_and_walking_pushes_the_other(game):
+    left, right = game.fighters
+    before = right.x
+    run(game, 200, left=hold(6))
+    assert right.x - left.x == 14 * SUB
+    assert right.x > before
+
+
+def test_stage_edges_and_screen_width_hold_both_in(game):
+    left, right = game.fighters
+    run(game, 400, left=hold(4), right=hold(4))
+    assert right.x - left.x == 200 * SUB                  # 화면에 함께 들어오는 거리까지만 벌어진다
+    run(game, 600, left=hold(4), right=hold(6))           # 둘 다 왼쪽으로
+    assert left.x == 7 * SUB and right.x - left.x == 14 * SUB
+    run(game, 900, left=hold(6), right=hold(4))           # 둘 다 오른쪽으로
+    assert right.x == (STAGE_W - 7) * SUB
+
+
+def test_fighters_turn_to_face_each_other_after_switching_sides(game):
+    left, right = game.fighters
+    left.x, right.x = right.x, left.x
+    run(game, 1)
+    assert (left.facing, right.facing) == (-1, 1)
+
+
+# ── 맞기와 막기 ──
+
+def test_light_hit_takes_four_health_once_and_fills_meters(game):
+    left, right = game.fighters
+    place(game, 20)
+    game.step(tap(5, "light"), NEUTRAL)
+    until(game, lambda: right.health < 100)
+    assert (right.health, right.state) == (96, "hit_high")
+    assert (left.meter, right.meter) == (6, 4)            # 때리면 피해×1.5, 맞으면 피해×1
+    run(game, 40)
+    assert right.health == 96                             # 같은 공격은 한 번만 맞는다
+
+
+def test_attack_out_of_reach_misses(game):
+    place(game, 40)
+    game.step(tap(5, "light"), NEUTRAL)
+    run(game, 20)
+    assert game.fighters[1].health == 100
+
+
+def test_holding_back_blocks(game):
+    left, right = game.fighters
+    place(game, 20)
+    game.step(tap(5, "light"), hold(4))
+    until(game, lambda: right.state == "block_stand", right=hold(4))
+    assert right.health == 100
+    assert (left.meter, right.meter) == (2, 0)            # 막히면 피해×0.5
+
+
+def test_low_attack_must_be_blocked_crouching(game, climate):
+    left, right = game.fighters
+    place(game, 18)
+    run(game, 2, left=hold(2))
+    game.step(tap(2, "light"), hold(4))
+    until(game, lambda: right.health < 100 or right.state.startswith("block"), right=hold(4))
+    assert right.health == 94                             # 서서 막으면 맞는다
+
+    again = Match(climate, climate, intro=False)
+    place(again, 18)
+    run(again, 2, left=hold(2))
+    again.step(tap(2, "light"), hold(1))
+    until(again, lambda: again.fighters[1].state.startswith("block") or again.fighters[1].health < 100,
+          right=hold(1))
+    assert (again.fighters[1].health, again.fighters[1].state) == (100, "block_crouch")
+
+
+def test_jump_attack_must_be_blocked_standing(game, climate):
+    def jump_in(defence: InputFrame) -> Match:
+        fresh = Match(climate, climate, intro=False)
+        place(fresh, 50)                                  # 점프는 57 도트를 간다
+        run(fresh, 5, left=hold(9), right=defence)
+        run(fresh, 12, right=defence)
+        fresh.step(tap(5, "heavy"), defence)
+        until(fresh, lambda: fresh.fighters[0].state != "air", right=defence)
+        return fresh
+    assert jump_in(hold(1)).fighters[1].health == 93      # 앉아 막으면 맞는다
+    assert jump_in(hold(4)).fighters[1].health == 100
+
+
+def test_same_tick_attacks_both_land(game):
+    left, right = game.fighters
+    place(game, 20)
+    game.step(tap(5, "light"), tap(5, "light"))
+    until(game, lambda: left.health < 100 or right.health < 100)
+    assert (left.health, right.health) == (96, 96)
+
+
+def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
+    left, right = game.fighters
+    place(game, 20, at=STAGE_W - 7 - 20)
+    start = left.x
+    game.step(tap(5, "heavy"), NEUTRAL)
+    until(game, lambda: right.health < 100)
+    run(game, 30)
+    assert right.x == (STAGE_W - 7) * SUB and left.x < start
+
+
+# ── 잡기 ──
+
+def test_throw_cannot_be_blocked_and_knocks_down(game):
+    left, right = game.fighters
+    place(game, 14)
+    game.step(tap(6, "heavy"), hold(4))
+    assert left.move.name == "throw"
+    until(game, lambda: right.state == "held", right=hold(4))
+    assert (right.health, left.move.name) == (88, "throw_toss")
+    until(game, lambda: right.state == "fall")
+    until(game, lambda: right.state == "idle")
+    assert right.x > left.x + 30 * SUB                    # 앞으로 넘겨졌다
+
+
+def test_forward_heavy_from_afar_is_not_a_throw(game):
+    place(game, 30)
+    game.step(tap(6, "heavy"), NEUTRAL)
+    assert game.fighters[0].move.name == "heavy"
+
+
+def test_cannot_throw_someone_in_the_air(game):
+    left, right = game.fighters
+    place(game, 14)
+    run(game, 3, right=hold(8))                           # 점프 준비 중에 잡기 시작
+    game.step(tap(6, "heavy"), hold(8))
+    run(game, 10, right=hold(5))
+    assert right.health == 100 and left.move.name == "throw"      # 헛쳤다
+
+
+# ── 탄 ──
+
+def test_breeze_flies_hits_once_and_disappears(game):
+    left, right = game.fighters
+    qcf(game)
+    assert left.move.name == "special_breeze_light"
+    until(game, lambda: game.projectiles)
+    shot = game.projectiles[0]
+    first = shot.x
+    run(game, 1)
+    assert shot.x - first == 32                           # 가볍게: 2 도트/틱
+    until(game, lambda: right.health < 100)
+    assert (right.health, game.projectiles) == (92, [])
+
+
+def test_blocked_breeze_chips_one(game):
+    right = game.fighters[1]
+    qcf(game)
+    until(game, lambda: right.state == "block_stand", right=hold(4))
+    assert right.health == 99
+
+
+def test_only_one_breeze_on_screen(game):
+    left = game.fighters[0]
+    place(game, 180, at=20)
+    qcf(game)
+    until(game, lambda: game.projectiles and left.state == "idle")
+    qcf(game)
+    assert left.move.name == "light"
+    assert len(game.projectiles) == 1
+
+
+def test_two_breezes_cancel_each_other(game):
+    place(game, 120)
+    for frame in (hold(2), hold(3), tap(6, "light")):
+        game.step(frame, frame)
+    until(game, lambda: len(game.projectiles) == 2)
+    until(game, lambda: not game.projectiles)
+    assert [fighter.health for fighter in game.fighters] == [100, 100]
+
+
+def test_super_freezes_the_screen_then_hits_four_times_and_knocks_down(game):
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 60)
+    for frame in (hold(2), hold(3), hold(6), hold(2), hold(3), tap(6, "heavy")):
+        game.step(frame, NEUTRAL)
+    assert (left.move.name, game.freeze) == ("super", 20)
+    spot, tick = right.x, left.move_tick
+    run(game, 20, right=hold(6))
+    assert (right.x, left.move_tick, game.freeze) == (spot, tick, 0)      # 멈춘 동안은 아무도 움직이지 않는다
+    until(game, lambda: right.state == "fall")
+    assert right.health == 100 - 24
+
+
+# ── 넘어지기 ──
+
+def test_hit_in_the_air_knocks_down_and_downed_fighter_cannot_be_hit(game):
+    left, right = game.fighters
+    place(game, 20)
+    run(game, 28, right=hold(8))                          # 내려오는 길에 찌르기가 닿게 맞춘다
+    game.step(tap(5, "heavy"), NEUTRAL)
+    until(game, lambda: right.state == "fall")
+    health = right.health
+    until(game, lambda: right.state == "down")
+    place(game, 16, at=right.x // SUB - 16)
+    game.step(tap(2, "light"), NEUTRAL)
+    run(game, 20)
+    assert right.health == health
+
+
+# ── 끝 ──
+
+def test_knockout_ends_the_round(game):
+    left, right = game.fighters
+    place(game, 20)
+    right.health = 4
+    game.step(tap(5, "light"), NEUTRAL)
+    until(game, lambda: game.phase == "over")
+    assert (game.result, game.reason, right.state) == ("left", "ko", "exhausted")
+    until(game, lambda: left.state == "win")
+    spot = left.x
+    run(game, 30, left=hold(6), right=tap(5, "light"))
+    assert (left.x, left.state, right.state) == (spot, "win", "exhausted")      # 끝난 뒤에는 입력이 먹지 않는다
+
+
+def test_double_knockout_is_a_draw(game):
+    left, right = game.fighters
+    place(game, 20)
+    left.health = right.health = 4
+    game.step(tap(5, "light"), tap(5, "light"))
+    until(game, lambda: game.phase == "over")
+    assert (game.result, game.reason) == ("draw", "ko")
+    assert (left.state, right.state) == ("exhausted", "exhausted")
+
+
+def test_time_up_goes_to_the_healthier_side(climate):
+    game = Match(climate, climate, intro=False, round_ticks=120)
+    game.fighters[1].health = 50
+    assert game.seconds_left() == 2
+    run(game, 61)
+    assert (game.phase, game.seconds_left()) == ("fight", 1)
+    run(game, 59)
+    assert (game.phase, game.result, game.reason, game.seconds_left()) == ("over", "left", "time", 0)
+
+
+def test_time_up_with_equal_health_is_a_draw(climate):
+    game = Match(climate, climate, intro=False, round_ticks=30)
+    run(game, 30)
+    assert (game.phase, game.result, game.reason) == ("over", "draw", "time")
+
+
+def test_intro_plays_before_the_fight_and_the_clock_waits(climate):
+    game = Match(climate, climate)
+    spot = game.fighters[0].x
+    run(game, 89, left=hold(6))
+    assert (game.phase, game.fighters[0].x, game.seconds_left()) == ("intro", spot, 60)
+    run(game, 2, left=hold(6))
+    assert game.phase == "fight" and game.fighters[0].x > spot
+
+
+# ── 되풀이 ──
+
+def _scripted(seed: int):
+    """정해진 순서의 입력(난수 모듈 없이)."""
+    state = seed
+    while True:
+        state = (state * 1103515245 + 12345) % (1 << 31)
+        direction = (5, 5, 6, 4, 2, 8, 3, 1, 9)[(state >> 8) % 9]
+        light, heavy = (state >> 16) % 11 == 0, (state >> 20) % 13 == 0
+        yield InputFrame(direction, light, heavy, light, heavy)
+
+
+def test_same_inputs_give_the_same_match_every_tick(climate):
+    def play() -> list:
+        game, left, right = Match(climate, climate, intro=False), _scripted(7), _scripted(99)
+        shots = []
+        for _ in range(600):
+            game.step(next(left), next(right))
+            shots.append(game.snapshot())
+        return shots
+    first, second = play(), play()
+    assert first == second
+    assert len({shot[1:] for shot in first}) > 300        # 실제로 많은 일이 일어났다
+
+
+# ── 연습 상대 ──
+
+def test_dummy_stand_and_crouch(game):
+    assert controllers.Dummy("stand").frame(game, 1) == InputFrame()
+    assert controllers.Dummy("crouch").frame(game, 1).direction == 2
+
+
+def test_dummy_block_blocks_high_and_low(game, climate):
+    dummy = controllers.Dummy("block")
+    left, right = game.fighters
+    place(game, 18)
+    run(game, 2, left=hold(2))
+    game.step(tap(2, "light"), dummy.frame(game, 1))
+    for _ in range(30):
+        game.step(NEUTRAL, dummy.frame(game, 1))
+    assert right.health == 100
+    fresh = Match(climate, climate, intro=False)
+    place(fresh, 50)
+    for frame in [hold(9)] * 5 + [hold(5)] * 12 + [tap(5, "heavy")] + [hold(5)] * 30:
+        fresh.step(frame, dummy.frame(fresh, 1))
+    assert fresh.fighters[1].health == 100
+
+
+def test_dummy_jump_keeps_jumping(game):
+    dummy = controllers.Dummy("jump")
+    states = set()
+    for _ in range(120):
+        game.step(NEUTRAL, dummy.frame(game, 1))
+        states.add(game.fighters[1].state)
+    assert {"air", "land"} <= states
+
+
+def test_dummy_attack_cycles_light_heavy_and_breeze(game):
+    dummy = controllers.Dummy("attack")
+    place(game, 150, at=40)
+    used = set()
+    for _ in range(300):
+        game.step(NEUTRAL, dummy.frame(game, 1))
+        if game.fighters[1].move is not None:
+            used.add(game.fighters[1].move.name)
+    assert used == {"light", "heavy", "special_breeze_light"}
+
+
+def test_unknown_dummy_kind_is_rejected():
+    with pytest.raises(ValueError):
+        controllers.Dummy("fly")
+
+
+@pytest.mark.parametrize("module", [match_module, controllers])
+def test_rules_do_not_use_qt_or_random(module):
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert "PySide6" not in names and "random" not in names
