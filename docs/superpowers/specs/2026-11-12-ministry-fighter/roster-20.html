@@ -1,0 +1,243 @@
+<h2>20명 명단 초안: 남녀노소와 맨몸·장비를 섞었습니다</h2>
+<p class="subtitle">여 10명·남 10명, 청년 7·중년 8·노년 5, 맨몸 8·장비 12입니다. 임시 도트입니다. 바꾸고 싶은 캐릭터가 있으면 눌러 표시해 주세요(여러 명 가능).</p>
+
+<style>
+  .cards.roster { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:10px; }
+  .roster .card { cursor:pointer; padding:0; }
+  .roster canvas { display:block; width:100%; height:auto; image-rendering:pixelated; image-rendering:crisp-edges; }
+  .roster .nm { padding:6px 8px 8px 8px; }
+  .roster .nm b { display:block; font-size:0.95rem; }
+  .roster .nm span { display:block; font-size:0.78rem; color:var(--text-secondary, #555); line-height:1.35; }
+  .roster .tag { display:inline-block; font-size:0.7rem; padding:0 6px; border-radius:8px; margin-bottom:2px; color:#fff; }
+  .roster .tag.body { background:#c0562b; } .roster .tag.gear { background:#2b6cb0; }
+  @media (max-width: 760px) { .cards.roster { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
+</style>
+
+<div class="cards roster" id="roster" data-multiselect></div>
+
+<script>
+(function () {
+  var K = "#1b1b2a";
+  var FACE = [
+    "..KHHSSSSSSSSSSSSSSSHK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KSSSSSSSSSSSSSSSSSSK",
+    "...KSSSSSSSSSKKKSSSSK",
+    "....KSSSSSSSSSSSSSSK",
+    ".....KKSSSSSSSSSSKK",
+    ".......KKKKKKKKKK"
+  ];
+  var TOP = {
+    short: [
+      "........KKKKKKKK",
+      "......KKHHHHHHHHKK",
+      ".....KHHHHHHHHHHHHK",
+      "....KHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "..KHHHHHHHHHHHHHHHHHHK",
+      "..KHHHHHHHHSSSSSSHHHHK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    band: [
+      "........KKKKKKKK",
+      "......KKHHHHHHHHKK",
+      ".....KHHHHHHHHHHHHK",
+      "....KHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "KKKAAAAAAAAAAAAAAAAAAK",
+      "KAAAAAAAAAAAAAAAAAAAAK",
+      ".KKHHHSSSSSSSSSSSSSHHK"
+    ],
+    part: [
+      "........KKKKKKKK",
+      "......KKHHHHHHHHKK",
+      ".....KHHHHHHHHHHHHK",
+      "....KHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "...KHHHHHHHHHHHHHHHHK",
+      "..KHHHHHHHHHHHHSSHHHHK",
+      "..KHHHHHHHHHSSSSSSHHHK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    bald: [
+      "........KKKKKKKK",
+      "......KKSSSSSSSSKK",
+      ".....KSSSSSSSSSSSSK",
+      "....KSSSSSSSSSSSSSSK",
+      "...KSSSSSSSSSSSSSSSSK",
+      "...KHSSSSSSSSSSSSSSSK",
+      "..KHHSSSSSSSSSSSSSSSSK",
+      "..KHHHSSSSSSSSSSSSSSHK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    cap: [
+      "",
+      ".......KKKKKKKKKK",
+      ".....KKAAAAAAAAAAKK",
+      "....KAAAAAAAAAAAAAAK",
+      "...KAAAAAAAWWAAAAAAAK",
+      "...KAAAAAAAWWAAAAAAAK",
+      "..KAAAAAAAAAAAAAAAAAAKKKK",
+      "..KKKKKKKKKKKKKKKKKKKKKKKK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    helmet: [
+      "........KKKKKKKK",
+      "......KKAAAAAAAAKK",
+      ".....KAAAAAAWWAAAAK",
+      "....KAAAAAAAWWAAAAAK",
+      "...KAAAAAAAAAAAAAAAAK",
+      "...KAAAAAAAAAAAAAAAAK",
+      ".KKAAAAAAAAAAAAAAAAAAKK",
+      ".KKKKKKKKKKKKKKKKKKKKKKK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    beret: [
+      "",
+      "..........KKKKKKK",
+      ".......KKKAAAAAAAKK",
+      ".....KKAAAAAAAAAAAAK",
+      "....KAAAAAAAAAAAAAAAK",
+      "...KAAAAAAAAAAAAAAAAAK",
+      "...KAAAAAAAAAAAAAAAAK",
+      "..KKKKKKKKKKKKKKKKKKKK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ],
+    straw: [
+      "",
+      ".......KKKKKKKKKK",
+      "......KAAAAAAAAAAK",
+      ".....KAAAAAAAAAAAAK",
+      ".....KRRRRRRRRRRRRK",
+      "KKKKKKAAAAAAAAAAAAKKKKKK",
+      "KAAAAAAAAAAAAAAAAAAAAAAK",
+      ".KKKKKKKKKKKKKKKKKKKKKK",
+      "..KHHHSSSSSSSSSSSSSHHK"
+    ]
+  };
+  var BODY = [
+    "......KKCCWWWWCCKK",
+    "....KKCCCCWAAWCCCCKK.KKK",
+    "...KSSKCCCCAACCCCCCKKSSSK",
+    "...KSSKCCCCAACCCCCCCSSSSK",
+    "...KSSKCCCCCCCCCCCKKKSSSK",
+    "...KKKKCCCCCCCCCCK...KKK",
+    "......KCCCCCCCCCCK",
+    "......KKKKKKKKKKKK",
+    "......KAAAAAAAAAAK",
+    "......KCCCCKKCCCCK",
+    ".....KCCCCK..KCCCCK",
+    ".....KCCCCK..KCCCCK",
+    "....KCCCCK....KCCCCK",
+    "....KCCCK......KCCCK",
+    "....KCCCK......KCCCK",
+    "...KKKKKK......KKKKKK",
+    "..KDDDDDK......KDDDDDK",
+    "..KKKKKKK......KKKKKKK"
+  ];
+  var long19 = []; for (var i = 0; i < 18; i++) long19.push("KHHHHH"); long19.push(".KKKK");
+  var EX = {
+    bob: [["KHHHHH", "KHHHH", "KHHHH", "KHHHH", "KHHHH", "KHHHH", "KHHHH", "KHHHH", ".KHHHK", "..KKK"], 1, 8],
+    side: [["H", "H", "H", "H"], 20, 10],
+    long: [long19, 0, 8],
+    pony: [["..KKK", ".KHHHK", "KHHHHK", "KHHHK", "KHHK", "KHHK", ".KHK", "..K"], -3, 7],
+    bun: [["..KKKK", ".KHHHHK", "KHHHHHHK", "KHHHHHHK"], 7, -4],
+    glasses: [["KKKK...KKKK", "KWWKKKKKWWK", "KKKK...KKKK"], 8, 10],
+    beard: [["...KHHHHHHHHHKKKHHHHK", "....KHHHHHHHHHHHHHHK", ".....KKHHHHHHHHHHKK", ".......KKHHHHHHKK", ".........KKKKKK"], 0, 14],
+    mustache: [["HHHHHHH"], 10, 13],
+    sprout: [[".GG.GG.", "KGGKGGK", ".KGGGK.", "..KGK.."], 8, -4]
+  };
+  var shovel = [".KKK.", "KMMMK", "KMMMK", "KMMMK", "KMMMK", ".KMK."];
+  for (i = 0; i < 12; i++) shovel.push("..T.."); shovel.push(".KTK.", ".KKK.");
+  var oar = [".KKK.", "KTTTK", "KTTTK", "KTTTK", "KTTTK", "KTTTK", "KTTTK", "KTTTK", ".KTK."];
+  for (i = 0; i < 12; i++) oar.push("..T.."); oar.push(".KTK.", ".KKK.");
+  var sign = ["..KKKKK..", ".KBBBBBK.", "KBBBWBBBK", "KBWWWWBBK", "KBBBWBBBK", ".KBBBBBK.", "..KKKKK.."];
+  for (i = 0; i < 13; i++) sign.push("....M....");
+  var PROP = {
+    pinwheel: [["KKKKKK.....", "KYYYYK.KKK.", ".KYYYK.KGGK", "..KYYKKGGGK", "...KYKGGGGK", "KKKKKWKKKKK", "KBBBBKRK...", "KBBBKKRRK..", "KBBK.KRRRK.", ".KKK.KRRRRK", ".....KKKKKK", ".....T.....", ".....T.....", ".....T.....", ".....T.....", ".....T....."], 19, 3,
+      { Y: "#ffe066", G: "#6cc06a", B: "#6fb7ee", R: "#f2994a", W: "#ffffff", T: "#8a5a2b" }],
+    pen: [["..........KKK", ".........KWKK", "........KRWK.", ".......KRRK..", "......KRRK...", ".....KRRK....", "....KRRK.....", "...KRRK......", "..KRRK.......", ".KRRK........", "KRRK.........", "KKK.........."], 20, 8, { R: "#d6423b", W: "#ffffff" }],
+    wrench: [[".........K.K.", "........KMKMK", "........KMMMK", ".......KMMMK.", "......KMMK...", ".....KMMK....", "....KMMK.....", "...KMMK......", "..KMMK.......", ".KMMK........", "KMMK.........", "KKK.........."], 20, 8, { M: "#aab2bd" }],
+    shield: [["KKKKKKKKK", "KCCCCCCCK", "KCWWWWWCK", "KCWWWWWCK", "KCCCCCCCK", "KCACACACK", "KCCCCCCCK", "KCACACRCK", "KCCCCCCCK", "KCACACRCK", "KCCCCCCCK", "KKKKKKKKK"], -2, 17, { C: "#e9e4d8", W: "#bfe8c9", A: "#8a8fa3", R: "#d6423b" }],
+    abacus: [["KKKKKKKKKKK", "KTRTRTRTRTK", "KTTTTTTTTTK", "KTRTRTRTRTK", "KTRTRTRTRTK", "KKKKKKKKKKK"], 17, 17, { T: "#c89b5a", R: "#8a3b2b" }],
+    drone: [["KKK.....KKK", ".K.......K.", ".KKKKKKKKK.", "..KDDWDDK..", "..KKKKKKK.."], 20, 5, { D: "#8a8fa3", W: "#7fe0ff" }],
+    book: [["KKKKKKKKK", "KBBBBBBWK", "KBYYYYBWK", "KBBBBBBWK", "KBBBBBBWK", "KBBBBBBWK", "KBBBBBBWK", "KBBBBBBWK", "KKKKKKKKK"], 19, 14, { B: "#3b6fd6", Y: "#ffe066", W: "#ffffff" }],
+    lawbook: [["KKKKKKKKK", "KBBBBBBWK", "KBYYYYBWK", "KBBBBBBWK", "KBBYYBBWK", "KBYBBYBWK", "KBBBBBBWK", "KBBBBBBWK", "KKKKKKKKK"], 19, 7, { B: "#6b3f2a", Y: "#e0b84a", W: "#ffffff" }],
+    megaphone: [["........KK.", "......KKWK.", "KKKKKKWWWK.", "KRRRRRWWWK.", "KRRRRRWWWK.", "KKKKKKWWWK.", "..KK..KKWK.", "..KK....KK."], 18, 13, { R: "#e8772e", W: "#ffffff" }],
+    shovel: [shovel, 21, 1, { M: "#aab2bd", T: "#8a5a2b" }],
+    oar: [oar, 21, -2, { T: "#c89b5a" }],
+    sign: [sign, 20, -1, { B: "#2b6cb0", W: "#ffffff", M: "#8a8fa3" }],
+    laptop: [["KKKKKKKKK..", "KMMMMMMMK..", "KMBBBBBMK..", "KMBBBBBMK..", "KMMMMMMMK..", "KKKKKKKKKKK", "KMMMMMMMMMK", "KKKKKKKKKKK"], 18, 15, { M: "#c9ced6", B: "#7fe0ff" }]
+  };
+  var HAIR = { black: "#22222e", brown: "#4a2f1e", gray: "#a9abb5", white: "#eeeeee" };
+  var SKIN = ["#ffd3ac", "#f6c79c", "#ffdcbd"];
+
+  // [약칭, 맨몸/장비, 유형, 성별·연령, 머리, 머리색, 덧그림, 옷 C, 포인트 A, 모자색, 장비]
+  var LIST = [
+    ["재경부", "g", "주판·동전", "남·노년", "part", "gray", ["glasses"], "#4a4a5a", "#d9a441", null, ["abacus"]],
+    ["과기정통부", "g", "드론·안테나", "여·청년", "short", "brown", ["bob", "side"], "#f1f3f7", "#5b7cfa", null, ["drone"]],
+    ["교육부", "g", "큰 책·분필", "여·중년", "short", "black", ["bun", "side"], "#7a5ab5", "#f2c230", null, ["book"]],
+    ["외교부", "b", "악수 잡기", "여·중년", "short", "black", ["bob", "side"], "#2b3a67", "#c0392b", null, []],
+    ["통일부", "b", "씨름 메치기", "여·중년", "short", "brown", ["pony"], "#3f7fbf", "#e25555", null, []],
+    ["법무부", "g", "법전·저울", "남·중년", "part", "black", ["glasses"], "#2d2d3a", "#8e44ad", null, ["lawbook"]],
+    ["국방부", "b", "특공무술", "여·청년", "beret", "black", ["pony"], "#55703f", "#2f3b24", { A: "#2f5d3a" }, []],
+    ["행안부", "g", "확성기", "남·중년", "cap", "black", [], "#1f8a8a", "#f2c230", { A: "#1f8a8a", W: "#f2c230" }, ["megaphone"]],
+    ["보훈부", "b", "노장 고수", "남·노년", "bald", "white", ["beard"], "#e9e2d0", "#7b3f9e", null, []],
+    ["문체부", "b", "태권도", "남·청년", "band", "black", [], "#ffffff", "#e23d3d", null, []],
+    ["농식품부", "g", "삽·쌀 포대", "여·노년", "straw", "gray", ["side"], "#6aa84f", "#8a5a2b", { A: "#e8c96a", R: "#c0392b" }, ["shovel"]],
+    ["산업부", "g", "렌치·컨테이너", "남·청년", "helmet", "brown", [], "#3b6fd6", "#f2994a", { A: "#f2c230", W: "#ffffff" }, ["wrench"]],
+    ["복지부", "b", "지압·회복", "여·노년", "short", "gray", ["bun", "side"], "#ffd9e0", "#3aa76d", null, []],
+    ["기후부", "g", "바람개비", "여·청년", "band", "brown", ["pony", "sprout"], "#2f9e8f", "#ffe066", null, ["pinwheel"]],
+    ["고용부", "b", "정시 퇴근 돌진", "남·청년", "short", "brown", [], "#9ec5e8", "#e25555", null, []],
+    ["성평등가족부", "b", "협동 공격", "남·중년", "short", "black", [], "#f08c2e", "#7b3f9e", null, []],
+    ["국토부", "g", "도로 표지판", "남·중년", "helmet", "black", [], "#f2994a", "#ffe066", { A: "#f4f4f4", W: "#2b6cb0" }, ["sign"]],
+    ["해수부", "g", "노·그물", "남·노년", "cap", "white", ["mustache"], "#2b4c9b", "#f2c230", { A: "#ffffff", W: "#f2c230" }, ["oar"]],
+    ["중기부", "g", "노트북·로켓", "여·청년", "short", "brown", ["long", "bob", "side"], "#ff7f6a", "#ffffff", null, ["laptop"]],
+    ["기획예산처", "g", "빨간 펜·계산기", "여·중년", "short", "black", ["bob", "side", "glasses"], "#3d4a7a", "#d6423b", null, ["shield", "pen"]]
+  ];
+
+  function draw(ctx, rows, x, y, map) {
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      for (var c = 0; c < row.length; c++) {
+        var col = map[row.charAt(c)];
+        if (col) { ctx.fillStyle = col; ctx.fillRect(x + c, y + r, 1, 1); }
+      }
+    }
+  }
+  function ex(ctx, name, x, y, map) { var e = EX[name]; draw(ctx, e[0], x + e[1], y + e[2], map); }
+
+  var root = document.getElementById("roster");
+  LIST.forEach(function (c, idx) {
+    var card = document.createElement("div");
+    card.className = "card"; card.setAttribute("data-choice", c[0]);
+    card.onclick = function () { toggleSelect(card); };
+    var cv = document.createElement("canvas"); cv.width = 46; cv.height = 50;
+    var ctx = cv.getContext("2d"), X = 8, G = 44, Y = G - 36;
+    ctx.fillStyle = c[1] === "b" ? "#fdf1e7" : "#eaf2fb"; ctx.fillRect(0, 0, 46, 50);
+    ctx.fillStyle = K; ctx.fillRect(0, G, 46, 1);
+    ctx.fillStyle = "#d9d2c5"; ctx.fillRect(0, G + 1, 46, 5);
+    ctx.fillStyle = "#b8ae9e"; ctx.fillRect(X + 1, G + 2, 22, 2);
+    var base = { K: K, H: HAIR[c[5]], S: SKIN[idx % 3], C: c[7], A: c[8], W: "#ffffff", D: "#3a3340", G: "#6cc06a" };
+    var hat = Object.assign({}, base, c[9] || {});
+    var has = function (n) { return c[6].indexOf(n) >= 0; };
+    if (has("long")) ex(ctx, "long", X, Y, base);
+    if (has("pony")) ex(ctx, "pony", X, Y, base);
+    draw(ctx, TOP[c[4]], X, Y, hat);
+    draw(ctx, FACE, X, Y + 9, base);
+    ["bob", "side", "glasses", "mustache"].forEach(function (n) { if (has(n)) ex(ctx, n, X, Y, base); });
+    draw(ctx, BODY, X, Y + 18, base);
+    ["beard", "bun", "sprout"].forEach(function (n) { if (has(n)) ex(ctx, n, X, Y, base); });
+    c[10].forEach(function (n) { var p = PROP[n]; draw(ctx, p[0], X + p[1], Y + p[2], Object.assign({ K: K }, p[3])); });
+    card.appendChild(cv);
+    var nm = document.createElement("div"); nm.className = "nm";
+    nm.innerHTML = '<span class="tag ' + (c[1] === "b" ? "body" : "gear") + '">' + (c[1] === "b" ? "맨몸" : "장비") + "</span><b>" + c[0] + "</b><span>" + c[2] + "</span><span>" + c[3] + "</span>";
+    card.appendChild(nm);
+    root.appendChild(card);
+  });
+})();
+</script>

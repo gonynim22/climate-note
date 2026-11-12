@@ -1,0 +1,286 @@
+<h2>기후부 캐릭터, 움직임으로 보기</h2>
+<p class="subtitle">4초짜리 반복입니다. 숨 고르기 → 찌르기 → 바람개비를 돌려 회오리 날리기. 같은 움직임을 굵은 도트(가)와 중간 도트(나)로 나란히 보여 드립니다.</p>
+
+<style>
+  .mv-row { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .mv-card { cursor:pointer; border:1px solid var(--border, #ccc); border-radius:12px; overflow:hidden; background:var(--bg-secondary, #fff); }
+  .mv-card.selected { border-color: var(--selected-border, #0071e3); box-shadow:0 0 0 2px var(--selected-border, #0071e3); }
+  .mv-card canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; max-width:100%; height:auto; }
+  .mv-body { padding:10px 12px; }
+  .mv-body h3 { margin:0 0 4px 0; font-size:1rem; }
+  .mv-body p { margin:2px 0; font-size:0.85rem; color:var(--text-secondary, #555); }
+</style>
+
+<div class="mv-row cards" id="mv"></div>
+
+<script>
+(function () {
+  var PAL = {
+    line: "#1a1c2c", eye: "#22243a", white: "#ffffff",
+    skin: "#ffd9b3", skinS: "#eda77c", skinL: "#9a5a3a", blush: "#ff9e8f", mouth: "#a8433a",
+    hair: "#5a3626", hairS: "#3a211a", hairH: "#8a5a3c", hairL: "#2a1714",
+    teal: "#25a797", tealS: "#177a78", tealH: "#6fd9c4", tealL: "#0e4f52",
+    yel: "#ffd84a", yelS: "#e3a52c", yelL: "#8a5a14",
+    navy: "#34477a", navyS: "#222f55", navyL: "#141c38",
+    shoe: "#f4f6f8", shoeS: "#b5c2cc", shoeL: "#5a6672",
+    wood: "#b9824a", woodL: "#6b4423",
+    leaf: "#7ed06b", leafS: "#4ba24f", leafL: "#2c6b3a",
+    sky: "#6fc3f0", org: "#ff9f4a", pinL: "#3a4a6a", card: "#e8f0ff"
+  };
+  function rgb(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+  var QP = Object.keys(PAL).map(function (k) { return rgb(PAL[k]); });
+  function quant(r, g, b) {
+    var best = 0, bd = 1e9;
+    for (var i = 0; i < QP.length; i++) {
+      var p = QP[i], d = (p[0] - r) * (p[0] - r) + (p[1] - g) * (p[1] - g) + (p[2] - b) * (p[2] - b);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return QP[best];
+  }
+  var SS = 6, TAU = Math.PI * 2, FRAMES = 48;
+
+  function caps(g, x1, y1, x2, y2, w) {
+    var r = w / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    g.moveTo(x2 + r * Math.cos(a - Math.PI / 2), y2 + r * Math.sin(a - Math.PI / 2));
+    g.arc(x2, y2, r, a - Math.PI / 2, a + Math.PI / 2);
+    g.arc(x1, y1, r, a + Math.PI / 2, a + Math.PI * 1.5);
+    g.closePath();
+  }
+  function ell(g, cx, cy, rx, ry) { g.moveTo(cx + rx, cy); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); }
+  function poly(g, pts) { g.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); }
+  function fill(g, pathFn, color) { g.beginPath(); pathFn(); g.fillStyle = color; g.fill(); }
+  function shade(g, pathFn, base, dark, dx, dy) {
+    g.save(); g.beginPath(); pathFn(); g.fillStyle = dark; g.fill(); g.clip();
+    g.translate(dx, dy); g.beginPath(); pathFn(); g.fillStyle = base; g.fill(); g.restore();
+  }
+  function upper(g, P, fn) { g.save(); g.translate(P.ux, P.uy); fn(); g.restore(); }
+  function ik(H, A, L1, L2, pick) {
+    var dx = A[0] - H[0], dy = A[1] - H[1], d = Math.max(0.01, Math.hypot(dx, dy)), dd = Math.min(d, L1 + L2 - 0.01);
+    var a = (L1 * L1 - L2 * L2 + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)), ux = dx / d, uy = dy / d;
+    var kx = H[0] + ux * a, ky = H[1] + uy * a, p1 = [kx - uy * h, ky + ux * h], p2 = [kx + uy * h, ky - ux * h];
+    return pick(p1, p2) ? p1 : p2;
+  }
+
+  // ---- 자세 (키 100 기준, 오른쪽을 본다) ----
+  var K0 = { ux: 0, uy: 0, bh: [-12, 64], fh: [21, 50], ffx: 17, ffl: 0, bfx: -20, bfl: 0, spin: TAU / 16, amp: 1, bob: 1 };
+  function K(o) { var r = {}, k; for (k in K0) r[k] = K0[k]; for (k in o) r[k] = o[k]; return r; }
+  var KEYS = [
+    [0, K0], [15, K0],
+    [17, K({ ux: -4, uy: 1, bh: [-20, 63], fh: [12, 53], ffx: 15, ffl: 2, bob: 0 })],
+    [19, K({ ux: 10, uy: 4, bh: [2, 60], fh: [36, 52], ffx: 31, bob: 0, amp: 2 })],
+    [21, K({ ux: 10, uy: 4, bh: [2, 60], fh: [36, 52], ffx: 31, bob: 0 })],
+    [24, K0], [27, K0],
+    [29, K({ ux: -4, uy: 1, bh: [-14, 58], fh: [18, 55], spin: TAU / 5, amp: 2.5, bob: 0 })],
+    [33, K({ ux: -4, uy: 1, bh: [-14, 58], fh: [18, 55], spin: TAU / 4, amp: 3, bob: 0 })],
+    [35, K({ ux: 6, uy: 2, bh: [-4, 57], fh: [30, 53], ffx: 22, spin: TAU / 6, amp: 2, bob: 0 })],
+    [39, K({ ux: 6, uy: 2, bh: [-4, 57], fh: [30, 53], ffx: 22, spin: TAU / 10, amp: 1.5, bob: 0 })],
+    [44, K0], [48, K0]
+  ];
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function raw(t) {
+    t = ((t % FRAMES) + FRAMES) % FRAMES;
+    for (var i = 0; i < KEYS.length - 1; i++) {
+      var a = KEYS[i], b = KEYS[i + 1];
+      if (t >= a[0] && t <= b[0]) {
+        var u = b[0] === a[0] ? 0 : (t - a[0]) / (b[0] - a[0]); u = u * u * (3 - 2 * u);
+        var r = {};
+        for (var k in K0) r[k] = (K0[k] instanceof Array) ? [lerp(a[1][k][0], b[1][k][0], u), lerp(a[1][k][1], b[1][k][1], u)] : lerp(a[1][k], b[1][k], u);
+        return r;
+      }
+    }
+    return K0;
+  }
+  var ANG = [0];
+  for (var q = 0; q < FRAMES; q++) ANG.push(ANG[q] + raw(q).spin);
+  var turns = Math.max(1, Math.round(ANG[FRAMES] / TAU)), fix = turns * TAU / ANG[FRAMES];
+  ANG = ANG.map(function (a) { return a * fix; });
+
+  function staffOf(r) {
+    var dx = r.fh[0] - r.bh[0], dy = r.fh[1] - r.bh[1], d = Math.hypot(dx, dy); dx /= d; dy /= d;
+    return { tail: [r.bh[0] - dx * 24, r.bh[1] - dy * 24], tip: [r.fh[0] + dx * 28, r.fh[1] + dy * 28] };
+  }
+  function pose(N, t) {
+    var s = N / 100, r = raw(t), prev = raw(t - 1), vel = r.ux - prev.ux;
+    var bobPx = r.bob > 0.5 ? [0, 0, 1, 1, 1, 1, 0, 0][t % 8] : 0;
+    var uxPx = Math.round(r.ux * s), uyPx = bobPx + Math.round(r.uy * s);
+    var P = { s: s, uxPx: uxPx, uyPx: uyPx, ux: uxPx / s, uy: uyPx / s, bh: r.bh, fh: r.fh, ang: ANG[t % FRAMES] };
+    P.sw = Math.sin(t / 16 * TAU) * 2.4 * r.amp - vel * 1.4;
+    P.fl = Math.sin(t / 8 * TAU + 1) * 2.2 * r.amp - vel * 1.2;
+    P.shB = [-9 + P.ux, 50 + P.uy]; P.shF = [9 + P.ux, 50 + P.uy];
+    P.hipB = [-5 + P.ux * 0.6, 70 + P.uy]; P.hipF = [5 + P.ux * 0.6, 70 + P.uy];
+    P.anB = [r.bfx, 93 - r.bfl]; P.anF = [r.ffx, 93 - r.ffl];
+    var fwd = function (a, b) { return a[0] >= b[0]; }, down = function (a, b) { return a[1] >= b[1]; }, back = function (a, b) { return a[0] <= b[0]; };
+    P.knB = ik(P.hipB, P.anB, 16, 12.5, fwd); P.knF = ik(P.hipF, P.anF, 16, 12.5, fwd);
+    P.elB = ik(P.shB, P.bh, 9.5, 8, back); P.elF = ik(P.shF, P.fh, 9.5, 8, down);
+    var st = staffOf(r); P.tail = st.tail; P.tip = st.tip;
+    P.shadowX = P.ux * 0.6;
+    if (t >= 35 && t <= 45) {
+      var k = t - 35, t0 = staffOf(raw(35)).tip, rr = 8 + k * 0.45;
+      if (t === 44) rr *= 0.65; if (t === 45) rr *= 0.35;
+      P.wind = { x: t0[0] + 8 + k * 4.4, y: t0[1] - 3, r: rr, rot: -k * 0.9 };
+    }
+    if (t === 19 || t === 20) P.spark = { x: P.tip[0] + 18, y: P.tip[1] - 1, R: t === 19 ? 9 : 6 };
+    return P;
+  }
+
+  var PARTS = [
+    ["hairL", function (g, P) { var s = P.sw; upper(g, P, function () {
+      shade(g, function () {
+        g.moveTo(-10, 7); g.bezierCurveTo(-26, -1, -45 + s, 9, -46 + s, 31);
+        g.bezierCurveTo(-39 + s, 25, -29, 28, -16, 27); g.closePath();
+      }, PAL.hair, PAL.hairS, 2, -3); }); }],
+    ["yelL", function (g, P) { var t = P.fl; upper(g, P, function () {
+      fill(g, function () { poly(g, [[-19, 14], [-37 + t, 15], [-36 + t, 20], [-19, 19]]); }, PAL.yel);
+      fill(g, function () { poly(g, [[-19, 17], [-33 - t * 0.6, 26], [-30 - t * 0.6, 30], [-18, 21]]); }, PAL.yelS); }); }],
+    ["navyL", function (g, P) {
+      shade(g, function () { caps(g, P.hipB[0], P.hipB[1], P.knB[0], P.knB[1], 9.5); caps(g, P.knB[0], P.knB[1], P.anB[0], P.anB[1], 9); }, PAL.navyS, PAL.navyL, 2, -1);
+      shade(g, function () { caps(g, P.anB[0] - 4, P.anB[1] + 3, P.anB[0] + 4, P.anB[1] + 3, 6.5); }, PAL.shoe, PAL.shoeS, 0, -2); }],
+    ["navyL", function (g, P) {
+      shade(g, function () { caps(g, P.hipF[0], P.hipF[1], P.knF[0], P.knF[1], 10); caps(g, P.knF[0], P.knF[1], P.anF[0], P.anF[1], 9.5); }, PAL.navy, PAL.navyS, 2.5, -1);
+      shade(g, function () { caps(g, P.anF[0] - 2.5, P.anF[1] + 3, P.anF[0] + 6.5, P.anF[1] + 3, 6.5); }, PAL.shoe, PAL.shoeS, 0, -2); }],
+    ["tealL", function (g, P) {
+      fill(g, function () { caps(g, P.shB[0], P.shB[1], P.elB[0], P.elB[1], 7); caps(g, P.elB[0], P.elB[1], P.bh[0], P.bh[1], 7); }, PAL.tealS); }],
+    ["tealL", function (g, P) { upper(g, P, function () {
+      shade(g, function () {
+        g.moveTo(-10, 44); g.lineTo(10, 44); g.quadraticCurveTo(14, 45, 14, 50);
+        g.lineTo(12, 72); g.lineTo(-11, 72); g.lineTo(-13, 50); g.quadraticCurveTo(-13, 45, -10, 44); g.closePath();
+      }, PAL.teal, PAL.tealS, 3.5, -2);
+      fill(g, function () { poly(g, [[-11.6, 68], [12.4, 68], [12, 72], [-11, 72]]); }, PAL.tealS);
+      fill(g, function () { caps(g, 4.5, 46, 5, 68, 2.2); }, PAL.yel);
+      fill(g, function () { poly(g, [[-1, 44], [10, 44], [5, 52]]); }, PAL.white);
+      fill(g, function () { g.rect(-7, 55, 5.6, 7); }, PAL.card); }); }],
+    ["hairL", function (g, P) { upper(g, P, function () {
+      shade(g, function () { ell(g, 0, 22, 22, 20.5); }, PAL.hair, PAL.hairS, 3, -3);
+      fill(g, function () { ell(g, 5, 27.5, 17.5, 15); }, PAL.skin);
+      fill(g, function () {
+        g.moveTo(-15, 13); g.quadraticCurveTo(4, 2, 23.5, 15); g.lineTo(23.5, 21);
+        g.lineTo(19, 18); g.lineTo(15, 23.5); g.lineTo(10, 18); g.lineTo(5, 24); g.lineTo(0, 18);
+        g.lineTo(-5, 24.5); g.lineTo(-9, 19); g.lineTo(-13, 30); g.lineTo(-15.5, 39); g.lineTo(-20, 26); g.closePath();
+      }, PAL.hair);
+      fill(g, function () { caps(g, -7, 7.5, 9, 5.5, 3); }, PAL.hairH);
+      fill(g, function () {
+        g.moveTo(-21.5, 16); g.quadraticCurveTo(2, 7, 24.5, 14); g.lineTo(24.5, 18.5);
+        g.quadraticCurveTo(2, 11.5, -21.5, 20.5); g.closePath();
+      }, PAL.yel); }); }, "face"],
+    ["leafL", function (g, P) { upper(g, P, function () {
+      fill(g, function () { caps(g, 3, 3, 3, -1, 1.8); }, PAL.leafS);
+      g.save(); g.translate(-1.5, -3); g.rotate(-0.6); fill(g, function () { ell(g, 0, 0, 5.2, 2.7); }, PAL.leaf); g.restore();
+      g.save(); g.translate(7.5, -3.5); g.rotate(0.6); fill(g, function () { ell(g, 0, 0, 5.2, 2.7); }, PAL.leafS); g.restore(); }); }],
+    ["woodL", function (g, P) { fill(g, function () { caps(g, P.tail[0], P.tail[1], P.tip[0], P.tip[1], 3.2); }, PAL.wood); }],
+    ["pinL", function (g, P) { var cols = [PAL.yel, PAL.leaf, PAL.sky, PAL.org], r = 15.5;
+      for (var k = 0; k < 4; k++) {
+        g.save(); g.translate(P.tip[0], P.tip[1]); g.rotate(P.ang + k * Math.PI / 2);
+        fill(g, function () { poly(g, [[0, 0], [r, 0], [r * 0.5, -r * 0.62]]); }, cols[k]);
+        g.restore();
+      }
+      fill(g, function () { ell(g, P.tip[0], P.tip[1], 2.4, 2.4); }, PAL.white); }],
+    ["skinL", function (g, P) { fill(g, function () { ell(g, P.bh[0], P.bh[1], 4.3, 4.3); }, PAL.skinS); }],
+    ["tealL", function (g, P) {
+      shade(g, function () { caps(g, P.shF[0], P.shF[1], P.elF[0], P.elF[1], 8); caps(g, P.elF[0], P.elF[1], P.fh[0], P.fh[1], 7.5); }, PAL.teal, PAL.tealS, 2, -1.5); }],
+    ["skinL", function (g, P) { fill(g, function () { ell(g, P.fh[0], P.fh[1], 4.4, 4.4); }, PAL.skin); }],
+    ["tealS", function (g, P) { if (!P.wind) return; var w = P.wind;
+      g.save(); g.translate(w.x, w.y); g.rotate(w.rot); g.lineCap = "round";
+      [[w.r, PAL.tealH, 0], [w.r * 0.62, PAL.white, 2.2], [w.r * 0.26, PAL.tealH, 4.1]].forEach(function (a) {
+        g.beginPath(); g.arc(0, 0, a[0], a[2], a[2] + 4.4); g.lineWidth = 3.2; g.strokeStyle = a[1]; g.stroke();
+      });
+      g.restore(); }],
+    ["yelS", function (g, P) { if (!P.spark) return; var k = P.spark, pts = [];
+      for (var i = 0; i < 8; i++) { var rr = i % 2 ? k.R * 0.36 : k.R, a = i * TAU / 8; pts.push([k.x + Math.cos(a) * rr, k.y + Math.sin(a) * rr]); }
+      fill(g, function () { poly(g, pts); }, PAL.white); }]
+  ];
+
+  function px(d, W, H, x, y, w, h, hex) {
+    var c = rgb(hex);
+    for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++) {
+      if (i < 0 || j < 0 || i >= W || j >= H) continue;
+      var o = (j * W + i) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+    }
+  }
+  function face(d, W, H, s, ox, oy) {
+    var ew = Math.max(1, Math.round(4.2 * s)), eh = Math.max(2, Math.round(7 * s));
+    var ey = Math.round(oy + 26.6 * s), e1 = Math.round(ox + 0.4 * s), e2 = Math.round(ox + 11.6 * s);
+    [e1, e2].forEach(function (ex) {
+      px(d, W, H, ex, ey, ew, eh, PAL.eye);
+      if (ew >= 2) px(d, W, H, ex, ey, Math.max(1, Math.round(ew / 3)), Math.max(1, Math.round(eh / 4)), PAL.white);
+      if (s >= 0.48) px(d, W, H, ex - 1, ey - Math.max(2, Math.round(3 * s)), ew + 1, Math.max(1, Math.round(1.2 * s)), PAL.hairS);
+    });
+    var bh = Math.max(1, Math.round(1.7 * s)), by = ey + eh + Math.max(0, Math.round(0.6 * s));
+    px(d, W, H, e1 - Math.max(1, Math.round(1.6 * s)), by, ew, bh, PAL.blush);
+    px(d, W, H, e2 + Math.max(1, Math.round(1.2 * s)), by, ew, bh, PAL.blush);
+    var mw = Math.max(2, Math.round(3.6 * s)), mh = Math.max(1, Math.round(1.8 * s));
+    px(d, W, H, Math.round((e1 + e2 + ew) / 2 - mw / 2) + 1, by + bh + Math.max(0, Math.round(0.7 * s)), mw, mh, PAL.mouth);
+  }
+
+  function render(N, t) {
+    var s = N / 100, W = Math.ceil(166 * s) + 2, H = Math.ceil(110 * s) + 2;
+    var ox = Math.round(52 * s) + 1, oy = Math.round(9 * s) + 1, P = pose(N, t);
+    var hi = document.createElement("canvas"); hi.width = W * SS; hi.height = H * SS;
+    var g = hi.getContext("2d", { willReadFrequently: true });
+    var out = new Uint8ClampedArray(W * H * 4), flag = new Uint8Array(W * H);
+    PARTS.forEach(function (part) {
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, hi.width, hi.height);
+      g.setTransform(s * SS, 0, 0, s * SS, ox * SS, oy * SS);
+      part[1](g, P);
+      var src = g.getImageData(0, 0, hi.width, hi.height).data, L = new Uint8ClampedArray(W * H * 4), any = false;
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+        var o = ((y * SS + (SS >> 1)) * hi.width + x * SS + (SS >> 1)) * 4;
+        if (src[o + 3] >= 128) { var c = quant(src[o], src[o + 1], src[o + 2]), k = (y * W + x) * 4; L[k] = c[0]; L[k + 1] = c[1]; L[k + 2] = c[2]; L[k + 3] = 255; any = true; }
+      }
+      if (!any) return;
+      if (part[2] === "face") face(L, W, H, s, ox + P.uxPx, oy + P.uyPx);
+      var tint = rgb(PAL[part[0]]);
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        var i = y * W + x, k4 = i * 4;
+        if (L[k4 + 3]) { out[k4] = L[k4]; out[k4 + 1] = L[k4 + 1]; out[k4 + 2] = L[k4 + 2]; out[k4 + 3] = 255; flag[i] = 0; }
+        else if ((x > 0 && L[k4 - 1]) || (x < W - 1 && L[k4 + 7]) || (y > 0 && L[k4 - W * 4 + 3]) || (y < H - 1 && L[k4 + W * 4 + 3])) {
+          out[k4] = tint[0]; out[k4 + 1] = tint[1]; out[k4 + 2] = tint[2]; out[k4 + 3] = 255; flag[i] = 1;
+        }
+      }
+    });
+    var ln = rgb(PAL.line), edge = [];
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var i = y * W + x;
+      if (!flag[i]) continue;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !out[(i - 1) * 4 + 3] || !out[(i + 1) * 4 + 3] || !out[(i - W) * 4 + 3] || !out[(i + W) * 4 + 3]) edge.push(i);
+    }
+    edge.forEach(function (i) { out[i * 4] = ln[0]; out[i * 4 + 1] = ln[1]; out[i * 4 + 2] = ln[2]; });
+    var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    cv.getContext("2d").putImageData(new ImageData(out, W, H), 0, 0);
+    return { cv: cv, W: W, H: H, feet: oy + Math.round(99.5 * s) + 1, ox: ox, sx: Math.round(P.shadowX * s) };
+  }
+
+  var CACHE = {};
+  function frames(N) { if (!CACHE[N]) { CACHE[N] = []; for (var t = 0; t < FRAMES; t++) CACHE[N].push(render(N, t)); } return CACHE[N]; }
+  // 배경까지 얹은 한 장 (작은 도트 그대로)
+  function scene(N, t) {
+    var fr = frames(N)[t % FRAMES], pad = Math.round(N / 6), cw = fr.W, ch = fr.H + pad;
+    var cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+    var ctx = cv.getContext("2d");
+    ctx.fillStyle = "#dff1fb"; ctx.fillRect(0, 0, cw, ch);
+    ctx.fillStyle = "#eef8fd"; ctx.fillRect(0, Math.round(ch * 0.45), cw, ch);
+    ctx.fillStyle = PAL.line; ctx.fillRect(0, fr.feet, cw, 1);
+    ctx.fillStyle = "#d2c9bb"; ctx.fillRect(0, fr.feet + 1, cw, ch);
+    ctx.fillStyle = "#aea392"; ctx.fillRect(fr.ox + fr.sx - Math.round(N * 0.3), fr.feet + 1 + Math.round(N / 36), Math.round(N * 0.6), Math.max(1, Math.round(N / 18)));
+    ctx.drawImage(fr.cv, 0, 0);
+    return cv;
+  }
+  window.__scene = scene; window.__FRAMES = FRAMES;
+
+  function panel(root, N, zoom, title, lines) {
+    var first = scene(N, 0);
+    var card = document.createElement("div"); card.className = "mv-card card"; card.setAttribute("data-choice", "dot" + N);
+    card.onclick = function () { toggleSelect(card); };
+    var cv = document.createElement("canvas"); cv.width = first.width; cv.height = first.height; cv.style.width = first.width * zoom + "px";
+    var ctx = cv.getContext("2d"), t = 0;
+    setInterval(function () { ctx.drawImage(scene(N, t), 0, 0); t = (t + 1) % FRAMES; }, 83);
+    ctx.drawImage(first, 0, 0);
+    card.appendChild(cv);
+    var body = document.createElement("div"); body.className = "mv-body";
+    body.innerHTML = "<h3>" + title + "</h3>" + lines.map(function (l) { return "<p>" + l + "</p>"; }).join("");
+    card.appendChild(body); root.appendChild(card);
+  }
+  var root = document.getElementById("mv");
+  panel(root, 36, 8, "가. 굵은 도트 (키 36칸)", ["게임보이에 가장 가깝습니다."]);
+  panel(root, 48, 6, "나. 중간 도트 (키 48칸)", ["눈 반짝임과 눈썹이 들어갑니다."]);
+})();
+</script>

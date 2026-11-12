@@ -1,0 +1,232 @@
+<h2>대전 화면, 어느 쪽이 떠올리신 '게임보이판'에 가깝나요?</h2>
+<p class="subtitle">캐릭터 그림은 화면 느낌만 보려고 급히 찍은 임시 도트입니다. 실제 캐릭터는 부처마다 따로 디자인합니다. 예시는 기후부 대 행안부.</p>
+
+<style>
+  .gb-row { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:16px; }
+  .gb-card { cursor:pointer; border:1px solid var(--border, #ccc); border-radius:12px; overflow:hidden; background:var(--bg-secondary, #fff); }
+  .gb-card.selected { border-color: var(--selected-border, #0071e3); box-shadow:0 0 0 2px var(--selected-border, #0071e3); }
+  .gb-card canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; max-width:100%; height:auto; }
+  .gb-body { padding:12px 14px; max-width:480px; }
+  .gb-body.wide { max-width:768px; }
+  .gb-body h3 { margin:0 0 4px 0; }
+  .gb-body p { margin:2px 0; font-size:0.9rem; color:var(--text-secondary, #555); }
+</style>
+
+<div class="gb-row">
+  <div class="gb-card" data-choice="a" onclick="toggleSelect(this)">
+    <canvas id="cvA" width="160" height="144" style="width:480px"></canvas>
+    <div class="gb-body">
+      <h3>A. 흑백 정통</h3>
+      <p>가장 게임보이답습니다. 화면 160×144, 4단계 농담.</p>
+      <p>부처 구분은 머리·복장 모양으로만 합니다. 그림 작업이 가장 적습니다.</p>
+    </div>
+  </div>
+  <div class="gb-card" data-choice="b" onclick="toggleSelect(this)">
+    <canvas id="cvB" width="160" height="144" style="width:480px"></canvas>
+    <div class="gb-body">
+      <h3>B. 부처 색</h3>
+      <p>화면 크기는 A와 같고, 캐릭터마다 부처 색 서너 가지를 씁니다.</p>
+      <p>누가 어느 부처인지 색으로 바로 보입니다.</p>
+    </div>
+  </div>
+</div>
+<div class="gb-row">
+  <div class="gb-card" data-choice="c" onclick="toggleSelect(this)">
+    <canvas id="cvC" width="256" height="144" style="width:768px"></canvas>
+    <div class="gb-body wide">
+      <h3>C. 넓은 화면</h3>
+      <p>도트 크기는 그대로 두고 화면을 16:9로 넓히고 색 제한을 풉니다. 얼굴 칸과 그림자가 붙습니다.</p>
+      <p>무대가 넓어 움직일 자리가 많고, 배경 그림 작업이 가장 많습니다.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var FACE = [
+    "..KHHSSSSSSSSSSSSSSSHK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KHSSSSSKKSSSSSKKSSSK",
+    "..KSSSSSSSSSSSSSSSSSSK",
+    "...KSSSSSSSSSKKKSSSSK",
+    "....KSSSSSSSSSSSSSSK",
+    ".....KKSSSSSSSSSSKK",
+    ".......KKKKKKKKKK"
+  ];
+  var HEAD_BAND = [
+    "........KKKKKKKK",
+    "......KKHHHHHHHHKK",
+    ".....KHHHHHHHHHHHHK",
+    "....KHHHHHHHHHHHHHHK",
+    "...KHHHHHHHHHHHHHHHHK",
+    "...KHHHHHHHHHHHHHHHHK",
+    "KKKAAAAAAAAAAAAAAAAAAK",
+    "KAAAAAAAAAAAAAAAAAAAAK",
+    ".KKHHHSSSSSSSSSSSSSHHK"
+  ].concat(FACE);
+  var HEAD_CAP = [
+    "",
+    ".......KKKKKKKKKK",
+    ".....KKAAAAAAAAAAKK",
+    "....KAAAAAAAAAAAAAAK",
+    "...KAAAAAAAWWAAAAAAAK",
+    "...KAAAAAAAWWAAAAAAAK",
+    "..KAAAAAAAAAAAAAAAAAAKKKK",
+    "..KKKKKKKKKKKKKKKKKKKKKKKK",
+    "..KHHHSSSSSSSSSSSSSHHK"
+  ].concat(FACE);
+  var BODY = [
+    "......KKCCWWWWCCKK",
+    "....KKCCCCWAAWCCCCKK.KKK",
+    "...KSSKCCCCAACCCCCCKKSSSK",
+    "...KSSKCCCCAACCCCCCCSSSSK",
+    "...KSSKCCCCCCCCCCCKKKSSSK",
+    "...KKKKCCCCCCCCCCK...KKK",
+    "......KCCCCCCCCCCK",
+    "......KKKKKKKKKKKK",
+    "......KAAAAAAAAAAK",
+    "......KCCCCKKCCCCK",
+    ".....KCCCCK..KCCCCK",
+    ".....KCCCCK..KCCCCK",
+    "....KCCCCK....KCCCCK",
+    "....KCCCK......KCCCK",
+    "....KCCCK......KCCCK",
+    "...KKKKKK......KKKKKK",
+    "..KHHHHHK......KHHHHHK",
+    "..KKKKKKK......KKKKKKK"
+  ];
+  var WIND = [
+    "...AAAA.....",
+    ".AAWWWWAA...",
+    "AWW....WWA..",
+    "AW..AAA..WA.",
+    "AW.AWWWA.WA.",
+    "AW.AW.WA.WA.",
+    ".AW..WWA.WA.",
+    "..AWWWA..WA.",
+    "...AAA..WA..",
+    "......WWA..."
+  ];
+  var P1 = HEAD_BAND.concat(BODY), P2 = HEAD_CAP.concat(BODY);
+  var SW = 26;
+
+  function sprite(ctx, rows, x, y, map, flip, w) {
+    w = w || SW;
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      for (var c = 0; c < row.length; c++) {
+        var col = map[row.charAt(c)];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(flip ? x + (w - 1 - c) : x + c, y + r, 1, 1);
+      }
+    }
+  }
+  function text(ctx, str, x, y, color, size, align) {
+    size = size || 12;
+    var off = document.createElement("canvas");
+    off.width = str.length * size + 8; off.height = size + 6;
+    var o = off.getContext("2d");
+    o.font = size + "px Gulim, Dotum, 'Malgun Gothic', sans-serif";
+    o.textBaseline = "top"; o.fillStyle = "#000";
+    var tw = Math.ceil(o.measureText(str).width);
+    o.fillText(str, 0, 1);
+    var d = o.getImageData(0, 0, off.width, off.height).data;
+    var x0 = align === "right" ? x - tw : align === "center" ? x - Math.round(tw / 2) : x;
+    ctx.fillStyle = color;
+    for (var py = 0; py < off.height; py++)
+      for (var px = 0; px < off.width; px++)
+        if (d[(py * off.width + px) * 4 + 3] > 100) ctx.fillRect(x0 + px, y + py, 1, 1);
+  }
+  function rect(ctx, c, x, y, w, h) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+
+  function bar(ctx, x, y, w, ratio, right, p) {
+    rect(ctx, p.line, x, y, w, 7);
+    rect(ctx, p.barLost, x + 1, y + 1, w - 2, 5);
+    var fw = Math.round((w - 2) * ratio);
+    rect(ctx, p.barFill, right ? x + w - 1 - fw : x + 1, y + 1, fw, 5);
+  }
+  function building(ctx, W, top, p) {
+    var x0 = Math.round(W * 0.06), w = Math.round(W * 0.88);
+    for (var gx = x0 + 2; gx < x0 + w - 4; gx += 9) rect(ctx, p.garden, gx, top - 4, 7, 4);
+    rect(ctx, p.line, x0, top, w, 1);
+    rect(ctx, p.wall, x0, top + 1, w, 40);
+    for (var wy = top + 5; wy < top + 36; wy += 9)
+      for (var wx = x0 + 4; wx < x0 + w - 6; wx += 8) rect(ctx, p.window, wx, wy, 5, 5);
+    rect(ctx, p.line, x0, top, 1, 41); rect(ctx, p.line, x0 + w - 1, top, 1, 41);
+  }
+  function scene(id, p, wide) {
+    var cv = document.getElementById(id), ctx = cv.getContext("2d");
+    var W = cv.width, H = cv.height, ground = H - 26;
+    ctx.imageSmoothingEnabled = false;
+    rect(ctx, p.sky, 0, 0, W, H);
+    if (p.sky2) { rect(ctx, p.sky2, 0, 34, W, 30); rect(ctx, p.sky3, 0, 58, W, 60); }
+    [[0.14, 30], [0.62, 36], [0.86, 28]].forEach(function (c) {
+      var cx = Math.round(W * c[0]);
+      rect(ctx, p.cloud, cx, c[1], 18, 4); rect(ctx, p.cloud, cx + 4, c[1] - 3, 9, 3);
+    });
+    if (p.hill) for (var hx = -10; hx < W; hx += 46) {
+      rect(ctx, p.hill, hx, ground - 44, 40, 44); rect(ctx, p.hill, hx + 8, ground - 50, 24, 6);
+    }
+    building(ctx, W, ground - 41, p);
+    rect(ctx, p.line, 0, ground, W, 1);
+    rect(ctx, p.floor, 0, ground + 1, W, H - ground);
+    for (var fx = 6; fx < W; fx += 16) rect(ctx, p.floorLine, fx, ground + 6, 9, 1);
+    for (var fx2 = 0; fx2 < W; fx2 += 16) rect(ctx, p.floorLine, fx2, ground + 14, 9, 1);
+
+    var x1 = Math.round(W * (wide ? 0.27 : 0.14)), x2 = Math.round(W * (wide ? 0.63 : 0.68));
+    if (p.shadow) { rect(ctx, p.shadow, x1 + 1, ground + 2, 22, 3); rect(ctx, p.shadow, x2 + 3, ground + 2, 22, 3); }
+    sprite(ctx, P1, x1, ground - 36, p.c1, false);
+    sprite(ctx, P2, x2, ground - 36, p.c2, true);
+    sprite(ctx, WIND, Math.round((x1 + x2) / 2) + 10, ground - 20, p.wind, false, 12);
+
+    var half = Math.floor(W / 2), bw = half - 14 - (wide ? 26 : 4), lx = wide ? 26 : 4;
+    bar(ctx, lx, 5, bw, 0.82, false, p);
+    bar(ctx, half + 14, 5, bw, 0.46, true, p);
+    text(ctx, "99", half, 1, p.hud, 14, "center");
+    text(ctx, "기후부", lx, 13, p.hud, 12);
+    text(ctx, "행안부", half + 14 + bw, 13, p.hud, 12, "right");
+    for (var i = 0; i < 3; i++) {
+      rect(ctx, p.line, lx + 40 + i * 7, 17, 5, 5); rect(ctx, i < 3 ? p.barFill : p.barLost, lx + 41 + i * 7, 18, 3, 3);
+      rect(ctx, p.line, half + 14 + bw - 45 - i * 7, 17, 5, 5); rect(ctx, i < 2 ? p.barFill : p.barLost, half + 14 + bw - 44 - i * 7, 18, 3, 3);
+    }
+    if (wide) {
+      [[2, P1, p.c1, false], [W - 24, P2, p.c2, true]].forEach(function (f) {
+        rect(ctx, p.line, f[0], 2, 22, 22); rect(ctx, p.portrait, f[0] + 1, 3, 20, 20);
+        ctx.save(); ctx.beginPath(); ctx.rect(f[0] + 1, 3, 20, 20); ctx.clip();
+        sprite(ctx, f[1].slice(0, 18), f[0] - 1, 4, f[2], f[3]); ctx.restore();
+      });
+    }
+    rect(ctx, p.line, 4, H - 8, 50, 5); rect(ctx, p.gauge, 5, H - 7, 34, 3);
+    rect(ctx, p.line, W - 54, H - 8, 50, 5); rect(ctx, p.gauge, W - 21, H - 7, 16, 3);
+  }
+
+  var g = ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"];
+  scene("cvA", {
+    sky: g[3], cloud: g[2], wall: g[2], window: g[3], garden: g[1], line: g[0], floor: g[1], floorLine: g[0],
+    hud: g[0], barFill: g[0], barLost: g[3], gauge: g[3],
+    c1: { K: g[0], H: g[1], S: g[3], C: g[1], A: g[2], W: g[3] },
+    c2: { K: g[0], H: g[0], S: g[3], C: g[2], A: g[1], W: g[3] },
+    wind: { A: g[0], W: g[3] }
+  }, false);
+
+  scene("cvB", {
+    sky: "#fbe9cc", cloud: "#ffffff", wall: "#e8b98f", window: "#fff3dc", garden: "#7fb069", line: "#2b2140",
+    floor: "#8a6a7c", floorLine: "#4a3556", hud: "#2b2140", barFill: "#e84a5f", barLost: "#fff3dc", gauge: "#f6ae2d",
+    c1: { K: "#2b2140", H: "#2b2140", S: "#ffd9b0", C: "#1f8a70", A: "#b6e36a", W: "#ffffff" },
+    c2: { K: "#2b2140", H: "#6b4226", S: "#ffd9b0", C: "#e8772e", A: "#ffd23f", W: "#ffffff" },
+    wind: { A: "#1f8a70", W: "#ffffff" }
+  }, false);
+
+  scene("cvC", {
+    sky: "#6fb7ee", sky2: "#9bd0f5", sky3: "#cfeafc", cloud: "#ffffff", hill: "#8cc7a1",
+    wall: "#e6edf2", window: "#7fc4e3", garden: "#4c9f5a", line: "#1b1b2a",
+    floor: "#cfc6b8", floorLine: "#a89e90", shadow: "#a89e90", portrait: "#f4f1ea",
+    hud: "#1b1b2a", barFill: "#f2c230", barLost: "#b8322c", gauge: "#3aa0e8",
+    c1: { K: "#1b1b2a", H: "#3a2a1e", S: "#ffd3ac", C: "#2f9e8f", A: "#ffe066", W: "#ffffff" },
+    c2: { K: "#1b1b2a", H: "#5a3a2a", S: "#f6c79c", C: "#f08c2e", A: "#2b4c9b", W: "#ffffff" },
+    wind: { A: "#2f9e8f", W: "#eafff4" }
+  }, true);
+})();
+</script>

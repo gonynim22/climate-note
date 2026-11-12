@@ -1,0 +1,221 @@
+<h2>기후에너지환경부 한 명만 잡아 다시 그렸습니다</h2>
+<p class="subtitle">바람막이 점퍼에 머리띠, 새싹, 바람개비 봉을 든 청년 주무관입니다. 숨 쉬고 바람개비가 돕니다. 같은 그림을 도트 굵기 세 가지로 보여 드립니다. 화면에 서는 크기는 모두 같습니다.</p>
+
+<style>
+  .dt-row { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .dt-card { border:1px solid var(--border, #ccc); border-radius:12px; overflow:hidden; background:var(--bg-secondary, #fff); }
+  .dt-card.pick { cursor:pointer; }
+  .dt-card.selected { border-color: var(--selected-border, #0071e3); box-shadow:0 0 0 2px var(--selected-border, #0071e3); }
+  .dt-card canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
+  .dt-body { padding:10px 12px; max-width:340px; }
+  .dt-body h3 { margin:0 0 4px 0; font-size:1rem; }
+  .dt-body p { margin:2px 0; font-size:0.85rem; color:var(--text-secondary, #555); }
+</style>
+
+<div class="dt-row cards" id="dt"></div>
+
+<script>
+(function () {
+  var PAL = {
+    line: "#1a1c2c", eye: "#22243a", white: "#ffffff",
+    skin: "#ffd9b3", skinS: "#eda77c", skinL: "#9a5a3a", blush: "#ff9e8f", mouth: "#a8433a",
+    hair: "#5a3626", hairS: "#3a211a", hairH: "#8a5a3c", hairL: "#2a1714",
+    teal: "#25a797", tealS: "#177a78", tealH: "#6fd9c4", tealL: "#0e4f52",
+    yel: "#ffd84a", yelS: "#e3a52c", yelL: "#8a5a14",
+    navy: "#34477a", navyS: "#222f55", navyL: "#141c38",
+    shoe: "#f4f6f8", shoeS: "#b5c2cc", shoeL: "#5a6672",
+    wood: "#b9824a", woodL: "#6b4423",
+    leaf: "#7ed06b", leafS: "#4ba24f", leafL: "#2c6b3a",
+    sky: "#6fc3f0", org: "#ff9f4a", pinL: "#3a4a6a", card: "#e8f0ff"
+  };
+  function rgb(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+  var QP = Object.keys(PAL).map(function (k) { return rgb(PAL[k]); });
+  function quant(r, g, b) {
+    var best = 0, bd = 1e9;
+    for (var i = 0; i < QP.length; i++) {
+      var p = QP[i], d = (p[0] - r) * (p[0] - r) + (p[1] - g) * (p[1] - g) + (p[2] - b) * (p[2] - b);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return QP[best];
+  }
+  var SS = 6, TAU = Math.PI * 2;
+
+  function caps(g, x1, y1, x2, y2, w) {
+    var r = w / 2, a = Math.atan2(y2 - y1, x2 - x1);
+    g.moveTo(x2 + r * Math.cos(a - Math.PI / 2), y2 + r * Math.sin(a - Math.PI / 2));
+    g.arc(x2, y2, r, a - Math.PI / 2, a + Math.PI / 2);
+    g.arc(x1, y1, r, a + Math.PI / 2, a + Math.PI * 1.5);
+    g.closePath();
+  }
+  function ell(g, cx, cy, rx, ry) { g.moveTo(cx + rx, cy); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); }
+  function poly(g, pts) { g.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); }
+  function fill(g, pathFn, color) { g.beginPath(); pathFn(); g.fillStyle = color; g.fill(); }
+  function shade(g, pathFn, base, dark, dx, dy) {
+    g.save(); g.beginPath(); pathFn(); g.fillStyle = dark; g.fill(); g.clip();
+    g.translate(dx, dy); g.beginPath(); pathFn(); g.fillStyle = base; g.fill(); g.restore();
+  }
+
+  // 모든 좌표는 키 100 기준. 오른쪽을 본다.
+  var PARTS = [
+    ["hairL", function (g, f) { var b = f.b, s = f.sw;
+      shade(g, function () {
+        g.moveTo(-10, 7 + b); g.bezierCurveTo(-26, -1 + b, -45 + s, 9 + b, -46 + s, 31 + b);
+        g.bezierCurveTo(-39 + s, 25 + b, -29, 28 + b, -16, 27 + b); g.closePath();
+      }, PAL.hair, PAL.hairS, 2, -3);
+    }],
+    ["yelL", function (g, f) { var b = f.b, t = f.fl;
+      fill(g, function () { poly(g, [[-19, 14 + b], [-37 + t, 15 + b], [-36 + t, 20 + b], [-19, 19 + b]]); }, PAL.yel);
+      fill(g, function () { poly(g, [[-19, 17 + b], [-33 - t * 0.6, 26 + b], [-30 - t * 0.6, 30 + b], [-18, 21 + b]]); }, PAL.yelS);
+    }],
+    ["navyL", function (g, f) { var b = f.b;
+      shade(g, function () { caps(g, -5, 70 + b, -13, 83, 9.5); caps(g, -13, 83, -20, 93, 9); }, PAL.navyS, PAL.navyL, 2, -1);
+      shade(g, function () { caps(g, -24, 96, -16, 96, 6.5); }, PAL.shoe, PAL.shoeS, 0, -2);
+    }],
+    ["navyL", function (g, f) { var b = f.b;
+      shade(g, function () { caps(g, 5, 70 + b, 15, 82, 10); caps(g, 15, 82, 17, 93, 9.5); }, PAL.navy, PAL.navyS, 2.5, -1);
+      shade(g, function () { caps(g, 15, 96, 24, 96, 6.5); }, PAL.shoe, PAL.shoeS, 0, -2);
+    }],
+    ["tealL", function (g, f) { var b = f.b;
+      fill(g, function () { caps(g, -9, 50 + b, -17, 58 + b, 7); caps(g, -17, 58 + b, -13, 63 + b, 7); }, PAL.tealS);
+    }],
+    ["tealL", function (g, f) { var b = f.b;
+      shade(g, function () {
+        g.moveTo(-10, 44 + b); g.lineTo(10, 44 + b); g.quadraticCurveTo(14, 45 + b, 14, 50 + b);
+        g.lineTo(12, 72 + b); g.lineTo(-11, 72 + b); g.lineTo(-13, 50 + b); g.quadraticCurveTo(-13, 45 + b, -10, 44 + b); g.closePath();
+      }, PAL.teal, PAL.tealS, 3.5, -2);
+      fill(g, function () { poly(g, [[-11.6, 68 + b], [12.4, 68 + b], [12, 72 + b], [-11, 72 + b]]); }, PAL.tealS);
+      fill(g, function () { caps(g, 4.5, 46 + b, 5, 68 + b, 2.2); }, PAL.yel);
+      fill(g, function () { poly(g, [[-1, 44 + b], [10, 44 + b], [5, 52 + b]]); }, PAL.white);
+      fill(g, function () { g.rect(-7, 55 + b, 5.6, 7); }, PAL.card);
+    }],
+    ["hairL", function (g, f) { var b = f.b;
+      shade(g, function () { ell(g, 0, 22 + b, 22, 20.5); }, PAL.hair, PAL.hairS, 3, -3);
+      fill(g, function () { ell(g, 5, 27.5 + b, 17.5, 15); }, PAL.skin);
+      fill(g, function () {
+        g.moveTo(-15, 13 + b); g.quadraticCurveTo(4, 2 + b, 23.5, 15 + b); g.lineTo(23.5, 21 + b);
+        g.lineTo(19, 18 + b); g.lineTo(15, 23.5 + b); g.lineTo(10, 18 + b); g.lineTo(5, 24 + b); g.lineTo(0, 18 + b);
+        g.lineTo(-5, 24.5 + b); g.lineTo(-9, 19 + b); g.lineTo(-13, 30 + b); g.lineTo(-15.5, 39 + b); g.lineTo(-20, 26 + b); g.closePath();
+      }, PAL.hair);
+      fill(g, function () { caps(g, -7, 7.5 + b, 9, 5.5 + b, 3); }, PAL.hairH);
+      fill(g, function () {
+        g.moveTo(-21.5, 16 + b); g.quadraticCurveTo(2, 7 + b, 24.5, 14 + b); g.lineTo(24.5, 18.5 + b);
+        g.quadraticCurveTo(2, 11.5 + b, -21.5, 20.5 + b); g.closePath();
+      }, PAL.yel);
+    }, "face"],
+    ["leafL", function (g, f) { var b = f.b;
+      fill(g, function () { caps(g, 3, 3 + b, 3, -1 + b, 1.8); }, PAL.leafS);
+      g.save(); g.translate(-1.5, -3 + b); g.rotate(-0.6); fill(g, function () { ell(g, 0, 0, 5.2, 2.7); }, PAL.leaf); g.restore();
+      g.save(); g.translate(7.5, -3.5 + b); g.rotate(0.6); fill(g, function () { ell(g, 0, 0, 5.2, 2.7); }, PAL.leafS); g.restore();
+    }],
+    ["woodL", function (g, f) { var b = f.b;
+      fill(g, function () { caps(g, -34, 74 + b, 46, 38 + b, 3.2); }, PAL.wood);
+    }],
+    ["pinL", function (g, f) { var b = f.b, cols = [PAL.yel, PAL.leaf, PAL.sky, PAL.org], r = 15.5;
+      for (var k = 0; k < 4; k++) {
+        g.save(); g.translate(47, 37.5 + b); g.rotate(f.ang + k * Math.PI / 2);
+        fill(g, function () { poly(g, [[0, 0], [r, 0], [r * 0.5, -r * 0.62]]); }, cols[k]);
+        g.restore();
+      }
+      fill(g, function () { ell(g, 47, 37.5 + b, 2.4, 2.4); }, PAL.white);
+    }],
+    ["skinL", function (g, f) { fill(g, function () { ell(g, -12, 64 + f.b, 4.3, 4.3); }, PAL.skinS); }],
+    ["tealL", function (g, f) { var b = f.b;
+      shade(g, function () { caps(g, 9, 50 + b, 15.5, 58 + b, 8); caps(g, 15.5, 58 + b, 20.5, 53 + b, 7.5); }, PAL.teal, PAL.tealS, 2, -1.5);
+    }],
+    ["skinL", function (g, f) { fill(g, function () { ell(g, 21, 50 + f.b, 4.4, 4.4); }, PAL.skin); }]
+  ];
+
+  function px(d, W, H, x, y, w, h, hex) {
+    var c = rgb(hex);
+    for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++) {
+      if (i < 0 || j < 0 || i >= W || j >= H) continue;
+      var o = (j * W + i) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+    }
+  }
+  function face(d, W, H, s, ox, oy, bpx) {
+    var ew = Math.max(1, Math.round(4.2 * s)), eh = Math.max(2, Math.round(7 * s));
+    var ey = Math.round(oy + 26.6 * s) + bpx;
+    var e1 = Math.round(ox + 0.4 * s), e2 = Math.round(ox + 11.6 * s);
+    [e1, e2].forEach(function (ex) {
+      px(d, W, H, ex, ey, ew, eh, PAL.eye);
+      if (ew >= 2) px(d, W, H, ex, ey, Math.max(1, Math.round(ew / 3)), Math.max(1, Math.round(eh / 4)), PAL.white);
+      if (s >= 0.48) px(d, W, H, ex - 1, ey - Math.max(2, Math.round(3 * s)), ew + 1, Math.max(1, Math.round(1.2 * s)), PAL.hairS);
+    });
+    var bh = Math.max(1, Math.round(1.7 * s)), by = ey + eh + Math.max(0, Math.round(0.6 * s));
+    px(d, W, H, e1 - Math.max(1, Math.round(1.6 * s)), by, ew, bh, PAL.blush);
+    px(d, W, H, e2 + Math.max(1, Math.round(1.2 * s)), by, ew, bh, PAL.blush);
+    var mw = Math.max(2, Math.round(3.6 * s)), mh = Math.max(1, Math.round(1.8 * s));
+    px(d, W, H, Math.round((e1 + e2 + ew) / 2 - mw / 2) + 1, by + bh + Math.max(0, Math.round(0.7 * s)), mw, mh, PAL.mouth);
+  }
+
+  function render(N, t) {
+    var s = N / 100, W = Math.ceil(118 * s) + 2, H = Math.ceil(110 * s) + 2;
+    var ox = Math.round(50 * s) + 1, oy = Math.round(9 * s) + 1;
+    var bpx = [0, 0, 1, 1, 1, 1, 0, 0][t % 8];
+    var f = { b: bpx / s, sw: Math.sin(t / 16 * TAU) * 2.4, fl: Math.sin(t / 8 * TAU + 1) * 2.2, ang: t * TAU / 16 };
+    var hi = document.createElement("canvas"); hi.width = W * SS; hi.height = H * SS;
+    var g = hi.getContext("2d", { willReadFrequently: true });
+    var out = new Uint8ClampedArray(W * H * 4), flag = new Uint8Array(W * H);
+    PARTS.forEach(function (P) {
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, hi.width, hi.height);
+      g.setTransform(s * SS, 0, 0, s * SS, ox * SS, oy * SS);
+      P[1](g, f);
+      var src = g.getImageData(0, 0, hi.width, hi.height).data, L = new Uint8ClampedArray(W * H * 4);
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+        var o = ((y * SS + (SS >> 1)) * hi.width + x * SS + (SS >> 1)) * 4;
+        if (src[o + 3] >= 128) { var q = quant(src[o], src[o + 1], src[o + 2]), k = (y * W + x) * 4; L[k] = q[0]; L[k + 1] = q[1]; L[k + 2] = q[2]; L[k + 3] = 255; }
+      }
+      if (P[2] === "face") face(L, W, H, s, ox, oy, bpx);
+      var tint = rgb(PAL[P[0]]);
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        var i = y * W + x, k4 = i * 4;
+        if (L[k4 + 3]) { out[k4] = L[k4]; out[k4 + 1] = L[k4 + 1]; out[k4 + 2] = L[k4 + 2]; out[k4 + 3] = 255; flag[i] = 0; }
+        else if ((x > 0 && L[k4 - 1]) || (x < W - 1 && L[k4 + 7]) || (y > 0 && L[k4 - W * 4 + 3]) || (y < H - 1 && L[k4 + W * 4 + 3])) {
+          out[k4] = tint[0]; out[k4 + 1] = tint[1]; out[k4 + 2] = tint[2]; out[k4 + 3] = 255; flag[i] = 1;
+        }
+      }
+    });
+    var ln = rgb(PAL.line), edge = [];
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var i = y * W + x;
+      if (!flag[i]) continue;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !out[(i - 1) * 4 + 3] || !out[(i + 1) * 4 + 3] || !out[(i - W) * 4 + 3] || !out[(i + W) * 4 + 3]) edge.push(i);
+    }
+    edge.forEach(function (i) { out[i * 4] = ln[0]; out[i * 4 + 1] = ln[1]; out[i * 4 + 2] = ln[2]; });
+    var c = document.createElement("canvas"); c.width = W; c.height = H;
+    c.getContext("2d").putImageData(new ImageData(out, W, H), 0, 0);
+    return { cv: c, W: W, H: H, feet: oy + Math.round(99.5 * s) + 1, ox: ox };
+  }
+
+  function panel(root, N, zoom, title, lines) {
+    var frames = []; for (var t = 0; t < 16; t++) frames.push(render(N, t));
+    var F = frames[0], padX = Math.round(N / 9), cw = F.W + padX * 2, ch = F.H + Math.round(N / 6);
+    var card = document.createElement("div"); card.className = "dt-card pick card"; card.setAttribute("data-choice", "dot" + N);
+    card.onclick = function () { toggleSelect(card); };
+    var cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; cv.style.width = cw * zoom + "px";
+    var ctx = cv.getContext("2d"); ctx.imageSmoothingEnabled = false;
+    var t = 0;
+    function paint() {
+      var fr = frames[t % 16];
+      ctx.fillStyle = "#dff1fb"; ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = "#eef8fd"; ctx.fillRect(0, Math.round(ch * 0.45), cw, ch);
+      ctx.fillStyle = PAL.line; ctx.fillRect(0, F.feet, cw, 1);
+      ctx.fillStyle = "#d2c9bb"; ctx.fillRect(0, F.feet + 1, cw, ch);
+      ctx.fillStyle = "#aea392"; ctx.fillRect(padX + F.ox - Math.round(N * 0.3), F.feet + 1 + Math.round(N / 36), Math.round(N * 0.6), Math.max(1, Math.round(N / 18)));
+      ctx.drawImage(fr.cv, padX, 0);
+      t++;
+    }
+    paint(); setInterval(paint, 110);
+    card.appendChild(cv);
+    var body = document.createElement("div"); body.className = "dt-body";
+    body.innerHTML = "<h3>" + title + "</h3>" + lines.map(function (l) { return "<p>" + l + "</p>"; }).join("");
+    card.appendChild(body); root.appendChild(card);
+  }
+
+  var root = document.getElementById("dt");
+  panel(root, 36, 8, "가. 굵은 도트 (키 36칸)", ["게임보이에 가장 가깝습니다. 앞서 고르신 화면 크기 그대로입니다.", "눈·입이 두세 칸이라 표정은 단순합니다."]);
+  panel(root, 48, 6, "나. 중간 도트 (키 48칸)", ["눈 반짝임, 눈썹, 옷 주름이 들어갑니다.", "도트 느낌은 남고 표정이 살아납니다."]);
+  panel(root, 72, 4, "다. 잔 도트 (키 72칸)", ["가장 세밀합니다. 게임보이보다는 그 뒤 세대 휴대용 게임기 느낌입니다.", "그림 한 장에 드는 품이 가장 큽니다."]);
+  window.__dt = render;
+})();
+</script>
