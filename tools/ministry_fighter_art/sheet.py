@@ -1,7 +1,8 @@
-"""캐릭터의 모든 동작을 구워 시트(PNG)와 목록(JSON)으로 만든다. 게임은 이 둘만 읽는다.
+"""캐릭터의 모든 동작과 효과를 구워 시트(PNG)와 목록(JSON)으로 만든다. 게임은 이 둘만 읽는다.
 
-목록: {"cell": [칸 폭, 칸 높이], "origin": [기준 x, 땅 y], "columns": 열 수, "animations": {"<동작>": [칸 번호, ...]}}
-칸 번호는 왼쪽 위부터 오른쪽으로 센다. 기준 x는 두 발 사이, 땅 y는 발바닥이 닿는 줄이다(칸 안의 도트 좌표).
+목록: {"cell": [칸 폭, 칸 높이], "origin": [기준 x, 기준 y], "columns": 열 수, "animations": {"<동작>": [칸 번호, ...]}}
+칸 번호는 왼쪽 위부터 오른쪽으로 센다. 캐릭터 시트의 기준 x는 두 발 사이, 기준 y는 발바닥이 닿는 줄이다(칸 안의
+도트 좌표). 효과 시트의 기준점은 effects.py에 적은 자리(대개 한가운데)다.
 """
 from dataclasses import dataclass
 import json
@@ -10,8 +11,9 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
-from tools.ministry_fighter_art import poses, raster
+from tools.ministry_fighter_art import effects, poses, raster
 from tools.ministry_fighter_art.looks import climate
+from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
 SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
@@ -26,7 +28,7 @@ class Source:
     pose_files: tuple                    # 앞 파일의 동작을 뒤 파일이 덮어쓸 수 있다
 
 
-CHARACTERS = {"climate": Source(climate.LOOK, ("equipped",))}
+CHARACTERS = {"climate": Source(climate.LOOK, ("equipped", "climate"))}
 
 
 @dataclass(frozen=True)
@@ -36,13 +38,15 @@ class Sheet:
     frames: dict                         # 동작 이름 → [raster.Frame, ...]
 
 
-def build(character_id: str) -> Sheet:
-    source = CHARACTERS[character_id]
-    animations = {}
-    for name in source.pose_files:
-        animations.update(poses.load(name))
-    frames = {name: [raster.render(source.look, skeleton, DOTS, BOUNDS) for skeleton in poses.skeletons(animation)]
-              for name, animation in animations.items()}
+def animations(character_id: str) -> dict:
+    """캐릭터가 쓰는 동작 전부(공통 자세 + 고유 동작)."""
+    result = {}
+    for name in CHARACTERS[character_id].pose_files:
+        result.update(poses.load(name))
+    return result
+
+
+def _pack(frames: dict, origin: tuple) -> Sheet:
     first = next(iter(frames.values()))[0]
     width, height = first.image.width(), first.image.height()
     total = sum(len(items) for items in frames.values())
@@ -60,9 +64,29 @@ def build(character_id: str) -> Sheet:
                 cell += 1
     finally:
         painter.end()
-    manifest = {"cell": [width, height], "origin": [first.origin_x, first.feet_y], "columns": COLUMNS,
-                "animations": listing}
+    manifest = {"cell": [width, height], "origin": list(origin), "columns": COLUMNS, "animations": listing}
     return Sheet(image, manifest, frames)
+
+
+def build(character_id: str) -> Sheet:
+    look = CHARACTERS[character_id].look
+    frames = {name: [raster.render(look, skeleton, DOTS, BOUNDS) for skeleton in poses.skeletons(animation)]
+              for name, animation in animations(character_id).items()}
+    first = next(iter(frames.values()))[0]
+    return _pack(frames, (first.origin_x, first.feet_y))
+
+
+def build_effects() -> Sheet:
+    s = DOTS / 100
+    origin = (js_round(effects.BOUNDS[0] * s) + 1, js_round(effects.BOUNDS[1] * s) + 1)
+    return _pack({name: effects.frames(name, DOTS) for name in effects.EFFECTS}, origin)
+
+
+def build_all() -> dict:
+    """시트 이름 → Sheet. 굽기 도구가 이 이름으로 파일을 쓴다."""
+    sheets = {name: build(name) for name in CHARACTERS}
+    sheets["effects"] = build_effects()
+    return sheets
 
 
 def pixels(image: QImage) -> np.ndarray:

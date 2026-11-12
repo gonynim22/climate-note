@@ -114,6 +114,9 @@ from tools.ministry_fighter_art import poses, sheet  # noqa: E402
 COMMON = ("idle", "walk_f", "walk_b", "jump", "crouch", "block_stand", "block_crouch", "light", "heavy",
           "crouch_attack", "jump_attack", "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup",
           "exhausted", "win")
+UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
+ALL = COMMON + UNIQUE
+EFFECTS = ("breeze", "gale", "hit_star", "block_puff", "dust")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -138,10 +141,16 @@ def test_equipped_stance_has_every_common_move():
     assert not moves["heavy"].loop
 
 
-@pytest.mark.parametrize("name", COMMON)
+def test_climate_adds_its_five_unique_moves():
+    moves = sheet.animations("climate")
+    assert set(ALL) <= set(moves)
+    assert not any(moves[name].loop for name in UNIQUE)
+
+
+@pytest.mark.parametrize("name", ALL)
 def test_hands_and_feet_stay_within_reach_of_the_bones(name):
     """손·발을 너무 먼 자리에 두면 팔다리가 늘어나 보인다. 승인된 시안의 찌르기(뒷다리 4% 늘어남)까지 받는다."""
-    for index, k in enumerate(poses.skeletons(poses.load("equipped")[name])):
+    for index, k in enumerate(poses.skeletons(sheet.animations("climate")[name])):
         limbs = {"뒷손": (k.sh_b, k.bh, ARM_REACH), "앞손": (k.sh_f, k.fh, ARM_REACH),
                  "뒷발": (k.hip_b, k.an_b, LEG_REACH), "앞발": (k.hip_f, k.an_f, LEG_REACH)}
         for label, (root, end, reach) in limbs.items():
@@ -149,9 +158,9 @@ def test_hands_and_feet_stay_within_reach_of_the_bones(name):
             assert distance <= reach * 1.06, f"{name} {index}번 장 {label}: {distance:.1f} > {reach}"
 
 
-def test_head_moves_in_whole_dots_in_every_common_move():
-    for name in COMMON:
-        for k in poses.skeletons(poses.load("equipped")[name]):
+def test_head_moves_in_whole_dots_in_every_move():
+    for name in ALL:
+        for k in poses.skeletons(sheet.animations("climate")[name]):
             for value in (k.ux, k.uy, k.hx, k.hy):
                 assert abs(value * 0.36 - round(value * 0.36)) < 1e-9, name
 
@@ -161,10 +170,10 @@ def climate_sheet(qapp):
     return sheet.build("climate")
 
 
-def test_sheet_lists_every_common_move_with_one_cell_per_frame(climate_sheet):
-    moves = poses.load("equipped")
+def test_sheet_lists_every_move_with_one_cell_per_frame(climate_sheet):
+    moves = sheet.animations("climate")
     animations = climate_sheet.manifest["animations"]
-    for name in COMMON:
+    for name in ALL:
         assert len(animations[name]) == moves[name].frames, name
     cells = [cell for name in animations for cell in animations[name]]
     assert sorted(cells) == list(range(len(cells)))            # 칸 번호가 겹치거나 비지 않는다
@@ -190,14 +199,43 @@ def test_sheet_dots_are_palette_colors_only(climate_sheet):
     assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
 
 
-def test_both_eyes_keep_the_same_width_in_every_common_frame(qapp):
+def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp):
     """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다)."""
     head_only = raster.Look(climate.PAL, tuple(part for part in climate.PARTS if part.face), climate.face)
     eye = np.array(_hex(climate.PAL["eye"]))
-    for name in COMMON:
-        for index, k in enumerate(poses.skeletons(poses.load("equipped")[name])):
+    for name in ALL:
+        for index, k in enumerate(poses.skeletons(sheet.animations("climate")[name])):
             art = _rgba(raster.render(head_only, k, 36, sheet.BOUNDS).image)
             columns = np.flatnonzero(np.all(art[:, :, :3] == eye, axis=2).any(axis=0))
             groups = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)
             widths = {len(group) for group in groups}
             assert len(groups) == 2 and len(widths) == 1, f"{name} {index}번 장: 눈 칸 {columns.tolist()}"
+
+
+# ── 과제 4: 효과 ──
+
+@pytest.fixture(scope="module")
+def effects_sheet(qapp):
+    return sheet.build_effects()
+
+
+def test_effects_sheet_lists_every_effect(effects_sheet):
+    assert set(effects_sheet.manifest["animations"]) == set(EFFECTS)
+    assert len(effects_sheet.manifest["animations"]["breeze"]) == 4       # 회오리는 4장 반복
+
+
+def test_no_effect_frame_is_empty_or_cut_at_the_cell_edge(effects_sheet):
+    for name, frames in effects_sheet.frames.items():
+        for index, frame in enumerate(frames):
+            alpha = _rgba(frame.image)[:, :, 3]
+            assert alpha.any(), f"{name} {index}번 장이 비었다"
+            edge = np.concatenate([alpha[0], alpha[-1], alpha[:, 0], alpha[:, -1]])
+            assert not edge.any(), f"{name} {index}번 장이 칸 밖으로 잘렸다"
+
+
+def test_effect_dots_are_opaque_palette_colors(effects_sheet):
+    from tools.ministry_fighter_art import effects
+    palette = {_hex(color) for color in effects.PAL.values()}
+    art = _rgba(effects_sheet.image)
+    assert set(np.unique(art[:, :, 3])) <= {0, 255}
+    assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette

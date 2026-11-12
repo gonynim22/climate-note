@@ -3,7 +3,7 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_bake.py            # 굽기
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_bake.py --check    # 저장소의 시트가 최신인지 확인
 
-- 결과는 `ministry_fighter/data/2026/sprites/<캐릭터>.png`·`.json`이다. 그림 자료를 고치면 다시 구워 함께 커밋한다.
+- 결과는 `ministry_fighter/data/2026/sprites/<캐릭터>.png`·`.json`과 `effects.png`·`.json`이다. 그림 자료를 고치면 다시 구워 함께 커밋한다.
 - `--check`는 파일을 쓰지 않고, 다시 구운 결과와 다르면 이름을 찍고 1로 끝난다(tests/test_ministry_fighter_tools.py).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
@@ -32,8 +32,7 @@ def main(argv=None) -> int:
 
     folder = Path(args.out) if args.out else sheet.SPRITES
     stale = []
-    for name in sheet.CHARACTERS:
-        built = sheet.build(name)
+    for name, built in sheet.build_all().items():
         if args.check:
             if not sheet.matches(built, folder, name):
                 stale.append(name)
