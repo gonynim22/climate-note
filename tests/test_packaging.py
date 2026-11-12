@@ -294,7 +294,7 @@ def test_app_code_avoids_openssl_only_hashlib_calls():
     # 소스 실행·pytest에서는 되고 EXE에서만 깨지므로 여기서 막는다. sha256 같은 이름 함수는 내장 구현이 맡는다.
     banned = {"pbkdf2_hmac", "scrypt", "new"}
     found = []
-    for folder in ("src", "screen_text"):
+    for folder in ("src", "screen_text", "ministry_fighter"):
         for path in sorted((ROOT / folder).glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if (isinstance(node, ast.Attribute) and node.attr in banned
@@ -324,7 +324,8 @@ def test_build_spec_keeps_every_module_the_app_imports(tmp_path):
     present_dir = tmp_path / "present"
     (present_dir / "screen_text").mkdir(parents=True)
     excludes = set(_spec_analysis(present_dir)["excludes"])
-    used = _imported_top_modules(ROOT / "screen_text") | _imported_top_modules(ROOT / "src")
+    used = (_imported_top_modules(ROOT / "screen_text") | _imported_top_modules(ROOT / "src")
+            | _imported_top_modules(ROOT / "ministry_fighter"))
     assert not used & excludes, sorted(used & excludes)
 
 
