@@ -206,6 +206,7 @@ def play_script(match, opponent: list, step) -> None:
     back_off(40)
     hold(4, 200)
     opponent[0] = Dummy("stand")
+    other.health = min(other.health, other.stats.health // 10)  # 끝내기는 짧게(체력 300이면 세 번쯤)
     for _ in range(20):                                        # 끝내기
         if match.phase == "over":
             break

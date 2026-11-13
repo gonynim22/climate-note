@@ -3,6 +3,7 @@
 hud.py는 Qt 없이 '무엇을 어디에 어떤 색으로'만 낸다. 앱 창과 브라우저 확인판이 같은 목록을 칠한다.
 """
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -74,7 +75,7 @@ def test_health_bar_is_73_wide_and_drains_toward_the_middle(game):
     left, right = list(range(30, 103)), list(range(121, 194))
     full = hud.Hud().layout(game)
     assert span(boxes_of(full, hud.BAR_FILL), hud.BAR_Y + 3) == left + right
-    game.fighters[0].health = game.fighters[1].health = 50
+    game.fighters[0].health = game.fighters[1].health = game.fighters[0].stats.health // 2
     half = hud.Hud().layout(game)
     assert span(boxes_of(half, hud.BAR_LIGHT), hud.BAR_Y) == list(range(30, 67)) + list(range(157, 194))
     assert span(boxes_of(half, hud.BAR_LOST), hud.BAR_Y) == left + right
@@ -96,13 +97,14 @@ def test_health_bar_has_a_highlight_and_a_shadow_row_and_ten_percent_ticks(game)
 
 
 def test_lost_health_stays_red_then_drains(game):
-    """맞은 자리는 붉게 남았다가 TRAIL_DELAY틱 뒤부터 틱마다 TRAIL_SPEED씩 줄어든다(표시 전용)."""
+    """맞은 자리는 붉게 남았다가 TRAIL_DELAY틱 뒤부터 틱마다 최대 체력의 1%씩 줄어든다(표시 전용)."""
     board = hud.Hud()
     board.layout(game)
-    game.fighters[1].health = 60
+    full = game.fighters[1].stats.health
+    game.fighters[1].health = full * 6 // 10
     first = board.layout(game)
     red = span(boxes_of(first, hud.TRAIL), hud.BAR_Y + 3)
-    filled = (73 * 60 + 50) // 100                               # 오른쪽 사람: 가운데 쪽이 깎인 자리
+    filled = (73 * game.fighters[1].health + full // 2) // full    # 오른쪽 사람: 가운데 쪽이 깎인 자리
     assert red == list(range(VIEW_W - hud.BAR_X - hud.BAR_W, VIEW_W - hud.BAR_X - filled))
     game.tick += hud.TRAIL_DELAY
     assert span(boxes_of(board.layout(game), hud.TRAIL), hud.BAR_Y + 3) == red      # 아직 그대로
@@ -173,3 +175,21 @@ def test_texts_show_the_result_when_the_round_is_over(game):
     game.result, game.reason = "draw", "time"
     words = [text.text for text in hud.Hud().layout(game).texts]
     assert hud.TEXT_DRAW in words and hud.TEXT_TIME in words
+
+
+def test_trail_shrinks_one_percent_of_the_full_bar_each_tick(edition):
+    """체력 300이면 TRAIL_DELAY틱 뒤부터 틱마다 3씩 준다(줄이 같은 빠르기로 줄어든다)."""
+    climate = edition.characters["climate"]
+    sized = replace(climate, stats=replace(climate.stats, health=300))
+    game = Match(sized, sized, intro=False)
+    board = hud.Hud()
+    board.layout(game)
+    game.fighters[0].health = 150
+    board.layout(game)
+    game.tick += hud.TRAIL_DELAY + 10
+    red = span(boxes_of(board.layout(game), hud.TRAIL), hud.BAR_Y + 3)
+
+    def dots(value):
+        return (hud.BAR_W * value + 150) // 300
+
+    assert len(red) == dots(300 - 10 * 3) - dots(150)

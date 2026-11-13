@@ -27,7 +27,7 @@ TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!",
 BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)이 틀만 덮고 줄은 덮지 않게 73칸
 CELL_X, CELL_W, CELL_H = 20, 23, 4
 CELL_Y = VIEW_H - 8
-TRAIL_DELAY, TRAIL_SPEED = 30, 1            # 붉은 꼬리: 맞은 뒤 이만큼(틱) 그대로 있다가 틱마다 체력 이만큼씩 준다
+TRAIL_DELAY, TRAIL_SPEED = 30, 1            # 붉은 꼬리: 맞은 뒤 이만큼(틱) 그대로 있다가 틱마다 최대 체력의 1%씩 준다
 TEAM_SLOTS = 3
 
 
@@ -95,13 +95,13 @@ class Hud:
             self._match, self._trails = match, [None, None]
         boxes, portraits, texts = [], [], []
         for side, fighter in enumerate(match.fighters):
-            trail = self._trail(side, fighter.health, match.tick)
+            trail = self._trail(side, fighter.health, fighter.stats.health, match.tick)
             self._side(side, fighter, trail, boxes, portraits, texts)
         self._clock(match, boxes, texts)
         texts += _result_texts(match)
         return Layout(tuple(boxes), tuple(portraits), tuple(texts))
 
-    def _trail(self, side: int, health: int, tick: int) -> int:
+    def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
         trail = self._trails[side]
         if trail is None or health > trail.health or tick < trail.tick:
             trail = _Trail(health, health, tick, tick)
@@ -109,7 +109,8 @@ class Hud:
             trail.hit, trail.health = tick, health
         elif tick - trail.hit > TRAIL_DELAY:
             start = max(trail.tick, trail.hit + TRAIL_DELAY)
-            trail.shown = max(health, trail.shown - (tick - start) * TRAIL_SPEED)
+            speed = max(1, maximum * TRAIL_SPEED // 100)          # 줄 길이에 대해 같은 빠르기
+            trail.shown = max(health, trail.shown - (tick - start) * speed)
         trail.tick = tick
         self._trails[side] = trail
         return trail.shown

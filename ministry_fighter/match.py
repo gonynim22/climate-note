@@ -252,9 +252,11 @@ class Match:
             attacker.add_shove(distance, toward)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
-        attacker.gain(damage // 2 if blocked else damage * 3 // 2)
+        """기력은 맞은 쪽 최대 체력에 대한 피해의 비율로 번다: 맞히면 ×1.5, 막히면 ×0.5, 맞은 쪽은 ×1(체력 100이면 피해 그대로)."""
+        health = defender.stats.health
+        attacker.gain_share(damage * (50 if blocked else 150), health)
         if not blocked:
-            defender.gain(damage)
+            defender.gain_share(damage * 100, health)
 
     def _impact(self, x: int, y: int, blocked: bool) -> None:
         self.effects.append(Effect("block_puff" if blocked else "hit_star", x, y))

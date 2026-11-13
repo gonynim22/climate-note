@@ -20,7 +20,7 @@ BACKSTEP_RECOVERY = 4   # 뒤로 빠지기 끝의 멈춰 있는 틱
 RUN_FRAME_TICKS = 4     # 달리기 그림 한 장의 틱
 FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
 DOWN_TICKS, GETUP_TICKS = 30, 20
-SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력
+SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력(최대 체력 100일 때. 최대 체력에 대한 비율로 번다)
 MAX_METER = 100
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
 _ORDER = ("main_heavy", "sub_heavy", "main_light", "sub_light")      # 같은 틱에 여러 단추면 앞의 것부터 본다
@@ -34,6 +34,7 @@ class Fighter:
         self.x, self.y, self.facing = x, 0, facing
         self.health = self.stats.health
         self.meter = 0
+        self._meter_part = 0                     # 비율로 번 기력의 나머지(gain_share)
         self.state = "idle"
         self.state_tick = 0
         self.move: Move | None = None
@@ -323,7 +324,7 @@ class Fighter:
         if move.cost:
             self.meter -= move.cost
         elif name in self._specials:
-            self.gain(SPECIAL_METER)
+            self.gain_share(SPECIAL_METER * 100, self.stats.health)
             self._upgrade = next((versions["ex"] for versions in self.character.commands.values()
                                   if "ex" in versions and name in (versions.get("light"), versions.get("heavy"))), None)
         self._freeze = move.freeze
@@ -408,6 +409,14 @@ class Fighter:
 
     def gain(self, amount: int) -> None:
         self.meter = min(MAX_METER, self.meter + amount)
+
+    def gain_share(self, amount: int, per: int) -> None:
+        """amount / per만큼 기력을 번다. 나머지는 버리지 않고 다음에 이어 센다(작은 타격도 모이면 같은 양).
+
+        per는 최대 체력이다(20명이 같다). 체력 100이면 amount // 100 = 지금까지와 같은 양이다.
+        """
+        whole, self._meter_part = divmod(self._meter_part + amount, per)
+        self.gain(whole)
 
     def shove(self, distance: int, toward: int) -> None:
         """distance(1/16 도트)만큼 toward 쪽으로 밀려난다."""

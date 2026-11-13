@@ -217,7 +217,8 @@ def test_restart_begins_a_fresh_match(make):
     win.press("up")                                       # 맨 아래로 돈다
     assert win.menu_label() == w.MENU_RESTART
     win.press("confirm")
-    assert (win.mode, win.match.phase, win.match.fighters[1].health) == ("fight", "intro", 100)
+    assert (win.mode, win.match.phase, win.match.fighters[1].health) == ("fight", "intro",
+                                                                     win.match.fighters[1].stats.health)
 
 
 def test_light_button_starts_again_after_the_round_ends(make):

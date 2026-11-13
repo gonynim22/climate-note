@@ -1,5 +1,6 @@
 """「정부대전」 캐릭터 한 명의 상태 기계(이동·점프·공격·맞기·넘어지기). 실제 기후부 자료로 본다."""
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from ministry_fighter.inputs import InputFrame
 from ministry_fighter.view_math import SUB
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+FULL = content.load_edition(DATA).characters["climate"].stats.health    # 가득 찬 체력
+SPECIAL = fighter_module.SPECIAL_METER * 100 // FULL                     # 특수기 한 번에 차는 기력(최대 체력 비율)
 START = 100 * SUB
 
 
@@ -261,7 +264,7 @@ def test_forward_heavy_out_of_range_is_just_heavy(me):
 def test_quarter_circle_forward_light_is_the_breeze(me):
     motion(me, 2, 3, 6, button="main_light")
     assert (me.state, me.move.name) == ("attack", "special_breeze_light")
-    assert me.meter == 4                                  # 특수기를 쓰면 기력 +4
+    assert me.meter == SPECIAL                            # 특수기를 쓰면 기력이 찬다
     run(me, hold(5), 11)
     assert me.take_projectile() is None
     run(me, hold(5))
@@ -358,7 +361,7 @@ def test_blocked_hit_costs_only_chip_and_puts_me_in_block_stun(me, climate):
     hit = climate.moves["special_spin_light"].hits[1]       # 막으면 1
     run(me, hold(4))
     me.take_hit(hit, blocked=True, toward=-1)
-    assert (me.state, me.health) == ("block_stand", 99)
+    assert (me.state, me.health) == ("block_stand", FULL - 1)
     run(me, hold(4), hit.blockstun - 1)
     assert me.state == "block_stand"
     run(me, hold(4))
@@ -375,7 +378,7 @@ def test_chip_damage_never_finishes(me, climate):
 def test_standing_hit_and_crouching_hit(me, climate):
     hit = climate.moves["stand_main_heavy"].hits[0]
     me.take_hit(hit, blocked=False, toward=-1)
-    assert (me.state, me.health) == ("hit_high", 91)
+    assert (me.state, me.health) == ("hit_high", FULL - 9)
     run(me, hold(6), hit.hitstun - 1)
     assert me.state == "hit_high"
     run(me, hold(5))
@@ -408,7 +411,7 @@ def test_any_hit_in_the_air_knocks_down(me, climate):
 
 def test_being_thrown_holds_then_launches(me, climate):
     me.take_throw(climate.moves["throw"].hits[0], toward=1)
-    assert (me.state, me.health) == ("held", 88)
+    assert (me.state, me.health) == ("held", FULL - 12)
     assert me.hurtbox() is None
     run(me, hold(5), fighter_module.HELD_TICKS)
     assert me.state == "fall"
@@ -697,14 +700,14 @@ def test_command_with_both_buttons_of_a_row_is_the_enhanced_special(me):
 
 
 @pytest.mark.parametrize("late, name, meter", [(2, "special_breeze_ex", 47), (3, "special_breeze_ex", 47),
-                                               (4, "special_breeze_light", 100)])
+                                               (4, "special_breeze_light", min(100, 97 + SPECIAL))])
 def test_partner_pressed_a_few_ticks_late_upgrades_the_special(me, late, name, meter):
     me.meter = 97
     motion(me, 2, 3, 6, button="main_light")
-    assert (me.move.name, me.meter) == ("special_breeze_light", 100)
+    assert (me.move.name, me.meter) == ("special_breeze_light", min(100, 97 + SPECIAL))
     run(me, hold(6), late - 1)
     run(me, tap(6, "main_heavy"))
-    assert (me.move.name, me.meter) == (name, meter)       # 정확히 50만 빠진다(먼저 찬 4가 남지 않는다)
+    assert (me.move.name, me.meter) == (name, meter)       # 정확히 50만 빠진다(먼저 찬 기력이 남지 않는다)
     if late <= 3:
         assert me.move_tick == 0
 
@@ -714,13 +717,13 @@ def test_not_enough_meter_keeps_the_plain_special(me, climate):
     motion(me, 2, 3, 6, button="main_light")
     run(me, hold(6))
     run(me, tap(6, "main_heavy"))
-    assert (me.move.name, me.meter) == ("special_breeze_light", 53)
+    assert (me.move.name, me.meter) == ("special_breeze_light", 49 + SPECIAL)
     same_tick = Fighter(climate, START, 1)
     same_tick.meter = 49
     run(same_tick, hold(2))
     run(same_tick, hold(3))
     run(same_tick, inputs.tap(6, *BOTH))
-    assert (same_tick.move.name, same_tick.meter) == ("special_breeze_heavy", 53)
+    assert (same_tick.move.name, same_tick.meter) == ("special_breeze_heavy", 49 + SPECIAL)
 
 
 def test_buttons_of_different_rows_are_not_an_enhanced_special(me):
@@ -781,3 +784,25 @@ def test_rules_do_not_use_qt_or_random():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert "PySide6" not in names and "random" not in names
+
+
+# ── 기력의 나머지(3단계: 체력 300) ──
+
+def test_meter_shares_carry_their_remainder(me):
+    """최대 체력의 몇 분의 몇으로 버는 기력은 나머지를 이어 센다(작은 타격도 버려지지 않는다)."""
+    for _ in range(3):
+        me.gain_share(400, 300)
+    assert me.meter == 4
+    me.gain_share(200, 300)
+    assert me.meter == 4
+    me.gain_share(200, 300)
+    assert me.meter == 5
+
+
+def test_a_special_fills_the_same_share_of_meter_at_any_health(climate):
+    """특수기를 쓰면 최대 체력의 4%만큼 기력이 찬다(체력 300이면 세 번에 4)."""
+    sized = replace(climate, stats=replace(climate.stats, health=300))
+    fighter = Fighter(sized, START, 1)
+    for _ in range(3):
+        fighter._begin("special_breeze_light", "main_light")
+    assert fighter.meter == 4

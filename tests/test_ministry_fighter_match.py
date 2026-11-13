@@ -1,5 +1,6 @@
 """「정부대전」 1대1 한 판: 두 사람·탄·판정·시간·결과, 그리고 연습 상대."""
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from ministry_fighter.view_math import STAGE_W, SUB, camera_x
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 NEUTRAL = InputFrame()
+FULL = content.load_edition(DATA).characters["climate"].stats.health    # 가득 찬 체력(두 캐릭터가 같다)
 
 
 @pytest.fixture(scope="module")
@@ -115,18 +117,18 @@ def test_light_hit_takes_four_health_once_and_fills_meters(game):
     left, right = game.fighters
     place(game, 20)
     game.step(tap(5, "main_light"), NEUTRAL)
-    until(game, lambda: right.health < 100)
-    assert (right.health, right.state) == (96, "hit_high")
-    assert (left.meter, right.meter) == (6, 4)            # 때리면 피해×1.5, 맞으면 피해×1
+    until(game, lambda: right.health < FULL)
+    assert (right.health, right.state) == (FULL - 4, "hit_high")
+    assert (left.meter, right.meter) == (4 * 150 // FULL, 4 * 100 // FULL)   # 최대 체력에 대한 피해 비율 ×1.5, ×1
     run(game, 40)
-    assert right.health == 96                             # 같은 공격은 한 번만 맞는다
+    assert right.health == FULL - 4                       # 같은 공격은 한 번만 맞는다
 
 
 def test_attack_out_of_reach_misses(game):
     place(game, 40)
     game.step(tap(5, "main_light"), NEUTRAL)
     run(game, 20)
-    assert game.fighters[1].health == 100
+    assert game.fighters[1].health == FULL
 
 
 def test_holding_back_blocks(game):
@@ -134,8 +136,8 @@ def test_holding_back_blocks(game):
     place(game, 20)
     game.step(tap(5, "main_light"), hold(4))
     until(game, lambda: right.state == "block_stand", right=hold(4))
-    assert right.health == 100
-    assert (left.meter, right.meter) == (2, 0)            # 막히면 피해×0.5
+    assert right.health == FULL
+    assert (left.meter, right.meter) == (4 * 50 // FULL, 0)       # 막히면 비율 ×0.5
 
 
 def test_low_attack_must_be_blocked_crouching(game, climate):
@@ -143,16 +145,16 @@ def test_low_attack_must_be_blocked_crouching(game, climate):
     place(game, 14)                                        # 발끝 차기는 짧다
     run(game, 2, left=hold(2))
     game.step(tap(2, "sub_light"), hold(4))
-    until(game, lambda: right.health < 100 or right.state.startswith("block"), right=hold(4))
-    assert right.health == 97                             # 서서 막으면 맞는다
+    until(game, lambda: right.health < FULL or right.state.startswith("block"), right=hold(4))
+    assert right.health == FULL - 3                       # 서서 막으면 맞는다
 
     again = Match(climate, climate, intro=False)
     place(again, 14)                                        # 발끝 차기는 짧다
     run(again, 2, left=hold(2))
     again.step(tap(2, "sub_light"), hold(1))
-    until(again, lambda: again.fighters[1].state.startswith("block") or again.fighters[1].health < 100,
+    until(again, lambda: again.fighters[1].state.startswith("block") or again.fighters[1].health < FULL,
           right=hold(1))
-    assert (again.fighters[1].health, again.fighters[1].state) == (100, "block_crouch")
+    assert (again.fighters[1].health, again.fighters[1].state) == (FULL, "block_crouch")
 
 
 def test_jump_attack_must_be_blocked_standing(game, climate):
@@ -164,16 +166,16 @@ def test_jump_attack_must_be_blocked_standing(game, climate):
         fresh.step(tap(5, "main_heavy"), defence)
         until(fresh, lambda: fresh.fighters[0].state != "air", right=defence)
         return fresh
-    assert jump_in(hold(1)).fighters[1].health == 93      # 앉아 막으면 맞는다
-    assert jump_in(hold(4)).fighters[1].health == 100
+    assert jump_in(hold(1)).fighters[1].health == FULL - 7   # 앉아 막으면 맞는다
+    assert jump_in(hold(4)).fighters[1].health == FULL
 
 
 def test_same_tick_attacks_both_land(game):
     left, right = game.fighters
     place(game, 20)
     game.step(tap(5, "main_light"), tap(5, "main_light"))
-    until(game, lambda: left.health < 100 or right.health < 100)
-    assert (left.health, right.health) == (96, 96)
+    until(game, lambda: left.health < FULL or right.health < FULL)
+    assert (left.health, right.health) == (FULL - 4, FULL - 4)
 
 
 def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
@@ -181,7 +183,7 @@ def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
     place(game, 20, at=STAGE_W - 18 - 20)
     start = left.x
     game.step(tap(5, "main_heavy"), NEUTRAL)
-    until(game, lambda: right.health < 100)
+    until(game, lambda: right.health < FULL)
     run(game, 30)
     assert right.x == (STAGE_W - 18) * SUB and left.x < start
 
@@ -230,7 +232,7 @@ def test_throw_cannot_be_blocked_and_knocks_down(game):
     game.step(tap(6, "main_heavy"), hold(4))
     assert left.move.name == "throw"
     until(game, lambda: right.state == "held", right=hold(4))
-    assert (right.health, left.move.name) == (88, "throw_toss")
+    assert (right.health, left.move.name) == (FULL - 12, "throw_toss")
     until(game, lambda: right.state == "fall")
     until(game, lambda: right.state == "idle")
     assert right.x > left.x + 30 * SUB                    # 앞으로 넘겨졌다
@@ -248,7 +250,7 @@ def test_cannot_throw_someone_in_the_air(game):
     run(game, 3, right=hold(8))                           # 점프 준비 중에 잡기 시작
     game.step(tap(6, "main_heavy"), hold(8))
     run(game, 10, right=hold(5))
-    assert right.health == 100 and left.move.name == "throw"      # 헛쳤다
+    assert right.health == FULL and left.move.name == "throw"      # 헛쳤다
 
 
 # ── 탄 ──
@@ -262,15 +264,15 @@ def test_breeze_flies_hits_once_and_disappears(game):
     first = shot.x
     run(game, 1)
     assert shot.x - first == 32                           # 가볍게: 2 도트/틱
-    until(game, lambda: right.health < 100)
-    assert (right.health, game.projectiles) == (92, [])
+    until(game, lambda: right.health < FULL)
+    assert (right.health, game.projectiles) == (FULL - 8, [])
 
 
 def test_blocked_breeze_chips_one(game):
     right = game.fighters[1]
     qcf(game)
     until(game, lambda: right.state == "block_stand", right=hold(4))
-    assert right.health == 99
+    assert right.health == FULL - 1
 
 
 def test_only_one_breeze_on_screen(game):
@@ -289,7 +291,7 @@ def test_two_breezes_cancel_each_other(game):
         game.step(frame, frame)
     until(game, lambda: len(game.projectiles) == 2)
     until(game, lambda: not game.projectiles)
-    assert [fighter.health for fighter in game.fighters] == [100, 100]
+    assert [fighter.health for fighter in game.fighters] == [FULL, FULL]
 
 
 def test_super_freezes_the_screen_then_hits_four_times_and_knocks_down(game):
@@ -303,7 +305,7 @@ def test_super_freezes_the_screen_then_hits_four_times_and_knocks_down(game):
     run(game, 20, right=hold(6))
     assert (right.x, left.move_tick, game.freeze) == (spot, tick, 0)      # 멈춘 동안은 아무도 움직이지 않는다
     until(game, lambda: right.state == "fall")
-    assert right.health == 100 - 24
+    assert right.health == FULL - 24
 
 
 # ── 넘어지기 ──
@@ -412,12 +414,12 @@ def test_dummy_block_blocks_high_and_low(game, climate):
     game.step(tap(2, "main_light"), dummy.frame(game, 1))
     for _ in range(30):
         game.step(NEUTRAL, dummy.frame(game, 1))
-    assert right.health == 100
+    assert right.health == FULL
     fresh = Match(climate, climate, intro=False)
     place(fresh, 50)
     for frame in [hold(9)] * 5 + [hold(5)] * 12 + [tap(5, "main_heavy")] + [hold(5)] * 30:
         fresh.step(frame, dummy.frame(fresh, 1))
-    assert fresh.fighters[1].health == 100
+    assert fresh.fighters[1].health == FULL
 
 
 def test_dummy_jump_keeps_jumping(game):
@@ -461,18 +463,18 @@ def test_cancelled_special_combos_while_the_defender_is_still_reeling(climate):
     left, right = game.fighters
     place(game, 22)
     game.step(tap(5, "main_heavy"), NEUTRAL)
-    until(game, lambda: right.health < 100)
+    until(game, lambda: right.health < FULL)
     until(game, lambda: game.freeze == 0)
     for frame in (hold(2), hold(1), tap(4, "main_light")):
         game.step(frame, NEUTRAL)
     assert left.move.name == "special_spin_light"
     states = set()
     for _ in range(40):
-        if right.health < 91:
+        if right.health < FULL - 9:
             break
         states.add(right.state)
         game.step(NEUTRAL, NEUTRAL)
-    assert right.health < 91 and states == {"hit_high"}         # 서기로 돌아오기 전에 다시 맞았다
+    assert right.health < FULL - 9 and states == {"hit_high"}         # 서기로 돌아오기 전에 다시 맞았다
 
 
 def test_blocked_normal_can_be_cancelled_too(climate):
@@ -484,7 +486,7 @@ def test_blocked_normal_can_be_cancelled_too(climate):
     until(game, lambda: game.freeze == 0, right=hold(4))
     for frame in (hold(2), hold(1), tap(4, "main_light")):
         game.step(frame, hold(4))
-    assert left.move.name == "special_spin_light" and right.health == 100
+    assert left.move.name == "special_spin_light" and right.health == FULL
 
 
 def test_command_finished_during_the_hit_pause_cancels_on_the_first_free_tick(climate):
@@ -492,7 +494,7 @@ def test_command_finished_during_the_hit_pause_cancels_on_the_first_free_tick(cl
     left, right = game.fighters
     place(game, 22)
     game.step(tap(5, "main_heavy"), NEUTRAL)
-    until(game, lambda: right.health < 100)
+    until(game, lambda: right.health < FULL)
     assert game.freeze == 4
     for frame in (hold(2), hold(1), tap(4, "main_light")):      # 멈춘 틱에 넣는다
         game.step(frame, NEUTRAL)
@@ -525,7 +527,7 @@ def test_enhanced_breeze_hits_twice_and_shows_a_spark(climate):
     assert left.move.name == "special_breeze_ex"
     assert [effect.name for effect in game.effects] == ["ex_spark"]
     run(game, 120)
-    assert right.health == 88 and right.state == "idle"         # 6 + 6, 넘어뜨리지 않는다
+    assert right.health == FULL - 12 and right.state == "idle"         # 6 + 6, 넘어뜨리지 않는다
 
 # ── 자리 대칭 ──
 
@@ -566,7 +568,7 @@ def _mirror_start(one: Match, other: Match, start: str, health: int) -> None:
     a.health = other.fighters[1].health = health
 
 
-@pytest.mark.parametrize("health", [100, 37])
+@pytest.mark.parametrize("health", [FULL, 37])
 @pytest.mark.parametrize("start", ["middle", "left_wall", "right_wall"])
 @pytest.mark.parametrize("seeds", [(7, 99), (3, 4), (2026, 11), (51, 13), (8, 800)])
 def test_swapping_sides_gives_the_mirror_result(climate, seeds, start, health):
@@ -586,7 +588,7 @@ def test_swapping_sides_gives_the_mirror_result(climate, seeds, start, health):
         assert (one.phase, one.freeze) == (other.phase, other.freeze), tick
         busy.update(fighter.state for fighter in one.fighters)
     assert "attack" in busy                               # 실제로 서로 쳤다
-    if (start, health) == ("middle", 100):                # 체력이 적거나 벽 앞이면 판이 일찍 끝나기도 한다
+    if (start, health) == ("middle", FULL):                # 체력이 적거나 벽 앞이면 판이 일찍 끝나기도 한다
         assert "air" in busy and busy & {"run", "backstep"}
 
 
@@ -604,7 +606,7 @@ def test_trading_hits_at_either_wall_ends_mirrored(climate):
         assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
         one.step(NEUTRAL, NEUTRAL)
         other.step(NEUTRAL, NEUTRAL)
-    assert all(fighter.health < 100 for fighter in one.fighters)       # 실제로 서로 맞았다
+    assert all(fighter.health < FULL for fighter in one.fighters)       # 실제로 서로 맞았다
 
 
 @pytest.mark.parametrize("facings", [(1, 1), (-1, -1), (1, -1), (-1, 1)])
@@ -663,8 +665,8 @@ def test_strike_beats_a_throw_on_the_same_tick_from_either_side(climate, thrower
     game.step(*((grab, kick) if thrower == 0 else (kick, grab)))
     run(game, 3)
     grabber, kicker = game.fighters[thrower], game.fighters[1 - thrower]
-    assert (grabber.health, grabber.state) == (97, "hit_high")
-    assert (kicker.health, kicker.state) == (100, "attack")
+    assert (grabber.health, grabber.state) == (FULL - 3, "hit_high")
+    assert (kicker.health, kicker.state) == (FULL, "attack")
 
 
 def test_two_throws_on_the_same_tick_still_break_each_other(climate):
@@ -672,7 +674,7 @@ def test_two_throws_on_the_same_tick_still_break_each_other(climate):
     place(game, 16)
     game.step(tap(6, "main_heavy"), tap(6, "main_heavy"))
     run(game, 6)
-    assert [fighter.health for fighter in game.fighters] == [100, 100]
+    assert [fighter.health for fighter in game.fighters] == [FULL, FULL]
     assert all(fighter.state not in ("held", "fall") for fighter in game.fighters)
 
 
@@ -691,9 +693,9 @@ def test_defense_axe_kick_beats_a_crouching_block_but_not_a_standing_one(climate
     place(game, 22, at=STAGE_W - match_module.WALL - 22)   # 막는 쪽은 벽에 등을 대고 있다(뒤로 걸어 빠지지 않게)
     _command(game, (hold(2), hold(1), tap(4, "main_heavy")), hold(guard))
     assert left.move.name == "special_axe_heavy"
-    until(game, lambda: right.health < 100, limit=60, right=hold(guard))
+    until(game, lambda: right.health < FULL, limit=60, right=hold(guard))
     hit = defense.moves["special_axe_heavy"].hits[0]
-    assert right.health == 100 - (hit.chip if blocked else hit.damage)
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
 
 
 def test_defense_knee_is_invulnerable_at_the_start(defense, climate):
@@ -722,7 +724,7 @@ def test_defense_rush_moves_forward_and_hits_twice(defense, climate):
     assert left.move.name == "special_rush_light"
     run(game, 40)
     hits = defense.moves["special_rush_light"].hits
-    assert len(hits) == 2 and right.health == 100 - sum(hit.damage for hit in hits)
+    assert len(hits) == 2 and right.health == FULL - sum(hit.damage for hit in hits)
     assert (left.x - start) // SUB >= 15
 
 
@@ -735,7 +737,7 @@ def test_defense_super_hits_five_times_and_knocks_down(defense, climate):
     _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
     assert left.move.name == "super" and left.meter == 0
     until(game, lambda: right.state in ("fall", "down"), limit=200)
-    assert right.health == 100 - 4 * 4 - 8
+    assert right.health == FULL - 4 * 4 - 8
 
 
 @pytest.mark.parametrize("seeds", [(7, 99), (3, 4), (2026, 11)])
@@ -790,3 +792,65 @@ def test_knockdown_trade_at_either_wall_ends_mirrored(climate, defense):
                             assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), (sweep, poke, gap, delay, tick)
                         traded += both_hit
     assert traded > 0                                         # 실제로 같은 틱에 서로 맞힌 경우가 있었다
+
+
+# ── 기력은 최대 체력에 대한 비율(3단계: 체력 300) ──
+
+def _sized(character, health):
+    return replace(character, stats=replace(character.stats, health=health))
+
+
+@pytest.mark.parametrize("health, damage", [(100, 4), (300, 12)])
+def test_reward_is_a_share_of_the_defenders_health(climate, health, damage):
+    """체력이 100이든 300이든 최대 체력의 4%를 맞히면 공격자 6·맞은 쪽 4, 막히면 공격자 2만 번다."""
+    sized = _sized(climate, health)
+    hit = Match(sized, sized, intro=False)
+    hit._reward(*hit.fighters, damage, False)
+    assert [fighter.meter for fighter in hit.fighters] == [6, 4]
+    blocked = Match(sized, sized, intro=False)
+    blocked._reward(*blocked.fighters, damage, True)
+    assert [fighter.meter for fighter in blocked.fighters] == [2, 0]
+
+
+def test_small_hits_add_up_to_the_same_meter(climate):
+    """체력 300에서 피해 4를 세 번 맞혀도 피해 12 한 번과 같은 기력이다(나머지를 버리지 않는다)."""
+    sized = _sized(climate, 300)
+    hits, blocks = Match(sized, sized, intro=False), Match(sized, sized, intro=False)
+    for _ in range(3):
+        hits._reward(*hits.fighters, 4, False)
+        blocks._reward(*blocks.fighters, 4, True)
+    assert [fighter.meter for fighter in hits.fighters] == [6, 4]
+    assert [fighter.meter for fighter in blocks.fighters] == [2, 0]
+
+
+@pytest.mark.parametrize("button, at_least", [("main_light", 8), ("main_heavy", 14)])
+def test_defense_knee_springs_forward_as_it_rises(defense, climate, button, at_least):
+    """기상 나팔은 엎드렸다 벌떡 일어나며 앞으로 솟는다(3단계: 무릎만으로는 제자리에서 뛰는 상대에게 닿지 않았다)."""
+    game = Match(defense, climate, intro=False)
+    left = game.fighters[0]
+    place(game, 90)
+    run(game, 42, left=hold(2))
+    start = left.x
+    game.step(tap(8, button), NEUTRAL)
+    assert left.move.name.startswith("special_knee")
+    run(game, 30)
+    assert (left.x - start) // SUB >= at_least
+
+
+@pytest.mark.parametrize("button", ["main_light", "main_heavy"])
+def test_a_blocked_rush_lets_the_defender_move_first(defense, climate, button):
+    """막힌 5분 대기는 막은 쪽이 3틱 이상 먼저 움직인다(3단계: 막혀도 손해가 없던 돌진이 국방부를 넘치게 세게 했다)."""
+    game = Match(defense, climate, intro=False)
+    place(game, 24, at=120)
+    _command(game, (hold(2), hold(3), tap(6, button)), hold(4))
+    rusher, blocker = game.fighters
+    assert rusher.move.name.startswith("special_rush")
+    blocked, rusher_free, blocker_free = False, None, None
+    for tick in range(80):
+        game.step(NEUTRAL, hold(4))
+        blocked |= blocker.state.startswith("block")
+        if blocked and rusher_free is None and rusher.actionable():
+            rusher_free = tick
+        if blocked and blocker_free is None and blocker.actionable():
+            blocker_free = tick
+    assert blocked and rusher_free - blocker_free >= 3, (rusher_free, blocker_free)

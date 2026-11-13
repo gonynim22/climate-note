@@ -65,7 +65,7 @@ def test_defense_is_the_second_character_and_fights_bare_handed(edition):
 def test_climate_numbers_are_the_planned_ones(edition):
     climate = edition.characters["climate"]
     stats = climate.stats
-    assert (stats.health, stats.walk_forward, stats.walk_back) == (100, 20, 16)
+    assert (stats.health, stats.walk_forward, stats.walk_back) == (300, 20, 16)       # 체력 300: 한 판 약 50초(3단계)
     assert (stats.prejump, stats.air_ticks, stats.jump_height, stats.jump_speed, stats.width) == (4, 38, 34, 24, 14)
     assert stats.throw_range == 18
 

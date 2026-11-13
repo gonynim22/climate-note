@@ -57,7 +57,7 @@ def test_health_bars_are_73_wide_and_full_at_the_start(painter, game):
 
 
 def test_half_health_fills_37_dots_and_the_right_bar_drains_toward_the_middle(painter, game):
-    game.fighters[0].health = game.fighters[1].health = 50
+    game.fighters[0].health = game.fighters[1].health = game.fighters[0].stats.health // 2
     image = painter.paint(game)
     assert columns_of(image, hud.BAR_LIGHT, hud.BAR_Y) == list(range(30, 67)) + list(range(157, 194))
     assert columns_of(image, hud.BAR_LOST, hud.BAR_Y) == list(range(67, 103)) + list(range(121, 157))
@@ -65,7 +65,7 @@ def test_half_health_fills_37_dots_and_the_right_bar_drains_toward_the_middle(pa
 
 def test_lost_health_is_painted_red_until_it_drains(painter, game):
     painter.paint(game)
-    game.fighters[0].health = 70
+    game.fighters[0].health = game.fighters[0].stats.health * 7 // 10
     assert columns_of(painter.paint(game), hud.TRAIL, hud.BAR_Y + 3) == list(range(81, 103))
     game.tick += hud.TRAIL_DELAY + 100
     assert columns_of(painter.paint(game), hud.TRAIL, hud.BAR_Y + 3) == []

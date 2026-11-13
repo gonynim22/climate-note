@@ -350,35 +350,39 @@ SEEDS = range(4)
 
 @pytest.fixture(scope="module")
 def masher_wins():
-    """난이도 → 컴퓨터 캐릭터 → Masher가 이긴 판(씨앗 4개 × 20판, 컴퓨터 캐릭터마다 40판)."""
+    """난이도 → 컴퓨터 캐릭터 → Masher가 이긴 판(씨앗 4개 × 20판, 컴퓨터 캐릭터마다 40판). easy_final은 쉬움 결승."""
     result = {}
-    for level in balance.LEVEL_NAMES:
-        rows = [balance.masher_wins_by_cpu(level, 20, seed) for seed in SEEDS]
-        result[level] = {character: sum(row[character] for row in rows) for character in balance.CHARACTER_IDS}
+    for key, level, final in (("easy", "easy", False), ("easy_final", "easy", True),
+                              ("normal", "normal", False), ("hard", "hard", False)):
+        rows = [balance.masher_wins_by_cpu(level, 20, seed, final=final) for seed in SEEDS]
+        result[key] = {character: sum(row[character] for row in rows) for character in balance.CHARACTER_IDS}
     return result
 
 
 def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
-    """설계 4절: 쉬움은 처음 하는 사람(아무 단추나 누르는 대역)이 이길 수 있고, 어려움은 대개 지지 않는다.
+    """설계 4절·사용자 결정(2026-11-13, 3단계 첫 과제): 컴퓨터 캐릭터마다 기후부 컴퓨터 수준.
 
-    국방부 컴퓨터는 약한 고리다(2026-11-13 검토: 손발이 짧아 파고들다 견제에 맞는다). 지금 수준(어려움 13/40)보다
-    나빠지지 않게 묶어 두고, 3단계 균형 맞추기에서 기준을 기후부 쪽으로 좁힌다(작업 기록 '2단계').
+    아무 단추나 누르는 사람(처음 하는 사람의 대역)이 이기는 판: 쉬움 85% 이상, 쉬움 결승 60% 이상,
+    보통 25~55%, 어려움 10% 이하(40판 기준 34·24·10~22·4).
     """
     for character in balance.CHARACTER_IDS:
-        assert masher_wins["easy"][character] >= 36, masher_wins
-    assert masher_wins["hard"]["climate"] <= 4 and masher_wins["hard"]["defense"] <= 16, masher_wins
+        assert masher_wins["easy"][character] >= 34, masher_wins
+        assert masher_wins["easy_final"][character] >= 24, masher_wins
+        assert 10 <= masher_wins["normal"][character] <= 22, masher_wins
+        assert masher_wins["hard"][character] <= 4, masher_wins
 
 
 def test_masher_wins_fall_as_the_level_rises(masher_wins):
     for character in balance.CHARACTER_IDS:
         wins = masher_wins
-        assert wins["easy"][character] >= wins["normal"][character] >= wins["hard"][character], wins
+        assert (wins["easy"][character] >= wins["easy_final"][character] >= wins["normal"][character]
+                >= wins["hard"][character]), wins
 
 
 def test_two_characters_are_even_at_normal():
-    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 씨앗 8개 × 12판, 자리 반씩)."""
+    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 씨앗 8개 × 12판, 자리 반씩, 40~60%)."""
     defense = sum(balance.character_wins("normal", 12, seed)["defense"] for seed in range(8))
-    assert 34 <= defense <= 62, defense                       # 96판의 35~65%
+    assert 38 <= defense <= 58, defense                       # 96판의 40~60%
 
 
 # ── 검토 지적: 제자리 점프 공격, 넘어지는 상대, 공중의 컴퓨터 ──
@@ -402,8 +406,7 @@ def test_jumping_in_place_with_a_heavy_does_not_beat_hard(edition, who):
         while game.phase != "over":
             step(game, jumper, player)
         wins += game.result == "left"
-    limit = {"climate": 2, "defense": 6}[who]               # 국방부 컴퓨터는 약한 고리(작업 기록 '2단계', 검토 지적 1)
-    assert wins <= limit, wins
+    assert wins <= 1, wins                                   # 3단계: 두 캐릭터 모두 10판 중 1판 이하
 
 
 def test_a_falling_opponent_is_not_a_jump_in(always_blocks, defense, climate):
@@ -416,7 +419,8 @@ def test_a_falling_opponent_is_not_a_jump_in(always_blocks, defense, climate):
     assert falling.state == "fall" and falling.y > 0
     player = Cpu("hard", SeededDice(1))
     for _ in range(8):
-        assert player.frame(game, 0) not in (hold(1), hold(4))
+        player.frame(game, 0)
+        assert player._guard is None and not player._anti_air       # 막기·맞받아치기로 정하지 않는다
         game.step(InputFrame(), InputFrame())
 
 
@@ -430,3 +434,138 @@ def test_cpu_in_the_air_does_not_give_up_its_jump_to_block(always_blocks, defens
     game.step(InputFrame(), tap(5, "main_heavy"))            # 상대가 치기 시작했다
     player = Cpu("hard", SeededDice(1))
     assert player.frame(game, 0) not in (hold(1), hold(4))
+
+
+# ── 결승 보정(3단계): 같은 난이도에서 더 잘 싸운다. 능력치는 그대로 ──
+
+@pytest.mark.parametrize("name", ["easy", "normal", "hard"])
+def test_boosted_is_quicker_and_steadier(name):
+    level = cpu.LEVELS[name]
+    boosted = cpu.boosted(level)
+    assert boosted.reaction == max(2, level.reaction * 3 // 4)
+    for field in ("block", "attack", "special", "anti_air"):
+        assert getattr(boosted, field) == min(95, getattr(level, field) + 10), field
+    assert boosted.rest == (level.rest[0] * 3 // 4, level.rest[1] * 3 // 4)
+    assert (boosted.combo, boosted.meter) == (level.combo, level.meter)
+
+
+def test_a_final_computer_keeps_its_boost_when_the_level_changes():
+    player = Cpu("easy", SeededDice(1), final=True)
+    assert player.final and player._level == cpu.boosted(cpu.LEVELS["easy"])
+    player.level = "hard"
+    assert player.final and player.level == "hard" and player._level == cpu.boosted(cpu.LEVELS["hard"])
+    assert not Cpu("hard", SeededDice(1)).final
+
+
+# ── 판 길이(3단계: 체력 300, 한 판 약 50초) ──
+
+def test_rounds_last_about_fifty_seconds_at_normal():
+    seconds, timeouts = balance.round_lengths("normal", 12, 0)
+    assert 40 <= seconds <= 55 and timeouts <= 3, (seconds, timeouts)
+
+
+# ── 모으며 기다리기(3단계 진단: 보통·어려움 컴퓨터가 맞은 순간의 절반이 '아래만 쥐고 앉아 있던' 때였다) ──
+
+@pytest.mark.parametrize("poke", ["sub_light", "main_light"])
+def test_a_computer_charging_while_it_waits_holds_down_back_and_blocks(climate, defense, poke, monkeypatch):
+    """솟구치기 기술을 모으며 기다리는 컴퓨터는 아래·뒤(↙)를 쥔다: 공격을 보기 전에도 낮은 공격·서서 치기가 막힌다.
+
+    늦음 60틱이면 공격을 보고 막기로 정할 틈이 없다(막힌 것은 기다리는 자세 덕분이다).
+    """
+    monkeypatch.setitem(cpu.LEVELS, "normal", replace(cpu.LEVELS["normal"], block=100, reaction=60))
+    for who in (climate, defense):
+        game = Match(climate, who, intro=False)
+        place(game, 150, 18)
+        player = Cpu("normal", SeededDice(3))
+        player._rest = 300                                    # 결정 사이에 쉬는 중(기다리며 모은다)
+        attacker = Script([hold(5)] * 30 + [tap(2 if poke == "sub_light" else 5, poke)] + [hold(5)] * 40)
+        states = set()
+        for _ in range(70):
+            step(game, attacker, player)
+            states.add(game.fighters[1].state)
+        assert "block_crouch" in states and game.fighters[1].health == who.stats.health, (who.id, states)
+
+
+@pytest.mark.parametrize("block, expected", [(0, {2}), (100, {1})])
+def test_waiting_crouch_blocks_as_often_as_the_level_blocks(climate, defense, block, expected, monkeypatch):
+    """기다리는 동안 앉아 막을지(↙)·그냥 모을지(↓)도 난이도의 막기 확률로 정한다(보통은 반쯤, 어려움은 거의 늘)."""
+    monkeypatch.setitem(cpu.LEVELS, "normal", replace(cpu.LEVELS["normal"], block=block))
+    seen = set()
+    for seed in range(6):
+        game = Match(climate, defense, intro=False)
+        place(game, 100, 120)
+        player = Cpu("normal", SeededDice(seed))
+        player._rest = 40
+        seen |= {player.frame(game, 1).direction for _ in range(40)}
+    assert seen == expected, seen
+
+
+# ── 손발이 짧은 쪽(3단계 진단: 국방부가 상대 사거리 안에서 기다리거나 걸어 들어가다 맞았다) ──
+
+def _whiff_punished(defense, climate, level: str, seed: int) -> bool:
+    """멀리서 헛친 기후부의 길게 찌르기를 국방부 컴퓨터가 그 회복 구간에 파고들어 맞혔는가."""
+    game = Match(climate, defense, intro=False)
+    place(game, 120, 44)                                  # 길게 찌르기(29 + 몸 반 폭)가 닿지 않는 거리
+    player = Cpu(level, SeededDice(seed))
+    player._rest = 60                                     # 처음엔 기다리고 있다
+    whiff = Script([hold(5)] * 20 + [tap(5, "main_heavy")] + [hold(5)] * 60)
+    start = climate.stats.health
+    for _ in range(80):
+        step(game, whiff, player)
+        if game.fighters[0].health < start:
+            return True
+    return False
+
+
+def test_an_outranged_hard_computer_punishes_a_whiff(defense, climate):
+    """손발이 짧은 캐릭터는 상대가 헛친 회복 구간에 돌진 특수기나 달리기로 파고든다(어려움은 대부분)."""
+    hard = sum(_whiff_punished(defense, climate, "hard", seed) for seed in range(10))
+    assert hard >= 7, hard
+
+
+class LateJumper:
+    """wait틱 동안 가만히 있다가 제자리에서 뛰며 내려치는 사람(그동안 컴퓨터가 실제로 모은다)."""
+
+    def __init__(self, wait: int = 50):
+        self.wait, self.jumper = wait, JumpAttack()
+
+    def frame(self, match, side):
+        if self.wait > 0:
+            self.wait -= 1
+            return InputFrame()
+        return self.jumper.frame(match, side)
+
+
+def _knocked_down_by_the_rise(game, player, jumper) -> str | None:
+    """뛰는 상대가 넘어졌으면 그때 컴퓨터가 낸 솟구치기 동작 이름(다른 것에 넘어졌으면 그 이름)."""
+    rising = None
+    for _ in range(260):
+        step(game, jumper, player)
+        move = game.fighters[1].move
+        if move is not None and move.name.startswith("special_knee"):
+            rising = move.name
+        if game.fighters[0].state == "fall":
+            return rising or (move.name if move is not None else "?")
+    return None
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_charged_computer_knocks_down_a_jumper_hopping_just_out_of_reach(defense, seed):
+    """모아 둔 솟구치기 기술이 닿는 곳에 떠 있는 상대는 위협으로 보고 맞받는다(3단계 진단: 제자리에서 뛰는 상대와
+    둘 다 손을 못 댄 채 시간 끝까지 갔다)."""
+    game = Match(defense, defense, intro=False)
+    place(game, 120, 25)
+    player = Cpu("hard", SeededDice(seed))
+    player._rest = 400                                       # 앉아 모으며 기다리는 중
+    assert _knocked_down_by_the_rise(game, player, LateJumper()) in ("special_knee_light", "special_knee_heavy",
+                                                                     "special_knee_ex")
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_charged_computer_picks_its_farther_rising_version_for_a_distant_jumper(defense, climate, seed):
+    """약 판이 닿지 않는 거리에서 뛰는 상대에게는 더 멀리 솟는 강 판을 낸다(기후부의 점프 강 공격이 닿지 않는 거리에서)."""
+    game = Match(climate, defense, intro=False)
+    place(game, 120, 30)
+    player = Cpu("hard", SeededDice(seed))
+    player._rest = 400
+    assert _knocked_down_by_the_rise(game, player, LateJumper()) in ("special_knee_heavy", "special_knee_ex")

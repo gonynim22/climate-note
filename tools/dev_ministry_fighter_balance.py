@@ -5,7 +5,9 @@
 
 - 표 ①: 난이도마다 '아무 단추나 누르는 사람'(Masher)이 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로(합계는 캐릭터 차이를 가린다). 설계 4절 '쉬움은 처음 하는 사람이
   끝까지 갈 수 있어야 한다'를 사람 대신 이 대역으로 잰다. 두 캐릭터를 번갈아 맡는다.
+  '쉬움 결승'은 결승 팀의 컴퓨터(cpu.boosted)다.
 - 표 ②: 보통 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). 한쪽으로 크게 기운 캐릭터가 없는지 본다(설계 12절).
+- 표 ③: 보통 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수(3단계: 체력 300, 약 50초).
 - `SeededDice`는 시험과 이 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
   배포 코드(`ministry_fighter/`)에는 이런 생성기를 두지 않는다. 게임은 `cpu.SecretDice`(secrets)를 쓴다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
@@ -66,25 +68,50 @@ def edition():
     return _edition
 
 
-def play(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600) -> str:
-    """두 조종기(frame(match, side))로 한 판을 끝까지 돌려 결과(left·right·draw)를 돌려준다."""
+def play_match(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600):
+    """두 조종기(frame(match, side))로 한 판을 끝까지 돌린 Match(등장 없이)."""
     from ministry_fighter.match import Match
 
     characters = edition().characters
     match = Match(characters[left_id], characters[right_id], round_ticks=round_ticks, intro=False)
     while match.phase != "over":
         match.step(left.frame(match, 0), right.frame(match, 1))
-    return match.result
+    return match
 
 
-def masher_wins_by_cpu(level: str, matches: int, seed: int = 0) -> dict:
-    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 번갈아 바꾼다."""
+def play(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600) -> str:
+    """두 조종기로 한 판을 끝까지 돌려 결과(left·right·draw)를 돌려준다."""
+    return play_match(left, right, left_id, right_id, round_ticks=round_ticks).result
+
+
+def round_lengths(level: str, matches: int, seed: int = 0) -> tuple:
+    """같은 난이도 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수. 캐릭터 자리를 반씩 바꾼다."""
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.match import TICKS_PER_SECOND
+
+    first, second = CHARACTER_IDS
+    clocks, timeouts = [], 0
+    for index in range(matches):
+        left_id, right_id = (first, second) if index % 2 == 0 else (second, first)
+        match = play_match(Cpu(level, SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500)),
+                           left_id, right_id)
+        clocks.append(match.clock)
+        timeouts += match.reason == "time"
+    return sum(clocks) / len(clocks) / TICKS_PER_SECOND, timeouts
+
+
+def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool = False) -> dict:
+    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 번갈아 바꾼다.
+
+    final이면 결승 팀의 컴퓨터(cpu.boosted)다.
+    """
     from ministry_fighter.cpu import Cpu
 
     wins = {character: 0 for character in CHARACTER_IDS}
     for index in range(matches):
         me, them = CHARACTER_IDS[index % 2], CHARACTER_IDS[(index + 1) % 2]
-        masher, computer = Masher(SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500))
+        masher = Masher(SeededDice(seed * 1000 + index))
+        computer = Cpu(level, SeededDice(seed * 1000 + index + 500), final=final)
         if index % 4 < 2:
             wins[them] += play(masher, computer, me, them) == "left"
         else:
@@ -121,16 +148,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    names = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
-    short = {key: character.short_name for key, character in edition().characters.items()}
+    short ={key: character.short_name for key, character in edition().characters.items()}
     half = args.matches // 2 + args.matches % 2
     print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {half}판)")
-    for level in LEVEL_NAMES:
-        wins = masher_wins_by_cpu(level, args.matches, args.seed)
-        print(f"   {names[level]}: " + " · ".join(f"{short[key]} 컴퓨터 {wins[key]}" for key in CHARACTER_IDS))
+    for label, level, final in (("쉬움", "easy", False), ("쉬움 결승", "easy", True), ("보통", "normal", False),
+                                ("어려움", "hard", False)):
+        wins = masher_wins_by_cpu(level, args.matches, args.seed, final=final)
+        print(f"   {label}: " + " · ".join(f"{short[key]} 컴퓨터 {wins[key]}" for key in CHARACTER_IDS))
     tally = character_wins("normal", args.matches, args.seed)
     print(f"② 보통 컴퓨터끼리({args.matches}판, 자리 반씩)")
     print("   " + " · ".join(f"{short[key]} {tally[key]}승" for key in CHARACTER_IDS) + f" · 무승부 {tally['draw']}")
+    seconds, timeouts = round_lengths("normal", args.matches, args.seed)
+    print(f"③ 보통 컴퓨터끼리 한 판 길이({args.matches}판): 평균 {seconds:.1f}초 · 시간 끝 {timeouts}판")
     return 0
 
 

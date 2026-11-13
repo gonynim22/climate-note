@@ -162,12 +162,13 @@ def test_preview_tool_rejects_an_unknown_character():
     assert done.returncode == 2
 
 
-def test_balance_tool_prints_both_tables(capsys):
+def test_balance_tool_prints_three_tables(capsys):
     from tools import dev_ministry_fighter_balance as balance
     assert balance.main(["--matches", "2"]) == 0
     out = capsys.readouterr().out
-    assert "① 아무 단추나 누르는 사람 대 컴퓨터(2판" in out and "쉬움" in out and "어려움" in out
+    assert "① 아무 단추나 누르는 사람 대 컴퓨터(2판" in out and "쉬움 결승" in out and "어려움" in out
     assert "② 보통 컴퓨터끼리(2판" in out and "기후부" in out and "국방부" in out
+    assert "③ 보통 컴퓨터끼리 한 판 길이(2판" in out and "초" in out
 
 
 def test_preview_tool_reports_a_cpu_opponent_and_its_level():
