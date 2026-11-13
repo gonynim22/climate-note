@@ -761,3 +761,32 @@ def test_make_opponent_gives_a_dummy_or_a_computer():
     assert isinstance(computer, cpu.Cpu) and computer.level == "hard"
     with pytest.raises(ValueError):
         controllers.make_opponent("fly")
+
+
+def test_knockdown_trade_at_either_wall_ends_mirrored(climate, defense):
+    """벽에 몰린 쪽의 넘어뜨리는 기본기와 상대의 타격이 같은 틱에 닿아도 어느 쪽 벽이든 거울이다.
+
+    되밀림을 받을지는 아무도 맞기 전의 자세로 정한다(맞아서 넘어진 공격자가 한쪽 벽에서만 미끄러지지 않게).
+    """
+    wall = match_module.WALL
+    traded = 0
+    for cornered, sweep in ((defense, "crouch_sub_heavy"), (climate, "crouch_main_heavy")):
+        for attacker in (climate, defense):
+            for poke in ("stand_main_light", "crouch_main_light", "stand_sub_light"):
+                for gap in (16, 20):
+                    for delay in range(-6, 7):
+                        one, other = Match(cornered, attacker, intro=False), Match(attacker, cornered, intro=False)
+                        one.fighters[0].x, one.fighters[1].x = wall * SUB, (wall + gap) * SUB
+                        other.fighters[1].x, other.fighters[0].x = (STAGE_W - wall) * SUB, (STAGE_W - wall - gap) * SUB
+                        both_hit = False
+                        for tick in range(50):
+                            low = tap(2, sweep.split("_", 1)[1]) if tick == max(0, -delay) else NEUTRAL
+                            jab = tap(2 if poke.startswith("crouch") else 5, poke.split("_", 1)[1])                                 if tick == max(0, delay) else NEUTRAL
+                            before = [f.health for f in one.fighters]
+                            one.step(low, jab)
+                            other.step(jab, low)
+                            both_hit |= all(f.health < h for f, h in zip(one.fighters, before))
+                            assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), (sweep, poke, gap, delay, tick)
+                            assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), (sweep, poke, gap, delay, tick)
+                        traded += both_hit
+    assert traded > 0                                         # 실제로 같은 틱에 서로 맞힌 경우가 있었다

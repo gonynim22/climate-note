@@ -232,8 +232,9 @@ class Match:
             return
         # 막았는지는 아무도 맞기 전의 자세로 정한다(서로 때리면 둘 다 맞는다)
         blocks = [_guarded(defender.blocking(), hit.guard) for _a, defender, _i, _b, _body, hit, _g in landed]
+        standing = [attacker.grounded() for attacker, *_rest in landed]      # 되밀림도 맞기 전의 자세로 정한다
         rebounds = []                    # 벽 앞 되밀림은 모두 맞은 뒤에 더한다(서로 때렸을 때 처리 순서와 무관하게)
-        for (attacker, defender, index, box, body, hit, grab), blocked in zip(landed, blocks):
+        for (attacker, defender, index, box, body, hit, grab), blocked, grounded in zip(landed, blocks, standing):
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
             if grab:
@@ -241,7 +242,7 @@ class Match:
                 attacker.begin_toss()
             else:
                 defender.take_hit(hit, blocked=blocked, toward=toward)
-                if self._at_wall(defender, toward) and attacker.grounded():
+                if self._at_wall(defender, toward) and grounded:
                     rebounds.append((attacker, hit.push * SUB, -toward))
             self._reward(attacker, defender, hit.damage, blocked)
             x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)

@@ -20,7 +20,9 @@ from ministry_fighter.view_math import STAGE_W, SUB
 
 HALF_BODY = 7           # 상대 몸 상자의 반 폭(도트). 기본기가 닿는지 볼 때 더한다
 REACH_MARGIN = 8        # 상대 동작의 타격 범위 끝에서 이만큼 더 떨어져 있어도 위협으로 본다
-JUMP_THREAT = 60        # 이만큼 안에서 뛰어든 상대는 위협이다
+JUMP_THREAT = 60        # 이만큼 안에서 다가오며 뛰어든 상대는 위협이다
+CLOSE_AIR = 30          # 가까이 떠 있는 상대 앞에서는 땅 공격을 시작하지 않는다(기다렸다 막거나 반격)
+AIR_MARGIN = 2          # 다가오지 않는 공중 상대는 그 점프 기본기가 닿는 거리 + 몸 반 폭 + 이만큼 안일 때만 막는다
 SHOT_THREAT = 80        # 나를 향한 탄이 이만큼 안이면 위협이다
 ANTI_AIR_MARGIN = 2     # 맞받아치기: 뛰어든 상대가 솟구치기 기술의 타격 범위 앞 끝 + 몸 반 폭 + 이만큼 안에 보이면 낸다
 FAR = 50                # 이보다 멀면 다가간다
@@ -31,6 +33,8 @@ THROW_CHANCE = 25       # 잡을 거리에서 잡기를 고를 확률(%)
 COMBO_CHANCE = 60       # combo 난이도가 이어지는 기본기를 칠 때 특수기를 이어 넣을 확률(%)
 EX_CHANCE = 50          # 기력 절반 이상일 때 강화판을 고를 확률(%)
 COMBO_DELAY = 2         # 기본기 뒤 커맨드를 시작하기 전 틱(누른 단추로 바로 특수기가 되지 않게)
+JUMPY_SPAN, JUMPY_SHARE = 90, 35     # 최근 이 틱 동안 상대가 떠 있던 비율(%)이 이 이상이면 '자꾸 뛰는 상대'로 본다
+QUICK_TICKS = 16        # 자꾸 뛰는 상대에게는 전체 틱이 이 이하인 기본기만 쓴다(긴 기술에 묶여 막지 못하지 않게)
 
 _MOTIONS = {
     "qcf": (2, 2, 3, 3, 6),
@@ -106,7 +110,7 @@ class _Normal:
     posture: str        # stand·crouch·jump
     button: str
     reach: int          # 타격 범위 앞 끝(도트)
-    top: int            # 타격 범위 위 끝(도트)
+    total: int          # 전체 틱
     cancel: bool        # 닿으면 특수기로 이을 수 있다
 
 
@@ -129,8 +133,7 @@ def _kit(character) -> _Kit:
         move = character.moves[name]
         if move.hits:
             posture, button = name.split("_", 1)
-            normals.append(_Normal(posture, button, max(hit.box[2] for hit in move.hits),
-                                   max(hit.box[3] for hit in move.hits), move.cancel > 0))
+            normals.append(_Normal(posture, button, max(hit.box[2] for hit in move.hits), move.total, move.cancel > 0))
     super_move = character.moves[character.commands["super"]["light"]]
     return _Kit(tuple(normals), roles(character), super_move.projectile is not None)
 
@@ -164,6 +167,8 @@ class Cpu:
         self._guard: int | None = None
         self._anti_air = False
         self._down = 0                       # 아래(↙↓↘)를 이어서 쥔 틱(모으기)
+        self._last_x: int | None = None      # 지난 틱에 본 상대 자리(공중 상대가 스스로 다가오는지 본다)
+        self._air_seen: deque = deque(maxlen=JUMPY_SPAN)     # 최근에 본 상대가 떠 있었는가
         self._since_down = STEP_GAP + 1      # 아래를 뗀 뒤 지난 틱(앉았다 바로 앞 + 단추면 ↓→ 커맨드로 읽힌다)
 
     @property
@@ -180,6 +185,7 @@ class Cpu:
             return InputFrame()
         shots = tuple((shot.x, shot.direction) for shot in match.projectiles if shot.owner != side)
         self._seen.append(_Seen(other.x, other.y, other.state, other.move, other.move_tick, shots))
+        self._air_seen.append(self._seen[0].state in ("air", "prejump", "land"))
         own_shot = any(shot.owner == side for shot in match.projectiles)
         result = self._next(me, other, self._seen[0], own_shot)
         down = result.direction in (1, 2, 3)
@@ -189,10 +195,14 @@ class Cpu:
 
     def _next(self, me, other, seen: _Seen, own_shot: bool) -> InputFrame:
         level = self._level
-        threat = self._threat_of(me, seen)
+        threat = self._threat_of(me, other, seen)
+        if me.state in ("air", "prejump"):            # 공중에서는 막을 수 없다: 하던 것을 이어 가고 땅에서 다시 정한다
+            threat = None
         identity = None if threat is None else (seen.state, seen.move.name if seen.move is not None else None)
         if threat is None:
             self._threat, self._guard, self._anti_air = None, None, False
+        elif identity != self._threat and self._guard is not None:      # 막는 중에 상대가 새 동작: 막기를 이어 간다
+            self._threat, self._guard = identity, threat
         elif identity != self._threat:                # 새 위협: 맞받아칠지·막을지 한 번만 정한다
             self._threat, self._guard, self._anti_air = identity, None, False
             jump_in = seen.y > 0 or seen.state == "air"
@@ -225,9 +235,12 @@ class Cpu:
         return self._plan.pop(0)
 
     # ── 보기 ──
-    def _threat_of(self, me, seen: _Seen) -> int | None:
+    def _threat_of(self, me, other, seen: _Seen) -> int | None:
         """막아야 할 것이 보이면 쥘 방향(4 서서·1 앉아), 없으면 None."""
         gap = abs(seen.x - me.x) // SUB
+        toward = 1 if me.x > seen.x else -1
+        approaching = self._last_x is None or (seen.x - self._last_x) * toward > 0      # 처음 본 틱은 다가오는 것으로
+        self._last_x = seen.x
         move = seen.move
         if seen.state == "attack" and move is not None and move.hits and not move.throw:
             ending = max(hit.active[1] for hit in move.hits)          # 회복 구간은 위협이 아니다(반격할 틈)
@@ -235,8 +248,10 @@ class Cpu:
             if seen.move_tick <= ending and gap <= reach:
                 high = seen.y > 0 or any(hit.guard == "high" for hit in move.hits)
                 return 4 if high else 1
-        if (seen.y > 0 or seen.state == "air") and gap <= JUMP_THREAT:
-            return 4
+        air_reach = max((normal.reach for normal in self._kit_for(other.character).normals if normal.posture == "jump"),
+                        default=0) + HALF_BODY + AIR_MARGIN          # 너무 일찍 막으면 뒤로 걸어 반격할 거리를 잃는다
+        if seen.state == "air" and (gap <= air_reach or (approaching and gap <= JUMP_THREAT)):
+            return 4                                  # 넘어져 떠 있는 상대(fall)는 위협이 아니다
         for x, direction in seen.shots:
             if (me.x - x) * direction > 0 and abs(me.x - x) // SUB <= SHOT_THREAT:
                 return 4
@@ -247,7 +262,10 @@ class Cpu:
         level = self._level
         kit = self._kit_for(me.character)
         gap = abs(seen.x - me.x) // SUB
-        airborne = seen.y > 0 or seen.state == "air"
+        airborne = seen.state == "air"
+        can_jump = seen.state not in ("air", "prejump")       # 떠 있거나 뛰려는 상대에게 뛰어들면 공중에서 맞는다
+        if airborne and gap <= CLOSE_AIR:             # 가까이 떠 있는 상대 앞에서는 기다렸다 막거나 내려앉을 때 반격한다
+            return [self._waiting(me)] * self._between(3, 8)
         if level.meter != "none" and me.meter >= 100 and (kit.shot_super or gap <= RUSH_GAP + 10):
             return motion_frames("super", (self._strength(),))
         if not airborne and gap <= me.stats.throw_range and self._chance(THROW_CHANCE):
@@ -255,8 +273,12 @@ class Cpu:
             return [hold(5)] * stand_up + [tap(6, "main_heavy")]
         ground = [normal for normal in kit.normals if normal.posture != "jump"]
         reachable = [normal for normal in ground if normal.reach + HALF_BODY >= gap]
+        jumpy = len(self._air_seen) * JUMPY_SHARE <= sum(self._air_seen) * 100
+        committal = ("shot",) if airborne or jumpy else ("shot", "rush", "strike")     # 떠 있는(자꾸 뛰는) 상대에게 돌진하지 않는다
+        if jumpy:
+            reachable = [normal for normal in reachable if normal.total <= QUICK_TICKS]
         if reachable and self._chance(level.attack):
-            special = self._special(me, kit, gap, own_shot) if self._chance(level.special) else None
+            special = self._special(me, kit, gap, own_shot, committal) if self._chance(level.special) else None
             if special is not None:
                 return special
             normal = reachable[self._dice.randbelow(len(reachable))]
@@ -269,10 +291,10 @@ class Cpu:
         roll = self._dice.randbelow(100)
         if gap > FAR:
             if self._chance(level.special):
-                special = self._special(me, kit, gap, own_shot)
+                special = self._special(me, kit, gap, own_shot, committal)
                 if special is not None:
                     return special
-            if roll < 15:
+            if roll < 15 and can_jump:
                 return self._jump_in(me, kit)
             if roll < 30 and self._waiting(me).direction == 2:
                 return [hold(2)] * self._between(CHARGE_TICKS // 2, CHARGE_TICKS + 10)   # 앉아 모으며 기다린다
@@ -280,7 +302,7 @@ class Cpu:
                 return [hold(6), hold(5)] + [hold(6)] * self._between(8, 20)      # 앞 앞: 달리기
             return [hold(6)] * self._between(8, 24)
         if self._chance(level.special):
-            special = self._special(me, kit, gap, own_shot)
+            special = self._special(me, kit, gap, own_shot, committal)
             if special is not None:
                 return special
         quick = level.reaction <= LEVELS["normal"].reaction
@@ -289,7 +311,7 @@ class Cpu:
         if mine < theirs:                             # 사거리에서 밀린다: 기다리지 말고 파고든다
             if roll < 35 and quick:
                 return [hold(6), hold(5)] + [hold(6)] * self._between(4, 10)   # 달려든다
-            if roll < 60 and gap > 30:
+            if roll < 60 and gap > 30 and can_jump:
                 return self._jump_in(me, kit)
             if roll < 85:
                 return [hold(6)] * self._between(4, 12)
@@ -298,7 +320,7 @@ class Cpu:
             return [hold(4)] * self._between(6, 16)
         if roll < 45:
             return [self._waiting(me)] * self._between(4, 12)
-        if roll < 55 and gap > 30:
+        if roll < 55 and gap > 30 and can_jump:
             return self._jump_in(me, kit)
         if roll < 75 and quick:
             return [hold(6), hold(5)] + [hold(6)] * self._between(4, 10)
