@@ -161,3 +161,16 @@ def test_balance_tool_prints_both_tables(capsys):
     out = capsys.readouterr().out
     assert "① 아무 단추나 누르는 사람 대 컴퓨터(2판" in out and "쉬움" in out and "어려움" in out
     assert "② 보통 컴퓨터끼리(2판" in out and "기후부" in out and "국방부" in out
+
+
+def test_preview_tool_reports_a_cpu_opponent_and_its_level():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--opponent", "cpu", "--level", "hard", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert (report["opponent"], report["level"]) == ("cpu", "hard")
+    finally:
+        shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)

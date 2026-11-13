@@ -18,7 +18,8 @@ from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayo
 from ministry_fighter import content as game_content
 from ministry_fighter import inputs, labels, render, view_math
 from ministry_fighter.content import ContentError
-from ministry_fighter.controllers import Dummy
+from ministry_fighter.controllers import make_opponent
+from ministry_fighter.cpu import LEVELS
 from ministry_fighter.match import Match
 from ministry_fighter.render import Text
 from ui_mini_app_frame import FRAME_SURFACE, MiniAppTitleBar, mini_app_icon_path
@@ -30,6 +31,7 @@ BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
 AGAIN_DELAY = 45                        # 판이 끝난 뒤 이만큼(틱) 지나야 단추로 다시 시작한다
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
+MENU_LEVEL = "난이도"                      # 상대가 컴퓨터일 때만 보인다. 고르면 쉬움→보통→어려움 차례로
 MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
 MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
@@ -98,7 +100,7 @@ class _View(QWidget):
 
 class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, player: str = "climate",
-                 rival: str = "climate", opponent: str = "stand", show_input: bool = False):
+                 rival: str = "climate", opponent: str = "stand", level: str = "normal", show_input: bool = False):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -116,7 +118,8 @@ class MinistryFighterWindow(QWidget):
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
         self._edition = None
         self._painter = None
-        self._dummy = Dummy(opponent)
+        self.opponent_kind, self.level = opponent, level      # 상대 조종기의 종류(연습 상대·cpu)와 컴퓨터 난이도
+        self._opponent = make_opponent(opponent, level)
         self._menu_index = 0
         self._over_ticks = 0
         self._trail: list[str] = []
@@ -212,6 +215,7 @@ class MinistryFighterWindow(QWidget):
             self._update_timer()
             return
         self.match = Match(characters[self.player], characters[self.rival])
+        self._opponent = make_opponent(self.opponent_kind, self.level)          # 지난 판의 계획을 잇지 않는다
         self._forget_keys()
         self.mode = "fight"
         self._menu_index = self._over_ticks = 0
@@ -352,7 +356,8 @@ class MinistryFighterWindow(QWidget):
 
     # ── 멈춤 메뉴 ──
     def menu_labels(self) -> list:
-        return [MENU_RESUME, MENU_MOVES, MENU_RESTART]
+        level = [f"{MENU_LEVEL} {labels.LEVEL_NAMES[self.level]}"] if self.opponent_kind == "cpu" else []
+        return [MENU_RESUME, MENU_MOVES, *level, MENU_RESTART]
 
     def menu_label(self) -> str:
         return self.menu_labels()[self._menu_index]
@@ -382,6 +387,10 @@ class MinistryFighterWindow(QWidget):
             self.mode = "movelist"
         elif label == MENU_RESTART:
             self.restart()
+        elif label.startswith(MENU_LEVEL):                  # 다음 난이도로, 메뉴에 남는다. 지금 판의 컴퓨터에 바로 적용
+            order = list(LEVELS)
+            self.level = order[(order.index(self.level) + 1) % len(order)]
+            self._opponent.level = self.level
 
     def move_list_lines(self) -> list:
         """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
@@ -395,7 +404,7 @@ class MinistryFighterWindow(QWidget):
         me = self.match.fighters[0]
         for _ in range(ticks):
             frame = self.keys.frame(self.match.facing_next(0))
-            self.match.step(frame, self._dummy.frame(self.match, 1))
+            self.match.step(frame, self._opponent.frame(self.match, 1))
             if self.match.phase == "over":
                 self._over_ticks += 1
             if self.show_input:

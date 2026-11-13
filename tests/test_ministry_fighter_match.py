@@ -751,3 +751,13 @@ def test_swapping_sides_with_two_different_characters_gives_the_mirror_result(cl
         other.step(b, a)
         assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
         assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
+
+
+def test_make_opponent_gives_a_dummy_or_a_computer():
+    from ministry_fighter import cpu
+    assert controllers.OPPONENTS == controllers.KINDS + ("cpu",)
+    assert isinstance(controllers.make_opponent("block"), controllers.Dummy)
+    computer = controllers.make_opponent("cpu", "hard")
+    assert isinstance(computer, cpu.Cpu) and computer.level == "hard"
+    with pytest.raises(ValueError):
+        controllers.make_opponent("fly")

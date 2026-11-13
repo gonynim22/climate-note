@@ -11,6 +11,7 @@ POSTURES = {"stand": "서서", "crouch": "앉아", "jump": "점프"}
 KEY_NAMES = {"main_light": "Z", "main_heavy": "X", "sub_light": "A", "sub_heavy": "S"}
 MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
 KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
+LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
 def button_label(stance: str, button: str) -> str:

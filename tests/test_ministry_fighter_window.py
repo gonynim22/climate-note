@@ -572,3 +572,43 @@ def test_unknown_character_shows_the_notice_instead_of_crashing(make, options):
     assert (win.mode, win.match) == ("notice", None)
     win.restart()
     assert win.match is None
+
+
+# ── 컴퓨터 상대와 난이도 ──
+
+def test_cpu_opponent_menu_has_a_level_line_that_cycles(make):
+    win = fighting(make(opponent="cpu", level="normal"))
+    win.press("menu")
+    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, "난이도 보통", w.MENU_RESTART]
+    win.press("down")
+    win.press("down")
+    for name, level in (("어려움", "hard"), ("쉬움", "easy"), ("보통", "normal")):
+        win.press("main_light")                               # 고르면 다음 난이도로 바뀌고 메뉴에 남는다
+        assert (win.mode, win.menu_label(), win._opponent.level) == ("paused", f"난이도 {name}", level)
+
+
+def test_practice_dummy_has_no_level_line(make):
+    win = fighting(make(opponent="attack"))
+    win.press("menu")
+    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, w.MENU_RESTART]
+
+
+def test_restart_gives_the_cpu_a_fresh_start_at_the_chosen_level(make):
+    win = fighting(make(opponent="cpu", level="easy"))
+    first = win._opponent
+    win.press("menu")
+    win.press("down")
+    win.press("down")
+    win.press("main_light")                                   # 쉬움 → 보통
+    win.advance(10)
+    win.restart()
+    assert win._opponent is not first and not win._opponent.busy and win._opponent.level == "normal"
+
+
+def test_cpu_opponent_fights_in_the_window(make):
+    win = fighting(make(player="defense", rival="climate", opponent="cpu", level="hard"))
+    seen = set()
+    for _ in range(90):
+        win.advance(10)
+        seen.add(win.match.fighters[1].state)
+    assert "attack" in seen

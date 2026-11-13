@@ -75,3 +75,9 @@ def test_bare_handed_move_list_names_hands_and_feet():
     assert lines[5:8] == ["5분 대기 — ↓↘→ + 약·강", "철통 경계 — ↓↙← + 약·강", "기상 나팔 — ↓ 모았다 ↑ + 약·강"]
     assert lines[-1] == "마지막 구호는 생략 — ↓↘→ ↓↘→ + 단추 (기력 가득)"
     assert labels.display_name(defense, "special_axe_ex") == "철통 경계(강화)"
+
+
+def test_level_names_follow_the_cpu_levels():
+    from ministry_fighter import cpu
+    assert list(labels.LEVEL_NAMES) == list(cpu.LEVELS)
+    assert labels.LEVEL_NAMES == {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
