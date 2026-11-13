@@ -16,6 +16,24 @@ LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 
 
 FINAL_STAGE, FINAL_THEME = "결승", "예산 심의"
 
+# ── 화면 흐름(flow.Game)과 화면 배치의 글 ──
+TITLE_CONTINUE, TITLE_NEW, TITLE_PRACTICE = "이어 하기", "새 대회", "연습"
+MENU_LEVEL = "난이도"                      # 제목·멈춤 메뉴의 난이도 줄. 고르면 쉬움→보통→어려움 차례로
+SUBTITLE = "범정부 친선 무술 대회"
+CONFIRM_NEW = "지금 대회를 지우고 새로 시작할까요?"
+ASK_NO, ASK_YES = "아니오", "예"
+PICK_TEAM = "세 명을 고르세요 · 첫째가 주장"
+PICK_ORDER = "나가는 순서를 고르세요"
+PICK_PRACTICE = "연습할 캐릭터를 고르세요"
+CAPTAIN = "주장"
+RESULT_NEXT = "Z: 다음 상대"                # 이김·짐·무승부 글은 hud.TEXT_WIN·TEXT_LOSE·TEXT_DRAW를 쓴다
+RESULT_RETRY, RESULT_REORDER, RESULT_QUIT = "다시 겨루기", "순서 바꾸기", "그만두기"
+CHAMPION = "우승!"
+TO_TITLE = "Z: 제목으로"
+NOTICE_NEWER = "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
+NOTICE_UNREADABLE = "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
+NOTICE_KEEP_FAILED = "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
+
 
 def stage_name(stage: int, themed: bool) -> str:
     """대진 이름: 1회전~4회전, 결승(주장이 결승 주장 후보면 '결승 · 예산 심의')."""

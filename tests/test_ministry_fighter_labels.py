@@ -81,3 +81,19 @@ def test_level_names_follow_the_cpu_levels():
     from ministry_fighter import cpu
     assert list(labels.LEVEL_NAMES) == list(cpu.LEVELS)
     assert labels.LEVEL_NAMES == {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
+
+
+def test_screen_words_live_in_labels():
+    """3단계 새 화면의 글은 labels에 모은다(5단계 훑어보기는 labels·hud 두 파일을 본다)."""
+    assert (labels.TITLE_CONTINUE, labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.MENU_LEVEL) == (
+        "이어 하기", "새 대회", "연습", "난이도")
+    assert labels.SUBTITLE == "범정부 친선 무술 대회"
+    assert (labels.CONFIRM_NEW, labels.ASK_NO, labels.ASK_YES) == ("지금 대회를 지우고 새로 시작할까요?", "아니오", "예")
+    assert (labels.PICK_TEAM, labels.PICK_ORDER, labels.PICK_PRACTICE, labels.CAPTAIN) == (
+        "세 명을 고르세요 · 첫째가 주장", "나가는 순서를 고르세요", "연습할 캐릭터를 고르세요", "주장")
+    assert (labels.RESULT_NEXT, labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT) == (
+        "Z: 다음 상대", "다시 겨루기", "순서 바꾸기", "그만두기")
+    assert (labels.CHAMPION, labels.TO_TITLE) == ("우승!", "Z: 제목으로")
+    assert labels.NOTICE_NEWER == "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
+    assert labels.NOTICE_UNREADABLE == "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
+    assert labels.NOTICE_KEEP_FAILED == "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."

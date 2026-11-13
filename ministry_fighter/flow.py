@@ -1,0 +1,304 @@
+"""화면 흐름(설계 3절): 제목 → 팀 짜기 → 대진 소개 → 3대3 겨루기 → 결과 → … → 우승. Qt·시계·파일을 쓰지 않는다.
+
+앱 창과 브라우저 확인판이 같은 Game을 쓴다. 창은 키 누름·뗌(동작 이름)과 틱만 넘기고 파일 쓰기는 save 함수에 맡긴다.
+
+- 화면이 바뀌면 누르고 있던 키를 잊는다: 싸우며 누르고 있던 키는 다음 화면의 입력이 아니고(화면은 새로 누른 키만
+  받는다), 앞 화면에서 누르고 있던 키는 다음 겨루기에 남지 않는다.
+- 결과·우승 화면은 RESULT_DELAY틱 동안, 대진 소개는 SKIP_AFTER틱 동안 단추를 받지 않는다(마지막 타격에 이어
+  누른 단추가 다음 화면을 건너뛰지 않게).
+- 저장은 바뀐 것이 있을 때만 save를 부른다. 실패하면 게임은 이어지고 다음 저장 시점에 다시 부른다.
+- 팀 안의 사람은 자리 번호로 가른다(같은 캐릭터가 둘 든 팀이 있다).
+"""
+from dataclasses import dataclass, field, replace
+
+from ministry_fighter import inputs, labels, progress as progress_store, tournament
+from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
+from ministry_fighter.progress import Progress
+from ministry_fighter.team import TEAM_SIZE, TeamBout
+
+VERSUS_TICKS = 180      # 대진 소개(3초) 뒤 겨루기가 시작된다
+SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
+RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
+PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
+_CONFIRM = ("main_light", "confirm")
+_BACK = ("main_heavy", "menu")
+_DIRECTIONS = ("up", "down", "left", "right")
+_FIGHTING = ("fight", "paused", "movelist")
+
+
+@dataclass
+class Pick:
+    """선택판: 팀 짜기(캐릭터 셋)·순서 바꾸기(내 팀 세 자리)·연습(캐릭터 하나)."""
+    purpose: str                 # "team"·"order"·"practice"
+    entries: tuple               # 칸마다 캐릭터 식별자
+    count: int                   # 고를 수
+    consume: bool                # 고른 칸을 다시 고를 수 없다
+    cursor: int = 0
+    chosen: list = field(default_factory=list)       # 고른 칸 번호(고른 순서)
+
+    @property
+    def full(self) -> bool:
+        return len(self.chosen) >= self.count
+
+    def move(self, action: str) -> None:
+        """좌우는 한 칸씩(끝에서 반대쪽 끝으로 돈다), 위아래는 한 줄씩(그 칸이 없으면 그대로)."""
+        size = len(self.entries)
+        if action in ("left", "right"):
+            self.cursor = (self.cursor + (1 if action == "right" else -1)) % size
+        elif action in ("up", "down"):
+            target = self.cursor + (PICK_COLUMNS if action == "down" else -PICK_COLUMNS)
+            if 0 <= target < size:
+                self.cursor = target
+
+    def add(self) -> None:
+        if not self.full and not (self.consume and self.cursor in self.chosen):
+            self.chosen.append(self.cursor)
+
+
+class Game:
+    def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
+                 notice: str | None = None, on_fresh=None, autoplay=None):
+        """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
+
+        save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
+        옮기고 새로 시작해도 되는가. autoplay는 개발 도구·시험용 조종기로, 있으면 대전에서 내 쪽 입력을 낸다.
+        """
+        if edition is None and notice is None:
+            raise ValueError("게임 자료가 없으면 안내 글이 있어야 합니다")
+        self.edition = edition
+        self.progress = progress if progress is not None else Progress()
+        self._dice = dice if dice is not None else SecretDice()
+        self._save, self._on_fresh, self._autoplay = save, on_fresh, autoplay
+        self._saved = self._content()            # 저장돼 있다고 보는 내용(읽은 저장, 또는 아직 쓸 것이 없는 새 진행)
+        self.notice = notice
+        self.keys = inputs.KeyState()
+        self.mode = "notice" if notice is not None else "title"
+        self.kind: str | None = None             # 지금 하고 있는 것: "tour"·"practice"·"free"·None
+        self.bout: TeamBout | None = None
+        self.opponent = None                     # 오른쪽 조종기
+        self.pick: Pick | None = None
+        self.menu_index = 0
+        self.clock = 0                           # 지금 화면이 된 뒤의 틱
+        self.result: str | None = None           # 마지막 겨루기 결과 "win"·"loss"·"draw"
+        self.last_frame = inputs.InputFrame()    # 이번 틱 내 입력
+
+    # ── 보기 ──
+    @property
+    def match(self):
+        return self.bout.match if self.bout is not None else None
+
+    @property
+    def animating(self) -> bool:
+        return self.mode not in ("paused", "movelist", "notice")
+
+    def menu_labels(self) -> list:
+        if self.mode == "title":
+            lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, self._level_line()]
+            saved = self.progress.tournament
+            if saved is not None:
+                lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
+            return lines
+        if self.mode == "confirm_new":
+            return [labels.ASK_NO, labels.ASK_YES]
+        if self.mode == "result" and self.result != "win":
+            return [labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT]
+        return []
+
+    def stage_name(self, saved: tournament.Tournament) -> str:
+        return labels.stage_name(saved.stage, tournament.themed_final(saved, self.edition.final_captains))
+
+    def hud_marks(self) -> tuple | None:
+        """겨루기 중이면 양쪽 자리마다 아직 나갈 수 있는가(상태 표시의 팀 표)."""
+        if self.kind == "tour" and self.bout is not None and self.mode in _FIGHTING:
+            return self.bout.marks(0), self.bout.marks(1)
+        return None
+
+    def _level_line(self) -> str:
+        return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[self.progress.level]}"
+
+    # ── 입력 ──
+    def key_down(self, action: str) -> None:
+        handler = getattr(self, f"_key_{self.mode}", None)
+        if handler is not None:
+            handler(action)
+
+    def key_up(self, action: str) -> None:
+        if action in inputs.KEYS:
+            self.keys.release(action)
+
+    def _menu_key(self, action: str) -> str | None:
+        """위아래로 줄을 옮긴다. 확인이면 고른 줄을 돌려준다."""
+        lines = self.menu_labels()
+        if not lines:
+            return None
+        if action in ("up", "down"):
+            self.menu_index = (self.menu_index + (1 if action == "down" else -1)) % len(lines)
+        elif action in _CONFIRM:
+            return lines[self.menu_index]
+        return None
+
+    def _key_title(self, action: str) -> None:
+        line = self._menu_key(action)
+        if line is None:
+            return
+        if line.startswith(labels.TITLE_CONTINUE):
+            self._versus()
+        elif line == labels.TITLE_NEW:
+            if self.progress.tournament is not None:
+                self._go("confirm_new")
+            else:
+                self._pick_team()
+        elif line.startswith(labels.MENU_LEVEL):
+            self._next_level()
+
+    def _key_confirm_new(self, action: str) -> None:
+        if action in _DIRECTIONS:
+            self.menu_index = 1 - self.menu_index
+        elif action in _CONFIRM and self.menu_index == 1:
+            self._pick_team()                    # 지금 대회는 새 팀을 확정할 때 바뀐다(그 전에 나가면 그대로)
+        elif action in _CONFIRM or action in _BACK:
+            self._go("title")
+
+    def _key_pick(self, action: str) -> None:
+        pick = self.pick
+        if action in _DIRECTIONS:
+            pick.move(action)
+        elif action in _CONFIRM:
+            if pick.full:
+                self._picked(pick)
+            else:
+                pick.add()
+        elif action in _BACK:
+            if pick.chosen:
+                pick.chosen.pop()
+            elif pick.purpose == "order":
+                self._go("result", clock=RESULT_DELAY, menu_index=1)
+            else:
+                self._title()
+
+    def _key_versus(self, action: str) -> None:
+        if action in _CONFIRM and self.clock >= SKIP_AFTER:
+            self._fight()
+
+    def _key_fight(self, action: str) -> None:
+        if action in inputs.KEYS:
+            self.keys.press(action)
+
+    def _key_result(self, action: str) -> None:
+        if self.clock < RESULT_DELAY:
+            return
+        if self.result == "win":
+            if action in _CONFIRM:
+                self._versus()
+            return
+        line = self._menu_key(action)
+        if line == labels.RESULT_RETRY:
+            self._versus()
+        elif line == labels.RESULT_REORDER:
+            self.pick = Pick("order", tuple(self.progress.tournament.team), TEAM_SIZE, True)
+            self._go("pick")
+        elif line == labels.RESULT_QUIT:
+            self._title()
+
+    def _key_champion(self, action: str) -> None:
+        if action in _CONFIRM and self.clock >= RESULT_DELAY:
+            self._title()
+
+    def _key_notice(self, action: str) -> None:
+        if action not in _CONFIRM or self._on_fresh is None or self.edition is None:
+            return
+        if self._on_fresh():
+            self.progress, self.notice, self._on_fresh = Progress(), None, None
+            self._saved = self._content()
+            self._title()
+        else:
+            self.notice, self._on_fresh = labels.NOTICE_KEEP_FAILED, None
+
+    # ── 시간 ──
+    def tick(self) -> None:
+        if not self.animating:
+            return
+        self.clock += 1
+        if self.mode == "versus" and self.clock >= VERSUS_TICKS:
+            self._fight()
+        elif self.mode == "fight":
+            self._step_bout()
+
+    def _step_bout(self) -> None:
+        match = self.bout.match
+        if self._autoplay is not None:
+            frame = self._autoplay.frame(match, 0)
+        else:
+            frame = self.keys.frame(match.facing_next(0))
+        self.last_frame = frame
+        self.bout.step(frame, self.opponent.frame(match, 1))
+        if self.bout.finished:
+            self._bout_over()
+
+    # ── 화면 옮기기 ──
+    def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
+        self.keys.clear()
+        self.mode, self.clock, self.menu_index = mode, clock, menu_index
+
+    def _title(self) -> None:
+        self.kind, self.bout, self.opponent, self.pick = None, None, None, None
+        self._go("title")
+
+    def _pick_team(self) -> None:
+        roster = tuple(self.edition.characters)
+        self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster))
+        self._go("pick")
+
+    def _picked(self, pick: Pick) -> None:
+        if pick.purpose == "team":
+            team = tuple(pick.entries[index] for index in pick.chosen)
+            fresh = tournament.new_tournament(tuple(self.edition.characters), self.edition.final_captains,
+                                              team, self._dice)
+            self.progress = replace(self.progress, tournament=fresh)
+        elif pick.purpose == "order":
+            self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
+        self.save_now()
+        self._versus()
+
+    def _versus(self) -> None:
+        self.kind, self.bout, self.opponent, self.pick = "tour", None, None, None
+        self._go("versus")
+
+    def _fight(self) -> None:
+        saved = self.progress.tournament
+        self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent))
+        self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_final)
+        self._go("fight")
+
+    def _bout_over(self) -> None:
+        self.result = {"left": "win", "right": "loss"}.get(self.bout.result, "draw")
+        mode = "result"
+        if self.result == "win":
+            advanced = self.progress.tournament.won()
+            if advanced.finished:
+                advanced, mode = None, "champion"
+            self.progress = replace(self.progress, tournament=advanced)
+        self.save_now()
+        self._go(mode)
+
+    def _next_level(self) -> None:
+        order = list(LEVELS)
+        level = order[(order.index(self.progress.level) + 1) % len(order)]
+        self.progress = replace(self.progress, level=level)
+        self.save_now()
+
+    # ── 저장 ──
+    def _content(self) -> dict | None:
+        return None if self.edition is None else progress_store.to_dict(self.progress, self.edition.year)
+
+    def save_now(self) -> bool:
+        """바뀐 것이 있으면 save를 부른다. 저장돼 있으면 참(저장 함수가 없으면 거짓)."""
+        if self._save is None or self.edition is None:
+            return False
+        data = self._content()
+        if data == self._saved:
+            return True
+        if not self._save(data):
+            return False
+        self._saved = data
+        return True
