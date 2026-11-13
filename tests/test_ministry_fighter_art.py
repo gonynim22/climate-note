@@ -109,11 +109,15 @@ def test_render_is_repeatable(qapp):
 
 # ── 과제 3: 뼈대 확장, 장비 자세 공통 동작, 시트 ──
 
+from ministry_fighter import content  # noqa: E402
 from tools.ministry_fighter_art import poses, sheet  # noqa: E402
 
-COMMON = ("idle", "walk_f", "walk_b", "jump", "crouch", "block_stand", "block_crouch", "light", "heavy",
-          "crouch_attack", "jump_attack", "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup",
-          "exhausted", "win")
+RENAMED = ("stand_main_light", "stand_main_heavy", "crouch_main_heavy", "jump_main_heavy")   # 1단계 그림 그대로
+NEW_NORMALS = ("stand_sub_light", "stand_sub_heavy", "crouch_main_light", "crouch_sub_light", "crouch_sub_heavy",
+               "jump_main_light", "jump_sub_light", "jump_sub_heavy")
+COMMON = ("idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "block_stand", "block_crouch",
+          *RENAMED, *NEW_NORMALS, "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win")
+STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.png"
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
 EFFECTS = ("breeze", "gale", "hit_star", "block_puff", "dust")
@@ -136,9 +140,20 @@ def test_interpolation_keeps_words_from_the_nearer_key_and_resolves_a_free_hand(
 
 def test_equipped_stance_has_every_common_move():
     moves = poses.load("equipped")
-    assert set(COMMON) <= set(moves)
+    assert len(COMMON) == 29 and set(moves) == set(COMMON)
+    assert set(COMMON) == set(content.REQUIRED_COMMON)
     assert moves["idle"].frames == 16 and moves["idle"].loop
-    assert not moves["heavy"].loop
+    assert not moves["stand_main_heavy"].loop
+    assert moves["run"].loop and moves["run"].frames == 6
+    assert not moves["backstep"].loop and moves["backstep"].frames == 4
+    assert all(moves[name].frames == 3 for name in COMMON if name.startswith("jump_"))
+
+
+def test_normals_are_named_by_posture_and_button():
+    assert content.POSTURES == ("stand", "crouch", "jump")
+    assert len(content.NORMALS) == 12 and set(RENAMED + NEW_NORMALS) == set(content.NORMALS)
+    assert content.NORMALS[0] == "stand_main_light" and content.NORMALS[-1] == "jump_sub_heavy"
+    assert content.CROUCH_NORMALS == ("crouch_main_light", "crouch_main_heavy", "crouch_sub_light", "crouch_sub_heavy")
 
 
 def test_climate_adds_its_five_unique_moves():
@@ -181,6 +196,16 @@ def test_sheet_lists_every_move_with_one_cell_per_frame(climate_sheet):
     columns = climate_sheet.manifest["columns"]
     assert climate_sheet.image.width() == width * columns
     assert climate_sheet.image.height() == height * -(-len(cells) // columns)
+
+
+def test_renamed_normals_keep_their_stage_one_dots(climate_sheet):
+    """이름만 바꾼 기본기 4개는 1단계에 구운 그림과 도트 하나까지 같다."""
+    saved = _rgba(QImage(str(STAGE1_NORMALS)))
+    width = climate_sheet.manifest["cell"][0]
+    frames = [frame for name in RENAMED for frame in climate_sheet.frames[name]]
+    assert saved.shape[1] == width * len(frames)
+    for index, frame in enumerate(frames):
+        assert np.array_equal(_rgba(frame.image), saved[:, index * width:(index + 1) * width]), index
 
 
 def test_no_frame_is_empty_or_cut_at_the_cell_edge(climate_sheet):

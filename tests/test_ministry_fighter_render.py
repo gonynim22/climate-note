@@ -101,7 +101,7 @@ def test_camera_follows_the_fighters(game):
 
 def test_left_facing_frame_is_the_mirror_image(edition, qapp):
     atlas = render.Atlas(edition.characters["climate"].sheet)
-    right, left = atlas.frame("heavy", 2, 1), atlas.frame("heavy", 2, -1)
+    right, left = atlas.frame("stand_main_heavy", 2, 1), atlas.frame("stand_main_heavy", 2, -1)
     assert (right.width(), right.height()) == (77, 50)
     assert np.array_equal(rgb(right)[:, ::-1], rgb(left))
     assert atlas.origin(1) == (28, 49) and atlas.origin(-1) == (77 - 1 - 28, 49)

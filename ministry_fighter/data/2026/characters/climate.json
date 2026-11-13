@@ -9,13 +9,13 @@
   "hurt_stand": [-7, 0, 7, 34], "hurt_crouch": [-8, 0, 8, 28], "hurt_air": [-7, 4, 7, 34]
  },
  "moves": {
-  "light": {"anim": "light", "ticks": [2, 2, 3, 4, 3], "hits": [
+  "stand_main_light": {"anim": "stand_main_light", "ticks": [2, 2, 3, 4, 3], "hits": [
    {"active": [4, 6], "box": [8, 14, 26, 25], "damage": 4, "guard": "any", "hitstun": 12, "blockstun": 9, "push": 6}]},
-  "heavy": {"anim": "heavy", "ticks": [4, 5, 4, 5, 5, 5], "hits": [
+  "stand_main_heavy": {"anim": "stand_main_heavy", "ticks": [4, 5, 4, 5, 5, 5], "hits": [
    {"active": [9, 12], "box": [10, 14, 29, 25], "damage": 9, "guard": "any", "hitstun": 18, "blockstun": 13, "push": 10}]},
-  "crouch_attack": {"anim": "crouch_attack", "ticks": [3, 3, 4, 6, 6], "hits": [
+  "crouch_main_heavy": {"anim": "crouch_main_heavy", "ticks": [3, 3, 4, 6, 6], "hits": [
    {"active": [6, 9], "box": [8, 0, 25, 12], "damage": 6, "guard": "low", "hitstun": 14, "blockstun": 10, "push": 8}]},
-  "jump_attack": {"anim": "jump_attack", "ticks": [5, 30, 4], "hits": [
+  "jump_main_heavy": {"anim": "jump_main_heavy", "ticks": [5, 30, 4], "hits": [
    {"active": [5, 34], "box": [2, -2, 21, 16], "damage": 7, "guard": "high", "hitstun": 14, "blockstun": 10, "push": 6}]},
   "throw": {"anim": "throw", "ticks": [3, 2, 10, 10], "throw": true, "hits": [
    {"active": [3, 4], "box": [0, 6, 18, 30], "damage": 12, "guard": "none", "hitstun": 0, "blockstun": 0, "push": 0, "knockdown": true}]},

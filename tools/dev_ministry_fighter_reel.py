@@ -22,8 +22,11 @@ ZOOM, FPS, LABEL_H = 8, 12, 48
 SKY, SKY_LOW, GROUND, INK = "#dff1fb", "#eef8fd", "#d2c9bb", "#1a1c2c"
 NAMES = {
     "idle": "서기", "walk_f": "앞으로 걷기", "walk_b": "뒤로 걷기", "jump": "점프", "crouch": "앉기",
-    "block_stand": "서서 막기", "block_crouch": "앉아 막기", "light": "가볍게", "heavy": "세게",
-    "crouch_attack": "앉아 치기", "jump_attack": "점프 치기", "throw": "잡기(헛침)", "throw_toss": "잡기(넘기기)",
+    "block_stand": "서서 막기", "block_crouch": "앉아 막기", "stand_main_light": "서서 장비 약",
+    "stand_main_heavy": "서서 장비 강", "stand_sub_light": "서서 몸 약", "stand_sub_heavy": "서서 몸 강",
+    "crouch_main_light": "앉아 장비 약", "crouch_main_heavy": "앉아 장비 강", "crouch_sub_light": "앉아 몸 약",
+    "crouch_sub_heavy": "앉아 몸 강", "jump_main_light": "점프 장비 약", "jump_main_heavy": "점프 장비 강",
+    "jump_sub_light": "점프 몸 약", "jump_sub_heavy": "점프 몸 강", "run": "달리기", "backstep": "뒤로 빠지기", "throw": "잡기(헛침)", "throw_toss": "잡기(넘기기)",
     "hit_high": "맞기(위)", "hit_low": "맞기(아래)", "fall": "넘어지기", "getup": "일어서기",
     "exhausted": "지쳐 주저앉기", "win": "이겼을 때", "special_breeze": "특수기: 산들바람",
     "special_spin": "특수기: 바람개비 돌려치기", "special_rise": "특수기: 솟바람", "super": "필살기: 맑은 하늘 큰바람",

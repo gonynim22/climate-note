@@ -197,7 +197,7 @@ def test_button_pressed_during_the_hit_pause_comes_out_right_after(game):
     assert game.freeze > 0 and left.state == "idle"
     until(game, lambda: game.freeze == 0, left=hold(5, "main_heavy"))
     game.step(hold(5, "main_heavy"), NEUTRAL)
-    assert (left.state, left.move.name) == ("attack", "heavy")
+    assert (left.state, left.move.name) == ("attack", "stand_main_heavy")
 
 
 def test_motion_started_during_the_hit_pause_still_counts(game):
@@ -234,7 +234,7 @@ def test_throw_cannot_be_blocked_and_knocks_down(game):
 def test_forward_heavy_from_afar_is_not_a_throw(game):
     place(game, 30)
     game.step(tap(6, "main_heavy"), NEUTRAL)
-    assert game.fighters[0].move.name == "heavy"
+    assert game.fighters[0].move.name == "stand_main_heavy"
 
 
 def test_cannot_throw_someone_in_the_air(game):
@@ -274,7 +274,7 @@ def test_only_one_breeze_on_screen(game):
     qcf(game)
     until(game, lambda: game.projectiles and left.state == "idle")
     qcf(game)
-    assert left.move.name == "light"
+    assert left.move.name == "stand_main_light"
     assert len(game.projectiles) == 1
 
 
@@ -432,7 +432,7 @@ def test_dummy_attack_cycles_light_heavy_and_breeze(game):
         game.step(NEUTRAL, dummy.frame(game, 1))
         if game.fighters[1].move is not None:
             used.add(game.fighters[1].move.name)
-    assert used == {"light", "heavy", "special_breeze_light"}
+    assert used == {"stand_main_light", "stand_main_heavy", "special_breeze_light"}
 
 
 def test_unknown_dummy_kind_is_rejected():

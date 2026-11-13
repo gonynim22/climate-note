@@ -6,14 +6,13 @@
 상태: intro, idle, walk_f, walk_b, crouch, prejump, air, land, attack, block_stand, block_crouch, hit_high, hit_low,
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
 """
-from ministry_fighter.content import Character, Move
+from ministry_fighter.content import CROUCH_NORMALS, NORMALS, Character, Move
 from ministry_fighter.inputs import BUTTON_BUFFER, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
 NEUTRAL = ("idle", "walk_f", "walk_b", "crouch")
 LOCKED = ("intro", "held", "exhausted", "win")                       # 입력을 받지 않는 상태
 UNTOUCHABLE = ("intro", "held", "fall", "down", "getup", "exhausted", "win")
-NORMALS = ("light", "heavy", "crouch_attack")
 LAND_TICKS, ATTACK_LAND_TICKS = 3, 4
 PUSH_TICKS = 8          # 맞거나 막은 뒤 밀려나는 틱
 HELD_TICKS = 8          # 잡혀 있는 틱
@@ -122,7 +121,7 @@ class Fighter:
         elif not self._air_attacked:
             for button in _ORDER:
                 if self.history.pressed(button):
-                    self._begin("jump_attack", button)
+                    self._begin("jump_main_heavy", button)
                     self.state, self._air_attacked = "air", True
                     break
         self.state_tick += 1
@@ -228,11 +227,11 @@ class Fighter:
             name = self._special_for(button, projectile_free)
             if name is None and normals:
                 if frame.direction in _DOWN:
-                    name = "crouch_attack"
+                    name = "crouch_main_heavy"
                 elif button == "main_heavy" and frame.direction == 6 and throwable:
                     name = "throw"
                 else:
-                    name = STRENGTH[button]
+                    name = f"stand_{button}"
             if name is not None:
                 self._begin(name, button)
                 return True
@@ -287,7 +286,7 @@ class Fighter:
 
     def _crouching(self) -> bool:
         return (self.state in ("crouch", "block_crouch", "hit_low")
-                or (self.state == "attack" and self.move.anim == "crouch_attack"))
+                or (self.state == "attack" and self.move.name in CROUCH_NORMALS))
 
     def _world(self, box: tuple) -> tuple:
         x1, y1, x2, y2 = (value * SUB for value in box)

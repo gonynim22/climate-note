@@ -64,10 +64,10 @@ def test_climate_numbers_are_the_planned_ones(edition):
         first, last = move.hits[0].active
         return first, last - first + 1, move.total - last - 1
 
-    assert timing("light") == (4, 3, 7) and climate.moves["light"].hits[0].damage == 4
-    assert timing("heavy") == (9, 4, 15) and climate.moves["heavy"].hits[0].damage == 9
-    assert timing("crouch_attack") == (6, 4, 12) and climate.moves["crouch_attack"].hits[0].guard == "low"
-    assert climate.moves["jump_attack"].hits[0].guard == "high" and climate.moves["jump_attack"].hits[0].damage == 7
+    assert timing("stand_main_light") == (4, 3, 7) and climate.moves["stand_main_light"].hits[0].damage == 4
+    assert timing("stand_main_heavy") == (9, 4, 15) and climate.moves["stand_main_heavy"].hits[0].damage == 9
+    assert timing("crouch_main_heavy") == (6, 4, 12) and climate.moves["crouch_main_heavy"].hits[0].guard == "low"
+    assert climate.moves["jump_main_heavy"].hits[0].guard == "high" and climate.moves["jump_main_heavy"].hits[0].damage == 7
     assert timing("throw") == (3, 2, 20) and climate.moves["throw"].hits[0].guard == "none"
     assert climate.moves["throw"].throw and climate.moves["throw"].hits[0].damage == 12
 
@@ -110,11 +110,11 @@ def test_every_move_has_one_duration_per_sheet_frame(edition):
     for name, move in climate.moves.items():
         assert len(move.ticks) == len(climate.sheet.animations[move.anim]), name
     assert set(content.REQUIRED_COMMON) | set(content.REQUIRED_UNIQUE) <= set(climate.sheet.animations)
-    assert len(content.REQUIRED_COMMON) == 19 and len(content.REQUIRED_UNIQUE) == 5
+    assert len(content.REQUIRED_COMMON) == 29 and len(content.REQUIRED_UNIQUE) == 5
 
 
 def test_frame_at_follows_the_durations(edition):
-    light = edition.characters["climate"].moves["light"]
+    light = edition.characters["climate"].moves["stand_main_light"]
     assert light.ticks == (2, 2, 3, 4, 3)
     assert [light.frame_at(tick) for tick in (0, 1, 2, 4, 6, 7, 13)] == [0, 0, 1, 2, 2, 3, 4]
     assert light.frame_at(99) == 4                         # 끝난 뒤에는 마지막 장
@@ -128,8 +128,8 @@ def test_effects_sheet_is_loaded(edition):
 # ── 고장 난 자료는 문제 목록과 함께 거절한다 ──
 
 def test_missing_required_move(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("heavy"))
-    assert "heavy" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("stand_main_heavy"))
+    assert "stand_main_heavy" in _problems(copy)
 
 
 def test_missing_required_animation(copy):
@@ -138,28 +138,28 @@ def test_missing_required_animation(copy):
 
 
 def test_tick_count_must_match_sheet_frames(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"]["ticks"].append(3))
-    assert "light" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_light"]["ticks"].append(3))
+    assert "stand_main_light" in _problems(copy)
 
 
 def test_active_window_outside_the_move(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"]["hits"][0].update(active=[4, 99]))
-    assert "light" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_light"]["hits"][0].update(active=[4, 99]))
+    assert "stand_main_light" in _problems(copy)
 
 
 def test_negative_damage(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(damage=-1))
-    assert "heavy" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_heavy"]["hits"][0].update(damage=-1))
+    assert "stand_main_heavy" in _problems(copy)
 
 
 def test_unknown_guard_value(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(guard="middle"))
-    assert "heavy" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_heavy"]["hits"][0].update(guard="middle"))
+    assert "stand_main_heavy" in _problems(copy)
 
 
 def test_inverted_hit_box(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].update(box=[28, 14, 12, 25]))
-    assert "heavy" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_heavy"]["hits"][0].update(box=[28, 14, 12, 25]))
+    assert "stand_main_heavy" in _problems(copy)
 
 
 def test_missing_sheet_image(copy):
@@ -190,8 +190,8 @@ def test_projectile_effect_must_exist(copy):
 
 
 def test_hit_without_damage_is_reported(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].pop("damage"))
-    assert "heavy" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_heavy"]["hits"][0].pop("damage"))
+    assert "stand_main_heavy" in _problems(copy)
 
 
 def test_projectile_without_a_launch_tick_is_reported(copy):
@@ -200,8 +200,8 @@ def test_projectile_without_a_launch_tick_is_reported(copy):
 
 
 def test_hits_that_are_not_a_list_are_reported(copy):
-    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"].update(hits=3))
-    assert "light" in _problems(copy)
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_light"].update(hits=3))
+    assert "stand_main_light" in _problems(copy)
 
 
 def test_command_target_that_is_not_a_name_is_reported(copy):
@@ -225,11 +225,11 @@ def test_missing_edition_folder(tmp_path):
 
 def test_all_problems_are_collected_at_once(copy):
     def spoil(data):
-        data["moves"].pop("heavy")
-        data["moves"]["light"]["hits"][0]["damage"] = -1
+        data["moves"].pop("stand_main_heavy")
+        data["moves"]["stand_main_light"]["hits"][0]["damage"] = -1
     _edit(copy, "characters/climate.json", spoil)
     text = _problems(copy)
-    assert "heavy" in text and "light" in text
+    assert "stand_main_heavy" in text and "stand_main_light" in text
 
 
 def test_content_module_does_not_use_qt_or_random():

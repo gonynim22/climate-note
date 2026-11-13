@@ -106,7 +106,7 @@ def test_wasd_and_j_work_like_arrows_and_z(make):
     me = win.match.fighters[0]
     win.keyPressEvent(key(Qt.Key_J))
     win.advance(1)
-    assert me.move.name == "light"
+    assert me.move.name == "stand_main_light"
 
 
 # ── 창이 비활성·숨김이면 멈춘다 ──

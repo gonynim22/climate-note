@@ -95,7 +95,7 @@ def test_down_crouches_and_lowers_the_hurt_box(me):
 
 def test_light_attack_follows_startup_active_recovery(me):
     run(me, tap(5, "main_light"))
-    assert (me.state, me.move.name) == ("attack", "light")
+    assert (me.state, me.move.name) == ("attack", "stand_main_light")
     boxes = [me.hitbox()]
     for _ in range(13):
         run(me, hold(5))
@@ -131,14 +131,14 @@ def test_cannot_walk_or_jump_during_an_attack(me):
 def test_crouching_button_is_the_crouch_attack(me):
     run(me, hold(2), 2)
     run(me, tap(2, "main_heavy"))
-    assert me.move.name == "crouch_attack"
+    assert me.move.name == "crouch_main_heavy"
 
 
 def test_air_button_is_the_jump_attack_and_it_ends_on_landing(me):
     run(me, hold(8), 5)
     run(me, hold(5), 10)
     run(me, tap(5, "main_light"))
-    assert (me.state, me.move.name) == ("air", "jump_attack")
+    assert (me.state, me.move.name) == ("air", "jump_main_heavy")
     run(me, hold(5), 5)
     assert me.hitbox() is not None
     while me.state == "air":
@@ -154,7 +154,7 @@ def test_only_one_attack_per_jump(me):
     first = me.move_tick
     run(me, hold(5), 2)
     run(me, tap(5, "main_heavy"))
-    assert me.move.name == "jump_attack" and me.move_tick == first + 3
+    assert me.move.name == "jump_main_heavy" and me.move_tick == first + 3
 
 
 def test_button_pressed_just_before_recovery_ends_comes_out_right_after(me):
@@ -162,7 +162,7 @@ def test_button_pressed_just_before_recovery_ends_comes_out_right_after(me):
     run(me, hold(5), 9)
     run(me, tap(5, "main_heavy"))                              # 끝나기 4틱 전
     run(me, hold(5), 4)
-    assert (me.state, me.move.name) == ("attack", "heavy")
+    assert (me.state, me.move.name) == ("attack", "stand_main_heavy")
 
 
 def test_forward_heavy_next_to_the_opponent_is_a_throw(me):
@@ -172,7 +172,7 @@ def test_forward_heavy_next_to_the_opponent_is_a_throw(me):
 
 def test_forward_heavy_out_of_range_is_just_heavy(me):
     run(me, tap(6, "main_heavy"), throwable=False)
-    assert me.move.name == "heavy"
+    assert me.move.name == "stand_main_heavy"
 
 
 # ── 특수기와 필살기 ──
@@ -191,7 +191,7 @@ def test_quarter_circle_forward_light_is_the_breeze(me):
 
 def test_no_second_breeze_while_one_is_on_screen(me):
     motion(me, 2, 3, 6, button="main_light", projectile_free=False)
-    assert me.move.name == "crouch_attack" or me.move.name == "light"
+    assert me.move.name == "crouch_main_heavy" or me.move.name == "stand_main_light"
 
 
 def test_quarter_circle_back_is_the_spin_and_it_advances(me):
@@ -229,7 +229,7 @@ def test_super_spends_the_whole_meter_and_freezes_the_screen(me):
 
 def test_button_first_then_motion_turns_the_normal_into_the_special(me):
     run(me, tap(2, "main_light"))                              # 단추가 먼저 들어가 앉아 치기가 나갔다
-    assert me.move.name == "crouch_attack"
+    assert me.move.name == "crouch_main_heavy"
     run(me, hold(3))
     run(me, hold(6))
     assert me.move.name == "special_breeze_light"
@@ -238,13 +238,13 @@ def test_button_first_then_motion_turns_the_normal_into_the_special(me):
 def test_crouch_attack_then_walking_forward_stays_a_crouch_attack(me):
     run(me, tap(2, "main_light"))
     run(me, hold(6), 3)                                   # 아래를 떼고 바로 앞으로
-    assert me.move.name == "crouch_attack"
+    assert me.move.name == "crouch_main_heavy"
 
 
 def test_crouch_attack_then_down_forward_stays_a_crouch_attack(me):
     run(me, tap(2, "main_light"))
     run(me, hold(3), 4)
-    assert me.move.name == "crouch_attack"
+    assert me.move.name == "crouch_main_heavy"
 
 
 def test_normal_is_not_replaced_after_the_buffer(me):
@@ -252,7 +252,7 @@ def test_normal_is_not_replaced_after_the_buffer(me):
     run(me, hold(2), 5)
     run(me, hold(3))
     run(me, hold(6))
-    assert me.move.name == "crouch_attack"
+    assert me.move.name == "crouch_main_heavy"
 
 
 # ── 막기와 맞기 ──
@@ -292,7 +292,7 @@ def test_chip_damage_never_finishes(me, climate):
 
 
 def test_standing_hit_and_crouching_hit(me, climate):
-    hit = climate.moves["heavy"].hits[0]
+    hit = climate.moves["stand_main_heavy"].hits[0]
     me.take_hit(hit, blocked=False, toward=-1)
     assert (me.state, me.health) == ("hit_high", 91)
     run(me, hold(6), hit.hitstun - 1)
@@ -321,7 +321,7 @@ def test_knockdown_falls_lies_gets_up_and_cannot_be_hit_meanwhile(me, climate):
 
 def test_any_hit_in_the_air_knocks_down(me, climate):
     run(me, hold(8), 10)
-    me.take_hit(climate.moves["light"].hits[0], blocked=False, toward=-1)
+    me.take_hit(climate.moves["stand_main_light"].hits[0], blocked=False, toward=-1)
     assert me.state == "fall"
 
 
@@ -381,7 +381,7 @@ def test_animation_frames_follow_the_state(me):
     assert me.anim_frame == 0                             # 16장을 돌고 처음으로
     run(me, tap(5, "main_light"))
     run(me, hold(5), 4)
-    assert (me.anim, me.anim_frame) == ("light", 2)
+    assert (me.anim, me.anim_frame) == ("stand_main_light", 2)
     run(me, hold(8), 30)
     assert me.anim == "jump"
 

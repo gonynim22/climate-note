@@ -16,17 +16,23 @@ from pathlib import Path
 
 from app_paths import resource_root
 
+from ministry_fighter.inputs import BUTTONS
+
+POSTURES = ("stand", "crouch", "jump")
+NORMALS = tuple(f"{posture}_{button}" for posture in POSTURES for button in BUTTONS)       # 기본기 12개
+CROUCH_NORMALS = tuple(f"crouch_{button}" for button in BUTTONS)
 REQUIRED_COMMON = (
-    "idle", "walk_f", "walk_b", "jump", "crouch", "block_stand", "block_crouch", "light", "heavy", "crouch_attack",
-    "jump_attack", "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win",
+    "idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "block_stand", "block_crouch", *NORMALS,
+    "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win",
 )
 REQUIRED_UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
-REQUIRED_MOVES = ("light", "heavy", "crouch_attack", "jump_attack", "throw", "throw_toss", "intro")
+REQUIRED_MOVES = ("stand_main_light", "stand_main_heavy", "crouch_main_heavy", "jump_main_heavy",
+                  "throw", "throw_toss", "intro")
 REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
 GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
-BUTTONS = ("light", "heavy")
+VERSIONS = ("light", "heavy")              # 커맨드에 붙는 판(약·강)
 MIN_AIR_TICKS = 6                        # 점프 그림을 세 구간으로 나눠 보인다
 
 
@@ -328,7 +334,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
         local.append(f"필수 동작이 없습니다({', '.join(missing)})")
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
     for motion, buttons in commands.items():
-        if motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(BUTTONS):
+        if motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(VERSIONS):
             local.append(f"커맨드 {motion}: 형식이 맞지 않습니다")
             continue
         for button, target in buttons.items():
