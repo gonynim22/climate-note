@@ -189,6 +189,31 @@ def test_projectile_effect_must_exist(copy):
     assert "tornado" in _problems(copy)
 
 
+def test_hit_without_damage_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["heavy"]["hits"][0].pop("damage"))
+    assert "heavy" in _problems(copy)
+
+
+def test_projectile_without_a_launch_tick_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["super"]["projectile"].pop("at"))
+    assert "super" in _problems(copy)
+
+
+def test_hits_that_are_not_a_list_are_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["light"].update(hits=3))
+    assert "light" in _problems(copy)
+
+
+def test_command_target_that_is_not_a_name_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["qcf"].update(light=["a"]))
+    assert "qcf" in _problems(copy)
+
+
+def test_jump_too_short_to_animate_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["stats"].update(air_ticks=2))
+    assert "air_ticks" in _problems(copy)
+
+
 def test_broken_json_is_reported_not_raised_raw(copy):
     (copy / "2026" / "edition.json").write_text("{", encoding="utf-8")
     assert "edition.json" in _problems(copy)

@@ -110,10 +110,42 @@ def test_diagonal_may_be_skipped_within_ten_ticks():
     assert run((2, 3), (5, 10), (6, 1, "light")).command("light") is None       # 11틱째는 늦다
 
 
-def test_motion_may_end_on_the_diagonal():
+def test_motion_may_end_on_the_diagonal_if_the_button_follows_quickly():
     assert run((2, 3), (3, 2, "light")).command("light") == "qcf"
-    assert run((2, 3), (3, 2), (2, 9), (2, 1, "light")).command("light") == "qcf"   # 앞을 먼저 뗐다(2,3,2)
-    assert run((2, 3), (3, 2), (2, 10), (2, 1, "light")).command("light") is None
+    assert run((2, 3), (3, 2), (2, 5), (2, 1, "light")).command("light") == "qcf"   # 앞을 먼저 뗐다(2,3,2)
+    assert run((2, 3), (3, 2), (2, 7), (2, 1, "light")).command("light") is None    # 대각선 시작 뒤 8틱까지
+
+
+def test_holding_a_down_diagonal_while_crouching_is_not_a_command():
+    """앉은 채 아래·앞(또는 앉아 막기의 아래·뒤)을 누르고 있다가 치는 단추는 앉아 치기여야 한다."""
+    assert run((2, 30), (3, 15), (3, 1, "light")).command("light") is None
+    assert run((2, 30), (1, 15), (1, 1, "light")).command("light") is None
+
+
+def test_skipped_diagonal_needs_the_button_sooner():
+    """앉았다 일어나 걸어 나가며 치는 단추가 산들바람이 되지 않게, 대각선을 건너뛰면 14틱 안에 단추가 와야 한다."""
+    assert run((2, 3), (5, 2), (6, 11), (6, 1, "light")).command("light") == "qcf"       # 아래를 뗀 뒤 14틱
+    assert run((2, 3), (5, 2), (6, 12), (6, 1, "light")).command("light") is None
+
+
+def test_roll_from_crouch_block_counts_as_a_quarter_circle():
+    """앉아 막기(아래·뒤)에서 앞으로 굴리면 1→3→6이 된다(뒤 키를 떼기 전에 앞 키를 누른다)."""
+    assert run((1, 20), (3, 2), (6, 1, "light")).command("light") == "qcf"
+    assert run((3, 20), (1, 2), (4, 1, "heavy")).command("heavy") == "qcb"
+    assert run((1, 20), (3, 2, "light")).command("light") is None        # 옆까지 가지 않으면 앉은 채 방향만 바꾼 것
+
+
+def test_reused_button_only_matches_a_full_roll():
+    """이미 기본기에 쓴 단추를 다시 볼 때는 대각선을 지나 옆까지 간 굴리기만 받는다."""
+    full = run((2, 1, "light"), (3, 1), (6, 1))
+    full.consume("light")
+    assert full.commands("light", reuse=True) == ("qcf",)
+    skipped = run((2, 1, "light"), (5, 1), (6, 1))
+    skipped.consume("light")
+    assert skipped.commands("light", reuse=True) == ()
+    diagonal = run((2, 1, "light"), (3, 2))
+    diagonal.consume("light")
+    assert diagonal.commands("light", reuse=True) == ()
 
 
 def test_button_may_come_up_to_ten_ticks_after_the_last_direction():
@@ -180,6 +212,7 @@ def test_pressed_reports_a_buffered_button():
 def test_limits_are_the_planned_values():
     assert (inputs.STEP_GAP, inputs.MOTION_SPAN, inputs.BUTTON_GAP, inputs.BUTTON_BUFFER) == (10, 24, 10, 6)
     assert (inputs.CHARGE_TICKS, inputs.CHARGE_RELEASE, inputs.SUPER_SPAN) == (40, 10, 40)
+    assert (inputs.DIAGONAL_GAP, inputs.SKIP_SPAN) == (8, 14)
 
 
 def test_inputs_module_does_not_use_qt():

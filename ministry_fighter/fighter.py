@@ -66,6 +66,13 @@ class Fighter:
         handler(frame, throwable, projectile_free)
         self._slide()
 
+    def remember(self, frame: InputFrame) -> None:
+        """화면이 멈춘 틱: 움직이지 않고 입력만 기억한다(멈춘 사이에 누른 단추·방향이 사라지지 않게)."""
+        if self.state in LOCKED:
+            frame = InputFrame()
+        self.history.push(frame)
+        self.direction = frame.direction
+
     def _enter(self, state: str) -> None:
         if self.state == state:
             self.state_tick += 1

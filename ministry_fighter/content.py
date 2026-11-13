@@ -27,6 +27,7 @@ MOTIONS = ("super", "charge_up", "qcf", "qcb")
 GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
 BUTTONS = ("light", "heavy")
+MIN_AIR_TICKS = 6                        # 점프 그림을 세 구간으로 나눠 보인다
 
 
 class ContentError(Exception):
@@ -169,8 +170,10 @@ def _window(value, total: int) -> bool:
             and 0 <= value[0] <= value[1] < total)
 
 
-def _amounts(raw: dict, names: tuple, where: str, problems: list[str]) -> bool:
+def _amounts(raw: dict, names: tuple, where: str, problems: list[str], required: tuple = ()) -> bool:
+    """names는 없어도 되는 값(없으면 0), required는 꼭 있어야 하는 값. 모두 0 이상의 정수여야 한다."""
     bad = [name for name in names if not _is_int(raw.get(name, 0)) or raw.get(name, 0) < 0]
+    bad += [name for name in required if not _is_int(raw.get(name)) or raw[name] < 0]
     if bad:
         problems.append(f"{where}: 0 이상의 정수여야 합니다({', '.join(bad)})")
     return not bad
@@ -202,7 +205,7 @@ def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: 타격 형식이 맞지 않습니다")
         return None
-    good = _amounts(raw, ("damage", "chip", "hitstun", "blockstun", "push"), where, problems)
+    good = _amounts(raw, ("chip", "hitstun", "blockstun", "push"), where, problems, required=("damage",))
     if not _window(raw.get("active"), total):
         problems.append(f"{where}: 타격 틱(active)이 동작 길이 밖입니다")
         good = False
@@ -222,10 +225,9 @@ def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: li
     if not isinstance(raw, dict):
         problems.append(f"{where}: 탄 형식이 맞지 않습니다")
         return None
-    names = ("at", "speed", "hits", "gap", "damage", "chip", "hitstun", "blockstun", "push", "life")
-    good = _amounts(raw, names, where, problems)
-    if good and not (raw.get("at", -1) < total and raw.get("speed", 0) > 0 and raw.get("hits", 0) > 0
-                     and raw.get("life", 0) > 0):
+    good = _amounts(raw, ("gap", "chip", "hitstun", "blockstun", "push"), where, problems,
+                    required=("at", "speed", "hits", "damage", "life"))
+    if good and not (raw["at"] < total and raw["speed"] > 0 and raw["hits"] > 0 and raw["life"] > 0):
         problems.append(f"{where}: 탄의 틱·속도·횟수·수명이 맞지 않습니다")
         good = False
     if not _is_int(raw.get("x")) or not _is_int(raw.get("y")) or not _box(raw.get("box")):
@@ -261,7 +263,11 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
             problems.append(f"{where}: 그림 {raw['anim']}이 시트에 없습니다")
         elif len(cells) != len(ticks):
             problems.append(f"{where}: 틱 {len(ticks)}개와 그림 {len(cells)}장이 맞지 않습니다")
-    hits = tuple(_hit(item, total, where, problems) for item in raw.get("hits", ()))
+    raw_hits = raw.get("hits", [])
+    if not isinstance(raw_hits, list):
+        problems.append(f"{where}: 타격 목록(hits)이 맞지 않습니다")
+        raw_hits = []
+    hits = tuple(_hit(item, total, where, problems) for item in raw_hits)
     advance = raw.get("advance", [])
     if not (isinstance(advance, list) and all(
             isinstance(item, list) and len(item) == 3 and _window(item[:2], total) and _is_int(item[2])
@@ -289,6 +295,9 @@ def _stats(raw, problems: list[str]) -> Stats | None:
     if not (isinstance(raw, dict) and all(_is_int(raw.get(name)) and raw[name] > 0 for name in numbers)
             and all(_box(raw.get(name)) for name in boxes)):
         problems.append("수치(stats)가 맞지 않습니다")
+        return None
+    if raw["air_ticks"] < MIN_AIR_TICKS:
+        problems.append(f"수치(stats): air_ticks는 {MIN_AIR_TICKS} 이상이어야 합니다")
         return None
     return Stats(*(raw[name] for name in numbers), *(tuple(raw[name]) for name in boxes))
 
@@ -323,7 +332,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
             local.append(f"커맨드 {motion}: 형식이 맞지 않습니다")
             continue
         for button, target in buttons.items():
-            if target not in raw_moves:
+            if not isinstance(target, str) or target not in raw_moves:
                 local.append(f"커맨드 {motion}: 없는 동작을 가리킵니다({target})")
     names = raw.get("names") if isinstance(raw.get("names"), dict) else {}
     unnamed = [motion for motion in commands if not (isinstance(names.get(motion), str) and names[motion])]

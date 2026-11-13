@@ -84,6 +84,9 @@ class Match:
         if self.freeze > 0:
             self.freeze -= 1
             self.flash = max(0, self.flash - 1)
+            if self.phase == "fight":                        # 멈춘 사이의 입력은 기억해 둔다
+                for fighter, frame in zip(self.fighters, (left_frame, right_frame)):
+                    fighter.remember(frame)
             return
         if self.phase == "intro":
             for fighter in self.fighters:

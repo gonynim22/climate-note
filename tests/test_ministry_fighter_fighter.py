@@ -228,6 +228,18 @@ def test_button_first_then_motion_turns_the_normal_into_the_special(me):
     assert me.move.name == "special_breeze_light"
 
 
+def test_crouch_attack_then_walking_forward_stays_a_crouch_attack(me):
+    run(me, tap(2, "light"))
+    run(me, hold(6), 3)                                   # 아래를 떼고 바로 앞으로
+    assert me.move.name == "crouch_attack"
+
+
+def test_crouch_attack_then_down_forward_stays_a_crouch_attack(me):
+    run(me, tap(2, "light"))
+    run(me, hold(3), 4)
+    assert me.move.name == "crouch_attack"
+
+
 def test_normal_is_not_replaced_after_the_buffer(me):
     run(me, tap(2, "light"))
     run(me, hold(2), 5)

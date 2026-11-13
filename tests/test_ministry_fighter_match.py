@@ -180,6 +180,42 @@ def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
     assert right.x == (STAGE_W - 18) * SUB and left.x < start
 
 
+def _breeze_lands_while_idle(game: Match):
+    """멀리서 쏜 산들바람이 맞아 화면이 잠깐 멈춘 순간(쏜 쪽은 이미 서 있다)."""
+    left = game.fighters[0]
+    place(game, 110, at=60)
+    qcf(game)
+    until(game, lambda: game.freeze > 0)
+    assert left.state == "idle"
+    return left
+
+
+def test_button_pressed_during_the_hit_pause_comes_out_right_after(game):
+    left = _breeze_lands_while_idle(game)
+    game.step(tap(5, "heavy"), NEUTRAL)                   # 멈춘 틱에 누른다
+    assert game.freeze > 0 and left.state == "idle"
+    until(game, lambda: game.freeze == 0, left=InputFrame(5, heavy=True))
+    game.step(InputFrame(5, heavy=True), NEUTRAL)
+    assert (left.state, left.move.name) == ("attack", "heavy")
+
+
+def test_motion_started_during_the_hit_pause_still_counts(game):
+    left = _breeze_lands_while_idle(game)
+    game.step(hold(2), NEUTRAL)                           # 아래가 멈춘 틱에 들어갔다
+    until(game, lambda: game.freeze == 0, left=hold(2))
+    until(game, lambda: not game.projectiles, left=hold(2))
+    game.step(hold(3), NEUTRAL)
+    game.step(tap(6, "light"), NEUTRAL)
+    assert left.move.name == "special_breeze_light"
+
+
+def test_no_input_reaches_a_fighter_during_the_intro_or_after_the_end(climate):
+    game = Match(climate, climate)
+    run(game, 60, left=tap(5, "light"))                   # 등장 중에 누른 단추
+    run(game, 40)
+    assert game.phase == "fight" and game.fighters[0].state == "idle"
+
+
 # ── 잡기 ──
 
 def test_throw_cannot_be_blocked_and_knocks_down(game):

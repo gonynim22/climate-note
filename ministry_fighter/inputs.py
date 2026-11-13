@@ -4,6 +4,9 @@
 
 사무용 키보드에서 잘 나가게 하려고 판정을 넉넉히 둔다(설계 4절):
 - 대각선은 건너뛰어도 되고(아래를 뗀 뒤 STEP_GAP 틱 안에 앞), 대각선에서 끝나도 된다(아래 → 아래·앞 + 단추).
+  다만 앉은 채 대각선을 누르고 있거나 일어나 걸어 나가며 치는 단추가 특수기가 되지 않도록, 대각선에서 끝나면
+  DIAGONAL_GAP 틱 안에, 대각선을 건너뛰면 SKIP_SPAN 틱 안에 단추가 와야 한다.
+- 앉아 막기(아래·뒤)에서 앞으로 굴린 1→3→6도 4분의 1 돌리기로 본다.
 - 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
 - 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
@@ -14,6 +17,8 @@ from dataclasses import dataclass
 STEP_GAP = 10           # 아래를 뗀 뒤 앞이 들어와야 하는 틱
 MOTION_SPAN = 24        # 아래를 뗀 뒤 단추까지의 틱(앉았다가 한참 걸은 뒤의 단추는 커맨드가 아니다)
 BUTTON_GAP = 10         # 마지막 방향 뒤 단추가 들어와야 하는 틱
+DIAGONAL_GAP = 8        # 대각선에서 끝난 굴리기: 대각선이 시작된 뒤 단추까지의 틱
+SKIP_SPAN = 14          # 대각선을 건너뛴 굴리기: 아래를 뗀 뒤 단추까지의 틱
 BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
 CHARGE_TICKS = 40       # 모으는 틱
 CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
@@ -113,14 +118,14 @@ class History:
             return ()
         directions = [frame.direction for frame in self._frames]
         found = []
-        forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD)
+        forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=reuse)
         if forward is not None and _doubled(directions, forward, pressed_at):
             found.append("super")
         if _charged(directions, pressed_at):
             found.append("charge_up")
         if forward is not None:
             found.append("qcf")
-        if _quarter(directions, len(directions) - 1, pressed_at, _BACK) is not None:
+        if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=reuse) is not None:
             found.append("qcb")
         return tuple(found)
 
@@ -138,20 +143,30 @@ def _last(directions: list, before: int, members: tuple) -> int | None:
     return None
 
 
-def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple) -> tuple | None:
+def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple, *, full: bool = False):
     """until 자리까지에서 가장 최근의 4분의 1 돌리기(아래 → side). (아래를 뗀 자리, 옆이 시작된 자리)를 돌려준다.
 
-    pressed_at을 주면 단추와의 간격도 본다.
+    side는 (대각선, 옆)이다. pressed_at을 주면 단추와의 간격도 본다. full이면 대각선을 지나 옆까지 간 것만 받는다.
     """
+    diagonal, flat = side
     last_side = _last(directions, until, side)
     if last_side is None:
         return None
     side_start = _run_start(directions, last_side, side)
-    down = _last(directions, side_start - 1, (2,))
+    run = directions[side_start:last_side + 1]
+    rolled, reached = diagonal in run, flat in run
+    if full and not (rolled and reached):
+        return None
+    # 대각선을 지나 옆까지 갔으면 반대쪽 아래 대각선(앉아 막기)에서 시작한 것도 받는다
+    starts = (2, 4 - diagonal) if rolled and reached else (2,)
+    down = _last(directions, side_start - 1, starts)
     if down is None or side_start - down > STEP_GAP:
         return None
     if pressed_at is not None:
-        if pressed_at - last_side > BUTTON_GAP or max(pressed_at, side_start) - down > MOTION_SPAN:
+        span = MOTION_SPAN if rolled else SKIP_SPAN
+        if pressed_at - last_side > BUTTON_GAP or max(pressed_at, side_start) - down > span:
+            return None
+        if not reached and pressed_at - side_start > DIAGONAL_GAP:
             return None
     return down, side_start
 
