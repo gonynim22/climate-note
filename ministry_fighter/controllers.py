@@ -24,7 +24,7 @@ class Dummy:
             return InputFrame(4 if other.y > 0 else 1)
         if self.kind == "jump":
             return InputFrame(8)
-        if self.kind == "attack":                # 네 단추를 차례로 치고 산들바람
+        if self.kind == "attack":                # 네 단추를 차례로 치고 ↓↘→ 특수기
             which, beat = match.clock // CYCLE % (len(_BUTTONS) + 1), match.clock % CYCLE
             if which == len(_BUTTONS):
                 return _BREEZE[beat] if beat < len(_BREEZE) else InputFrame()

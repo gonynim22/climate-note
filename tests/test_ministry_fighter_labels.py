@@ -31,11 +31,11 @@ def test_normals_are_named_by_posture_and_button(climate):
 
 def test_specials_show_their_version_and_the_super_only_its_name(climate):
     expected = {
-        "special_breeze_light": "산들바람(약)", "special_breeze_heavy": "산들바람(강)",
-        "special_breeze_ex": "산들바람(강화)", "special_spin_light": "바람개비 돌려치기(약)",
-        "special_spin_heavy": "바람개비 돌려치기(강)", "special_spin_ex": "바람개비 돌려치기(강화)",
-        "special_rise_light": "솟바람(약)", "special_rise_heavy": "솟바람(강)", "special_rise_ex": "솟바람(강화)",
-        "super": "맑은 하늘 큰바람", "throw": "잡기", "throw_toss": "잡기", "intro": "intro",
+        "special_breeze_light": "바람도 출근한다(약)", "special_breeze_heavy": "바람도 출근한다(강)",
+        "special_breeze_ex": "바람도 출근한다(강화)", "special_spin_light": "자원 순환(약)",
+        "special_spin_heavy": "자원 순환(강)", "special_spin_ex": "자원 순환(강화)",
+        "special_rise_light": "새싹 쑥쑥(약)", "special_rise_heavy": "새싹 쑥쑥(강)", "special_rise_ex": "새싹 쑥쑥(강화)",
+        "super": "탄소중립 2050", "throw": "잡기", "throw_toss": "잡기", "intro": "intro",
     }
     assert {name: labels.display_name(climate, name) for name in expected} == expected
 
@@ -47,12 +47,12 @@ def test_move_list_has_eleven_lines_with_the_names_from_the_data(climate):
         "앉아서·공중에서도 단추마다 다른 기본기",
         "달리기 → →   뒤로 빠지기 ← ←",
         "잡기 붙어서 → + 장비 강   막기 ← 또는 ↙",
-        "산들바람 — ↓↘→ + 약·강",
-        "바람개비 돌려치기 — ↓↙← + 약·강",
-        "솟바람 — ↓ 모았다 ↑ + 약·강",
+        "바람도 출근한다 — ↓↘→ + 약·강",
+        "자원 순환 — ↓↙← + 약·강",
+        "새싹 쑥쑥 — ↓ 모았다 ↑ + 약·강",
         "강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)",
         "이어 넣기 — 기본기가 닿은 순간 커맨드",
-        "맑은 하늘 큰바람 — ↓↘→ ↓↘→ + 단추 (기력 가득)",
+        "탄소중립 2050 — ↓↘→ ↓↘→ + 단추 (기력 가득)",
     ]
 
 

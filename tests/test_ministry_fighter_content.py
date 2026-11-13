@@ -177,8 +177,8 @@ def test_commands_map_motions_and_buttons_to_moves(edition):
 
 def test_every_command_has_a_display_name_for_the_move_list(edition):
     climate = edition.characters["climate"]
-    assert climate.command_names == {"qcf": "산들바람", "qcb": "바람개비 돌려치기", "charge_up": "솟바람",
-                                     "super": "맑은 하늘 큰바람"}
+    assert climate.command_names == {"qcf": "바람도 출근한다", "qcb": "자원 순환", "charge_up": "새싹 쑥쑥",
+                                     "super": "탄소중립 2050"}
 
 
 def test_command_without_a_name_is_reported(copy):

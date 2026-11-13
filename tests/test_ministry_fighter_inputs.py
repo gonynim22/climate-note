@@ -146,7 +146,7 @@ def test_holding_a_down_diagonal_while_crouching_is_not_a_command():
 
 
 def test_skipped_diagonal_needs_the_button_sooner():
-    """앉았다 일어나 걸어 나가며 치는 단추가 산들바람이 되지 않게, 대각선을 건너뛰면 14틱 안에 단추가 와야 한다."""
+    """앉았다 일어나 걸어 나가며 치는 단추가 ↓↘→ 특수기가 되지 않게, 대각선을 건너뛰면 14틱 안에 단추가 와야 한다."""
     assert run((2, 3), (5, 2), (6, 11), (6, 1, "main_light")).command("main_light") == "qcf"       # 아래를 뗀 뒤 14틱
     assert run((2, 3), (5, 2), (6, 12), (6, 1, "main_light")).command("main_light") is None
 

@@ -29,8 +29,8 @@ NAMES = {
     "crouch_sub_heavy": "앉아 몸 강", "jump_main_light": "점프 장비 약", "jump_main_heavy": "점프 장비 강",
     "jump_sub_light": "점프 몸 약", "jump_sub_heavy": "점프 몸 강", "run": "달리기", "backstep": "뒤로 빠지기", "throw": "잡기(헛침)", "throw_toss": "잡기(넘기기)",
     "hit_high": "맞기(위)", "hit_low": "맞기(아래)", "fall": "넘어지기", "getup": "일어서기",
-    "exhausted": "지쳐 주저앉기", "win": "이겼을 때", "special_breeze": "특수기: 산들바람",
-    "special_spin": "특수기: 바람개비 돌려치기", "special_rise": "특수기: 솟바람", "super": "필살기: 맑은 하늘 큰바람",
+    "exhausted": "지쳐 주저앉기", "win": "이겼을 때", "special_breeze": "특수기: 바람도 출근한다",
+    "special_spin": "특수기: 자원 순환", "special_rise": "특수기: 새싹 쑥쑥", "super": "필살기: 탄소중립 2050",
     "intro": "등장",
 }
 
@@ -99,7 +99,7 @@ MATCH_ZOOM, MATCH_FPS, MATCH_EVERY = 4, 30, 2          # 두 틱마다 한 장
 def play_script(match, opponent: list, step) -> None:
     """대전 녹화의 입력 대본. step(입력, 틱 수)로 진행한다. opponent[0]을 바꿔 상대의 행동을 바꾼다.
 
-    서서·앉아·점프 기본기 12개 → 달리기 → 뒤로 빠지기 → 이어 넣기 → 잡기 → 산들바람 → 강화판 셋 → 필살기 → 막기 →
+    서서·앉아·점프 기본기 12개 → 달리기 → 뒤로 빠지기 → 이어 넣기 → 잡기 → ↓↘→ 특수기 → 강화판 셋 → 필살기 → 막기 →
     끝내기 순서다. 보여 주려는 것이라 중간에 상대 체력과 내 기력을 채운다.
     """
     from ministry_fighter import inputs
@@ -159,7 +159,7 @@ def play_script(match, opponent: list, step) -> None:
     hold(4, 2); hold(5, 2); hold(4); hold(5, 26)               # 뒤로 빠지기
     refill()
     settle(); close_in(24)
-    tap(5, "main_heavy")                                       # 이어 넣기: 길게 찌르기가 닿으면 바람개비 돌려치기
+    tap(5, "main_heavy")                                       # 이어 넣기: 길게 찌르기가 닿으면 자원 순환(↓↙←)
     for _ in range(40):
         if me.connected:
             break
@@ -169,21 +169,21 @@ def play_script(match, opponent: list, step) -> None:
     settle(); close_in(15)
     tap(6, "main_heavy"); hold(5, 30)                          # 잡기
     settle(); back_off(90)
-    hold(2); hold(3); tap(6, "main_light"); hold(5, 70)        # 산들바람
+    hold(2); hold(3); tap(6, "main_light"); hold(5, 70)        # 바람도 출근한다
     refill()
-    for last, turn, wait in ((6, 3, 80), (4, 1, 70)):          # 강화판: 산들바람, 바람개비 돌려치기
+    for last, turn, wait in ((6, 3, 80), (4, 1, 70)):          # 강화판: 바람도 출근한다, 자원 순환
         settle(); back_off(60)
         me.meter = 50
         hold(2); hold(turn); tap(last, *both); hold(5, wait)
     settle(); close_in(20)
     me.meter = 50
-    hold(2, 42); tap(8, *both); hold(5, 70)                    # 강화판: 솟바람
+    hold(2, 42); tap(8, *both); hold(5, 70)                    # 강화판: 새싹 쑥쑥
     refill()
     settle(); back_off(70)
     me.meter = 100
     for direction in (2, 3, 6, 2, 3):
         hold(direction)
-    tap(6, "main_heavy"); hold(5, 130)                         # 맑은 하늘 큰바람
+    tap(6, "main_heavy"); hold(5, 130)                         # 탄소중립 2050
     settle()
     opponent[0] = Dummy("attack")                              # 상대가 치고 나는 막는다
     back_off(40)

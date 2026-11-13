@@ -85,9 +85,9 @@
   "qcb": {"light": "special_spin_light", "heavy": "special_spin_heavy", "ex": "special_spin_ex"}
  },
  "names": {
-  "qcf": "산들바람",
-  "qcb": "바람개비 돌려치기",
-  "charge_up": "솟바람",
-  "super": "맑은 하늘 큰바람"
+  "qcf": "바람도 출근한다",
+  "qcb": "자원 순환",
+  "charge_up": "새싹 쑥쑥",
+  "super": "탄소중립 2050"
  }
 }

@@ -204,7 +204,7 @@ def test_move_list_shows_every_command_of_the_character(make):
     win.press("main_light")                                    # Z로 고른다
     assert win.mode == "movelist"
     text = "\n".join(win.move_list_lines())
-    for name in ("산들바람", "바람개비 돌려치기", "솟바람", "맑은 하늘 큰바람", "↓↘→", "↓↙←"):
+    for name in ("바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050", "↓↘→", "↓↙←"):
         assert name in text
     win.press("main_heavy")                                    # X로 돌아간다
     assert win.mode == "paused"
@@ -285,7 +285,7 @@ def test_show_input_reports_recent_keys_and_the_recognised_move(make):
     win.press("main_light")
     win.advance(1)
     assert win.match.fighters[0].move.name == "special_breeze_light"
-    assert "↓" in win.status_label.text() and "산들바람(약)" in win.status_label.text()
+    assert "↓" in win.status_label.text() and "바람도 출근한다(약)" in win.status_label.text()
     assert "장약" in win.status_label.text()
 
 

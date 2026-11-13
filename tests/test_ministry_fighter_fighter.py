@@ -519,7 +519,7 @@ def test_moves_without_a_cancel_value_are_not_cancelled(me):
 def test_cancel_respects_the_one_shot_on_screen_rule(me, climate):
     land_normal(me, "main_light")
     motion(me, 2, 3, 6, button="main_light", projectile_free=False)
-    assert me.move.name == "stand_main_light"             # 내 탄이 화면에 있으면 산들바람으로는 못 잇는다
+    assert me.move.name == "stand_main_light"             # 내 탄이 화면에 있으면 ↓↘→ 특수기로는 못 잇는다
     other = Fighter(climate, START, 1)
     land_normal(other, "main_light")
     motion(other, 2, 1, 4, button="main_light", projectile_free=False)

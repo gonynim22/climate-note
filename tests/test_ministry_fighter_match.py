@@ -182,7 +182,7 @@ def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
 
 
 def _breeze_lands_while_idle(game: Match):
-    """멀리서 쏜 산들바람이 맞아 화면이 잠깐 멈춘 순간(쏜 쪽은 이미 서 있다)."""
+    """멀리서 쏜 회오리(↓↘→)가 맞아 화면이 잠깐 멈춘 순간(쏜 쪽은 이미 서 있다)."""
     left = game.fighters[0]
     place(game, 110, at=60)
     qcf(game)
