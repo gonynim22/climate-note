@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ministry_fighter import content, controllers, match as match_module
+from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
 from ministry_fighter.view_math import STAGE_W, SUB, camera_x
@@ -23,12 +24,12 @@ def game(climate):
     return Match(climate, climate, intro=False)
 
 
-def hold(direction=5) -> InputFrame:
-    return InputFrame(direction)
+def hold(direction=5, *buttons) -> InputFrame:
+    return inputs.hold(direction, *buttons)
 
 
-def tap(direction=5, button="light") -> InputFrame:
-    return InputFrame(direction, button == "light", button == "heavy", button == "light", button == "heavy")
+def tap(direction=5, *buttons) -> InputFrame:
+    return inputs.tap(direction, *(buttons or ("main_light",)))
 
 
 def run(game: Match, ticks: int, left: InputFrame = NEUTRAL, right: InputFrame = NEUTRAL) -> None:
@@ -55,7 +56,7 @@ def render_x(game: Match, x: int) -> int:
     return x // SUB - camera_x(left.x, right.x)
 
 
-def qcf(game: Match, button: str = "light", side: int = 0) -> None:
+def qcf(game: Match, button: str = "main_light", side: int = 0) -> None:
     for frame in (hold(2), hold(3), tap(6, button)):
         game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
 
@@ -108,7 +109,7 @@ def test_fighters_turn_to_face_each_other_after_switching_sides(game):
 def test_light_hit_takes_four_health_once_and_fills_meters(game):
     left, right = game.fighters
     place(game, 20)
-    game.step(tap(5, "light"), NEUTRAL)
+    game.step(tap(5, "main_light"), NEUTRAL)
     until(game, lambda: right.health < 100)
     assert (right.health, right.state) == (96, "hit_high")
     assert (left.meter, right.meter) == (6, 4)            # 때리면 피해×1.5, 맞으면 피해×1
@@ -118,7 +119,7 @@ def test_light_hit_takes_four_health_once_and_fills_meters(game):
 
 def test_attack_out_of_reach_misses(game):
     place(game, 40)
-    game.step(tap(5, "light"), NEUTRAL)
+    game.step(tap(5, "main_light"), NEUTRAL)
     run(game, 20)
     assert game.fighters[1].health == 100
 
@@ -126,7 +127,7 @@ def test_attack_out_of_reach_misses(game):
 def test_holding_back_blocks(game):
     left, right = game.fighters
     place(game, 20)
-    game.step(tap(5, "light"), hold(4))
+    game.step(tap(5, "main_light"), hold(4))
     until(game, lambda: right.state == "block_stand", right=hold(4))
     assert right.health == 100
     assert (left.meter, right.meter) == (2, 0)            # 막히면 피해×0.5
@@ -136,14 +137,14 @@ def test_low_attack_must_be_blocked_crouching(game, climate):
     left, right = game.fighters
     place(game, 18)
     run(game, 2, left=hold(2))
-    game.step(tap(2, "light"), hold(4))
+    game.step(tap(2, "main_light"), hold(4))
     until(game, lambda: right.health < 100 or right.state.startswith("block"), right=hold(4))
     assert right.health == 94                             # 서서 막으면 맞는다
 
     again = Match(climate, climate, intro=False)
     place(again, 18)
     run(again, 2, left=hold(2))
-    again.step(tap(2, "light"), hold(1))
+    again.step(tap(2, "main_light"), hold(1))
     until(again, lambda: again.fighters[1].state.startswith("block") or again.fighters[1].health < 100,
           right=hold(1))
     assert (again.fighters[1].health, again.fighters[1].state) == (100, "block_crouch")
@@ -155,7 +156,7 @@ def test_jump_attack_must_be_blocked_standing(game, climate):
         place(fresh, 50)                                  # 점프는 57 도트를 간다
         run(fresh, 5, left=hold(9), right=defence)
         run(fresh, 12, right=defence)
-        fresh.step(tap(5, "heavy"), defence)
+        fresh.step(tap(5, "main_heavy"), defence)
         until(fresh, lambda: fresh.fighters[0].state != "air", right=defence)
         return fresh
     assert jump_in(hold(1)).fighters[1].health == 93      # 앉아 막으면 맞는다
@@ -165,7 +166,7 @@ def test_jump_attack_must_be_blocked_standing(game, climate):
 def test_same_tick_attacks_both_land(game):
     left, right = game.fighters
     place(game, 20)
-    game.step(tap(5, "light"), tap(5, "light"))
+    game.step(tap(5, "main_light"), tap(5, "main_light"))
     until(game, lambda: left.health < 100 or right.health < 100)
     assert (left.health, right.health) == (96, 96)
 
@@ -174,7 +175,7 @@ def test_hit_pushes_the_attacker_back_when_the_defender_is_cornered(game):
     left, right = game.fighters
     place(game, 20, at=STAGE_W - 18 - 20)
     start = left.x
-    game.step(tap(5, "heavy"), NEUTRAL)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
     until(game, lambda: right.health < 100)
     run(game, 30)
     assert right.x == (STAGE_W - 18) * SUB and left.x < start
@@ -192,10 +193,10 @@ def _breeze_lands_while_idle(game: Match):
 
 def test_button_pressed_during_the_hit_pause_comes_out_right_after(game):
     left = _breeze_lands_while_idle(game)
-    game.step(tap(5, "heavy"), NEUTRAL)                   # 멈춘 틱에 누른다
+    game.step(tap(5, "main_heavy"), NEUTRAL)                   # 멈춘 틱에 누른다
     assert game.freeze > 0 and left.state == "idle"
-    until(game, lambda: game.freeze == 0, left=InputFrame(5, heavy=True))
-    game.step(InputFrame(5, heavy=True), NEUTRAL)
+    until(game, lambda: game.freeze == 0, left=hold(5, "main_heavy"))
+    game.step(hold(5, "main_heavy"), NEUTRAL)
     assert (left.state, left.move.name) == ("attack", "heavy")
 
 
@@ -205,13 +206,13 @@ def test_motion_started_during_the_hit_pause_still_counts(game):
     until(game, lambda: game.freeze == 0, left=hold(2))
     until(game, lambda: not game.projectiles, left=hold(2))
     game.step(hold(3), NEUTRAL)
-    game.step(tap(6, "light"), NEUTRAL)
+    game.step(tap(6, "main_light"), NEUTRAL)
     assert left.move.name == "special_breeze_light"
 
 
 def test_no_input_reaches_a_fighter_during_the_intro_or_after_the_end(climate):
     game = Match(climate, climate)
-    run(game, 60, left=tap(5, "light"))                   # 등장 중에 누른 단추
+    run(game, 60, left=tap(5, "main_light"))                   # 등장 중에 누른 단추
     run(game, 40)
     assert game.phase == "fight" and game.fighters[0].state == "idle"
 
@@ -221,7 +222,7 @@ def test_no_input_reaches_a_fighter_during_the_intro_or_after_the_end(climate):
 def test_throw_cannot_be_blocked_and_knocks_down(game):
     left, right = game.fighters
     place(game, 14)
-    game.step(tap(6, "heavy"), hold(4))
+    game.step(tap(6, "main_heavy"), hold(4))
     assert left.move.name == "throw"
     until(game, lambda: right.state == "held", right=hold(4))
     assert (right.health, left.move.name) == (88, "throw_toss")
@@ -232,7 +233,7 @@ def test_throw_cannot_be_blocked_and_knocks_down(game):
 
 def test_forward_heavy_from_afar_is_not_a_throw(game):
     place(game, 30)
-    game.step(tap(6, "heavy"), NEUTRAL)
+    game.step(tap(6, "main_heavy"), NEUTRAL)
     assert game.fighters[0].move.name == "heavy"
 
 
@@ -240,7 +241,7 @@ def test_cannot_throw_someone_in_the_air(game):
     left, right = game.fighters
     place(game, 14)
     run(game, 3, right=hold(8))                           # 점프 준비 중에 잡기 시작
-    game.step(tap(6, "heavy"), hold(8))
+    game.step(tap(6, "main_heavy"), hold(8))
     run(game, 10, right=hold(5))
     assert right.health == 100 and left.move.name == "throw"      # 헛쳤다
 
@@ -279,7 +280,7 @@ def test_only_one_breeze_on_screen(game):
 
 def test_two_breezes_cancel_each_other(game):
     place(game, 120)
-    for frame in (hold(2), hold(3), tap(6, "light")):
+    for frame in (hold(2), hold(3), tap(6, "main_light")):
         game.step(frame, frame)
     until(game, lambda: len(game.projectiles) == 2)
     until(game, lambda: not game.projectiles)
@@ -290,7 +291,7 @@ def test_super_freezes_the_screen_then_hits_four_times_and_knocks_down(game):
     left, right = game.fighters
     left.meter = 100
     place(game, 60)
-    for frame in (hold(2), hold(3), hold(6), hold(2), hold(3), tap(6, "heavy")):
+    for frame in (hold(2), hold(3), hold(6), hold(2), hold(3), tap(6, "main_heavy")):
         game.step(frame, NEUTRAL)
     assert (left.move.name, game.freeze) == ("super", 20)
     spot, tick = right.x, left.move_tick
@@ -306,12 +307,12 @@ def test_hit_in_the_air_knocks_down_and_downed_fighter_cannot_be_hit(game):
     left, right = game.fighters
     place(game, 20)
     run(game, 28, right=hold(8))                          # 내려오는 길에 찌르기가 닿게 맞춘다
-    game.step(tap(5, "heavy"), NEUTRAL)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
     until(game, lambda: right.state == "fall")
     health = right.health
     until(game, lambda: right.state == "down")
     place(game, 16, at=right.x // SUB - 16)
-    game.step(tap(2, "light"), NEUTRAL)
+    game.step(tap(2, "main_light"), NEUTRAL)
     run(game, 20)
     assert right.health == health
 
@@ -322,12 +323,12 @@ def test_knockout_ends_the_round(game):
     left, right = game.fighters
     place(game, 20)
     right.health = 4
-    game.step(tap(5, "light"), NEUTRAL)
+    game.step(tap(5, "main_light"), NEUTRAL)
     until(game, lambda: game.phase == "over")
     assert (game.result, game.reason, right.state) == ("left", "ko", "exhausted")
     until(game, lambda: left.state == "win")
     spot = left.x
-    run(game, 30, left=hold(6), right=tap(5, "light"))
+    run(game, 30, left=hold(6), right=tap(5, "main_light"))
     assert (left.x, left.state, right.state) == (spot, "win", "exhausted")      # 끝난 뒤에는 입력이 먹지 않는다
 
 
@@ -335,7 +336,7 @@ def test_double_knockout_is_a_draw(game):
     left, right = game.fighters
     place(game, 20)
     left.health = right.health = 4
-    game.step(tap(5, "light"), tap(5, "light"))
+    game.step(tap(5, "main_light"), tap(5, "main_light"))
     until(game, lambda: game.phase == "over")
     assert (game.result, game.reason) == ("draw", "ko")
     assert (left.state, right.state) == ("exhausted", "exhausted")
@@ -375,7 +376,7 @@ def _scripted(seed: int):
         state = (state * 1103515245 + 12345) % (1 << 31)
         direction = (5, 5, 6, 4, 2, 8, 3, 1, 9)[(state >> 8) % 9]
         light, heavy = (state >> 16) % 11 == 0, (state >> 20) % 13 == 0
-        yield InputFrame(direction, light, heavy, light, heavy)
+        yield inputs.tap(direction, *(name for name, on in (("main_light", light), ("main_heavy", heavy)) if on))
 
 
 def test_same_inputs_give_the_same_match_every_tick(climate):
@@ -403,13 +404,13 @@ def test_dummy_block_blocks_high_and_low(game, climate):
     left, right = game.fighters
     place(game, 18)
     run(game, 2, left=hold(2))
-    game.step(tap(2, "light"), dummy.frame(game, 1))
+    game.step(tap(2, "main_light"), dummy.frame(game, 1))
     for _ in range(30):
         game.step(NEUTRAL, dummy.frame(game, 1))
     assert right.health == 100
     fresh = Match(climate, climate, intro=False)
     place(fresh, 50)
-    for frame in [hold(9)] * 5 + [hold(5)] * 12 + [tap(5, "heavy")] + [hold(5)] * 30:
+    for frame in [hold(9)] * 5 + [hold(5)] * 12 + [tap(5, "main_heavy")] + [hold(5)] * 30:
         fresh.step(frame, dummy.frame(fresh, 1))
     assert fresh.fighters[1].health == 100
 

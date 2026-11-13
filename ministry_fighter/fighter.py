@@ -7,7 +7,7 @@
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
 """
 from ministry_fighter.content import Character, Move
-from ministry_fighter.inputs import BUTTON_BUFFER, History, InputFrame
+from ministry_fighter.inputs import BUTTON_BUFFER, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
 NEUTRAL = ("idle", "walk_f", "walk_b", "crouch")
@@ -22,6 +22,7 @@ DOWN_TICKS, GETUP_TICKS = 30, 20
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력
 MAX_METER = 100
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
+_ORDER = ("main_heavy", "main_light")         # 같은 틱에 여러 단추면 앞의 것부터 본다
 
 
 class Fighter:
@@ -39,7 +40,7 @@ class Fighter:
         self.history = History()
         self.connected: set[int] = set()         # 이번 동작에서 이미 닿은 타격 번호
         self._specials = {name for buttons in character.commands.values() for name in buttons.values()}
-        self._button = "light"                   # 지금 동작을 낸 단추
+        self._button = "main_light"              # 지금 동작을 낸 단추
         self._stun = 0
         self._push_left = self._push_ticks = self._push_dir = 0
         self._air_tick = self._air_vx = 0
@@ -119,7 +120,7 @@ class Fighter:
         if self.move is not None:
             self.move_tick += 1
         elif not self._air_attacked:
-            for button in ("heavy", "light"):
+            for button in _ORDER:
                 if self.history.pressed(button):
                     self._begin("jump_attack", button)
                     self.state, self._air_attacked = "air", True
@@ -221,17 +222,17 @@ class Fighter:
 
     # ── 공격 고르기 ──
     def _try_attack(self, frame, throwable, projectile_free, *, normals: bool) -> bool:
-        for button in ("heavy", "light"):
+        for button in _ORDER:
             if not self.history.pressed(button):
                 continue
             name = self._special_for(button, projectile_free)
             if name is None and normals:
                 if frame.direction in _DOWN:
                     name = "crouch_attack"
-                elif button == "heavy" and frame.direction == 6 and throwable:
+                elif button == "main_heavy" and frame.direction == 6 and throwable:
                     name = "throw"
                 else:
-                    name = button
+                    name = STRENGTH[button]
             if name is not None:
                 self._begin(name, button)
                 return True
@@ -239,7 +240,7 @@ class Fighter:
 
     def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False) -> str | None:
         for motion in self.history.commands(button, reuse=reuse):
-            name = self.character.commands.get(motion, {}).get(button)
+            name = self.character.commands.get(motion, {}).get(STRENGTH[button])
             move = self.character.moves.get(name)
             if move is None or move.cost > self.meter or (move.projectile is not None and not projectile_free):
                 continue

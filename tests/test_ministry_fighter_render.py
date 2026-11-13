@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtGui import QImage
 
 from ministry_fighter import content, render
+from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Effect, Match
 from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W
@@ -121,7 +122,7 @@ def test_effects_and_shots_are_drawn(painter, game):
     game.effects.append(Effect("hit_star", 160, 20, age=4))
     assert not np.array_equal(rgb(painter.paint(game)), plain)
     game.effects.clear()
-    for frame in (InputFrame(2), InputFrame(3), InputFrame(6, True, False, True, False)):
+    for frame in (InputFrame(2), InputFrame(3), inputs.tap(6, "main_light")):
         game.step(frame, InputFrame())
     while not game.projectiles:
         game.step(InputFrame(), InputFrame())

@@ -2,11 +2,11 @@
 
 frame(match, side)가 그 틱의 입력을 낸다. side는 match.fighters에서의 자리(0 왼쪽, 1 오른쪽)다.
 """
-from ministry_fighter.inputs import InputFrame
+from ministry_fighter.inputs import InputFrame, tap
 
 KINDS = ("stand", "crouch", "block", "jump", "attack")
 CYCLE = 90              # 번갈아 치기의 한 동작 간격(틱)
-_BREEZE = (InputFrame(2), InputFrame(3), InputFrame(6, True, False, True, False))
+_BREEZE = (InputFrame(2), InputFrame(3), tap(6, "main_light"))
 
 
 class Dummy:
@@ -28,5 +28,5 @@ class Dummy:
             if which == 2:
                 return _BREEZE[beat] if beat < len(_BREEZE) else InputFrame()
             if beat == 0:
-                return InputFrame(5, which == 0, which == 1, which == 0, which == 1)
+                return tap(5, ("main_light", "main_heavy")[which])
         return InputFrame()

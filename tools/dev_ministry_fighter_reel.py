@@ -100,6 +100,7 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
 
     from ministry_fighter import content, render
     from ministry_fighter.controllers import Dummy
+    from ministry_fighter import inputs
     from ministry_fighter.inputs import InputFrame
     from ministry_fighter.match import Match
     from ministry_fighter.view_math import SUB
@@ -141,7 +142,7 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
         step(InputFrame(direction), ticks)
 
     def tap(direction: int, button: str) -> None:
-        step(InputFrame(direction, button == "light", button == "heavy", button == "light", button == "heavy"))
+        step(inputs.tap(direction, button))
 
     def gap() -> int:
         return abs(other.x - me.x) // SUB
@@ -167,24 +168,24 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
     try:
         step(ticks=100)                                  # 등장
         close_in(24)
-        tap(5, "light"); step(ticks=24)                  # 가볍게
-        tap(5, "heavy"); step(ticks=44)                  # 세게
-        hold(2, 6); tap(2, "light"); hold(2, 30)         # 앉아 치기
+        tap(5, "main_light"); step(ticks=24)                  # 가볍게
+        tap(5, "main_heavy"); step(ticks=44)                  # 세게
+        hold(2, 6); tap(2, "main_light"); hold(2, 30)         # 앉아 치기
         settle(); back_off(52)
-        hold(9, 5); step(ticks=14); tap(5, "heavy")      # 점프 치기
+        hold(9, 5); step(ticks=14); tap(5, "main_heavy")      # 점프 치기
         settle(); close_in(15)
-        tap(6, "heavy"); step(ticks=30); settle()        # 잡기
+        tap(6, "main_heavy"); step(ticks=30); settle()        # 잡기
         back_off(90)
-        hold(2); hold(3); tap(6, "light"); step(ticks=70)          # 산들바람
+        hold(2); hold(3); tap(6, "main_light"); step(ticks=70)          # 산들바람
         settle(); close_in(50)
-        hold(2); hold(1); tap(4, "heavy"); step(ticks=50)          # 바람개비 돌려치기
+        hold(2); hold(1); tap(4, "main_heavy"); step(ticks=50)          # 바람개비 돌려치기
         settle(); close_in(22)
-        hold(2, 42); tap(8, "heavy"); step(ticks=50)               # 솟바람
+        hold(2, 42); tap(8, "main_heavy"); step(ticks=50)               # 솟바람
         settle(); back_off(70)
         me.meter = 100                                             # 보여 주려고 기력을 채운다
         for direction in (2, 3, 6, 2, 3):
             hold(direction)
-        tap(6, "heavy"); step(ticks=130)                           # 맑은 하늘 큰바람
+        tap(6, "main_heavy"); step(ticks=130)                           # 맑은 하늘 큰바람
         settle()
         opponent[0] = Dummy("attack")                              # 상대가 치고 나는 막는다
         back_off(40)
@@ -194,7 +195,7 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
             if match.phase == "over":
                 break
             settle(); close_in(24)
-            tap(5, "heavy"); step(ticks=40)
+            tap(5, "main_heavy"); step(ticks=40)
         step(ticks=180)
     except Done:
         pass

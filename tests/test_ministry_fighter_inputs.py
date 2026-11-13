@@ -11,9 +11,7 @@ def feed(history: History, *steps) -> None:
     for step in steps:
         direction, ticks, button = (*step, None)[:3]
         for index in range(ticks):
-            pressed = button if index == 0 else None
-            history.push(InputFrame(direction, light_pressed=pressed == "light", heavy_pressed=pressed == "heavy",
-                                    light=pressed == "light", heavy=pressed == "heavy"))
+            history.push(inputs.tap(direction, button) if button and index == 0 else inputs.hold(direction))
 
 
 def run(*steps) -> History:
@@ -54,29 +52,54 @@ def test_opposite_keys_resolve_to_the_one_pressed_later():
 
 def test_button_press_is_reported_once_and_held_after():
     keys = KeyState()
-    keys.press("light")
+    keys.press("main_light")
     first, second = keys.frame(1), keys.frame(1)
-    assert (first.light, first.light_pressed) == (True, True)
-    assert (second.light, second.light_pressed) == (True, False)
-    keys.press("light")                         # 자동 반복처럼 떼지 않고 또 눌러도 새 입력이 아니다
-    assert not keys.frame(1).light_pressed
+    assert (first.held, first.pressed) == ({"main_light"}, {"main_light"})
+    assert (second.held, second.pressed) == ({"main_light"}, frozenset())
+    keys.press("main_light")                         # 자동 반복처럼 떼지 않고 또 눌러도 새 입력이 아니다
+    assert not keys.frame(1).pressed
 
 
 def test_a_tap_shorter_than_one_tick_still_counts():
     keys = KeyState()
-    keys.press("heavy")
-    keys.release("heavy")
+    keys.press("main_heavy")
+    keys.release("main_heavy")
     keys.press("down")
     keys.release("down")
     frame = keys.frame(1)
-    assert frame.heavy_pressed and frame.direction == 2
+    assert frame.pressed == {"main_heavy"} and frame.direction == 2
     assert keys.frame(1) == InputFrame()
+
+
+def test_each_of_the_four_buttons_is_pressed_once_and_held_while_down():
+    for button in inputs.BUTTONS:
+        keys = KeyState()
+        keys.press(button)
+        first, second = keys.frame(1), keys.frame(1)
+        assert (first.held, first.pressed) == ({button}, {button})
+        assert (second.held, second.pressed) == ({button}, frozenset())
+        keys.release(button)
+        assert keys.frame(1) == InputFrame()
+
+
+def test_buttons_come_in_two_rows_of_light_and_heavy():
+    assert inputs.BUTTONS == ("main_light", "main_heavy", "sub_light", "sub_heavy")
+    assert inputs.KEYS == ("up", "down", "left", "right") + inputs.BUTTONS
+    assert inputs.STRENGTH == {"main_light": "light", "main_heavy": "heavy", "sub_light": "light", "sub_heavy": "heavy"}
+    assert inputs.PARTNER == {"main_light": "main_heavy", "main_heavy": "main_light",
+                              "sub_light": "sub_heavy", "sub_heavy": "sub_light"}
+
+
+def test_tap_and_hold_build_frames():
+    assert inputs.tap(6, "sub_light") == InputFrame(6, frozenset({"sub_light"}), frozenset({"sub_light"}))
+    assert inputs.hold(2, "main_heavy") == InputFrame(2, frozenset({"main_heavy"}), frozenset())
+    assert inputs.hold() == InputFrame()
 
 
 def test_clear_forgets_every_held_key():
     keys = KeyState()
     keys.press("right")
-    keys.press("heavy")
+    keys.press("main_heavy")
     keys.clear()
     assert keys.frame(1) == InputFrame()
 
@@ -84,13 +107,13 @@ def test_clear_forgets_every_held_key():
 # ── 4분의 1 돌리기 ──
 
 def test_quarter_circle_forward_with_button():
-    assert run((2, 3), (3, 2), (6, 1, "light")).command("light") == "qcf"
-    assert run((2, 3), (3, 2), (6, 1, "heavy")).command("heavy") == "qcf"
-    assert run((2, 3), (3, 2), (6, 1, "heavy")).command("light") is None
+    assert run((2, 3), (3, 2), (6, 1, "main_light")).command("main_light") == "qcf"
+    assert run((2, 3), (3, 2), (6, 1, "main_heavy")).command("main_heavy") == "qcf"
+    assert run((2, 3), (3, 2), (6, 1, "main_heavy")).command("main_light") is None
 
 
 def test_quarter_circle_back():
-    assert run((2, 3), (1, 2), (4, 1, "light")).command("light") == "qcb"
+    assert run((2, 3), (1, 2), (4, 1, "main_light")).command("main_light") == "qcb"
 
 
 def test_mirrored_keys_make_the_same_command_when_facing_left():
@@ -100,113 +123,113 @@ def test_mirrored_keys_make_the_same_command_when_facing_left():
     keys.press("left")
     history.push(keys.frame(-1))
     keys.release("down")
-    keys.press("light")
+    keys.press("main_light")
     history.push(keys.frame(-1))
-    assert history.command("light") == "qcf"
+    assert history.command("main_light") == "qcf"
 
 
 def test_diagonal_may_be_skipped_within_ten_ticks():
-    assert run((2, 3), (5, 9), (6, 1, "light")).command("light") == "qcf"       # 아래를 뗀 뒤 10틱째에 앞
-    assert run((2, 3), (5, 10), (6, 1, "light")).command("light") is None       # 11틱째는 늦다
+    assert run((2, 3), (5, 9), (6, 1, "main_light")).command("main_light") == "qcf"       # 아래를 뗀 뒤 10틱째에 앞
+    assert run((2, 3), (5, 10), (6, 1, "main_light")).command("main_light") is None       # 11틱째는 늦다
 
 
 def test_motion_may_end_on_the_diagonal_if_the_button_follows_quickly():
-    assert run((2, 3), (3, 2, "light")).command("light") == "qcf"
-    assert run((2, 3), (3, 2), (2, 5), (2, 1, "light")).command("light") == "qcf"   # 앞을 먼저 뗐다(2,3,2)
-    assert run((2, 3), (3, 2), (2, 7), (2, 1, "light")).command("light") is None    # 대각선 시작 뒤 8틱까지
+    assert run((2, 3), (3, 2, "main_light")).command("main_light") == "qcf"
+    assert run((2, 3), (3, 2), (2, 5), (2, 1, "main_light")).command("main_light") == "qcf"   # 앞을 먼저 뗐다(2,3,2)
+    assert run((2, 3), (3, 2), (2, 7), (2, 1, "main_light")).command("main_light") is None    # 대각선 시작 뒤 8틱까지
 
 
 def test_holding_a_down_diagonal_while_crouching_is_not_a_command():
     """앉은 채 아래·앞(또는 앉아 막기의 아래·뒤)을 누르고 있다가 치는 단추는 앉아 치기여야 한다."""
-    assert run((2, 30), (3, 15), (3, 1, "light")).command("light") is None
-    assert run((2, 30), (1, 15), (1, 1, "light")).command("light") is None
+    assert run((2, 30), (3, 15), (3, 1, "main_light")).command("main_light") is None
+    assert run((2, 30), (1, 15), (1, 1, "main_light")).command("main_light") is None
 
 
 def test_skipped_diagonal_needs_the_button_sooner():
     """앉았다 일어나 걸어 나가며 치는 단추가 산들바람이 되지 않게, 대각선을 건너뛰면 14틱 안에 단추가 와야 한다."""
-    assert run((2, 3), (5, 2), (6, 11), (6, 1, "light")).command("light") == "qcf"       # 아래를 뗀 뒤 14틱
-    assert run((2, 3), (5, 2), (6, 12), (6, 1, "light")).command("light") is None
+    assert run((2, 3), (5, 2), (6, 11), (6, 1, "main_light")).command("main_light") == "qcf"       # 아래를 뗀 뒤 14틱
+    assert run((2, 3), (5, 2), (6, 12), (6, 1, "main_light")).command("main_light") is None
 
 
 def test_roll_from_crouch_block_counts_as_a_quarter_circle():
     """앉아 막기(아래·뒤)에서 앞으로 굴리면 1→3→6이 된다(뒤 키를 떼기 전에 앞 키를 누른다)."""
-    assert run((1, 20), (3, 2), (6, 1, "light")).command("light") == "qcf"
-    assert run((3, 20), (1, 2), (4, 1, "heavy")).command("heavy") == "qcb"
-    assert run((1, 20), (3, 2, "light")).command("light") is None        # 옆까지 가지 않으면 앉은 채 방향만 바꾼 것
+    assert run((1, 20), (3, 2), (6, 1, "main_light")).command("main_light") == "qcf"
+    assert run((3, 20), (1, 2), (4, 1, "main_heavy")).command("main_heavy") == "qcb"
+    assert run((1, 20), (3, 2, "main_light")).command("main_light") is None        # 옆까지 가지 않으면 앉은 채 방향만 바꾼 것
 
 
 def test_reused_button_only_matches_a_full_roll():
     """이미 기본기에 쓴 단추를 다시 볼 때는 대각선을 지나 옆까지 간 굴리기만 받는다."""
-    full = run((2, 1, "light"), (3, 1), (6, 1))
-    full.consume("light")
-    assert full.commands("light", reuse=True) == ("qcf",)
-    skipped = run((2, 1, "light"), (5, 1), (6, 1))
-    skipped.consume("light")
-    assert skipped.commands("light", reuse=True) == ()
-    diagonal = run((2, 1, "light"), (3, 2))
-    diagonal.consume("light")
-    assert diagonal.commands("light", reuse=True) == ()
+    full = run((2, 1, "main_light"), (3, 1), (6, 1))
+    full.consume("main_light")
+    assert full.commands("main_light", reuse=True) == ("qcf",)
+    skipped = run((2, 1, "main_light"), (5, 1), (6, 1))
+    skipped.consume("main_light")
+    assert skipped.commands("main_light", reuse=True) == ()
+    diagonal = run((2, 1, "main_light"), (3, 2))
+    diagonal.consume("main_light")
+    assert diagonal.commands("main_light", reuse=True) == ()
 
 
 def test_button_may_come_up_to_ten_ticks_after_the_last_direction():
-    assert run((2, 3), (3, 2), (6, 1), (5, 9), (5, 1, "light")).command("light") == "qcf"
-    assert run((2, 3), (3, 2), (6, 1), (5, 10), (5, 1, "light")).command("light") is None
+    assert run((2, 3), (3, 2), (6, 1), (5, 9), (5, 1, "main_light")).command("main_light") == "qcf"
+    assert run((2, 3), (3, 2), (6, 1), (5, 10), (5, 1, "main_light")).command("main_light") is None
 
 
 def test_button_pressed_first_is_remembered_for_six_ticks():
-    early = run((2, 1, "light"), (2, 2), (3, 2), (6, 1))
-    assert early.command("light") == "qcf"                                      # 단추 5틱 뒤에 완성
-    late = run((2, 1, "light"), (2, 3), (3, 3), (6, 1))
-    assert late.command("light") is None                                        # 7틱 뒤면 잊었다
+    early = run((2, 1, "main_light"), (2, 2), (3, 2), (6, 1))
+    assert early.command("main_light") == "qcf"                                      # 단추 5틱 뒤에 완성
+    late = run((2, 1, "main_light"), (2, 3), (3, 3), (6, 1))
+    assert late.command("main_light") is None                                        # 7틱 뒤면 잊었다
 
 
 def test_walking_forward_long_after_crouching_is_not_a_command():
-    assert run((2, 5), (6, 30), (6, 1, "light")).command("light") is None
+    assert run((2, 5), (6, 30), (6, 1, "main_light")).command("main_light") is None
 
 
 def test_down_alone_or_reversed_order_is_not_a_command():
-    assert run((2, 5), (2, 1, "light")).command("light") is None
-    assert run((6, 3), (2, 2), (2, 1, "light")).command("light") is None
+    assert run((2, 5), (2, 1, "main_light")).command("main_light") is None
+    assert run((6, 3), (2, 2), (2, 1, "main_light")).command("main_light") is None
 
 
 # ── 모았다 반대로 ──
 
 def test_charge_down_then_up():
-    assert run((2, 40), (8, 1, "heavy")).command("heavy") == "charge_up"
-    assert run((2, 39), (8, 1, "heavy")).command("heavy") is None
-    assert run((1, 20), (3, 20), (9, 1, "light")).command("light") == "charge_up"   # 아래 대각선으로 모아도 된다
+    assert run((2, 40), (8, 1, "main_heavy")).command("main_heavy") == "charge_up"
+    assert run((2, 39), (8, 1, "main_heavy")).command("main_heavy") is None
+    assert run((1, 20), (3, 20), (9, 1, "main_light")).command("main_light") == "charge_up"   # 아래 대각선으로 모아도 된다
 
 
 def test_charge_is_lost_after_ten_neutral_ticks():
-    assert run((2, 40), (5, 9), (8, 1, "light")).command("light") == "charge_up"
-    assert run((2, 40), (5, 10), (8, 1, "light")).command("light") is None
+    assert run((2, 40), (5, 9), (8, 1, "main_light")).command("main_light") == "charge_up"
+    assert run((2, 40), (5, 10), (8, 1, "main_light")).command("main_light") is None
 
 
 # ── 필살기 ──
 
 def test_double_quarter_circle_is_a_super_within_forty_ticks():
-    quick = run((2, 2), (3, 2), (6, 2), (2, 2), (3, 2), (6, 1, "heavy"))
-    assert quick.command("heavy") == "super"
-    assert quick.commands("heavy") == ("super", "qcf")                          # 기력이 모자라면 다음 것을 쓴다
-    slow = run((2, 2), (3, 2), (6, 2), (5, 34), (2, 2), (3, 2), (6, 1, "heavy"))
-    assert slow.command("heavy") == "qcf"
+    quick = run((2, 2), (3, 2), (6, 2), (2, 2), (3, 2), (6, 1, "main_heavy"))
+    assert quick.command("main_heavy") == "super"
+    assert quick.commands("main_heavy") == ("super", "qcf")                          # 기력이 모자라면 다음 것을 쓴다
+    slow = run((2, 2), (3, 2), (6, 2), (5, 34), (2, 2), (3, 2), (6, 1, "main_heavy"))
+    assert slow.command("main_heavy") == "qcf"
 
 
 # ── 쓰고 나면 ──
 
 def test_consumed_button_does_not_fire_again():
-    history = run((2, 3), (3, 2), (6, 1, "light"))
-    history.consume("light")
+    history = run((2, 3), (3, 2), (6, 1, "main_light"))
+    history.consume("main_light")
     feed(history, (6, 1))
-    assert history.command("light") is None
-    assert not history.pressed("light")
+    assert history.command("main_light") is None
+    assert not history.pressed("main_light")
 
 
 def test_pressed_reports_a_buffered_button():
-    history = run((5, 1, "heavy"), (5, 5))
-    assert history.pressed("heavy")                    # 6틱 안
+    history = run((5, 1, "main_heavy"), (5, 5))
+    assert history.pressed("main_heavy")                    # 6틱 안
     feed(history, (5, 1))
-    assert not history.pressed("heavy")
+    assert not history.pressed("main_heavy")
 
 
 def test_limits_are_the_planned_values():

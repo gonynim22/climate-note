@@ -45,12 +45,14 @@ _WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"
 _KEYS = {
     Qt.Key_Up: "up", Qt.Key_W: "up", Qt.Key_Down: "down", Qt.Key_S: "down",
     Qt.Key_Left: "left", Qt.Key_A: "left", Qt.Key_Right: "right", Qt.Key_D: "right",
-    Qt.Key_Z: "light", Qt.Key_J: "light", Qt.Key_X: "heavy", Qt.Key_K: "heavy",
+    Qt.Key_Z: "main_light", Qt.Key_J: "main_light", Qt.Key_X: "main_heavy", Qt.Key_K: "main_heavy",
+    Qt.Key_C: "sub_light", Qt.Key_U: "sub_light", Qt.Key_V: "sub_heavy", Qt.Key_I: "sub_heavy",
     Qt.Key_Escape: "menu", Qt.Key_Return: "confirm", Qt.Key_Enter: "confirm",
 }
 _KEYS = {int(key.value if hasattr(key, "value") else key): action for key, action in _KEYS.items()}
 # 한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 한 번 더 본다.
-_NATIVE = {0x5A: "light", 0x4A: "light", 0x58: "heavy", 0x4B: "heavy",
+_NATIVE = {0x5A: "main_light", 0x4A: "main_light", 0x58: "main_heavy", 0x4B: "main_heavy",
+           0x43: "sub_light", 0x55: "sub_light", 0x56: "sub_heavy", 0x49: "sub_heavy",
            0x57: "up", 0x41: "left", 0x53: "down", 0x44: "right"}
 
 STYLE = f"""
@@ -290,19 +292,19 @@ class MinistryFighterWindow(QWidget):
             if action == "menu":
                 self._open_menu()
             elif self.match.phase == "over":
-                if action in ("light", "confirm") and self._over_ticks >= AGAIN_DELAY:
+                if action in ("main_light", "confirm") and self._over_ticks >= AGAIN_DELAY:
                     self.restart()
             elif action in inputs.KEYS:
                 self.keys.press(action)
         elif self.mode == "paused":
             if action in ("up", "down"):
                 self._menu_index = (self._menu_index + (1 if action == "down" else -1)) % len(self.menu_labels())
-            elif action in ("light", "confirm"):
+            elif action in ("main_light", "confirm"):
                 self._choose(self.menu_label())
-            elif action in ("heavy", "menu"):
+            elif action in ("main_heavy", "menu"):
                 self._resume()
         elif self.mode == "movelist":
-            if action in ("light", "confirm", "heavy", "menu"):
+            if action in ("main_light", "confirm", "main_heavy", "menu"):
                 self.mode = "paused"
         self.view.update()
         self._update_timer()
@@ -421,9 +423,9 @@ class MinistryFighterWindow(QWidget):
             self._last_direction = frame.direction
             if frame.direction in _ARROWS:
                 self._trail.append(_ARROWS[frame.direction])
-        if frame.light_pressed:
+        if "main_light" in frame.pressed:
             self._trail.append("가")
-        if frame.heavy_pressed:
+        if "main_heavy" in frame.pressed:
             self._trail.append("세")
         del self._trail[:-10]
         if me.move is not None and me.move is not self._seen_move and me.state != "intro":

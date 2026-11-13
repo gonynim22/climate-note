@@ -55,7 +55,8 @@ def key(code, native=0, auto=False, kind=QEvent.KeyPress):
 @pytest.mark.parametrize("codes, action", [
     ((Qt.Key_Up, Qt.Key_W), "up"), ((Qt.Key_Down, Qt.Key_S), "down"),
     ((Qt.Key_Left, Qt.Key_A), "left"), ((Qt.Key_Right, Qt.Key_D), "right"),
-    ((Qt.Key_Z, Qt.Key_J), "light"), ((Qt.Key_X, Qt.Key_K), "heavy"),
+    ((Qt.Key_Z, Qt.Key_J), "main_light"), ((Qt.Key_X, Qt.Key_K), "main_heavy"),
+    ((Qt.Key_C, Qt.Key_U), "sub_light"), ((Qt.Key_V, Qt.Key_I), "sub_heavy"),
     ((Qt.Key_Escape,), "menu"), ((Qt.Key_Return, Qt.Key_Enter), "confirm"),
 ])
 def test_both_key_layouts_map_to_the_same_actions(codes, action):
@@ -63,7 +64,8 @@ def test_both_key_layouts_map_to_the_same_actions(codes, action):
 
 
 @pytest.mark.parametrize("native, action", [
-    (0x5A, "light"), (0x58, "heavy"), (0x4A, "light"), (0x4B, "heavy"),
+    (0x5A, "main_light"), (0x58, "main_heavy"), (0x4A, "main_light"), (0x4B, "main_heavy"),
+    (0x43, "sub_light"), (0x56, "sub_heavy"), (0x55, "sub_light"), (0x49, "sub_heavy"),
     (0x57, "up"), (0x41, "left"), (0x53, "down"), (0x44, "right"),
 ])
 def test_hangul_input_state_still_reads_the_letter_keys(native, action):
@@ -192,12 +194,12 @@ def test_move_list_shows_every_command_of_the_character(make):
     win = fighting(make())
     win.press("menu")
     win.press("down")
-    win.press("light")                                    # Z로 고른다
+    win.press("main_light")                                    # Z로 고른다
     assert win.mode == "movelist"
     text = "\n".join(win.move_list_lines())
     for name in ("산들바람", "바람개비 돌려치기", "솟바람", "맑은 하늘 큰바람", "↓↘→", "↓↙←"):
         assert name in text
-    win.press("heavy")                                    # X로 돌아간다
+    win.press("main_heavy")                                    # X로 돌아간다
     assert win.mode == "paused"
 
 
@@ -217,7 +219,7 @@ def test_light_button_starts_again_after_the_round_ends(make):
     win.advance(1)
     assert win.match.phase == "over"
     win.advance(w.AGAIN_DELAY)
-    win.press("light")
+    win.press("main_light")
     assert win.match.phase == "intro"
 
 
@@ -225,7 +227,7 @@ def test_buttons_right_after_the_finish_do_not_restart(make):
     win = fighting(make())
     win.match.fighters[1].health = 0
     win.advance(1)
-    win.press("light")                                    # 마지막 타격에 이어 누른 단추
+    win.press("main_light")                                    # 마지막 타격에 이어 누른 단추
     assert win.match.phase == "over"
 
 
@@ -273,7 +275,7 @@ def test_show_input_reports_recent_keys_and_the_recognised_move(make):
         win.press(direction)
         win.advance(1)
     win.release("down")
-    win.press("light")
+    win.press("main_light")
     win.advance(1)
     assert win.match.fighters[0].move.name == "special_breeze_light"
     assert "↓" in win.status_label.text() and "산들바람" in win.status_label.text()
@@ -281,7 +283,7 @@ def test_show_input_reports_recent_keys_and_the_recognised_move(make):
 
 def test_status_stays_empty_without_show_input(make):
     win = fighting(make())
-    win.press("light")
+    win.press("main_light")
     win.advance(3)
     assert win.status_label.text() == ""
 
@@ -302,7 +304,7 @@ def test_broken_content_shows_a_notice_instead_of_crashing(make, tmp_path):
     (folder / "2026" / "edition.json").write_text("{", encoding="utf-8")
     win = shown(make(content_folder=folder))
     assert (win.mode, win.match) == ("notice", None)
-    win.press("light")
+    win.press("main_light")
     win.press("menu")
     win.advance(5)
     assert not win.frame_image().isNull()
@@ -331,7 +333,7 @@ def test_playing_and_closing_writes_nothing_to_the_app_folder(qapp, app_dir):
     win = w.MinistryFighterWindow()
     win.setAttribute(Qt.WA_DontShowOnScreen)
     fighting(win)
-    win.press("light")
+    win.press("main_light")
     win.advance(120)
     win.press("menu")
     win.close()

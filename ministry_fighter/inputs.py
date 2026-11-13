@@ -25,20 +25,32 @@ CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
 HISTORY_TICKS = 90
 
-KEYS = ("up", "down", "left", "right", "light", "heavy")
-BUTTONS = ("light", "heavy")
+# 단추 넷: main 줄은 장비(맨몸형은 손), sub 줄은 몸(맨몸형은 발). 줄마다 약(light)·강(heavy)이 있다.
+BUTTONS = ("main_light", "main_heavy", "sub_light", "sub_heavy")
+KEYS = ("up", "down", "left", "right") + BUTTONS
+STRENGTH = {"main_light": "light", "main_heavy": "heavy", "sub_light": "light", "sub_heavy": "heavy"}
+PARTNER = {"main_light": "main_heavy", "main_heavy": "main_light", "sub_light": "sub_heavy", "sub_heavy": "sub_light"}
+_NONE = frozenset()
 _NUMPAD = {(-1, -1): 1, (0, -1): 2, (1, -1): 3, (-1, 0): 4, (0, 0): 5, (1, 0): 6, (-1, 1): 7, (0, 1): 8, (1, 1): 9}
 _FORWARD, _BACK, _DOWNS, _UPS = (3, 6), (1, 4), (1, 2, 3), (7, 8, 9)
 
 
 @dataclass(frozen=True)
 class InputFrame:
-    """한 틱의 입력. *_pressed는 이 틱에 새로 누른 것이다."""
+    """한 틱의 입력. held는 누르고 있는 단추, pressed는 이 틱에 새로 누른 단추다."""
     direction: int = 5
-    light: bool = False
-    heavy: bool = False
-    light_pressed: bool = False
-    heavy_pressed: bool = False
+    held: frozenset = _NONE
+    pressed: frozenset = _NONE
+
+
+def tap(direction: int = 5, *buttons: str) -> InputFrame:
+    """이 틱에 buttons를 새로 눌렀다."""
+    return InputFrame(direction, frozenset(buttons), frozenset(buttons))
+
+
+def hold(direction: int = 5, *buttons: str) -> InputFrame:
+    """buttons를 누르고 있다(새로 누른 것은 아니다)."""
+    return InputFrame(direction, frozenset(buttons), _NONE)
 
 
 class KeyState:
@@ -71,8 +83,9 @@ class KeyState:
             return 0 if not a and not b else (1 if b > a else -1)
 
         forward = axis("left", "right") * (1 if facing >= 0 else -1)
-        return InputFrame(_NUMPAD[(forward, axis("down", "up"))], "light" in active, "heavy" in active,
-                          "light" in fresh, "heavy" in fresh)
+        return InputFrame(_NUMPAD[(forward, axis("down", "up"))],
+                          frozenset(button for button in BUTTONS if button in active),
+                          frozenset(button for button in BUTTONS if button in fresh))
 
 
 class History:
@@ -92,7 +105,7 @@ class History:
         frames = self._frames
         first_tick = self._tick - len(frames) + 1
         for index in range(len(frames) - 1, max(-1, len(frames) - 1 - BUTTON_BUFFER), -1):
-            if getattr(frames[index], f"{button}_pressed") and (
+            if button in frames[index].pressed and (
                     reuse or first_tick + index > self._consumed[button]):
                 return index
         return None
