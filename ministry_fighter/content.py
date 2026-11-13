@@ -95,6 +95,7 @@ class Move:
     freeze: int = 0                      # 시작할 때 화면이 멈추는 틱(필살기)
     throw: bool = False
     projectile: Projectile | None = None
+    cancel: int = 0                      # 닿은 뒤 특수기·필살기로 이어 넣기를 받는 틱(0이면 못 잇는다)
 
     @property
     def total(self) -> int:
@@ -281,7 +282,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     invulnerable = raw.get("invulnerable")
     if invulnerable is not None and not _window(invulnerable, total):
         problems.append(f"{where}: 무적 틱(invulnerable)이 동작 길이 밖입니다")
-    if not _amounts(raw, ("cost", "freeze"), where, problems) or raw.get("cost", 0) > 100:
+    if not _amounts(raw, ("cost", "freeze", "cancel"), where, problems) or raw.get("cost", 0) > 100:
         problems.append(f"{where}: 기력(cost)은 0~100입니다")
     projectile = None
     if raw.get("projectile") is not None:
@@ -290,7 +291,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
         return None
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
-                bool(raw.get("throw", False)), projectile)
+                bool(raw.get("throw", False)), projectile, raw.get("cancel", 0))
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:

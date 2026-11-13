@@ -96,6 +96,11 @@ def test_rising_kick_covers_the_space_above_the_other_crouching_normals(edition)
     assert all(top > moves[name].hits[0].box[3] for name in content.CROUCH_NORMALS if name != "crouch_sub_heavy")
 
 
+def test_cancel_window_must_be_a_whole_number_that_is_not_negative(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_light"].update(cancel=-1))
+    assert "stand_main_light" in _problems(copy)
+
+
 def test_missing_new_normal_is_reported(copy):
     _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("jump_sub_light"))
     assert "jump_sub_light" in _problems(copy)

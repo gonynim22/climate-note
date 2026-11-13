@@ -467,6 +467,85 @@ def test_animation_frames_follow_the_state(me):
     assert me.anim == "jump"
 
 
+# ── 이어 넣기 ──
+
+def land_normal(who: Fighter, button: str, direction: int = 5) -> None:
+    """기본기를 내고 타격이 살아 있는 틱에 닿았다고 알린다."""
+    run(who, tap(direction, button))
+    while not who.active_hits():
+        run(who, hold(direction))
+    who.landed(0)
+
+
+def test_normal_that_landed_is_cancelled_into_a_special(me):
+    land_normal(me, "main_heavy")
+    motion(me, 2, 1, 4, button="main_light")
+    assert me.move.name == "special_spin_light" and me.move_tick == 0
+
+
+def test_whiffed_normal_is_not_cancelled(me):
+    run(me, tap(5, "main_heavy"))
+    run(me, hold(5), 10)
+    motion(me, 2, 1, 4, button="main_light")
+    assert me.move.name == "stand_main_heavy"
+
+
+def test_cancel_window_is_eight_ticks_for_the_long_poke(me, climate):
+    land_normal(me, "main_heavy")
+    run(me, hold(5), 5)
+    motion(me, 2, 1, 4, button="main_light")              # 단추가 닿은 뒤 8번째 틱
+    assert me.move.name == "special_spin_light"
+    late = Fighter(climate, START, 1)
+    land_normal(late, "main_heavy")
+    run(late, hold(5), 6)
+    motion(late, 2, 1, 4, button="main_light")            # 9번째 틱은 늦다
+    assert late.move.name == "stand_main_heavy"
+
+
+def test_frozen_ticks_do_not_use_up_the_cancel_window(me):
+    land_normal(me, "main_heavy")
+    for _ in range(20):
+        me.remember(hold(5))
+    motion(me, 2, 1, 4, button="main_light")
+    assert me.move.name == "special_spin_light"
+
+
+def test_moves_without_a_cancel_value_are_not_cancelled(me):
+    land_normal(me, "sub_heavy")                          # 어깨로 밀치기
+    motion(me, 2, 1, 4, button="main_light")
+    assert me.move.name == "stand_sub_heavy"
+
+
+def test_cancel_respects_the_one_shot_on_screen_rule(me, climate):
+    land_normal(me, "main_light")
+    motion(me, 2, 3, 6, button="main_light", projectile_free=False)
+    assert me.move.name == "stand_main_light"             # 내 탄이 화면에 있으면 산들바람으로는 못 잇는다
+    other = Fighter(climate, START, 1)
+    land_normal(other, "main_light")
+    motion(other, 2, 1, 4, button="main_light", projectile_free=False)
+    assert other.move.name == "special_spin_light"
+
+
+def test_cancel_into_the_super_with_a_full_meter(me):
+    me.meter = 100
+    land_normal(me, "main_light")
+    motion(me, 2, 3, 6, 2, 3, 6, button="main_heavy")
+    assert me.move.name == "super" and me.meter == 0
+
+
+def test_a_button_alone_does_not_restart_a_normal(me):
+    land_normal(me, "main_light")
+    tick = me.move_tick
+    run(me, tap(5, "main_light"))
+    assert (me.move.name, me.move_tick) == ("stand_main_light", tick + 1)
+
+
+def test_planned_cancel_windows(climate):
+    windows = {name: climate.moves[name].cancel for name in content.NORMALS if climate.moves[name].cancel}
+    assert windows == {"stand_main_light": 10, "stand_main_heavy": 8, "stand_sub_light": 10,
+                       "crouch_main_light": 10, "crouch_sub_light": 8}
+
+
 def test_rules_do_not_use_qt_or_random():
     tree = ast.parse(Path(fighter_module.__file__).read_text(encoding="utf-8"))
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

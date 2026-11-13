@@ -189,7 +189,7 @@ class Match:
         # 막았는지는 아무도 맞기 전의 자세로 정한다(서로 때리면 둘 다 맞는다)
         blocks = [_guarded(defender.blocking(), hit.guard) for _a, defender, _i, _b, _body, hit, _g in landed]
         for (attacker, defender, index, box, body, hit, grab), blocked in zip(landed, blocks):
-            attacker.connected.add(index)
+            attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
             if grab:
                 defender.take_throw(hit, toward=attacker.facing)

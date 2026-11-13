@@ -446,3 +446,50 @@ def test_rules_do_not_use_qt_or_random(module):
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert "PySide6" not in names and "random" not in names
+
+# ── 이어 넣기 ──
+
+def test_cancelled_special_combos_while_the_defender_is_still_reeling(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    place(game, 22)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
+    until(game, lambda: right.health < 100)
+    until(game, lambda: game.freeze == 0)
+    for frame in (hold(2), hold(1), tap(4, "main_light")):
+        game.step(frame, NEUTRAL)
+    assert left.move.name == "special_spin_light"
+    states = set()
+    for _ in range(40):
+        if right.health < 91:
+            break
+        states.add(right.state)
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health < 91 and states == {"hit_high"}         # 서기로 돌아오기 전에 다시 맞았다
+
+
+def test_blocked_normal_can_be_cancelled_too(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    place(game, 22)
+    game.step(tap(5, "main_heavy"), hold(4))
+    until(game, lambda: right.state == "block_stand", right=hold(4))
+    until(game, lambda: game.freeze == 0, right=hold(4))
+    for frame in (hold(2), hold(1), tap(4, "main_light")):
+        game.step(frame, hold(4))
+    assert left.move.name == "special_spin_light" and right.health == 100
+
+
+def test_command_finished_during_the_hit_pause_cancels_on_the_first_free_tick(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    place(game, 22)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
+    until(game, lambda: right.health < 100)
+    assert game.freeze == 4
+    for frame in (hold(2), hold(1), tap(4, "main_light")):      # 멈춘 틱에 넣는다
+        game.step(frame, NEUTRAL)
+    assert left.move.name == "stand_main_heavy"
+    until(game, lambda: game.freeze == 0)
+    game.step(NEUTRAL, NEUTRAL)
+    assert left.move.name == "special_spin_light"

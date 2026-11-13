@@ -47,6 +47,7 @@ class Fighter:
         self._air_attacked = False
         self._jump_dir = 0
         self._land_left = 0
+        self._cancel_left = 0                    # 닿은 기본기를 특수기로 이어 넣을 수 있는 남은 틱
         self._held_left = 0
         self._fall_tick = self._fall_from = self._fall_dir = 0
         self._projectile = None
@@ -156,6 +157,13 @@ class Fighter:
 
     def _in_attack(self, frame, throwable, projectile_free) -> None:
         move = self.move
+        if self._cancel_left > 0:                # 닿은 기본기: 회복을 끊고 특수기·필살기로 잇는다
+            self._cancel_left -= 1
+            for button in _ORDER:
+                special = self._special_for(button, projectile_free) if self.history.pressed(button) else None
+                if special is not None:
+                    self._begin(special, button)
+                    return
         if move.name in NORMALS and not self.connected and self.move_tick + 1 < BUTTON_BUFFER:
             # 단추를 먼저 누르고 커맨드를 바로 뒤에 마쳤다: 나가던 기본기를 특수기로 바꾼다
             special = self._special_for(self._button, projectile_free, reuse=True)
@@ -254,6 +262,7 @@ class Fighter:
         self.move, self.move_tick = move, 0
         self.state, self.state_tick = "attack", 0
         self.connected = set()
+        self._cancel_left = 0
         self._button = button
         self._projectile = None
         self.history.consume(button)
@@ -262,6 +271,12 @@ class Fighter:
         elif name in self._specials:
             self.gain(SPECIAL_METER)
         self._freeze = move.freeze
+
+    def landed(self, index: int) -> None:
+        """이번 동작의 index번 타격이 닿았다(맞았거나 막혔다). 이어 넣기를 받기 시작한다."""
+        self.connected.add(index)
+        if self.move is not None and self.move.cancel:
+            self._cancel_left = self.move.cancel
 
     def begin_toss(self) -> None:
         """잡기가 들어갔다: 넘기는 동작으로 이어 간다."""
