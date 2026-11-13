@@ -16,7 +16,7 @@ SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff",
 FLOOR, FLOOR_MARK, SHADOW = "#cfc6b8", "#a89e90", "#a89e90"
 PORTRAIT = "#f4f1ea"
 BAR_FILL, BAR_LOST = "#f2c230", "#59607a"
-GAUGE, GAUGE_FULL = "#3aa0e8", "#ffd84a"
+GAUGE, GAUGE_HALF, GAUGE_FULL = "#3aa0e8", "#5ad17a", "#ffd84a"      # 기력: 절반 아래·절반 이상·가득
 DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "이겼다!", "졌다…", "무승부", "시간 끝"
 TEXT_AGAIN = "Z: 다시 겨루기"
@@ -192,7 +192,10 @@ class ScenePainter:
             painter.fillRect(gauge_x, VIEW_H - 8, GAUGE_W, GAUGE_H, QColor(LINE))
             painter.fillRect(gauge_x + 1, VIEW_H - 7, inner, GAUGE_H - 2, QColor(PORTRAIT))
             painter.fillRect(gauge_x + 1 + (inner - filled if right else 0), VIEW_H - 7, filled, GAUGE_H - 2,
-                             QColor(GAUGE_FULL if fighter.meter >= 100 else GAUGE))
+                             QColor(GAUGE_FULL if fighter.meter >= 100 else GAUGE_HALF if fighter.meter >= 50
+                                    else GAUGE))
+            painter.fillRect(gauge_x + 1 + (inner // 2 - 1 if right else inner // 2), VIEW_H - 7, 1, 1,
+                             QColor(LINE))                         # 절반 눈금(강화판을 쓸 수 있는 자리)
 
     # ── 글자 ──
     def texts(self, match) -> list:

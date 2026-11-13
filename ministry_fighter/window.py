@@ -38,7 +38,7 @@ NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
 NORMAL_NAMES = {"stand_main_light": "가볍게", "stand_main_heavy": "세게", "crouch_main_heavy": "앉아 치기",
                 "jump_main_heavy": "점프 치기", "throw": "잡기", "throw_toss": "잡기"}
-VERSION_NAMES = {"light": "가볍게", "heavy": "세게"}
+VERSION_NAMES = {"light": "가볍게", "heavy": "세게", "ex": "강화"}
 _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑", 9: "↗"}
 _DIM = QColor(20, 28, 56, 215)
 _WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"

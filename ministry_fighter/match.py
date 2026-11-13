@@ -20,6 +20,7 @@ MAX_SPREAD = 188        # 두 사람이 벌어질 수 있는 거리(도트). 화
 JUMP_OVER = 20          # 높이가 이만큼(도트) 다르면 몸이 부딪히지 않는다
 HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
 EFFECT_TICKS = 12
+SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
 TICKS_PER_SECOND = 60
 _STUNNED = ("block_stand", "block_crouch", "hit_high", "hit_low")
 _NEUTRAL = InputFrame()
@@ -116,6 +117,9 @@ class Match:
             if shot is not None:
                 self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
                                              shot.y * SUB, fighter.facing, shot.hits))
+            spark = fighter.take_spark()
+            if spark is not None:
+                self.effects.append(Effect(spark, fighter.x // SUB, SPARK_HEIGHT))
             pause = fighter.take_freeze()
             if pause:
                 self.freeze = self.flash = pause

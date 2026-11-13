@@ -120,7 +120,7 @@ COMMON = ("idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "bloc
 STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.png"
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
-EFFECTS = ("breeze", "gale", "hit_star", "block_puff", "dust")
+EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 

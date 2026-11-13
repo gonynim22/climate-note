@@ -645,6 +645,101 @@ def test_run_and_backstep_pick_their_frames_from_the_sheet(me, climate):
     assert other.anim == "backstep" and frames == [index * 4 // 16 for index in range(16)]
 
 
+# ── 강화판 ──
+
+BOTH = ("main_light", "main_heavy")
+
+
+def test_command_with_both_buttons_of_a_row_is_the_enhanced_special(me):
+    me.meter = 50
+    run(me, hold(2))
+    run(me, hold(3))
+    run(me, inputs.tap(6, *BOTH))
+    assert (me.move.name, me.meter) == ("special_breeze_ex", 0)
+    assert not me.history.pressed("main_light") and not me.history.pressed("main_heavy")
+    assert me.take_spark() == "ex_spark" and me.take_spark() is None
+
+
+@pytest.mark.parametrize("late, name, meter", [(2, "special_breeze_ex", 47), (3, "special_breeze_ex", 47),
+                                               (4, "special_breeze_light", 100)])
+def test_partner_pressed_a_few_ticks_late_upgrades_the_special(me, late, name, meter):
+    me.meter = 97
+    motion(me, 2, 3, 6, button="main_light")
+    assert (me.move.name, me.meter) == ("special_breeze_light", 100)
+    run(me, hold(6), late - 1)
+    run(me, tap(6, "main_heavy"))
+    assert (me.move.name, me.meter) == (name, meter)       # 정확히 50만 빠진다(먼저 찬 4가 남지 않는다)
+    if late <= 3:
+        assert me.move_tick == 0
+
+
+def test_not_enough_meter_keeps_the_plain_special(me, climate):
+    me.meter = 49
+    motion(me, 2, 3, 6, button="main_light")
+    run(me, hold(6))
+    run(me, tap(6, "main_heavy"))
+    assert (me.move.name, me.meter) == ("special_breeze_light", 53)
+    same_tick = Fighter(climate, START, 1)
+    same_tick.meter = 49
+    run(same_tick, hold(2))
+    run(same_tick, hold(3))
+    run(same_tick, inputs.tap(6, *BOTH))
+    assert (same_tick.move.name, same_tick.meter) == ("special_breeze_heavy", 53)
+
+
+def test_buttons_of_different_rows_are_not_an_enhanced_special(me):
+    me.meter = 100
+    run(me, hold(2))
+    run(me, hold(3))
+    run(me, inputs.tap(6, "main_light", "sub_heavy"))
+    assert me.move.name == "special_breeze_heavy"
+
+
+def test_enhanced_special_after_letting_go_of_the_direction(me):
+    """값싼 키보드는 세 키가 빠진다: 방향키를 뗀 뒤 두 단추만 눌러도 나가야 한다."""
+    me.meter = 50
+    for direction in (2, 3, 6):
+        run(me, hold(direction))
+    run(me, hold(5), 9)
+    run(me, inputs.tap(5, *BOTH))
+    assert me.move.name == "special_breeze_ex"
+
+
+def test_rising_enhanced_special_cannot_be_hit_for_ten_ticks(me):
+    me.meter = 50
+    run(me, hold(2), 40)
+    run(me, inputs.tap(8, *BOTH))
+    assert me.move.name == "special_rise_ex"
+    for _ in range(9):
+        assert me.hurtbox() is None
+        run(me, hold(5))
+    assert me.hurtbox() is None and me.move_tick == 9
+    run(me, hold(5))
+    assert me.hurtbox() is not None
+
+
+def test_super_command_with_both_buttons_is_still_the_super(me):
+    me.meter = 100
+    for direction in (2, 3, 6, 2, 3):
+        run(me, hold(direction))
+    run(me, inputs.tap(6, *BOTH))
+    assert (me.move.name, me.meter) == ("super", 0)
+
+
+def test_normal_can_be_cancelled_into_an_enhanced_special(me):
+    me.meter = 50
+    land_normal(me, "main_light")
+    run(me, hold(2))
+    run(me, hold(1))
+    run(me, inputs.tap(4, *BOTH))
+    assert (me.move.name, me.meter) == ("special_spin_ex", 0)
+
+
+def test_plain_special_has_no_spark(me):
+    motion(me, 2, 3, 6, button="main_light")
+    assert me.take_spark() is None
+
+
 def test_rules_do_not_use_qt_or_random():
     tree = ast.parse(Path(fighter_module.__file__).read_text(encoding="utf-8"))
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

@@ -7,7 +7,7 @@
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
 """
 from ministry_fighter.content import CROUCH_NORMALS, NORMALS, Character, Move
-from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, STRENGTH, History, InputFrame
+from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, EX_GAP, PARTNER, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
 NEUTRAL = ("idle", "walk_f", "walk_b", "crouch", "run")
@@ -42,6 +42,7 @@ class Fighter:
         self.history = History()
         self.connected: set[int] = set()         # 이번 동작에서 이미 닿은 타격 번호
         self._specials = {name for buttons in character.commands.values() for name in buttons.values()}
+        self._enhanced = {buttons["ex"] for buttons in character.commands.values() if "ex" in buttons}
         self._button = "main_light"              # 지금 동작을 낸 단추
         self._stun = 0
         self._push_left = self._push_ticks = self._push_dir = 0
@@ -50,6 +51,9 @@ class Fighter:
         self._jump_dir = 0
         self._land_left = 0
         self._cancel_left = 0                    # 닿은 기본기를 특수기로 이어 넣을 수 있는 남은 틱
+        self._upgrade: str | None = None         # 지금 특수기의 강화판(짝 단추가 조금 늦게 와도 바꿔 준다)
+        self._meter_before = 0                   # 지금 동작을 내기 전의 기력
+        self._spark: str | None = None
         self._held_left = 0
         self._fall_tick = self._fall_from = self._fall_dir = 0
         self._projectile = None
@@ -182,6 +186,8 @@ class Fighter:
 
     def _in_attack(self, frame, throwable, projectile_free) -> None:
         move = self.move
+        if self._upgrade is not None and self.move_tick < EX_GAP and self._try_upgrade(projectile_free):
+            return
         if self._cancel_left > 0:                # 닿은 기본기: 회복을 끊고 특수기·필살기로 잇는다
             self._cancel_left -= 1
             for button in _ORDER:
@@ -274,13 +280,28 @@ class Fighter:
         return False
 
     def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False) -> str | None:
+        """단추에 붙은 커맨드의 동작. 같은 줄의 약·강을 함께 눌렀고 기력이 되면 강화판을 먼저 고른다."""
+        together = not reuse and self.history.together(button)
         for motion in self.history.commands(button, reuse=reuse):
-            name = self.character.commands.get(motion, {}).get(STRENGTH[button])
-            move = self.character.moves.get(name)
-            if move is None or move.cost > self.meter or (move.projectile is not None and not projectile_free):
-                continue
-            return name
+            versions = self.character.commands.get(motion, {})
+            for version in (("ex", STRENGTH[button]) if together else (STRENGTH[button],)):
+                if self._usable(versions.get(version), self.meter, projectile_free):
+                    return versions[version]
         return None
+
+    def _usable(self, name: str | None, meter: int, projectile_free: bool) -> bool:
+        move = self.character.moves.get(name)
+        return move is not None and move.cost <= meter and (move.projectile is None or projectile_free)
+
+    def _try_upgrade(self, projectile_free: bool) -> bool:
+        """특수기를 낸 직후 짝 단추가 왔다: 기력이 되면 강화판으로 바꾼다. 기력은 특수기를 내기 전 값에서 센다."""
+        button = self._button
+        if not (self.history.pressed(PARTNER[button]) and self.history.together(button)
+                and self._usable(self._upgrade, self._meter_before, projectile_free)):
+            return False
+        self.meter = self._meter_before
+        self._begin(self._upgrade, button)
+        return True
 
     def _begin(self, name: str, button: str) -> None:
         move = self.character.moves[name]
@@ -291,10 +312,15 @@ class Fighter:
         self._button = button
         self._projectile = None
         self.history.consume(button)
+        self._meter_before, self._spark, self._upgrade = self.meter, move.spark, None
+        if name in self._enhanced:
+            self.history.consume(PARTNER[button])            # 함께 누른 짝 단추가 다른 동작을 내지 않게
         if move.cost:
             self.meter -= move.cost
         elif name in self._specials:
             self.gain(SPECIAL_METER)
+            self._upgrade = next((versions["ex"] for versions in self.character.commands.values()
+                                  if "ex" in versions and name in (versions.get("light"), versions.get("heavy"))), None)
         self._freeze = move.freeze
 
     def landed(self, index: int) -> None:
@@ -364,6 +390,11 @@ class Fighter:
         """이 틱에 내보낼 탄(Projectile)을 한 번만 꺼낸다."""
         shot, self._projectile = self._projectile, None
         return shot
+
+    def take_spark(self) -> str | None:
+        """이번에 시작한 동작이 몸에 띄우는 효과 이름을 한 번만 꺼낸다."""
+        spark, self._spark = self._spark, None
+        return spark
 
     def take_freeze(self) -> int:
         """이번에 시작한 동작이 화면을 멈추는 틱을 한 번만 꺼낸다."""

@@ -505,3 +505,17 @@ def test_running_stops_at_the_wall_and_at_the_other_fighter(climate):
     run(game, 200, left=hold(6))
     assert left.state == "run"
     assert right.x == (STAGE_W - 18) * SUB and left.x == right.x - 14 * SUB      # 밀고 가도 벽을 넘지 않는다
+
+# ── 강화판 ──
+
+def test_enhanced_breeze_hits_twice_and_shows_a_spark(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    place(game, 40)
+    left.meter = 50
+    for frame in (hold(2), hold(3), inputs.tap(6, "main_light", "main_heavy")):
+        game.step(frame, NEUTRAL)
+    assert left.move.name == "special_breeze_ex"
+    assert [effect.name for effect in game.effects] == ["ex_spark"]
+    run(game, 120)
+    assert right.health == 88 and right.state == "idle"         # 6 + 6, 넘어뜨리지 않는다

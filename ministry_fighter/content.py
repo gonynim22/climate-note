@@ -31,7 +31,7 @@ REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
 GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
-VERSIONS = ("light", "heavy")              # 커맨드에 붙는 판(약·강)
+VERSIONS = ("light", "heavy", "ex")        # 커맨드에 붙는 판(약·강·강화판). 강화판은 기력을 쓴다
 MIN_AIR_TICKS = 6                        # 점프 그림을 세 구간으로 나눠 보인다
 
 
@@ -96,6 +96,7 @@ class Move:
     throw: bool = False
     projectile: Projectile | None = None
     cancel: int = 0                      # 닿은 뒤 특수기·필살기로 이어 넣기를 받는 틱(0이면 못 잇는다)
+    spark: str | None = None             # 시작할 때 몸에 붙는 효과(강화판)
 
     @property
     def total(self) -> int:
@@ -287,6 +288,9 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
         problems.append(f"{where}: 무적 틱(invulnerable)이 동작 길이 밖입니다")
     if not _amounts(raw, ("cost", "freeze", "cancel"), where, problems) or raw.get("cost", 0) > 100:
         problems.append(f"{where}: 기력(cost)은 0~100입니다")
+    spark = raw.get("spark")
+    if spark is not None and (not isinstance(spark, str) or (effects is not None and spark not in effects.animations)):
+        problems.append(f"{where}: 효과 그림이 없습니다({spark})")
     projectile = None
     if raw.get("projectile") is not None:
         projectile = _projectile(raw["projectile"], total, effects, where, problems)
@@ -294,7 +298,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
         return None
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
-                bool(raw.get("throw", False)), projectile, raw.get("cancel", 0))
+                bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark)
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:
@@ -343,6 +347,8 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
         for button, target in buttons.items():
             if not isinstance(target, str) or target not in raw_moves:
                 local.append(f"커맨드 {motion}: 없는 동작을 가리킵니다({target})")
+            elif button == "ex" and not (isinstance(raw_moves[target], dict) and raw_moves[target].get("cost")):
+                local.append(f"커맨드 {motion}: 강화판(ex)은 기력(cost)을 쓰는 동작이어야 합니다({target})")
     names = raw.get("names") if isinstance(raw.get("names"), dict) else {}
     unnamed = [motion for motion in commands if not (isinstance(names.get(motion), str) and names[motion])]
     if unnamed:

@@ -48,6 +48,10 @@
    {"at": 15, "effect": "breeze", "x": 26, "y": 18, "speed": 52, "box": [-5, -5, 5, 5], "hits": 1, "gap": 0,
     "damage": 8, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 8, "life": 100}},
 
+  "special_breeze_ex": {"anim": "special_breeze", "ticks": [3, 3, 4, 4, 5, 5, 4], "cost": 50, "spark": "ex_spark", "projectile":
+   {"at": 10, "effect": "breeze_ex", "x": 26, "y": 18, "speed": 52, "box": [-6, -6, 6, 6], "hits": 2, "gap": 6,
+    "damage": 6, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 6, "life": 100}},
+
   "special_spin_light": {"anim": "special_spin", "ticks": [4, 4, 5, 5, 6, 5, 5], "advance": [[8, 17, 38]], "hits": [
    {"active": [8, 12], "box": [4, 2, 24, 22], "damage": 5, "guard": "any", "hitstun": 14, "blockstun": 10, "push": 4},
    {"active": [13, 17], "box": [10, 12, 29, 26], "damage": 5, "chip": 1, "guard": "any", "hitstun": 18, "blockstun": 14, "push": 12}]},
@@ -55,10 +59,18 @@
    {"active": [8, 12], "box": [4, 2, 24, 22], "damage": 5, "guard": "any", "hitstun": 14, "blockstun": 10, "push": 4},
    {"active": [13, 17], "box": [10, 12, 29, 26], "damage": 5, "chip": 1, "guard": "any", "hitstun": 18, "blockstun": 14, "push": 12}]},
 
+  "special_spin_ex": {"anim": "special_spin", "ticks": [4, 4, 5, 5, 6, 5, 5], "cost": 50, "spark": "ex_spark", "advance": [[8, 17, 72]], "hits": [
+   {"active": [8, 12], "box": [4, 2, 24, 22], "damage": 6, "guard": "any", "hitstun": 14, "blockstun": 10, "push": 4},
+   {"active": [13, 17], "box": [10, 12, 29, 26], "damage": 7, "chip": 1, "guard": "any", "hitstun": 18, "blockstun": 14, "push": 12, "knockdown": true}]},
+
   "special_rise_light": {"anim": "special_rise", "ticks": [4, 4, 4, 6, 6, 5, 5], "invulnerable": [0, 5], "hits": [
    {"active": [4, 11], "box": [2, 14, 22, 42], "damage": 11, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_rise_heavy": {"anim": "special_rise", "ticks": [4, 4, 4, 8, 8, 5, 5], "invulnerable": [0, 7], "hits": [
    {"active": [4, 11], "box": [2, 14, 22, 42], "damage": 11, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
+
+  "special_rise_ex": {"anim": "special_rise", "ticks": [4, 4, 4, 8, 8, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [
+   {"active": [4, 7], "box": [2, 14, 22, 42], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4},
+   {"active": [8, 13], "box": [2, 14, 22, 42], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
 
   "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 20, "projectile":
    {"at": 10, "effect": "gale", "x": 28, "y": 18, "speed": 40, "box": [-10, -11, 10, 11], "hits": 4, "gap": 6,
@@ -68,9 +80,9 @@
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
-  "charge_up": {"light": "special_rise_light", "heavy": "special_rise_heavy"},
-  "qcf": {"light": "special_breeze_light", "heavy": "special_breeze_heavy"},
-  "qcb": {"light": "special_spin_light", "heavy": "special_spin_heavy"}
+  "charge_up": {"light": "special_rise_light", "heavy": "special_rise_heavy", "ex": "special_rise_ex"},
+  "qcf": {"light": "special_breeze_light", "heavy": "special_breeze_heavy", "ex": "special_breeze_ex"},
+  "qcb": {"light": "special_spin_light", "heavy": "special_spin_heavy", "ex": "special_spin_ex"}
  },
  "names": {
   "qcf": "산들바람",

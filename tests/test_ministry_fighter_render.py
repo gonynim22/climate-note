@@ -63,14 +63,27 @@ def test_half_health_fills_35_dots_and_the_right_bar_drains_toward_the_middle(pa
     assert columns_of(image, render.BAR_LOST, 7) == list(range(62, 97)) + list(range(127, 162))
 
 
-def test_meter_gauge_changes_color_when_full(painter, game):
+def test_meter_gauge_changes_color_at_half_and_when_full(painter, game):
+    game.fighters[0].meter = 49
+    low = painter.paint(game)
+    assert columns_of(low, render.GAUGE, VIEW_H - 6) == list(range(5, 28))           # 48칸의 49%
+    assert columns_of(low, render.GAUGE_HALF, VIEW_H - 6) == []
     game.fighters[0].meter = 50
     half = painter.paint(game)
-    assert columns_of(half, render.GAUGE, VIEW_H - 6) == list(range(5, 29))          # 48칸의 절반
+    assert columns_of(half, render.GAUGE_HALF, VIEW_H - 6) == list(range(5, 29))     # 48칸의 절반
+    assert columns_of(half, render.GAUGE, VIEW_H - 6) == []
     game.fighters[0].meter = 100
     full = painter.paint(game)
     assert columns_of(full, render.GAUGE_FULL, VIEW_H - 6) == list(range(5, 53))
     assert columns_of(full, render.GAUGE, VIEW_H - 6) == []
+
+
+def test_meter_gauge_has_a_notch_at_half(painter, game):
+    for meter in (0, 100):
+        game.fighters[0].meter = game.fighters[1].meter = meter
+        top = columns_of(painter.paint(game), render.LINE, VIEW_H - 7)
+        assert 29 in top and 194 in top                   # 왼쪽 줄은 안쪽 24번째, 오른쪽 줄은 거울 자리
+        assert 28 not in top and 30 not in top
 
 
 def test_ground_line_is_at_104(painter, game):

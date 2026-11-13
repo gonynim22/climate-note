@@ -247,6 +247,27 @@ def test_double_tap_with_mirrored_keys_when_facing_left():
     assert history.dash() == "forward"
 
 
+# ── 같은 줄의 두 단추 함께(강화판) ──
+
+def test_together_sees_the_partner_button_within_three_ticks_either_way():
+    assert run((5, 1, "main_light"), (5, 2), (5, 1, "main_heavy")).together("main_heavy")      # 짝이 3틱 먼저
+    assert run((5, 1, "main_light"), (5, 2), (5, 1, "main_heavy")).together("main_light")      # 짝이 3틱 뒤
+    assert not run((5, 1, "main_light"), (5, 3), (5, 1, "main_heavy")).together("main_heavy")  # 4틱은 따로 누른 것
+    both = History()
+    both.push(inputs.tap(5, "sub_light", "sub_heavy"))
+    assert both.together("sub_light") and both.together("sub_heavy")
+    assert inputs.EX_GAP == 3
+
+
+def test_together_ignores_the_other_row_and_counts_used_presses():
+    assert not run((5, 1, "main_light"), (5, 1, "sub_heavy")).together("sub_heavy")
+    used = run((5, 1, "main_light"))
+    used.consume("main_light")
+    feed(used, (5, 1, "main_heavy"))
+    assert used.together("main_light") and used.together("main_heavy")
+    assert not History().together("main_light")
+
+
 # ── 필살기 ──
 
 def test_double_quarter_circle_is_a_super_within_forty_ticks():

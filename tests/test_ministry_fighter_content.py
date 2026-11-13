@@ -111,6 +111,40 @@ def test_missing_run_number_is_reported(copy):
     assert "stats" in _problems(copy)
 
 
+def test_enhanced_specials_cost_half_the_meter_and_only_change_numbers(edition):
+    climate = edition.characters["climate"]
+    moves = climate.moves
+    for motion, base in (("qcf", "special_breeze"), ("qcb", "special_spin"), ("charge_up", "special_rise")):
+        ex = moves[climate.commands[motion]["ex"]]
+        assert (ex.name, ex.anim, ex.cost, ex.spark) == (f"{base}_ex", base, 50, "ex_spark")
+    assert "ex" not in climate.commands["super"]
+    shot = moves["special_breeze_ex"].projectile
+    assert (shot.at, shot.effect, shot.speed, shot.hits, shot.gap, shot.damage, shot.knockdown) == (
+        10, "breeze_ex", 52, 2, 6, 6, False)
+    spin = moves["special_spin_ex"]
+    assert spin.advance == ((8, 17, 72),)
+    assert [(hit.damage, hit.knockdown) for hit in spin.hits] == [(6, False), (7, True)]
+    rise = moves["special_rise_ex"]
+    assert rise.invulnerable == (0, 9)
+    assert [(hit.damage, hit.knockdown) for hit in rise.hits] == [(7, False), (7, True)]
+    assert moves["special_breeze_light"].spark is None
+
+
+def test_enhanced_command_must_point_at_a_move_that_costs_meter(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["qcf"].update(ex="special_breeze_light"))
+    assert "qcf" in _problems(copy)
+
+
+def test_unknown_command_version_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["qcf"].update(extra="special_breeze_light"))
+    assert "qcf" in _problems(copy)
+
+
+def test_spark_must_be_an_effect_on_the_sheet(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["special_spin_ex"].update(spark="glitter"))
+    assert "special_spin_ex" in _problems(copy)
+
+
 def test_missing_new_normal_is_reported(copy):
     _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("jump_sub_light"))
     assert "jump_sub_light" in _problems(copy)
@@ -132,9 +166,12 @@ def test_climate_specials_and_super(edition):
 
 def test_commands_map_motions_and_buttons_to_moves(edition):
     commands = edition.characters["climate"].commands
-    assert commands["qcf"] == {"light": "special_breeze_light", "heavy": "special_breeze_heavy"}
-    assert commands["qcb"] == {"light": "special_spin_light", "heavy": "special_spin_heavy"}
-    assert commands["charge_up"] == {"light": "special_rise_light", "heavy": "special_rise_heavy"}
+    assert commands["qcf"] == {"light": "special_breeze_light", "heavy": "special_breeze_heavy",
+                                 "ex": "special_breeze_ex"}
+    assert commands["qcb"] == {"light": "special_spin_light", "heavy": "special_spin_heavy",
+                                 "ex": "special_spin_ex"}
+    assert commands["charge_up"] == {"light": "special_rise_light", "heavy": "special_rise_heavy",
+                                 "ex": "special_rise_ex"}
     assert commands["super"] == {"light": "super", "heavy": "super"}
 
 

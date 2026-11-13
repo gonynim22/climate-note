@@ -23,6 +23,7 @@ BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
 CHARGE_TICKS = 40       # 모으는 틱
 CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
+EX_GAP = 3              # 같은 줄의 약·강을 '함께' 눌렀다고 보는 틱 차이(키보드는 두 키가 조금 어긋난다)
 DASH_TAP = 15           # 두 번 누르기: 첫 누름의 길이(걷다가 다시 걷는 것, 막다가 다시 막는 것과 가른다)
 DASH_GAP = 12           # 두 번 누르기: 첫 누름을 뗀 뒤 다시 누를 때까지의 틱
 HISTORY_TICKS = 90
@@ -118,6 +119,15 @@ class History:
     def consume(self, button: str) -> None:
         """이 단추를 동작에 썼다. 같은 누름이 다시 쓰이지 않게 한다."""
         self._consumed[button] = self._tick
+
+    def together(self, button: str) -> bool:
+        """button의 가장 최근 누름과 EX_GAP 틱 안에(앞이든 뒤든) 같은 줄의 짝 단추도 눌렸는가. 이미 쓴 누름도 센다."""
+        at = self._button_index(button, reuse=True)
+        if at is None:
+            return False
+        frames, partner = self._frames, PARTNER[button]
+        return any(partner in frames[index].pressed
+                   for index in range(max(0, at - EX_GAP), min(len(frames), at + EX_GAP + 1)))
 
     def dash(self) -> str | None:
         """이번 틱에 두 번 누르기가 끝났는가: 'forward'(앞 앞)·'back'(뒤 뒤)·None. 대각선은 세지 않는다."""

@@ -2,6 +2,7 @@
 
 - breeze: 기후부 「산들바람」의 작은 회오리(시안의 회오리 모양·색). 기준점은 한가운데.
 - gale: 필살기의 큰 회오리. 기준점은 한가운데.
+- breeze_ex: 강화판 산들바람의 금빛 회오리. ex_spark: 강화판을 낼 때 몸에 붙는 금빛 고리. 기준점은 한가운데.
 - hit_star: 맞았을 때의 별. block_puff: 막았을 때의 바람 고리. 기준점은 한가운데.
 - dust: 착지·넘어질 때 발밑 먼지. 기준점은 땅에 닿는 가운데.
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
@@ -42,6 +43,16 @@ def _breeze(c, index: int) -> None:
     _whirl(c, 14, -index * TAU / 4, ((1, "tealH", 0), (0.62, "white", 2.2), (0.26, "tealH", 4.1)), 3.2)
 
 
+def _breeze_ex(c, index: int) -> None:
+    _whirl(c, 16, -index * TAU / 4, ((1, "yel", 0), (0.62, "white", 2.2), (0.26, "yel", 4.1)), 3.6)
+
+
+def _ex_spark(c, index: int) -> None:
+    radius = (8, 13, 17)[index]
+    for start in (0.2, 1.8, 3.4, 5.0):
+        c.stroke_arc(radius, start, start + 1.1 - index * 0.2, 3, "yel" if start < 3 else "white")
+
+
 def _gale(c, index: int) -> None:
     rings = ((1, "tealH", 0), (0.8, "white", 1.4), (0.6, "tealH", 2.9), (0.4, "white", 4.3), (0.2, "tealH", 5.6))
     _whirl(c, 31, -index * TAU / 4, rings, 3.6)
@@ -74,7 +85,9 @@ def _dust(c, index: int) -> None:
 
 EFFECTS = {
     "breeze": Effect(4, "tealS", _breeze),
+    "breeze_ex": Effect(4, "yelS", _breeze_ex),
     "gale": Effect(4, "tealS", _gale),
+    "ex_spark": Effect(3, "yelS", _ex_spark),
     "hit_star": Effect(3, "yelS", _hit_star),
     "block_puff": Effect(3, "skyS", _block_puff),
     "dust": Effect(3, "dustS", _dust),
