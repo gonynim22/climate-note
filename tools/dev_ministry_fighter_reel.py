@@ -8,6 +8,8 @@
 - `--match`: 정해 둔 입력으로 한 판을 돌려 실제 게임 화면을 `<out>/match_frames/`(초당 30장, 4배)와
   `<out>/match.mp4`로 낸다. 기본기 12개·달리기·뒤로 빠지기·이어 넣기·잡기·특수기·강화판 셋·필살기·막기·끝내기
   순서다(`play_script`).
+- `--match --cpu easy|normal|hard --left ID --right ID --seed S`: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다
+  (주사위는 tools/dev_ministry_fighter_balance.SeededDice, 같은 씨앗이면 같은 판). 판이 끝난 뒤 3초를 더 담는다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -50,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--match", action="store_true", help="정해 둔 입력으로 한 판을 돌려 게임 화면을 녹화한다.")
     parser.add_argument("--seconds", type=int, metavar="N", help="--match: 처음 N초만 녹화한다.")
     parser.add_argument("--character", default="climate")
+    parser.add_argument("--cpu", choices=("easy", "normal", "hard"), help="--match: 컴퓨터끼리 겨룬다(난이도).")
+    parser.add_argument("--left", default="climate", help="--cpu: 왼쪽 캐릭터.")
+    parser.add_argument("--right", default="climate", help="--cpu: 오른쪽 캐릭터.")
+    parser.add_argument("--seed", type=int, default=0, help="--cpu: 주사위 씨앗.")
     parser.add_argument("--out", required=True, metavar="DIR", help="결과 폴더.")
     parser.add_argument("--ffmpeg", metavar="EXE", help="ffmpeg 실행 파일. 주면 MP4까지 만든다.")
     return parser
@@ -104,6 +110,7 @@ def write_sheet(character: str, out: Path) -> Path:
 
 
 MATCH_ZOOM, MATCH_FPS, MATCH_EVERY = 4, 30, 2          # 두 틱마다 한 장
+TICKS_PER_SECOND = 60
 
 
 def play_script(match, opponent: list, step) -> None:
@@ -207,8 +214,9 @@ def play_script(match, opponent: list, step) -> None:
     hold(5, 180)
 
 
-def write_match(out: Path, seconds: int | None = None) -> Path:
-    """정해 둔 입력으로 한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다."""
+def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, left: str = "climate",
+                right: str = "climate", seed: int = 0) -> Path:
+    """한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다. cpu가 없으면 정해 둔 입력(play_script), 있으면 컴퓨터끼리."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
     from PySide6.QtGui import QPainter
@@ -222,9 +230,15 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
 
     edition = content.load_edition(content.data_folder())
     painter = render.ScenePainter(edition)
-    climate = edition.characters["climate"]
-    match = Match(climate, climate)
-    me, other = match.fighters
+    if cpu is None:
+        climate = edition.characters["climate"]
+        match = Match(climate, climate)
+        players = None
+    else:
+        from ministry_fighter.cpu import Cpu
+        from tools.dev_ministry_fighter_balance import SeededDice
+        match = Match(edition.characters[left], edition.characters[right])
+        players = (Cpu(cpu, SeededDice(seed)), Cpu(cpu, SeededDice(seed + 500)))
     opponent = [Dummy("stand")]
     folder = out / "match_frames"
     folder.mkdir(parents=True, exist_ok=True)
@@ -238,7 +252,9 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
 
     def step(frame=InputFrame(), ticks: int = 1) -> None:
         for _ in range(ticks):
-            match.step(frame, opponent[0].frame(match, 1))
+            if players is not None:
+                frame = players[0].frame(match, 0)
+            match.step(frame, (players[1] if players is not None else opponent[0]).frame(match, 1))
             if match.tick % MATCH_EVERY:
                 continue
             image = render.upscale(painter.paint(match), MATCH_ZOOM)
@@ -254,7 +270,12 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
                 raise Done
 
     try:
-        play_script(match, opponent, step)
+        if players is None:
+            play_script(match, opponent, step)
+        else:
+            while match.phase != "over":
+                step()
+            step(ticks=3 * TICKS_PER_SECOND)                 # 이긴 쪽이 기뻐하고 진 쪽이 주저앉는 모습까지
     except Done:
         pass
     return folder
@@ -288,7 +309,7 @@ def main(argv=None) -> int:
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "moves.mp4"):
             return 1
     if args.match:
-        frames = write_match(out, args.seconds)
+        frames = write_match(out, args.seconds, args.cpu, args.left, args.right, args.seed)
         print(f"대전 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", MATCH_FPS):
             return 1

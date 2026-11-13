@@ -51,6 +51,13 @@ def test_reel_sheet_writes_a_labelled_overview_and_frames_without_ffmpeg(qapp, t
     assert not list(tmp_path.glob("*.mp4"))                   # ffmpeg를 주지 않으면 장만 남긴다
 
 
+def test_reel_match_can_record_two_computers(qapp, tmp_path):
+    """--cpu: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다(캐릭터와 씨앗을 고른다)."""
+    assert reel.main(["--match", "--cpu", "normal", "--left", "defense", "--right", "climate", "--seed", "3",
+                      "--seconds", "2", "--out", str(tmp_path)]) == 0
+    assert len(sorted((tmp_path / "match_frames").glob("*.png"))) == 2 * 30
+
+
 def test_reel_labels_come_from_the_character_data():
     """동작 모음 영상의 이름표는 캐릭터 자료에서 온다(두 캐릭터 모두 필살기 그림 이름이 super다)."""
     defense, climate = reel.labels_for("defense"), reel.labels_for("climate")
