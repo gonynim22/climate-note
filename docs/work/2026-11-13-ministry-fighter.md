@@ -1,39 +1,77 @@
 # 작업 기록: 미니게임 「정부대전 2026」
 
-작성일: 2026-11-13 / 상태: 진행 중(1단계 뼈대)
+작성일: 2026-11-13 / 상태: 1단계(뼈대) 구현·검증 완료, 사용자 확인 대기
 
 ## 목표와 범위
 
 - 목표: 중앙부처 20곳이 캐릭터로 나오는 2D 대전 격투 미니게임. 설계는 [설계 문서](../superpowers/specs/2026-11-12-ministry-fighter-design.md), 지금 단계는 [1단계 계획](../superpowers/plans/2026-11-13-ministry-fighter-stage1-skeleton.md).
-- 변경 대상: 루트 `ministry_fighter/`(새 폴더), `tools/ministry_fighter_art/`·`tools/dev_ministry_fighter_*.py`(개발 도구), `tests/test_ministry_fighter_*.py`, 점검 대상 폴더 목록을 가진 시험 3개.
-- 데이터 영향: 없음. 1단계는 파일을 쓰지 않는다. 일정 DB v19·Export v4·salt·설정 키·백업을 바꾸지 않는다.
+- 변경 대상: 루트 `ministry_fighter/`(새 폴더), `tools/ministry_fighter_art/`·`tools/dev_ministry_fighter_*.py`(개발 도구), `tests/test_ministry_fighter_*.py`, 점검 대상 폴더 목록을 가진 시험 3개(`test_packaging.py`·`test_security_scan_rules.py`·`test_source_layout.py`).
+- 데이터 영향: 없음. 1단계는 파일을 쓰지 않는다. 일정 DB v19·Export v4·salt·설정 키·백업을 바꾸지 않는다(창을 열고 겨루고 닫아도 앱 데이터 폴더가 그대로인지 시험으로 고정).
 - 제외 범위(1단계): 저장, 4배 화면 고르기, 초기화 연결, `build.spec`, 주머니 등록 줄, 아이콘, 무대 그림, 20명 명단의 법령 대조, 컴퓨터 상대.
 - 시작 시 사용자 변경: 없음. 브랜치 `ministry-fighter`(main `fdb9625`에서), 작업 폴더 `.claude/worktrees/ministry-fighter`. `river-game` 브랜치는 건드리지 않는다.
 
 ## 완료 조건
 
-- [ ] 구현할 동작과 유지할 계약: 개발 미리보기로 기후부끼리 1대1을 키보드로 겨룬다. `src/`·`build.spec`·등록부를 고치지 않는다.
-- [ ] 관련 자동 검사: `tests/test_ministry_fighter_*.py`, 점검 대상 폴더 시험, `tools/verify.py full`.
-- [ ] 필요한 수동 확인: 실제 키보드에서 커맨드가 잘 나가는지, 한글 입력 상태의 키, 속도·거리감, 그림 수준(사용자).
+- [x] 구현할 동작과 유지할 계약: 개발 미리보기로 기후부끼리 1대1을 키보드로 겨룬다. `src/`·`build.spec`·등록부를 고치지 않았다.
+- [x] 관련 자동 검사: `tests/test_ministry_fighter_*.py`(9개 파일), 점검 대상 폴더 시험, `tools/verify.py full`.
+- [ ] 필요한 수동 확인(사용자): 아래 '미해결과 인계'의 확인 목록.
 
 ## 결정과 진행
 
-- 2026-11-13: 사용자가 1단계 계획을 승인했다. 이 세션에서 과제 순서대로 직접 구현한다.
-- 2026-11-13: 작업 폴더에 `.venv`가 없어 main 작업 폴더의 `.venv\Scripts\python.exe`로 실행한다. 과제마다 관련 시험 파일을 pytest로 돌리고, 단계 끝에 하네스 `full`을 돌린다.
-- 2026-11-13: 과제 1. `ministry_fighter/view_math.py`(224×126, 땅 y 104, 무대 320, 도트 정수배, 카메라)와 점검 대상 폴더 등록.
-- 2026-11-13: 과제 2. 시안 `character-motion.html`의 그림 방식을 `tools/ministry_fighter_art/`(rig·raster·looks/climate·reference_reel)로 옮겼다. 기준 그림 `tests/data/ministry_fighter/reference_36.png`는 Chrome(chrome-devtools)으로 시안 파일을 열어 `__scene(36, t)` 48장을 한 캔버스에 가로로 이어 `toDataURL`로 받은 것이다(2976×48). Qt로 다시 그린 48장과 칸 단위로 비교해 장마다 다른 칸이 11~27칸(최대 0.9%)이고 모두 가장자리 한 칸씩이다(Chrome과 Qt의 안티앨리어싱 차이). 시험 기준은 1.5%. 비교 영상 `output/design/ministry-fighter-20261113/01-parity.mp4`를 사용자에게 보냈다.
-- 2026-11-13: 겉모습은 `tools/` 아래 Python 그리기 코드로 둔다(배포 EXE에 안 들어감). 그리기 도구는 numpy를 쓴다(이미 lock에 있는 패키지, 게임 실행 코드는 쓰지 않는다).
-- 2026-11-13: 과제 3·4. 뼈대에 온몸 기울기(`tilt`)·표정(`face`)·앉기(`sit`)·머리 따로 움직이기(`hx`·`hy`)·봉에서 뗀 손(`free`·`freeb`)을 더했다(기본값은 시안과 같아 대조 시험이 그대로 통과한다). 장비 자세 공통 동작 19개(`poses/equipped.json`, 잡기 성공 뒤의 `throw_toss`를 따로 두어 계획의 18개보다 하나 많다)와 기후부 고유 동작 5개(`poses/climate.json`), 효과 5개(`effects.py`)를 `tools/dev_ministry_fighter_bake.py`로 구워 `ministry_fighter/data/2026/sprites/`에 두었다(캐릭터 146장 77×50칸, 효과 17장). `--check`는 저장된 시트가 그림 자료와 같은지 도트 단위로 본다. 동작 모음 영상 `output/design/ministry-fighter-20261113/02-moves.mp4`를 사용자에게 보냈다(`tools/dev_ministry_fighter_reel.py --sheet`). ffmpeg는 PATH에 없어 main 작업 폴더의 `output/design/showreel-20261013/tools/node_modules/ffmpeg-static/ffmpeg.exe`를 썼다.
+- 2026-11-13: 사용자가 1단계 계획을 승인했다. 이 세션에서 과제 순서대로 직접 구현했다(과제 11개, 시험을 먼저 쓰고 실패를 본 뒤 구현).
+- 2026-11-13: 작업 폴더에 `.venv`가 없어 main 작업 폴더의 `.venv\Scripts\python.exe`로 실행한다.
+- 과제 1. `ministry_fighter/view_math.py`(224×126, 땅 y 104, 무대 320, 도트 정수배, 카메라)와 점검 대상 폴더 등록.
+- 과제 2. 시안 `character-motion.html`의 그림 방식을 `tools/ministry_fighter_art/`(rig·raster·looks/climate·reference_reel)로 옮겼다. 기준 그림 `tests/data/ministry_fighter/reference_36.png`는 Chrome(chrome-devtools)으로 시안 파일을 열어 `__scene(36, t)` 48장을 한 캔버스에 가로로 이어 `toDataURL`로 받은 것이다(2976×48). Qt로 다시 그린 48장과 칸 단위로 비교해 장마다 다른 칸이 11~27칸(최대 0.9%)이고 모두 가장자리 한 칸씩이다(Chrome과 Qt의 안티앨리어싱 차이). 시험 기준은 1.5%.
+- 겉모습은 `tools/` 아래 Python 그리기 코드로 둔다(배포 EXE에 안 들어감, 설계 11절 '내용은 데이터로'의 예외). 자세·수치·명단·기술 이름은 JSON이다. 그리기 도구는 numpy를 쓴다(이미 lock에 있는 패키지, 게임 실행 코드는 쓰지 않는다).
+- 과제 3·4. 뼈대에 온몸 기울기(`tilt`)·표정(`face`)·앉기(`sit`)·머리 따로 움직이기(`hx`·`hy`)·봉에서 뗀 손(`free`·`freeb`)을 더했다(기본값은 시안과 같아 대조 시험이 그대로 통과한다). 장비 자세 공통 동작 **19개**(`poses/equipped.json`, 잡기 성공 뒤의 `throw_toss`를 따로 두어 계획의 18개보다 하나 많다)와 기후부 고유 동작 5개(`poses/climate.json`), 효과 5개(`effects.py`)를 `tools/dev_ministry_fighter_bake.py`로 구워 `ministry_fighter/data/2026/sprites/`에 두었다(캐릭터 146장 77×50칸, 효과 17장). `--check`는 저장된 시트가 그림 자료와 같은지 도트 단위로 본다(PNG 바이트가 아니라 풀어 낸 도트).
+- 과제 5. 입력(`inputs.py`): 방향은 바라보는 쪽 기준 숫자판 표기, 좌우 동시는 나중에 누른 쪽, 커맨드 4종(4분의 1 돌리기 앞·뒤, 모았다 반대로, 두 번 돌리기).
+- 과제 6. 자료 읽기(`content.py`)와 기후부 수치(`characters/climate.json`). 동작은 타격 목록(`hits`)을 가진다(두 번 맞는 기술과 탄을 같은 틀로 적으려고). 약칭 '기후부'는 2025-09 언론 보도(정부 약칭 확정)로 확인했다. 행안부 고시 원문 대조는 4단계 명단 대조 때 한다.
+- 과제 7·8. 캐릭터 상태 기계(`fighter.py`)와 1대1 규칙(`match.py`), 연습 상대(`controllers.py`). 계획에 없던 결정:
+  - 닿은 순간 4틱(막으면 2틱) 화면을 멈춘다(타격감). 여러 번 맞는 탄(필살기)은 맞히는 동안 그 자리에 머문다(4타가 다 맞게).
+  - 단추를 먼저 누르고 커맨드를 바로 뒤에 마치면 나가던 기본기를 6틱 안에 특수기로 바꾼다.
+  - 서로 동시에 잡으면 둘 다 풀리고 밀려난다. 시간 끝 무승부는 둘 다 서 있다.
+  - 착지 3틱(점프 치기는 4틱), 잡힌 상태 8틱.
+- 과제 9·10. 장면 그리기(`render.py`, 체력 줄 배치는 시안 '가')와 창(`window.py`). 판이 끝난 뒤 45틱은 단추로 다시 시작하지 않는다(마지막 타격에 이어 누른 단추가 새 판을 시작하지 않게). 기술표의 기술 이름은 캐릭터 자료의 `names`에 둔다.
+- 과제 11. 개발 미리보기(`tools/dev_ministry_fighter_preview.py`)와 대전 녹화(`tools/dev_ministry_fighter_reel.py --match`). 녹화에서 무대 끝의 캐릭터가 화면 밖으로 잘려 보여, 무대 끝에서 **18도트** 안쪽까지만 가고 두 사람은 **188도트**까지만 벌어지게 했다(계획은 7·200). 멀어지는 쪽만 막고 가만히 있는 쪽은 끌려가지 않는다.
+- 검토(별도 검토자, 새 문맥): 치명 0, 중요 4, 사소 12. 중요 4건을 재현 시험을 먼저 넣고 고쳤다.
+  1. 화면이 멈춘 동안(타격 순간·필살기) 누른 단추·방향이 사라졌다 → 멈춘 틱에도 입력을 기억한다.
+  2. 커맨드 판정이 너무 후했다(앉은 채 대각선을 누르다 친 단추, 앉아 치기 뒤 앞으로 걷기가 특수기가 됨) → 대각선에서 끝나면 8틱, 대각선을 건너뛰면 14틱 안에 단추가 와야 하고, 먼저 누른 단추는 대각선을 지나 옆까지 간 굴리기만 받는다. 앉아 막기에서 굴린 1→3→6은 인정한다.
+  3. 자료 검사가 빠진 항목·틀린 형식에서 예외를 그대로 냈다 → 문제 목록으로 모은다.
+  4. 이 작업 기록이 과제 3·4에서 멈춰 있었다 → 갱신.
+- 사용자에게 보낸 영상(`output/design/ministry-fighter-20261113/`, 추적하지 않음): `01-parity.mp4`(시안과 Qt 비교), `02-moves.mp4`(동작 모음), `03-match.mp4`(게임 화면 25초). ffmpeg는 PATH에 없어 main 작업 폴더의 `output/design/showreel-20261013/tools/node_modules/ffmpeg-static/ffmpeg.exe`를 썼다.
 
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
 |---|---|---|---|
-| `tools/verify.py full` | 미실행 | | 1단계 마무리(과제 11)에 실행 |
+| `tools/verify.py full`(커밋 `0dc7bba`, 과제 11 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261113-084009-9aae1daeac` / `output/harness/20261113-084009-9aae1daeac/summary.md` | 4,858개 중 통과 4,851·건너뜀 7·실패 0. main 작업 폴더의 `.venv` 인터프리터로 실행 |
+| `tools/verify.py full`(커밋 `0f443d1`, 검토 지적 수정 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261113-090058-816141b8b0` / `output/harness/20261113-090058-816141b8b0/summary.md` | 4,872개 중 통과 4,865·건너뜀 7·실패 0. 1단계 끝의 근거는 이 실행이다(그 뒤 커밋은 문서뿐) |
+| `tools/dev_ministry_fighter_preview.py --opponent attack --show-input` 실제 실행 3초 | 통과 | 합성 폴더 `output/harness/20261113-083942-72afe76da9` | 창이 뜨고 활성화되며 3초에 140틱이 흘렀다(초당 60틱). 화면 캡처 확인 |
+| `release` | 미실행 | | 1단계는 `build.spec`·등록 줄을 바꾸지 않았다(5단계에서 실행) |
 
 ## 미해결과 인계
 
-- 남은 문제 / 수동 확인: 위 완료 조건의 수동 확인.
-- 변경한 정본 문서: 없음(AGENTS.md·ARCHITECTURE·UI_PATTERNS·TESTING 반영은 5단계).
-- 다음 행동: 계획의 과제 2부터.
-- 배포·커밋·push 여부: 브랜치에만 커밋. main 병합·push는 사용자가 요청할 때만.
+- **사용자 확인 목록**(실행: 작업 폴더에서 `D:\04_Project\GC\MyDesktopCalendar\.venv\Scripts\python.exe tools\dev_ministry_fighter_preview.py --opponent attack --show-input`):
+  1. 커맨드가 실제 키보드에서 잘 나가는가: 산들바람(↓↘→+단추), 바람개비 돌려치기(↓↙←+단추), 솟바람(↓ 모았다 ↑+단추), 필살기(↓↘→↓↘→+단추, 기력 가득). 아래 띠에 최근 입력과 인식된 기술 이름이 보인다.
+  2. 의도하지 않은 특수기가 나가는가: 앉아서 치려는데 산들바람이 나가는 경우, 앉아 막다가 치려는데 돌려치기가 나가는 경우.
+  3. 한글 입력 상태에서 Z·X·J·K·WASD가 되는가(자동 시험은 키 표만 본다).
+  4. 속도·거리감·타격감(걷기, 점프 거리 57도트, 닿는 순간의 멈춤 4틱).
+  5. 그림 수준과 동작(특히 솟바람·잡기·넘어지기·이겼을 때), 기술 이름 4개(임시).
+  6. 배율이 다른 모니터로 창을 옮겼을 때 도트가 뭉개지지 않는가.
+- **사용자가 정할 것**: 검토자는 기술 구성(↓↘→ 탄, 무적 올려치기, ↓↙← 전진 2타, 두 번 돌리기 필살기)이 한 시리즈의 주인공 구성과 닮았다고 지적했다. 장르에서 널리 쓰는 문법이고 이름·그림·입력(솟바람은 모으기)이 달라 그대로 두었다. 설계 2절(기존 게임의 재현 금지)에 걸린다고 보시면 캐릭터를 늘릴 때 기술 한두 개의 입력·성격을 바꾼다.
+- **미룬 사소한 지적**(고치지 않음):
+  - 왼쪽·오른쪽 순서 차이(잡기 대 타격이 같은 틱일 때, 반올림 나머지가 한쪽으로). 2단계 컴퓨터 상대·승률표 전에 거울 대칭 시험과 함께 고친다.
+  - 같은 동작의 두 키(→와 D)를 함께 누르다 하나를 떼면 멈춘다.
+  - 방향키를 누른 채 멈춤 메뉴에서 돌아오면 다시 눌러야 움직인다.
+  - `_refit`이 닫힘 확인 전에 Qt 객체를 건드린다(평소 순서에서는 일어나지 않음).
+  - 동작 그림 장 수(16·8·5 등)가 `fighter.py`에 박혀 있고 자료 검사가 보지 않는다. 읽지 못하는 PNG도 걸러지지 않는다.
+  - 막기 그림(서서/앉아)이 맞은 순간으로 고정되고 판정은 지금 방향을 따른다.
+  - 시간 끝에 진 쪽이 공중이면 맞은 것처럼 뒤로 날아간다.
+  - 탄의 타격 범위가 방향에 따라 뒤집히지 않는다(지금은 대칭이라 무해).
+  - 시험·도구만 쓰는 함수(`render.screen_x`, `Fighter.hitbox`, `History.command`).
+  - 배율 시험은 그림 크기만 본다(화면에 정수 픽셀로 놓이는지는 검토자가 125·150·175%로 따로 확인했다).
+  - 자료 오류 로그에 건수만 남는다.
+  - 기술표의 ↓·↑ 화살표가 파란 글리프로 보인다(글꼴 전략 두 가지로 안 고쳐짐, 읽는 데는 지장 없음).
+- 변경한 정본 문서: 없음(AGENTS.md·ARCHITECTURE·UI_PATTERNS·TESTING 반영과 `docs/MINISTRY_FIGHTER.md`는 5단계).
+- 다음 행동: 사용자 확인 결과를 받아 조작감·그림을 고친다 → 2단계(맨몸형 두 번째 캐릭터, 컴퓨터 상대, 난이도) 계획.
+- 배포·커밋·push 여부: 브랜치 `ministry-fighter`에만 커밋. main 병합·push는 사용자가 요청할 때만(설계 10절: 5단계의 사용자 훑어보기 뒤 한 번).
