@@ -185,7 +185,18 @@ def test_two_hands_on_the_same_spot_do_not_break_the_staff_line():
     assert all(abs(value) < 1000 for value in skeleton.tail + skeleton.tip)
 
 
-CHARACTER_MOVES = [("climate", name) for name in ALL] + [("defense", name) for name in COMMON]
+DEFENSE_UNIQUE = ("special_rush", "special_axe", "special_knee", "super", "intro")
+CHARACTER_MOVES = [("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
+
+
+def test_defense_is_built_from_the_bare_stance_and_its_own_five_moves_only():
+    """설계 8절 2단계 합격 기준: 캐릭터용 자세를 따로 만들지 않고 맨몸 자세 한 벌 + 겉모습 + 고유 동작 다섯으로 완성된다."""
+    own = poses.load("defense", rig.BARE_STANCE)
+    assert set(own) == set(DEFENSE_UNIQUE)
+    assert not set(own) & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS["defense"].pose_files == ("bare", "defense")
+    assert sheet.CHARACTERS["defense"].stance == "bare"
+    assert not any(own[name].loop for name in DEFENSE_UNIQUE)
 
 
 @pytest.mark.parametrize("character, name", CHARACTER_MOVES)

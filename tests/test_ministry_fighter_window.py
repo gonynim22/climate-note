@@ -533,3 +533,18 @@ def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):
     win.keyPressEvent(key(Qt.Key_Escape))
     win.keyPressEvent(key(Qt.Key_Down, auto=True))
     assert win.menu_label() == w.MENU_RESUME
+
+
+# ── 기술표가 화면 폭 안에 든다 ──
+
+@pytest.mark.parametrize("character", ["climate", "defense"])
+def test_every_move_list_line_fits_the_screen(qapp, character):
+    """가장 긴 기술 이름(마지막 구호는 생략)도 기술표 한 줄에 다 들어간다(왼쪽 여백 14도트, 배율 3)."""
+    from PySide6.QtGui import QFontMetrics
+    from ministry_fighter import content, labels, render, view_math
+    from ministry_fighter.render import Text
+    edition = content.load_edition(content.data_folder())
+    k = 3
+    for line in labels.move_list_lines(edition.characters[character]):
+        width = QFontMetrics(render.text_font(Text(14, 0, line, 7, "left", "#ffffff", bold=False), k)).horizontalAdvance(line)
+        assert 14 * k + width <= view_math.VIEW_W * k, line

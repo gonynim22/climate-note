@@ -52,6 +52,16 @@ def test_edition_2026_loads_without_problems(edition):
         "기후에너지환경부", "기후부", (), "equipped")
 
 
+def test_defense_is_the_second_character_and_fights_bare_handed(edition):
+    assert list(edition.characters) == ["climate", "defense"]
+    defense = edition.characters["defense"]
+    assert (defense.name, defense.short_name, defense.lineage, defense.stance) == ("국방부", "국방부", (), "bare")
+    assert defense.command_names == {"qcf": "5분 대기", "qcb": "철통 경계", "charge_up": "기상 나팔",
+                                     "super": "마지막 구호는 생략"}
+    assert defense.stats.health == edition.characters["climate"].stats.health
+    assert set(content.REQUIRED_MOVES) <= set(defense.moves)
+
+
 def test_climate_numbers_are_the_planned_ones(edition):
     climate = edition.characters["climate"]
     stats = climate.stats

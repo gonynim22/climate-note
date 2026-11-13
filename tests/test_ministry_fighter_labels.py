@@ -65,3 +65,13 @@ def test_labels_module_does_not_use_qt_or_random():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert "PySide6" not in names and "random" not in names
+
+
+def test_bare_handed_move_list_names_hands_and_feet():
+    defense = content.load_edition(DATA).characters["defense"]
+    lines = labels.move_list_lines(defense)
+    assert lines[:2] == ["손 약 Z   손 강 X", "발 약 A   발 강 S"]
+    assert lines[4] == "잡기 붙어서 → + 손 강   막기 ← 또는 ↙"
+    assert lines[5:8] == ["5분 대기 — ↓↘→ + 약·강", "철통 경계 — ↓↙← + 약·강", "기상 나팔 — ↓ 모았다 ↑ + 약·강"]
+    assert lines[-1] == "마지막 구호는 생략 — ↓↘→ ↓↘→ + 단추 (기력 가득)"
+    assert labels.display_name(defense, "special_axe_ex") == "철통 경계(강화)"

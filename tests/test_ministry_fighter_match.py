@@ -19,6 +19,11 @@ def climate():
     return content.load_edition(DATA).characters["climate"]
 
 
+@pytest.fixture(scope="module")
+def defense():
+    return content.load_edition(DATA).characters["defense"]
+
+
 @pytest.fixture
 def game(climate):
     return Match(climate, climate, intro=False)
@@ -652,3 +657,78 @@ def test_two_throws_on_the_same_tick_still_break_each_other(climate):
     run(game, 6)
     assert [fighter.health for fighter in game.fighters] == [100, 100]
     assert all(fighter.state not in ("held", "fall") for fighter in game.fighters)
+
+
+# ── 국방부(맨몸형) ──
+
+def _command(game: Match, frames, right: InputFrame = NEUTRAL) -> None:
+    for frame in frames:
+        game.step(frame, right)
+
+
+@pytest.mark.parametrize("guard, blocked", [(1, False), (4, True)])
+def test_defense_axe_kick_beats_a_crouching_block_but_not_a_standing_one(climate, defense, guard, blocked):
+    """철통 경계(↓↙← + 강)는 서서만 막힌다(앉아 막기를 위에서 깬다)."""
+    game = Match(defense, climate, intro=False)
+    left, right = game.fighters
+    place(game, 22, at=STAGE_W - match_module.WALL - 22)   # 막는 쪽은 벽에 등을 대고 있다(뒤로 걸어 빠지지 않게)
+    _command(game, (hold(2), hold(1), tap(4, "main_heavy")), hold(guard))
+    assert left.move.name == "special_axe_heavy"
+    until(game, lambda: right.health < 100, limit=60, right=hold(guard))
+    assert right.health == (99 if blocked else 89)
+
+
+def test_defense_knee_is_invulnerable_at_the_start(defense, climate):
+    """기상 나팔(↓ 모았다 ↑)은 처음 몇 틱 맞지 않는다."""
+    game = Match(defense, climate, intro=False)
+    left = game.fighters[0]
+    place(game, 60)
+    run(game, 42, left=hold(2))
+    game.step(tap(8, "main_light"), NEUTRAL)
+    move = left.move
+    assert move.name == "special_knee_light" and move.invulnerable == (0, 4)
+    seen = []
+    while left.move is move and left.move_tick <= 6:
+        seen.append((left.move_tick, left.hurtbox() is None))
+        game.step(NEUTRAL, NEUTRAL)
+    assert all(hidden == (tick <= 4) for tick, hidden in seen) and len(seen) >= 6
+
+
+def test_defense_rush_moves_forward_and_hits_twice(defense, climate):
+    """5분 대기(↓↘→ + 약)는 달려 나가며 두 번 지른다(4 + 5)."""
+    game = Match(defense, climate, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    start = left.x
+    _command(game, (hold(2), hold(3), tap(6, "main_light")))
+    assert left.move.name == "special_rush_light"
+    run(game, 40)
+    assert right.health == 100 - 4 - 5
+    assert (left.x - start) // SUB >= 15
+
+
+def test_defense_super_hits_five_times_and_knocks_down(defense, climate):
+    """마지막 구호는 생략(필살기): 무적으로 시작해 돌진하며 네 번 치고, 끝난 줄 알았는데 한 번 더 치고 넘어뜨린다."""
+    game = Match(defense, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 30)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super" and left.meter == 0
+    until(game, lambda: right.state in ("fall", "down"), limit=200)
+    assert right.health == 100 - 4 * 4 - 8
+
+
+@pytest.mark.parametrize("seeds", [(7, 99), (3, 4), (2026, 11)])
+def test_swapping_sides_with_two_different_characters_gives_the_mirror_result(climate, defense, seeds):
+    """기후부 대 국방부와 국방부 대 기후부에 입력을 맞바꿔 넣으면 결과가 거울이다."""
+    one, other = Match(climate, defense, intro=False), Match(defense, climate, intro=False)
+    for fighter in one.fighters + other.fighters:
+        fighter.meter = 60
+    first, second = _varied(seeds[0]), _varied(seeds[1])
+    for tick in range(600):
+        a, b = next(first), next(second)
+        one.step(a, b)
+        other.step(b, a)
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick

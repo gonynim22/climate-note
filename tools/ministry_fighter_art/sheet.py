@@ -32,7 +32,7 @@ class Source:
 STANCE_POSES = {"equipped": rig.Pose(), "bare": rig.BARE_STANCE}
 CHARACTERS = {
     "climate": Source(climate.LOOK, ("equipped", "climate"), "equipped"),
-    "defense": Source(defense.LOOK, ("bare",), "bare"),
+    "defense": Source(defense.LOOK, ("bare", "defense"), "bare"),
 }
 
 
