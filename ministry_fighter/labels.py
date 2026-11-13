@@ -33,6 +33,7 @@ TO_TITLE = "Z: 제목으로"
 NOTICE_NEWER = "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
 NOTICE_UNREADABLE = "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
 NOTICE_KEEP_FAILED = "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
+STATUS_SAVE_FAILED = "저장하지 못했습니다"     # 창 아래 띠(쓰기가 실패해도 게임은 이어지고 다음 저장 시점에 다시 쓴다)
 
 # ── 멈춤 메뉴·기술표·안내(창에서 옮겼다. 글은 그대로) ──
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"

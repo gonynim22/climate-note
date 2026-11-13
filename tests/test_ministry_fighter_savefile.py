@@ -143,6 +143,17 @@ def test_the_game_folder_and_file_names():
                                                                        "save.tmp")
 
 
+def test_a_file_where_the_folder_should_be_is_no_save(tmp_path):
+    """폴더 자리에 다른 파일이 있으면 저장이 없는 것이다(그 파일은 읽거나 옮기지 않는다). 쓰기는 OSError."""
+    stray = tmp_path / s.SUBFOLDER
+    stray.write_bytes(b"not ours")
+    assert s.read(stray) == s.Loaded("none", None)
+    assert s.quarantine(stray) == []
+    with pytest.raises(OSError):
+        s.write(stray, {"a": 1})
+    assert stray.read_bytes() == b"not ours"
+
+
 def test_savefile_uses_only_sha256_and_no_qt_clock_or_app():
     tree = ast.parse(Path(s.__file__).read_text(encoding="utf-8"))
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

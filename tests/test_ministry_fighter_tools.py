@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 from tools import dev_ministry_fighter_bake as bake
 from tools import dev_ministry_fighter_reel as reel
 
@@ -133,6 +135,29 @@ def test_preview_tool_uses_synthetic_appdata(tmp_path):
         assert list(sentinel.iterdir()) == [], "바깥 LOCALAPPDATA에는 아무것도 만들지 않는다"
     finally:
         shutil.rmtree(run_dir, ignore_errors=True)
+
+
+@pytest.mark.parametrize("start", ["title", "match"])
+def test_preview_tool_reports_start_and_a_synthetic_save_folder(start):
+    """미리보기는 기본으로 제목에서 시작하고(--start match는 1대1), 저장 폴더는 합성 앱 데이터 폴더 안이다."""
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--start", start, "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    run_dir = Path(report["run_dir"]).resolve()
+    try:
+        assert report["start"] == start
+        assert Path(report["save_folder"]).resolve() == Path(report["app_dir"]).resolve() / "ministry_fighter"
+        assert run_dir in Path(report["save_folder"]).resolve().parents
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+def test_preview_tool_starts_at_the_title_by_default():
+    from tools import dev_ministry_fighter_preview as preview
+    assert preview.build_parser().parse_args([]).start == "title"
 
 
 def test_preview_tool_rejects_an_unknown_opponent():

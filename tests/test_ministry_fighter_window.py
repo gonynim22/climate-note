@@ -1,6 +1,9 @@
 """「정부대전」 창: 키 입력, 시간, 멈춤 메뉴, 화면 배율, 선택형 미니앱 수명."""
 import contextlib
+from dataclasses import replace
 import hashlib
+import json
+import logging
 from pathlib import Path
 import shutil
 import sqlite3
@@ -10,6 +13,7 @@ from PySide6.QtCore import QEvent, QRect, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 
+from ministry_fighter import flow, labels, savefile
 from ministry_fighter import window as w
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
@@ -21,7 +25,7 @@ def make(qapp, app_dir):
     made = []
 
     def build(**options):
-        win = w.MinistryFighterWindow(**options)
+        win = w.MinistryFighterWindow(**{"start": "match", **options})   # 1대1(개발 미리보기) 동작은 그대로
         win.setAttribute(Qt.WA_DontShowOnScreen)
         made.append(win)
         return win
@@ -316,7 +320,11 @@ def test_move_list_fits_the_screen(make):
 
     from ministry_fighter import render, view_math
     win = fighting(make())
-    texts = win._move_list_texts()
+    from ministry_fighter import screens
+    win.press("menu")
+    win.press("down")
+    win.press("main_light")
+    texts = list(screens.layers(win.game)[0].texts)
     title, lines, hint = texts[0], texts[1:-1], texts[-1]
     assert len(lines) == 11
     assert title.y + title.px <= lines[0].y
@@ -373,20 +381,190 @@ def _snapshot(app_dir):
     return files, settings
 
 
-def test_playing_and_closing_writes_nothing_to_the_app_folder(qapp, app_dir):
+def tap(win, *actions):
+    for action in actions:
+        win.press(action)
+        win.release(action)
+
+
+def start_tournament(win):
+    """제목에서 새 대회: 기후부 셋으로 팀을 짜고(지금 명단은 겹쳐도 된다) 첫 겨루기까지."""
+    assert win.mode == "title"
+    tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄)
+    tap(win, "main_light", "main_light", "main_light", "main_light")
+    assert win.mode == "versus"
+    win.advance(flow.VERSUS_TICKS)
+    assert win.mode == "fight"
+
+
+def win_round(win):
+    start = win.game.bout.round
+    for _ in range(2000):
+        if win.mode != "fight" or win.game.bout.round != start:
+            return
+        if win.match.phase == "fight":
+            win.match.fighters[1].health = 0
+        win.advance(1)
+    raise AssertionError("판이 끝나지 않았다")
+
+
+def win_bout(win):
+    for _ in range(5):
+        if win.mode != "fight":
+            return
+        win_round(win)
+    assert win.mode != "fight"
+
+
+def test_window_starts_at_the_title(make, tmp_path):
+    win = shown(make(start="title", save_folder=tmp_path / "save"))
+    assert (win.mode, win.game.kind, win.match) == ("title", None, None)
+    assert win.menu_labels()[0] == labels.TITLE_NEW
+    assert win.timer.isActive() and not win.frame_image().isNull()      # 제목도 움직이는 화면이다
+    assert not (tmp_path / "save").exists()                             # 바뀐 것이 없으면 쓰지 않는다
+
+
+def test_a_decided_bout_is_saved_and_a_new_window_continues_from_the_next_opponent(make, tmp_path):
+    folder = tmp_path / "save"
+    first = shown(make(start="title", save_folder=folder))
+    start_tournament(first)
+    assert savefile.read(folder).data["tournament"]["stage"] == 0       # 팀을 정하면 바로 쓴다
+    win_bout(first)
+    assert first.mode == "result" and savefile.read(folder).data["tournament"]["stage"] == 1
+    first.close()
+    first.shutdown()
+    second = shown(make(start="title", save_folder=folder))
+    assert second.menu_labels()[0] == "이어 하기 · 2회전"
+    tap(second, "main_light")
+    second.advance(flow.VERSUS_TICKS)
+    assert second.game.bout.teams[1] == tuple(savefile.read(folder).data["tournament"]["opponents"][1])
+
+
+def test_closing_mid_bout_resumes_that_opponent_from_its_first_round(make, tmp_path):
+    folder = tmp_path / "save"
+    first = shown(make(start="title", save_folder=folder))
+    start_tournament(first)
+    opponent = first.game.bout.teams[1]
+    win_round(first)
+    assert first.game.bout.round == 1
+    first.close()
+    first.shutdown()
+    second = shown(make(start="title", save_folder=folder))
+    assert second.menu_labels()[0] == "이어 하기 · 1회전"
+    tap(second, "main_light")
+    second.advance(flow.VERSUS_TICKS)
+    assert (second.game.bout.round, second.game.bout.teams[1]) == (0, opponent)
+    assert [f.health for f in second.match.fighters] == [f.stats.health for f in second.match.fighters]
+
+
+def test_newer_save_shows_a_notice_and_the_file_stays_byte_for_byte(make, tmp_path):
+    folder = tmp_path / "save"
+    folder.mkdir()
+    newer = json.dumps({"version": savefile.SAVE_VERSION + 1, "sha256": "x", "payload": {}}).encode("utf-8")
+    (folder / savefile.MAIN_NAME).write_bytes(newer)
+    win = shown(make(start="title", save_folder=folder))
+    assert (win.mode, win.game.notice) == ("notice", labels.NOTICE_NEWER)
+    tap(win, "main_light", "menu")
+    win.advance(30)
+    win.cancel_work()
+    win.close()
+    win.shutdown()
+    assert sorted(path.name for path in folder.iterdir()) == [savefile.MAIN_NAME]
+    assert (folder / savefile.MAIN_NAME).read_bytes() == newer
+
+
+def test_unreadable_save_is_kept_and_z_starts_fresh(make, tmp_path, caplog):
+    folder = tmp_path / "save"
+    folder.mkdir()
+    (folder / savefile.MAIN_NAME).write_bytes(b"{broken")
+    win = shown(make(start="title", save_folder=folder))
+    assert (win.mode, win.game.notice) == ("notice", labels.NOTICE_UNREADABLE)
+    assert (folder / savefile.MAIN_NAME).read_bytes() == b"{broken"     # 읽기만 했다
+    tap(win, "main_light")
+    assert win.mode == "title" and win.menu_labels()[0] == labels.TITLE_NEW
+    assert (folder / "save.corrupt-1.json").read_bytes() == b"{broken"   # 지우지 않고 이름만 바꿔 남겼다
+    assert not (folder / savefile.MAIN_NAME).exists()
+
+
+def test_a_saved_tournament_with_unknown_characters_is_dropped_but_the_level_stays(make, tmp_path, caplog):
+    folder = tmp_path / "save"
+    team, others = ["nobody", "climate", "climate"], [["climate"] * 3] * 5
+    savefile.write(folder, {"edition": 2026, "level": "hard", "home": None, "endings": [],
+                            "tournament": {"team": team, "opponents": others, "stage": 1}})
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        win = shown(make(start="title", save_folder=folder))
+    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 어려움"]
+    assert "정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다" in caplog.text
+
+
+def test_a_failed_save_shows_in_the_status_bar_and_the_game_goes_on(make, tmp_path, caplog):
+    blocked = tmp_path / "save"
+    blocked.write_text("파일이라 폴더를 만들 수 없다", encoding="utf-8")
+    win = shown(make(start="title", save_folder=blocked))
+    assert win.mode == "title"
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        start_tournament(win)
+    assert win.status_label.text() == labels.STATUS_SAVE_FAILED and win.mode == "fight"
+    assert "정부대전 저장 실패:" in caplog.text and str(blocked) not in caplog.text
+    win_round(win)
+    assert win.game.bout.round == 1                       # 게임은 이어진다
+
+
+def test_a_shut_down_window_never_writes_again(make, tmp_path):
+    folder = tmp_path / "save"
+    win = shown(make(start="title", save_folder=folder))
+    start_tournament(win)
+    before = (folder / savefile.MAIN_NAME).read_bytes()
+    win.shutdown()
+    win.game.progress = replace(win.game.progress, level="hard")
+    assert win.game.save_now() is False
+    win.cancel_work()
+    assert (folder / savefile.MAIN_NAME).read_bytes() == before
+    assert sorted(path.name for path in folder.iterdir()) == [savefile.MAIN_NAME]
+
+
+def test_the_game_writes_only_its_own_folder(qapp, app_dir):
     import database as db
     db.migrate()
-    before = _snapshot(app_dir)
+    before_files, before_settings = _snapshot(app_dir)
     win = w.MinistryFighterWindow()
     win.setAttribute(Qt.WA_DontShowOnScreen)
-    fighting(win)
-    win.press("main_light")
-    win.advance(120)
-    win.press("menu")
+    shown(win)
+    start_tournament(win)
+    win_bout(win)
+    tap(win, "menu")
     win.close()
     win.shutdown()
     win.deleteLater()
-    assert _snapshot(app_dir) == before                   # 새 파일 0개, 일정 DB·설정 그대로
+    after_files, after_settings = _snapshot(app_dir)
+    assert after_settings == before_settings                                     # 일정 DB·설정 그대로
+    assert {name: digest for name, digest in after_files.items() if not name.startswith("ministry_fighter/")} == \
+        before_files
+    assert sorted(name for name in after_files if name not in before_files) == [
+        "ministry_fighter/save.bak.json", "ministry_fighter/save.json"]
+
+
+def test_timer_runs_on_animated_screens_only_while_visible_and_active(make, tmp_path):
+    win = make(start="title", save_folder=tmp_path / "save")
+    assert not win.timer.isActive()                       # 아직 보이지 않는다
+    shown(win)
+    assert win.timer.isActive()
+    QApplication.sendEvent(win, QEvent(QEvent.WindowDeactivate))
+    assert not win.timer.isActive() and win.mode == "title"
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    assert win.timer.isActive()
+    start_tournament(win)
+    tap(win, "menu")
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+    tap(win, "menu")
+    assert win.timer.isActive()
+    win.hide()
+    assert (win.mode, win.timer.isActive()) == ("paused", False)
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / savefile.MAIN_NAME).write_bytes(b"{")
+    notice = shown(make(start="title", save_folder=broken))
+    assert notice.mode == "notice" and not notice.timer.isActive()          # 안내는 움직이지 않는다
 
 
 # ── 메인 창의 선택형 미니앱 공용 연결 ──
@@ -433,7 +611,11 @@ def test_real_window_follows_the_main_window(isolated_main):
     main = isolated_main(spec)
     main._open_optional_mini_app("ministry_fighter")
     game = main._optional_windows["ministry_fighter"]
-    assert game.isVisible() and game.mode == "fight"
+    assert game.isVisible() and game.mode == "title"           # 배포 창은 늘 제목에서 시작한다
+    for action in ("down", "main_light", "main_light", "main_light"):   # 연습 → 기후부 → 확정
+        game.press(action)
+        game.release(action)
+    assert game.mode == "fight"
     game.advance(95)
     main._hide_optional_mini_apps()                       # 트레이·사이드바 숨김·잠금이 쓰는 경로
     assert not game.isVisible() and not game.timer.isActive() and game.mode == "paused"
@@ -585,7 +767,7 @@ def test_cpu_opponent_menu_has_a_level_line_that_cycles(make):
     win.press("down")
     for name, level in (("어려움", "hard"), ("쉬움", "easy"), ("보통", "normal")):
         win.press("main_light")                               # 고르면 다음 난이도로 바뀌고 메뉴에 남는다
-        assert (win.mode, win.menu_label(), win._opponent.level) == ("paused", f"난이도 {name}", level)
+        assert (win.mode, win.menu_label(), win.game.opponent.level) == ("paused", f"난이도 {name}", level)
 
 
 def test_practice_dummy_has_no_level_line(make):
@@ -596,14 +778,15 @@ def test_practice_dummy_has_no_level_line(make):
 
 def test_restart_gives_the_cpu_a_fresh_start_at_the_chosen_level(make):
     win = fighting(make(opponent="cpu", level="easy"))
-    first = win._opponent
+    first = win.game.opponent
     win.press("menu")
     win.press("down")
     win.press("down")
     win.press("main_light")                                   # 쉬움 → 보통
     win.advance(10)
     win.restart()
-    assert win._opponent is not first and not win._opponent.busy and win._opponent.level == "normal"
+    opponent = win.game.opponent
+    assert opponent is not first and not opponent.busy and opponent.level == "normal"
 
 
 def test_cpu_opponent_fights_in_the_window(make):

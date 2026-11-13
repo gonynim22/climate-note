@@ -1,10 +1,15 @@
-"""미니게임 「정부대전 2026」 창. 규칙은 match·fighter·inputs에 있고 여기서는 입력·시간·그리기·수명만 다룬다.
+"""미니게임 「정부대전 2026」 창. 화면 흐름은 Qt 없는 flow.Game이, 그림은 render.GamePainter가 맡고 여기서는
+키·시간·그리기·수명·저장 파일 쓰기만 다룬다.
 
 - 게임 화면은 224×126 도트를 기기 픽셀 정수배(dot_scale)로 키운다. 글자는 키운 뒤 시스템 글꼴로 그린다.
 - 규칙은 초당 60틱으로 흐른다. 타이머가 늦게 와도 한 번에 MAX_CATCH_UP 틱까지만 따라잡는다.
-- 타이머는 창이 보이고 활성이고 겨루는 화면일 때만 돈다. 비활성·숨김이면 누른 키를 잊고 멈춤 메뉴로 간다.
+- 타이머는 창이 보이고 활성이고 움직이는 화면(멈춤·기술표·안내가 아닌 화면)일 때만 돈다. 비활성·숨김이면 누른
+  키를 잊고, 겨루는 중이면 멈춤 메뉴로 간다.
 - 한글 입력 상태에서도 글자 키가 되도록 게임 화면은 입력기를 끄고, 키 값이 다르면 가상 키 코드로 본다.
-- 이 단계는 파일을 쓰지 않는다(저장은 뒤 단계). 일정 DB·설정에 손대지 않는다.
+- 저장은 <앱 데이터>/ministry_fighter/의 저장 파일(savefile)뿐이다. 창을 만들 때 한 번 읽고, 흐름이 저장 시점에
+  부른다. 숨김·잠금·종료(cancel_work) 때도 바뀐 것이 있으면 쓴다. 닫은(shutdown) 뒤에는 쓰지 않는다.
+  일정 DB·설정에 손대지 않는다.
+- 배포 창은 늘 제목에서 시작한다. start="match"(1대1)는 개발 미리보기 전용이다.
 """
 import logging
 import math
@@ -16,12 +21,12 @@ from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ministry_fighter import content as game_content
-from ministry_fighter import inputs, labels, render, view_math
+from ministry_fighter import inputs, labels, render, savefile, view_math
+from ministry_fighter import progress as progress_store
 from ministry_fighter.content import ContentError
-from ministry_fighter.controllers import make_opponent
-from ministry_fighter.cpu import LEVELS
-from ministry_fighter.match import Match
-from ministry_fighter.render import Text
+from ministry_fighter.flow import AGAIN_DELAY, Game  # noqa: F401 (AGAIN_DELAY: 시험이 창 이름으로 본다)
+from ministry_fighter.progress import Progress, ProgressError
+import security
 from ui_mini_app_frame import FRAME_SURFACE, MiniAppTitleBar, mini_app_icon_path
 
 _logger = logging.getLogger("app_error")
@@ -29,14 +34,12 @@ _logger = logging.getLogger("app_error")
 TITLE = "정부대전 2026"
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
-AGAIN_DELAY = 45                        # 판이 끝난 뒤 이만큼(틱) 지나야 단추로 다시 시작한다
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
                                                      labels.MENU_RESTART)
-MENU_LEVEL = labels.MENU_LEVEL             # 상대가 컴퓨터일 때만 보인다. 고르면 쉬움→보통→어려움 차례로
+MENU_LEVEL = labels.MENU_LEVEL
 MENU_HINT, MOVES_HINT, NOTICE_CONTENT = labels.MENU_HINT, labels.MOVES_HINT, labels.NOTICE_CONTENT
 _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑", 9: "↗"}
-_DIM = QColor(20, 28, 56, 215)
-_WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"
+_BACKDROP = "#eef3f8"
 
 # 배치는 하나다(2026-11-13 사용자 결정): 방향키로 움직이고 윗줄 A·S가 몸 약·강, 아랫줄 Z·X가 장비 약·강.
 # A·S가 WASD의 왼쪽·아래와 겹쳐 둘째 배치(WASD + J·K·U·I)는 없앴다.
@@ -56,9 +59,6 @@ STYLE = f"""
     QLabel#ministryFighterKeys {{ color:#2b3a55; font-size:12px; background:transparent; }}
     QLabel#ministryFighterStatus {{ color:#1d4ed8; font-size:12px; background:transparent; }}
 """
-
-
-_DIRECTIONS = ("up", "down", "left", "right")
 
 
 def _key_id(event: QKeyEvent) -> int:
@@ -98,8 +98,9 @@ class _View(QWidget):
 
 
 class MinistryFighterWindow(QWidget):
-    def __init__(self, parent=None, *, content_folder: Path | None = None, player: str = "climate",
-                 rival: str = "climate", opponent: str = "stand", level: str = "normal", show_input: bool = False):
+    def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
+                 start: str = "title", player: str = "climate", rival: str = "climate", opponent: str = "stand",
+                 level: str = "normal", show_input: bool = False):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -107,24 +108,17 @@ class MinistryFighterWindow(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
         self.content_folder = Path(content_folder) if content_folder is not None else game_content.data_folder()
+        self.save_folder = (Path(save_folder) if save_folder is not None
+                            else Path(security.APP_DIR) / savefile.SUBFOLDER)
         self.show_input = show_input                # 개발 미리보기 전용: 최근 입력과 인식된 기술을 아래 띠에 보인다
-        self.player, self.rival = player, rival     # 왼쪽(나)·오른쪽(상대) 캐릭터 식별자
-        self.mode = "notice"                        # fight · paused · movelist · notice
-        self.match: Match | None = None
-        self.keys = inputs.KeyState()
         self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(방향키와 숫자판 화살표처럼 둘일 수 있다)
         self.dot_scale = 3
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
-        self._edition = None
-        self._painter = None
-        self.opponent_kind, self.level = opponent, level      # 상대 조종기의 종류(연습 상대·cpu)와 컴퓨터 난이도
-        self._opponent = make_opponent(opponent, level)
-        self._menu_index = 0
-        self._over_ticks = 0
         self._trail: list[str] = []
         self._seen_move = None
         self._move_name = ""
         self._last_direction = 5
+        self._save_failed = False
         self._refit_pending = False
         self._screen_signal = None
         self._active = False
@@ -138,7 +132,7 @@ class MinistryFighterWindow(QWidget):
         self.timer.setInterval(FRAME_MS)
         self.timer.timeout.connect(self._on_timer)
         self._build()
-        self._load()
+        self._load(start, player, rival, opponent, level)
 
     # ── 화면 구성 ──
     def _build(self):
@@ -191,37 +185,92 @@ class MinistryFighterWindow(QWidget):
         self.layout().invalidate()
         self.layout().activate()
 
-    # ── 자료와 판 ──
-    def _load(self):
+    # ── 자료·저장·흐름 ──
+    def _load(self, start: str, player: str, rival: str, opponent: str, level: str):
         try:
-            self._edition = game_content.load_edition(self.content_folder)
-            self._painter = render.ScenePainter(self._edition)
+            edition = game_content.load_edition(self.content_folder)
         except ContentError as error:
             _logger.error("정부대전 자료 오류: %s건", len(error.problems))
-            self.mode, self.match = "notice", None
+            self.game, self._painter = Game(None, notice=labels.NOTICE_CONTENT), render.GamePainter(None)
             return
-        self.restart()
+        self._painter = render.GamePainter(edition)
+        self.game = self._open_save(edition)
+        if start == "match":
+            self.game.free_match(player, rival, opponent, level)
+
+    def _open_save(self, edition) -> Game:
+        """저장을 한 번 읽는다. 더 새로운 판이면 안내만(아무것도 쓰지 않는다), 읽지 못하면 안내 + 새로 시작."""
+        loaded = savefile.read(self.save_folder)
+        if loaded.status == "newer":
+            return Game(edition, notice=labels.NOTICE_NEWER)
+        if loaded.status == "unreadable":
+            return self._unreadable(edition)
+        progress = Progress()
+        if loaded.status in ("ok", "recovered"):
+            try:
+                progress, dropped = progress_store.from_dict(loaded.data, tuple(edition.characters), edition.year)
+            except ProgressError:
+                return self._unreadable(edition)
+            if dropped:
+                _logger.error("정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다")
+        return Game(edition, progress, save=self._write)
+
+    def _unreadable(self, edition) -> Game:
+        return Game(edition, notice=labels.NOTICE_UNREADABLE, save=self._write, on_fresh=self._set_aside)
+
+    def _set_aside(self) -> bool:
+        """읽지 못한 저장을 지우지 않고 이름만 바꿔 남긴다. 옮기지 못하면 거짓."""
+        try:
+            savefile.quarantine(self.save_folder)
+        except OSError as error:
+            _logger.error("정부대전 읽지 못한 저장을 옮기지 못했습니다: %s", type(error).__name__)
+            return False
+        return True
+
+    def _write(self, data: dict) -> bool:
+        if self._closed:
+            return False
+        try:
+            savefile.write(self.save_folder, data)
+        except OSError as error:
+            _logger.error("정부대전 저장 실패: %s", type(error).__name__)
+            self._save_failed = True
+            self._show_status()
+            return False
+        self._save_failed = False
+        self._show_status()
+        return True
+
+    # ── 흐름에 넘기는 얇은 대리(창과 시험이 쓰던 이름) ──
+    @property
+    def mode(self) -> str:
+        return self.game.mode
+
+    @property
+    def match(self):
+        return self.game.match
+
+    @property
+    def keys(self) -> inputs.KeyState:
+        return self.game.keys
+
+    def menu_labels(self) -> list:
+        return self.game.menu_labels()
+
+    def menu_label(self) -> str:
+        lines = self.menu_labels()
+        return lines[self.game.menu_index] if lines else ""
+
+    def move_list_lines(self) -> list:
+        return self.game.move_list_lines()
 
     def restart(self) -> None:
-        """새 판을 등장 장면부터 시작한다."""
-        if self._closed or self._edition is None:
+        """1대1(개발 미리보기)을 등장 장면부터 다시."""
+        if self._closed:
             return
-        characters = self._edition.characters
-        if self.player not in characters or self.rival not in characters:
-            _logger.error("정부대전 캐릭터가 명단에 없습니다")
-            self.mode, self.match = "notice", None
-            self.view.update()
-            self._update_timer()
-            return
-        self.match = Match(characters[self.player], characters[self.rival])
-        self._opponent = make_opponent(self.opponent_kind, self.level)          # 지난 판의 계획을 잇지 않는다
-        self._forget_keys()
-        self.mode = "fight"
-        self._menu_index = self._over_ticks = 0
+        self.game.restart()
         self._trail, self._seen_move, self._move_name = [], None, ""
-        self._show_status()
-        self.view.update()
-        self._update_timer()
+        self._refresh()
 
     # ── 선택형 미니앱 수명 규약(ui_main 공용 연결이 부른다) ──
     def show_near(self, anchor: QRect, available: QRect) -> None:
@@ -238,8 +287,12 @@ class MinistryFighterWindow(QWidget):
         """띄운 팝업이 없다. 규약을 맞추려고 둔다."""
 
     def cancel_work(self) -> None:
-        """누른 키를 잊고 멈춘다(숨김·잠금·트레이·종료 전)."""
-        self._pause()
+        """누른 키를 잊고 멈추고, 바뀐 것이 있으면 저장한다(숨김·잠금·트레이·종료 전)."""
+        self._down.clear()
+        self.game.lose_focus()
+        self.game.save_now()
+        self.timer.stop()
+        self.view.update()
 
     def fit_to_screen(self, available: QRect | None = None) -> None:
         if available is None:
@@ -293,37 +346,20 @@ class MinistryFighterWindow(QWidget):
         self.timer.stop()
 
     def closeEvent(self, event):
-        self.cancel_work()
+        if not self._closed:
+            self.cancel_work()
         super().closeEvent(event)
 
     # ── 입력 ──
     def press(self, action: str) -> None:
-        if self._closed or self.match is None:
+        if self._closed:
             return
-        if self.mode == "fight":
-            if action == "menu":
-                self._open_menu(keep_directions=True)
-            elif self.match.phase == "over":
-                if action in ("main_light", "confirm") and self._over_ticks >= AGAIN_DELAY:
-                    self.restart()
-            elif action in inputs.KEYS:
-                self.keys.press(action)
-        elif self.mode == "paused":
-            if action in ("up", "down"):
-                self._menu_index = (self._menu_index + (1 if action == "down" else -1)) % len(self.menu_labels())
-            elif action in ("main_light", "confirm"):
-                self._choose(self.menu_label())
-            elif action in ("main_heavy", "menu"):
-                self._resume()
-        elif self.mode == "movelist":
-            if action in ("main_light", "confirm", "main_heavy", "menu"):
-                self.mode = "paused"
-        self.view.update()
-        self._update_timer()
+        self.game.key_down(action)
+        self._refresh()
 
     def release(self, action: str) -> None:
-        if action in inputs.KEYS:
-            self.keys.release(action)
+        if not self._closed:
+            self.game.key_up(action)
 
     def keyPressEvent(self, event):
         action = key_action(event)
@@ -347,70 +383,24 @@ class MinistryFighterWindow(QWidget):
             if not held:                            # 같은 동작의 다른 키를 아직 누르고 있으면 떼지 않는다
                 self.release(action)
 
-    def _forget_keys(self, *, keep_directions: bool = False) -> None:
-        """누른 키를 잊는다. keep_directions면 방향키가 눌려 있다는 것만 남긴다(Esc로 멈춘 동안에도 뗌은 들어온다)."""
-        self.keys.clear()
-        self._down = {action: held for action, held in self._down.items()
-                      if keep_directions and action in _DIRECTIONS and held}
-
-    # ── 멈춤 메뉴 ──
-    def menu_labels(self) -> list:
-        level = [f"{MENU_LEVEL} {labels.LEVEL_NAMES[self.level]}"] if self.opponent_kind == "cpu" else []
-        return [MENU_RESUME, MENU_MOVES, *level, MENU_RESTART]
-
-    def menu_label(self) -> str:
-        return self.menu_labels()[self._menu_index]
-
-    def _open_menu(self, *, keep_directions: bool = False) -> None:
-        self._forget_keys(keep_directions=keep_directions)
-        self.mode, self._menu_index = "paused", 0
-
-    def _pause(self) -> None:
-        """누른 키를 잊는다. 겨루는 중이면 멈춤 메뉴로 간다."""
-        self._forget_keys()
-        if self.mode == "fight" and self.match is not None and self.match.phase != "over":
-            self._open_menu()
+    def _lose_focus(self) -> None:
+        """뗌 이벤트가 오지 않으니 누른 키를 모두 잊는다(겨루는 중이면 멈춤 메뉴)."""
+        self._down.clear()
+        if not self._closed:
+            self.game.lose_focus()
         self.timer.stop()
         self.view.update()
 
-    def _resume(self) -> None:
-        self._forget_keys(keep_directions=True)
-        for action in self._down:                   # 멈춘 동안 계속 누르고 있던 방향키를 이어 간다
-            self.keys.press(action)
-        self.mode = "fight"
-
-    def _choose(self, label: str) -> None:
-        if label == MENU_RESUME:
-            self._resume()
-        elif label == MENU_MOVES:
-            self.mode = "movelist"
-        elif label == MENU_RESTART:
-            self.restart()
-        elif label.startswith(MENU_LEVEL):                  # 다음 난이도로, 메뉴에 남는다. 지금 판의 컴퓨터에 바로 적용
-            order = list(LEVELS)
-            self.level = order[(order.index(self.level) + 1) % len(order)]
-            self._opponent.level = self.level
-
-    def move_list_lines(self) -> list:
-        """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
-        return labels.move_list_lines(self._edition.characters[self.player])
-
     # ── 시간 ──
     def advance(self, ticks: int = 1) -> None:
-        """규칙을 ticks만큼 진행한다(타이머와 시험이 부른다)."""
-        if self._closed or self.match is None or self.mode != "fight":
+        """흐름을 ticks만큼 진행한다(타이머와 시험이 부른다)."""
+        if self._closed:
             return
-        me = self.match.fighters[0]
         for _ in range(ticks):
-            frame = self.keys.frame(self.match.facing_next(0))
-            self.match.step(frame, self._opponent.frame(self.match, 1))
-            if self.match.phase == "over":
-                self._over_ticks += 1
-            if self.show_input:
-                self._note_input(frame, me)
-        self._show_status()
-        self.view.update()
-        self._update_timer()
+            self.game.tick()
+            if self.show_input and self.game.mode == "fight" and self.game.match is not None:
+                self._note_input(self.game.last_frame, self.game.match.fighters[0])
+        self._refresh()
 
     def catch_up(self, elapsed: float) -> int:
         """지난 시간(초)만큼 틱을 진행하고 그 수를 돌려준다. 오래 멈췄다 와도 MAX_CATCH_UP 틱까지만."""
@@ -430,16 +420,20 @@ class MinistryFighterWindow(QWidget):
             self.catch_up(now - self._last_time)
         self._last_time = now
 
+    def _refresh(self) -> None:
+        self._show_status()
+        self.view.update()
+        self._update_timer()
+
     def _update_timer(self):
-        running = (not self._closed and self._active and self.isVisible() and self.mode == "fight"
-                   and self.match is not None)
+        running = not self._closed and self._active and self.isVisible() and self.game.animating
         if running and not self.timer.isActive():
             self._last_time, self._carry = None, 0.0
             self.timer.start()
         elif not running and self.timer.isActive():
             self.timer.stop()
 
-    # ── 입력 표시(개발 미리보기 전용) ──
+    # ── 아래 띠: 저장 실패, 입력 표시(개발 미리보기 전용) ──
     def _note_input(self, frame, me) -> None:
         if frame.direction != self._last_direction:
             self._last_direction = frame.direction
@@ -454,7 +448,9 @@ class MinistryFighterWindow(QWidget):
 
     def _show_status(self) -> None:
         text = ""
-        if self.show_input and (self._trail or self._move_name):
+        if self._save_failed:
+            text = labels.STATUS_SAVE_FAILED
+        elif self.show_input and (self._trail or self._move_name):
             text = " ".join(self._trail) + (f"  →  {self._move_name}" if self._move_name else "")
         if self.status_label.text() != text:
             self.status_label.setText(text)
@@ -467,7 +463,7 @@ class MinistryFighterWindow(QWidget):
             self._update_timer()
         elif kind == QEvent.WindowDeactivate:
             self._active = False
-            self._pause()
+            self._lose_focus()
         return super().event(event)
 
     def eventFilter(self, watched, event):
@@ -494,46 +490,11 @@ class MinistryFighterWindow(QWidget):
         self._update_timer()
 
     def hideEvent(self, event):
-        self._pause()
+        if not self._closed:
+            self.cancel_work()
         super().hideEvent(event)
 
     # ── 그리기 ──
     def frame_image(self) -> QImage:
         """지금 화면을 기기 픽셀 그림으로(도트는 dot_scale배, 글자는 그 위에 시스템 글꼴로)."""
-        k = self.dot_scale
-        if self.match is None or self._painter is None:
-            image = QImage(view_math.VIEW_W * k, view_math.VIEW_H * k, QImage.Format_RGB32)
-            image.fill(QColor(_BACKDROP))
-            texts, dim = [Text(view_math.VIEW_W // 2, 56, NOTICE_CONTENT, 8, "center")], False
-        else:
-            image = render.upscale(self._painter.paint(self.match), k)
-            texts, dim = self._painter.texts(self.match), self.mode in ("paused", "movelist")
-        painter = QPainter(image)
-        try:
-            for text in texts:
-                render.draw_text(painter, text, k)
-            if dim:
-                painter.fillRect(image.rect(), _DIM)
-                for text in (self._menu_texts() if self.mode == "paused" else self._move_list_texts()):
-                    render.draw_text(painter, text, k)
-        finally:
-            painter.end()
-        return image
-
-    def _menu_texts(self) -> list:
-        middle = view_math.VIEW_W // 2
-        texts = [Text(middle, 26, MENU_TITLE, 12, "center", _WHITE)]
-        for index, label in enumerate(self.menu_labels()):
-            picked = index == self._menu_index
-            texts.append(Text(middle, 48 + index * 14, f"▶ {label}" if picked else label, 9, "center",
-                              _PICK if picked else _WHITE))
-        texts.append(Text(middle, 104, MENU_HINT, 6, "center", _WHITE, bold=False))
-        return texts
-
-    def _move_list_texts(self) -> list:
-        name = self._edition.characters[self.player].short_name
-        texts = [Text(view_math.VIEW_W // 2, 5, f"{MENU_MOVES} · {name} (오른쪽을 볼 때)", 8, "center", _PICK)]
-        for index, line in enumerate(self.move_list_lines()):
-            texts.append(Text(14, 17 + index * 8, line, 7, "left", _WHITE, bold=False))
-        texts.append(Text(view_math.VIEW_W // 2, 114, MOVES_HINT, 6, "center", _WHITE, bold=False))
-        return texts
+        return self._painter.frame(self.game, self.dot_scale)

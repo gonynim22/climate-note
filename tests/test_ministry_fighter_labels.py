@@ -97,6 +97,7 @@ def test_screen_words_live_in_labels():
     assert labels.NOTICE_NEWER == "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
     assert labels.NOTICE_UNREADABLE == "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
     assert labels.NOTICE_KEEP_FAILED == "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
+    assert labels.STATUS_SAVE_FAILED == "저장하지 못했습니다"
 
 
 def test_menu_words_moved_from_the_window_keep_their_text():
