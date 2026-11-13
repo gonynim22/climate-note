@@ -66,10 +66,39 @@ def test_climate_numbers_are_the_planned_ones(edition):
 
     assert timing("stand_main_light") == (4, 3, 7) and climate.moves["stand_main_light"].hits[0].damage == 4
     assert timing("stand_main_heavy") == (9, 4, 15) and climate.moves["stand_main_heavy"].hits[0].damage == 9
-    assert timing("crouch_main_heavy") == (6, 4, 12) and climate.moves["crouch_main_heavy"].hits[0].guard == "low"
+    assert timing("crouch_main_heavy") == (7, 4, 16) and climate.moves["crouch_main_heavy"].hits[0].guard == "low"
     assert climate.moves["jump_main_heavy"].hits[0].guard == "high" and climate.moves["jump_main_heavy"].hits[0].damage == 7
     assert timing("throw") == (3, 2, 20) and climate.moves["throw"].hits[0].guard == "none"
     assert climate.moves["throw"].throw and climate.moves["throw"].hits[0].damage == 12
+
+
+def test_climate_has_twelve_normals_with_the_planned_numbers(edition):
+    moves = edition.characters["climate"].moves
+    assert set(content.NORMALS) <= set(moves) and set(content.NORMALS) <= set(content.REQUIRED_MOVES)
+    planned = {                          # 피해, 막는 법, 맞음 경직, 막음 경직, 밀림
+        "stand_main_light": (4, "any", 12, 9, 6), "stand_main_heavy": (9, "any", 18, 13, 10),
+        "stand_sub_light": (3, "any", 11, 8, 5), "stand_sub_heavy": (8, "any", 17, 13, 14),
+        "crouch_main_light": (3, "any", 11, 8, 5), "crouch_main_heavy": (7, "low", 14, 12, 8),
+        "crouch_sub_light": (3, "low", 11, 8, 5), "crouch_sub_heavy": (8, "any", 16, 12, 8),
+        "jump_main_light": (4, "high", 12, 9, 6), "jump_main_heavy": (7, "high", 14, 10, 6),
+        "jump_sub_light": (3, "high", 11, 8, 5), "jump_sub_heavy": (6, "high", 14, 10, 6),
+    }
+    for name, numbers in planned.items():
+        hit = moves[name].hits[0]
+        assert (hit.damage, hit.guard, hit.hitstun, hit.blockstun, hit.push) == numbers, name
+    assert [name for name in content.NORMALS if moves[name].hits[0].knockdown] == ["crouch_main_heavy"]
+
+
+def test_rising_kick_covers_the_space_above_the_other_crouching_normals(edition):
+    moves = edition.characters["climate"].moves
+    top = moves["crouch_sub_heavy"].hits[0].box[3]
+    assert top >= 22
+    assert all(top > moves[name].hits[0].box[3] for name in content.CROUCH_NORMALS if name != "crouch_sub_heavy")
+
+
+def test_missing_new_normal_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("jump_sub_light"))
+    assert "jump_sub_light" in _problems(copy)
 
 
 def test_climate_specials_and_super(edition):

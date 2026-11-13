@@ -7,7 +7,7 @@
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
 """
 from ministry_fighter.content import CROUCH_NORMALS, NORMALS, Character, Move
-from ministry_fighter.inputs import BUTTON_BUFFER, STRENGTH, History, InputFrame
+from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
 NEUTRAL = ("idle", "walk_f", "walk_b", "crouch")
@@ -21,7 +21,8 @@ DOWN_TICKS, GETUP_TICKS = 30, 20
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력
 MAX_METER = 100
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
-_ORDER = ("main_heavy", "main_light")         # 같은 틱에 여러 단추면 앞의 것부터 본다
+_ORDER = ("main_heavy", "sub_heavy", "main_light", "sub_light")      # 같은 틱에 여러 단추면 앞의 것부터 본다
+assert set(_ORDER) == set(BUTTONS)
 
 
 class Fighter:
@@ -118,10 +119,12 @@ class Fighter:
     def _in_air(self, frame, throwable, projectile_free) -> None:
         if self.move is not None:
             self.move_tick += 1
+            if self.move_tick >= self.move.total:        # 공중 기본기가 끝났다: 점프 그림으로 돌아간다
+                self.move = None
         elif not self._air_attacked:
             for button in _ORDER:
                 if self.history.pressed(button):
-                    self._begin("jump_main_heavy", button)
+                    self._begin(f"jump_{button}", button)
                     self.state, self._air_attacked = "air", True
                     break
         self.state_tick += 1
@@ -227,7 +230,7 @@ class Fighter:
             name = self._special_for(button, projectile_free)
             if name is None and normals:
                 if frame.direction in _DOWN:
-                    name = "crouch_main_heavy"
+                    name = f"crouch_{button}"
                 elif button == "main_heavy" and frame.direction == 6 and throwable:
                     name = "throw"
                 else:

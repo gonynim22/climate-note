@@ -115,10 +115,91 @@ def test_hit_box_reaches_forward_and_mirrors_when_facing_left(climate):
     assert left.hitbox() == (START - 29 * SUB, 14 * SUB, START - 10 * SUB, 25 * SUB)
 
 
-def test_sub_buttons_do_nothing_yet(me):
-    run(me, tap(5, "sub_light"))
+GROUND_TIMING = {                        # (시동, 유지, 회복)
+    "stand_main_light": (4, 3, 7), "stand_main_heavy": (9, 4, 15), "stand_sub_light": (3, 3, 6),
+    "stand_sub_heavy": (8, 4, 14), "crouch_main_light": (4, 3, 6), "crouch_main_heavy": (7, 4, 16),
+    "crouch_sub_light": (4, 3, 7), "crouch_sub_heavy": (6, 5, 16),
+}
+
+
+@pytest.mark.parametrize("posture", ["stand", "crouch", "jump"])
+@pytest.mark.parametrize("button", inputs.BUTTONS)
+def test_each_posture_and_button_has_its_own_normal(me, posture, button):
+    if posture == "jump":
+        run(me, hold(8), 5)
+        run(me, hold(5), 6)
+        run(me, tap(5, button))
+    else:
+        direction = 2 if posture == "crouch" else 5
+        run(me, hold(direction), 2)
+        run(me, tap(direction, button))
+    assert me.move.name == f"{posture}_{button}"
+
+
+@pytest.mark.parametrize("name", GROUND_TIMING)
+def test_ground_normals_follow_the_planned_timing(me, name):
+    posture, button = name.split("_", 1)
+    direction = 2 if posture == "crouch" else 5
+    startup, active, recovery = GROUND_TIMING[name]
+    run(me, hold(direction), 2)
+    run(me, tap(direction, button))
+    alive = [me.hitbox() is not None]
+    for _ in range(startup + active + recovery - 1):
+        run(me, hold(direction))
+        alive.append(me.hitbox() is not None)
+    assert alive == [False] * startup + [True] * active + [False] * recovery
+    assert me.state == "attack"
+    run(me, hold(direction))
+    assert me.state != "attack"
+
+
+@pytest.mark.parametrize("button, startup, active", [("main_light", 4, 8), ("sub_light", 3, 12), ("sub_heavy", 6, 10)])
+def test_air_normals_end_before_landing_and_cannot_be_repeated(me, button, startup, active):
+    run(me, hold(8), 5)
+    run(me, tap(5, button))
+    alive = [me.hitbox() is not None]
+    for _ in range(startup + active):
+        run(me, hold(5))
+        alive.append(me.hitbox() is not None)
+    assert alive == [False] * startup + [True] * active + [False]
+    while me.move is not None:
+        run(me, hold(5))
+    assert (me.state, me.anim) == ("air", "jump")         # 끝나면 점프 그림으로 돌아간다
+    run(me, tap(5, "main_heavy"))
+    assert me.move is None                                # 한 번의 점프에 한 번만
+    while me.state == "air":
+        run(me, hold(5))
+    run(me, hold(5), 3)                                   # 기본기가 끝난 뒤의 착지는 3틱
+    assert me.state == "idle"
+
+
+def test_forward_sub_heavy_is_never_a_throw(me):
+    run(me, tap(6, "sub_heavy"), throwable=True)
+    assert me.move.name == "stand_sub_heavy"
+
+
+def test_two_buttons_in_one_tick_start_one_normal_by_priority(me, climate):
+    run(me, inputs.tap(5, "main_light", "sub_heavy"))
+    assert me.move.name == "stand_sub_heavy"
+    other = Fighter(climate, START, 1)
+    run(other, inputs.tap(5, "sub_light", "main_light"))
+    assert other.move.name == "stand_main_light"
+
+
+def test_shoulder_charge_steps_forward_eight_dots(me):
     run(me, tap(5, "sub_heavy"))
-    assert (me.state, me.move) == ("idle", None)
+    run(me, hold(5), 25)
+    assert me.x == START + 8 * SUB
+
+
+def test_crouching_normals_keep_the_low_body_box(me):
+    run(me, hold(2), 2)
+    low = me.hurtbox()
+    for button in inputs.BUTTONS:
+        run(me, tap(2, button))
+        assert me.hurtbox() == low, button
+        while me.state == "attack":
+            run(me, hold(2))
 
 
 def test_cannot_walk_or_jump_during_an_attack(me):
@@ -137,7 +218,7 @@ def test_crouching_button_is_the_crouch_attack(me):
 def test_air_button_is_the_jump_attack_and_it_ends_on_landing(me):
     run(me, hold(8), 5)
     run(me, hold(5), 10)
-    run(me, tap(5, "main_light"))
+    run(me, tap(5, "main_heavy"))
     assert (me.state, me.move.name) == ("air", "jump_main_heavy")
     run(me, hold(5), 5)
     assert me.hitbox() is not None
@@ -150,10 +231,10 @@ def test_air_button_is_the_jump_attack_and_it_ends_on_landing(me):
 
 def test_only_one_attack_per_jump(me):
     run(me, hold(8), 5)
-    run(me, tap(5, "main_light"))
+    run(me, tap(5, "main_heavy"))
     first = me.move_tick
     run(me, hold(5), 2)
-    run(me, tap(5, "main_heavy"))
+    run(me, tap(5, "main_light"))
     assert me.move.name == "jump_main_heavy" and me.move_tick == first + 3
 
 
@@ -229,7 +310,7 @@ def test_super_spends_the_whole_meter_and_freezes_the_screen(me):
 
 def test_button_first_then_motion_turns_the_normal_into_the_special(me):
     run(me, tap(2, "main_light"))                              # 단추가 먼저 들어가 앉아 치기가 나갔다
-    assert me.move.name == "crouch_main_heavy"
+    assert me.move.name == "crouch_main_light"
     run(me, hold(3))
     run(me, hold(6))
     assert me.move.name == "special_breeze_light"
@@ -238,13 +319,13 @@ def test_button_first_then_motion_turns_the_normal_into_the_special(me):
 def test_crouch_attack_then_walking_forward_stays_a_crouch_attack(me):
     run(me, tap(2, "main_light"))
     run(me, hold(6), 3)                                   # 아래를 떼고 바로 앞으로
-    assert me.move.name == "crouch_main_heavy"
+    assert me.move.name == "crouch_main_light"
 
 
 def test_crouch_attack_then_down_forward_stays_a_crouch_attack(me):
     run(me, tap(2, "main_light"))
     run(me, hold(3), 4)
-    assert me.move.name == "crouch_main_heavy"
+    assert me.move.name == "crouch_main_light"
 
 
 def test_normal_is_not_replaced_after_the_buffer(me):
@@ -252,7 +333,7 @@ def test_normal_is_not_replaced_after_the_buffer(me):
     run(me, hold(2), 5)
     run(me, hold(3))
     run(me, hold(6))
-    assert me.move.name == "crouch_main_heavy"
+    assert me.move.name == "crouch_main_light"
 
 
 # ── 막기와 맞기 ──

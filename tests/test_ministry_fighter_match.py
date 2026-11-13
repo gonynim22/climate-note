@@ -135,16 +135,16 @@ def test_holding_back_blocks(game):
 
 def test_low_attack_must_be_blocked_crouching(game, climate):
     left, right = game.fighters
-    place(game, 18)
+    place(game, 14)                                        # 발끝 차기는 짧다
     run(game, 2, left=hold(2))
-    game.step(tap(2, "main_light"), hold(4))
+    game.step(tap(2, "sub_light"), hold(4))
     until(game, lambda: right.health < 100 or right.state.startswith("block"), right=hold(4))
-    assert right.health == 94                             # 서서 막으면 맞는다
+    assert right.health == 97                             # 서서 막으면 맞는다
 
     again = Match(climate, climate, intro=False)
-    place(again, 18)
+    place(again, 14)                                        # 발끝 차기는 짧다
     run(again, 2, left=hold(2))
-    again.step(tap(2, "main_light"), hold(1))
+    again.step(tap(2, "sub_light"), hold(1))
     until(again, lambda: again.fighters[1].state.startswith("block") or again.fighters[1].health < 100,
           right=hold(1))
     assert (again.fighters[1].health, again.fighters[1].state) == (100, "block_crouch")

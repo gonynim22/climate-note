@@ -26,8 +26,7 @@ REQUIRED_COMMON = (
     "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win",
 )
 REQUIRED_UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
-REQUIRED_MOVES = ("stand_main_light", "stand_main_heavy", "crouch_main_heavy", "jump_main_heavy",
-                  "throw", "throw_toss", "intro")
+REQUIRED_MOVES = NORMALS + ("throw", "throw_toss", "intro")
 REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
 GUARDS = ("any", "low", "high", "none")
