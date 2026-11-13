@@ -66,6 +66,33 @@ def test_reel_match_records_a_scripted_fight(qapp, tmp_path):
     assert not list(tmp_path.glob("*.mp4"))
 
 
+def test_match_script_shows_every_control_and_ends_the_round(qapp):
+    """대전 녹화의 대본이 조작 확장의 동작을 모두 한 번씩 보이고 판을 끝까지 겨룬다(그림 없이 규칙만 돌려 본다)."""
+    src = str(ROOT / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from ministry_fighter import content
+    from ministry_fighter.controllers import Dummy
+    from ministry_fighter.match import Match
+
+    climate = content.load_edition(content.data_folder()).characters["climate"]
+    match, opponent, seen = Match(climate, climate), [Dummy("stand")], set()
+
+    def step(frame, ticks: int = 1) -> None:
+        for _ in range(ticks):
+            match.step(frame, opponent[0].frame(match, 1))
+            me = match.fighters[0]
+            seen.add(me.state)
+            if me.move is not None:
+                seen.add(me.move.name)
+
+    reel.play_script(match, opponent, step)
+    assert set(content.NORMALS) <= seen
+    assert {"run", "backstep", "block_stand", "throw_toss", "special_breeze_light", "special_spin_light",
+            "special_breeze_ex", "special_spin_ex", "special_rise_ex", "super"} <= seen
+    assert (match.phase, match.result) == ("over", "left")
+
+
 def test_reel_needs_something_to_do(qapp, tmp_path, capsys):
     assert reel.main(["--out", str(tmp_path)]) == 2
     assert "--sheet" in capsys.readouterr().out

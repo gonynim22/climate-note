@@ -6,7 +6,8 @@
   `<out>/moves.mp4`도 만든다(주지 않으면 장만 남긴다). 사용자는 정지 그림이 아니라 영상으로 캐릭터를 승인한다(설계 13절).
 - 영상은 동작마다 이름을 붙여 두 번씩, 초당 12장(게임에서 한 장이 5틱)으로 보여 준다.
 - `--match`: 정해 둔 입력으로 한 판을 돌려 실제 게임 화면을 `<out>/match_frames/`(초당 30장, 4배)와
-  `<out>/match.mp4`로 낸다. 걷기·기본기·점프 치기·잡기·특수기 셋·필살기·막기·끝내기 순서다.
+  `<out>/match.mp4`로 낸다. 기본기 12개·달리기·뒤로 빠지기·이어 넣기·잡기·특수기·강화판 셋·필살기·막기·끝내기
+  순서다(`play_script`).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -95,6 +96,107 @@ def write_sheet(character: str, out: Path) -> Path:
 MATCH_ZOOM, MATCH_FPS, MATCH_EVERY = 4, 30, 2          # 두 틱마다 한 장
 
 
+def play_script(match, opponent: list, step) -> None:
+    """대전 녹화의 입력 대본. step(입력, 틱 수)로 진행한다. opponent[0]을 바꿔 상대의 행동을 바꾼다.
+
+    서서·앉아·점프 기본기 12개 → 달리기 → 뒤로 빠지기 → 이어 넣기 → 잡기 → 산들바람 → 강화판 셋 → 필살기 → 막기 →
+    끝내기 순서다. 보여 주려는 것이라 중간에 상대 체력과 내 기력을 채운다.
+    """
+    from ministry_fighter import inputs
+    from ministry_fighter.controllers import Dummy
+    from ministry_fighter.view_math import SUB
+
+    me, other = match.fighters
+    both = ("main_light", "main_heavy")
+
+    def hold(direction: int, ticks: int = 1) -> None:
+        step(inputs.hold(direction), ticks)
+
+    def tap(direction: int, *buttons: str) -> None:
+        step(inputs.tap(direction, *buttons))
+
+    def gap() -> int:
+        return abs(other.x - me.x) // SUB
+
+    def close_in(distance: int) -> None:
+        for _ in range(300):
+            if gap() <= distance or not me.actionable():
+                break
+            hold(6)
+
+    def back_off(distance: int) -> None:
+        for _ in range(300):
+            if gap() >= distance:
+                break
+            hold(4)
+
+    def settle() -> None:
+        for _ in range(240):
+            if me.actionable() and other.actionable():
+                break
+            hold(5)
+
+    def refill() -> None:
+        other.health = other.stats.health
+
+    hold(5, 100)                                               # 등장
+    for button, wait in (("main_light", 20), ("sub_light", 18), ("main_heavy", 36), ("sub_heavy", 34)):
+        settle(); close_in(20)
+        tap(5, button); hold(5, wait)                          # 서서 네 단추
+    settle(); close_in(17)
+    hold(2, 6)
+    for button, wait in (("main_light", 18), ("sub_light", 20), ("sub_heavy", 34), ("main_heavy", 34)):
+        tap(2, button); hold(2, wait)                          # 앉아 네 단추(마지막은 넘어뜨린다)
+    refill()
+    for button in ("main_light", "sub_light", "sub_heavy", "main_heavy"):
+        settle(); back_off(48)
+        hold(9, 5); hold(5, 13); tap(5, button)                # 점프 네 단추
+        hold(5, 30)
+    settle(); back_off(120)
+    hold(5, 14)
+    hold(6, 2); hold(5, 2); hold(6, 26)                        # 달리기
+    settle(); hold(5, 14)
+    hold(4, 2); hold(5, 2); hold(4); hold(5, 26)               # 뒤로 빠지기
+    refill()
+    settle(); close_in(24)
+    tap(5, "main_heavy")                                       # 이어 넣기: 길게 찌르기가 닿으면 바람개비 돌려치기
+    for _ in range(40):
+        if me.connected:
+            break
+        hold(5)
+    hold(5, 5)
+    hold(2); hold(1); tap(4, "main_light"); hold(5, 60)
+    settle(); close_in(15)
+    tap(6, "main_heavy"); hold(5, 30)                          # 잡기
+    settle(); back_off(90)
+    hold(2); hold(3); tap(6, "main_light"); hold(5, 70)        # 산들바람
+    refill()
+    for last, turn, wait in ((6, 3, 80), (4, 1, 70)):          # 강화판: 산들바람, 바람개비 돌려치기
+        settle(); back_off(60)
+        me.meter = 50
+        hold(2); hold(turn); tap(last, *both); hold(5, wait)
+    settle(); close_in(20)
+    me.meter = 50
+    hold(2, 42); tap(8, *both); hold(5, 70)                    # 강화판: 솟바람
+    refill()
+    settle(); back_off(70)
+    me.meter = 100
+    for direction in (2, 3, 6, 2, 3):
+        hold(direction)
+    tap(6, "main_heavy"); hold(5, 130)                         # 맑은 하늘 큰바람
+    settle()
+    opponent[0] = Dummy("attack")                              # 상대가 치고 나는 막는다
+    back_off(40)
+    hold(4, 200)
+    opponent[0] = Dummy("stand")
+    for _ in range(20):                                        # 끝내기
+        if match.phase == "over":
+            break
+        settle(); close_in(24)
+        tap(5, "main_heavy"); hold(5, 40)
+    hold(5, 180)
+
+
 def write_match(out: Path, seconds: int | None = None) -> Path:
     """정해 둔 입력으로 한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다."""
     if str(ROOT / "src") not in sys.path:
@@ -141,65 +243,8 @@ def write_match(out: Path, seconds: int | None = None) -> Path:
             if limit is not None and written[0] >= limit:
                 raise Done
 
-    def hold(direction: int, ticks: int = 1) -> None:
-        step(InputFrame(direction), ticks)
-
-    def tap(direction: int, button: str) -> None:
-        step(inputs.tap(direction, button))
-
-    def gap() -> int:
-        return abs(other.x - me.x) // SUB
-
-    def close_in(distance: int) -> None:
-        for _ in range(300):
-            if gap() <= distance or not me.actionable():
-                break
-            hold(6)
-
-    def back_off(distance: int) -> None:
-        for _ in range(300):
-            if gap() >= distance:
-                break
-            hold(4)
-
-    def settle() -> None:
-        for _ in range(240):
-            if me.actionable() and other.actionable():
-                break
-            step()
-
     try:
-        step(ticks=100)                                  # 등장
-        close_in(24)
-        tap(5, "main_light"); step(ticks=24)                  # 가볍게
-        tap(5, "main_heavy"); step(ticks=44)                  # 세게
-        hold(2, 6); tap(2, "main_light"); hold(2, 30)         # 앉아 치기
-        settle(); back_off(52)
-        hold(9, 5); step(ticks=14); tap(5, "main_heavy")      # 점프 치기
-        settle(); close_in(15)
-        tap(6, "main_heavy"); step(ticks=30); settle()        # 잡기
-        back_off(90)
-        hold(2); hold(3); tap(6, "main_light"); step(ticks=70)          # 산들바람
-        settle(); close_in(50)
-        hold(2); hold(1); tap(4, "main_heavy"); step(ticks=50)          # 바람개비 돌려치기
-        settle(); close_in(22)
-        hold(2, 42); tap(8, "main_heavy"); step(ticks=50)               # 솟바람
-        settle(); back_off(70)
-        me.meter = 100                                             # 보여 주려고 기력을 채운다
-        for direction in (2, 3, 6, 2, 3):
-            hold(direction)
-        tap(6, "main_heavy"); step(ticks=130)                           # 맑은 하늘 큰바람
-        settle()
-        opponent[0] = Dummy("attack")                              # 상대가 치고 나는 막는다
-        back_off(40)
-        hold(4, 200)
-        opponent[0] = Dummy("stand")
-        for _ in range(12):                                        # 끝내기
-            if match.phase == "over":
-                break
-            settle(); close_in(24)
-            tap(5, "main_heavy"); step(ticks=40)
-        step(ticks=180)
+        play_script(match, opponent, step)
     except Done:
         pass
     return folder

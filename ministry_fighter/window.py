@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ministry_fighter import content as game_content
-from ministry_fighter import inputs, render, view_math
+from ministry_fighter import inputs, labels, render, view_math
 from ministry_fighter.content import ContentError
 from ministry_fighter.controllers import Dummy
 from ministry_fighter.match import Match
@@ -30,15 +30,10 @@ PLAYER = "climate"                      # 이 단계에는 기후부 한 명뿐�
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
 AGAIN_DELAY = 45                        # 판이 끝난 뒤 이만큼(틱) 지나야 단추로 다시 시작한다
-KEYS_HINT = "방향키·WASD 이동 · Z/J 가볍게 · X/K 세게 · Esc 멈춤"
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
 MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
 MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
-MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
-NORMAL_NAMES = {"stand_main_light": "가볍게", "stand_main_heavy": "세게", "crouch_main_heavy": "앉아 치기",
-                "jump_main_heavy": "점프 치기", "throw": "잡기", "throw_toss": "잡기"}
-VERSION_NAMES = {"light": "가볍게", "heavy": "세게", "ex": "강화"}
 _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑", 9: "↗"}
 _DIM = QColor(20, 28, 56, 215)
 _WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"
@@ -175,7 +170,7 @@ class MinistryFighterWindow(QWidget):
         bar.setFixedHeight(BAR_HEIGHT)
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(14, 0, 14, 0)
-        keys = QLabel(KEYS_HINT, bar)
+        keys = QLabel(labels.KEYS_HINT, bar)
         keys.setObjectName("ministryFighterKeys")
         self.status_label = QLabel("", bar)
         self.status_label.setObjectName("ministryFighterStatus")
@@ -388,14 +383,7 @@ class MinistryFighterWindow(QWidget):
 
     def move_list_lines(self) -> list:
         """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
-        character = self._edition.characters[PLAYER]
-        lines = ["가볍게 — Z 또는 J", "세게 — X 또는 K", "앉아 치기 — ↓ + 단추", "점프 치기 — 공중에서 단추",
-                 "잡기 — 붙어서 → + 세게", "막기 — 상대 반대쪽(← 또는 ↙)"]
-        for motion in ("qcf", "qcb", "charge_up", "super"):
-            if motion in character.commands:
-                note = " (기력 가득)" if motion == "super" else ""
-                lines.append(f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 단추{note}")
-        return lines
+        return labels.move_list_lines(self._edition.characters[PLAYER])
 
     # ── 시간 ──
     def advance(self, ticks: int = 1) -> None:
@@ -447,23 +435,12 @@ class MinistryFighterWindow(QWidget):
             self._last_direction = frame.direction
             if frame.direction in _ARROWS:
                 self._trail.append(_ARROWS[frame.direction])
-        if "main_light" in frame.pressed:
-            self._trail.append("가")
-        if "main_heavy" in frame.pressed:
-            self._trail.append("세")
+        self._trail += [labels.short_label(me.character.stance, button)
+                        for button in inputs.BUTTONS if button in frame.pressed]
         del self._trail[:-10]
         if me.move is not None and me.move is not self._seen_move and me.state != "intro":
-            self._move_name = self._display_name(me.character, me.move.name)
+            self._move_name = labels.display_name(me.character, me.move.name)
         self._seen_move = me.move
-
-    @staticmethod
-    def _display_name(character, move_name: str) -> str:
-        for motion, buttons in character.commands.items():
-            for button, target in buttons.items():
-                if target == move_name:
-                    strength = "" if motion == "super" else f"({VERSION_NAMES[button]})"
-                    return f"{character.command_names[motion]}{strength}"
-        return NORMAL_NAMES.get(move_name, move_name)
 
     def _show_status(self) -> None:
         text = ""
@@ -547,6 +524,6 @@ class MinistryFighterWindow(QWidget):
         name = self._edition.characters[PLAYER].short_name
         texts = [Text(view_math.VIEW_W // 2, 5, f"{MENU_MOVES} · {name} (오른쪽을 볼 때)", 8, "center", _PICK)]
         for index, line in enumerate(self.move_list_lines()):
-            texts.append(Text(30, 19 + index * 9, line, 7, "left", _WHITE, bold=False))
+            texts.append(Text(14, 17 + index * 8, line, 7, "left", _WHITE, bold=False))
         texts.append(Text(view_math.VIEW_W // 2, 114, MOVES_HINT, 6, "center", _WHITE, bold=False))
         return texts

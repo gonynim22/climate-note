@@ -1,0 +1,61 @@
+"""단추의 화면 이름, 기술표, 동작 이름. Qt를 쓰지 않는다(게임 창과 브라우저 확인판이 같이 쓴다).
+
+단추 넷은 두 줄이다: 장비형은 장비·몸, 맨몸형은 손·발. 줄마다 약·강이 있다.
+"""
+from ministry_fighter.content import NORMALS, Character
+
+ROWS = {"equipped": ("장비", "몸"), "bare": ("손", "발")}             # 자세 벌 → (main 줄, sub 줄)
+STRENGTHS = {"light": "약", "heavy": "강"}
+VERSIONS = {"light": "약", "heavy": "강", "ex": "강화"}
+POSTURES = {"stand": "서서", "crouch": "앉아", "jump": "점프"}
+KEY_NAMES = {"main_light": "Z·J", "main_heavy": "X·K", "sub_light": "C·U", "sub_heavy": "V·I"}
+MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
+KEYS_HINT = "방향키·WASD 이동 · Z X C V / J K U I 공격 · Esc 멈춤"
+
+
+def button_label(stance: str, button: str) -> str:
+    row, strength = button.split("_")
+    return f"{ROWS[stance][0 if row == 'main' else 1]} {STRENGTHS[strength]}"
+
+
+def short_label(stance: str, button: str) -> str:
+    """입력 표시용 두 글자(줄 이름 첫 글자 + 약·강)."""
+    row, strength = button_label(stance, button).split(" ")
+    return row[0] + strength
+
+
+def display_name(character: Character, move_name: str) -> str:
+    """동작의 화면 이름. 모르는 동작은 이름 그대로 돌려준다."""
+    if move_name in NORMALS:
+        posture, button = move_name.split("_", 1)
+        return f"{POSTURES[posture]} {button_label(character.stance, button)}"
+    if move_name in ("throw", "throw_toss"):
+        return "잡기"
+    for motion, versions in character.commands.items():
+        for version, target in versions.items():
+            if target == move_name:
+                name = character.command_names[motion]
+                return name if motion == "super" else f"{name}({VERSIONS[version]})"
+    return move_name
+
+
+def move_list_lines(character: Character) -> list[str]:
+    """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
+    stance = character.stance
+
+    def key(button: str) -> str:
+        return f"{button_label(stance, button)} {KEY_NAMES[button]}"
+
+    lines = [
+        f"{key('main_light')}   {key('main_heavy')}",
+        f"{key('sub_light')}   {key('sub_heavy')}",
+        "앉아서·공중에서도 단추마다 다른 기본기",
+        "달리기 → →   뒤로 빠지기 ← ←",
+        f"잡기 붙어서 → + {button_label(stance, 'main_heavy')}   막기 ← 또는 ↙",
+    ]
+    lines += [f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 약·강"
+              for motion in ("qcf", "qcb", "charge_up") if motion in character.commands]
+    lines += ["강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)", "이어 넣기 — 기본기가 닿은 순간 커맨드"]
+    if "super" in character.commands:
+        lines.append(f"{character.command_names['super']} — {MOTION_GLYPHS['super']} + 단추 (기력 가득)")
+    return lines

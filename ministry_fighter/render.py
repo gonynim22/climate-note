@@ -50,14 +50,19 @@ def upscale(image: QImage, k: int) -> QImage:
     return image.scaled(image.width() * k, image.height() * k, Qt.IgnoreAspectRatio, Qt.FastTransformation)
 
 
-def draw_text(painter: QPainter, text: Text, k: int) -> None:
-    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다."""
+def text_font(text: Text, k: int) -> QFont:
+    """k배 화면에서 이 글자를 그리는 글꼴."""
     font = QFont()
     font.setFamilies(["Malgun Gothic", "Segoe UI Symbol"])
     font.setStyleStrategy(QFont.NoSubpixelAntialias)          # 그림 위에 그리므로 색 번짐(ClearType) 없이 그린다
     font.setPixelSize(max(8, text.px * k))
     font.setBold(text.bold)
-    painter.setFont(font)
+    return font
+
+
+def draw_text(painter: QPainter, text: Text, k: int) -> None:
+    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다."""
+    painter.setFont(text_font(text, k))
     painter.setPen(QColor(text.color))
     metrics = painter.fontMetrics()
     width = metrics.horizontalAdvance(text.text)

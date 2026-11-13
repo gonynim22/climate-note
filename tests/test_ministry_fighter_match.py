@@ -424,15 +424,17 @@ def test_dummy_jump_keeps_jumping(game):
     assert {"air", "land"} <= states
 
 
-def test_dummy_attack_cycles_light_heavy_and_breeze(game):
+def test_dummy_attack_cycles_the_four_buttons_and_the_breeze(game):
     dummy = controllers.Dummy("attack")
     place(game, 150, at=40)
-    used = set()
-    for _ in range(300):
+    used = []
+    for _ in range(450):
         game.step(NEUTRAL, dummy.frame(game, 1))
-        if game.fighters[1].move is not None:
-            used.add(game.fighters[1].move.name)
-    assert used == {"stand_main_light", "stand_main_heavy", "special_breeze_light"}
+        move = game.fighters[1].move
+        if move is not None and (not used or used[-1] != move.name):
+            used.append(move.name)
+    assert used == ["stand_main_light", "stand_main_heavy", "stand_sub_light", "stand_sub_heavy",
+                    "special_breeze_light"]
 
 
 def test_unknown_dummy_kind_is_rejected():

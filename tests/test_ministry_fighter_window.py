@@ -278,7 +278,46 @@ def test_show_input_reports_recent_keys_and_the_recognised_move(make):
     win.press("main_light")
     win.advance(1)
     assert win.match.fighters[0].move.name == "special_breeze_light"
-    assert "↓" in win.status_label.text() and "산들바람" in win.status_label.text()
+    assert "↓" in win.status_label.text() and "산들바람(약)" in win.status_label.text()
+    assert "장약" in win.status_label.text()
+
+
+def test_show_input_names_all_four_buttons(make):
+    win = fighting(make(show_input=True))
+    for action in ("sub_light", "sub_heavy", "main_heavy"):
+        win.press(action)
+        win.advance(1)
+        win.release(action)
+        win.advance(40)
+    assert all(name in win.status_label.text() for name in ("몸약", "몸강", "장강"))
+    assert win.status_label.text().endswith("서서 장비 강")
+
+
+def test_keys_hint_and_move_list_come_from_the_labels(make):
+    from PySide6.QtWidgets import QLabel
+
+    from ministry_fighter import labels
+    win = fighting(make())
+    assert win.findChild(QLabel, "ministryFighterKeys").text() == labels.KEYS_HINT
+    assert win.move_list_lines() == labels.move_list_lines(win.match.fighters[0].character)
+
+
+def test_move_list_fits_the_screen(make):
+    """11줄이 화면(224×126 도트) 안에 들고 마지막 줄이 아래 안내와 겹치지 않는다."""
+    from PySide6.QtGui import QFontMetrics
+
+    from ministry_fighter import render, view_math
+    win = fighting(make())
+    texts = win._move_list_texts()
+    title, lines, hint = texts[0], texts[1:-1], texts[-1]
+    assert len(lines) == 11
+    assert title.y + title.px <= lines[0].y
+    assert all(later.y - earlier.y >= earlier.px for earlier, later in zip(lines, lines[1:]))
+    assert lines[-1].y + lines[-1].px <= hint.y
+    for scale in (3, 4, 5):
+        for text in lines:
+            width = QFontMetrics(render.text_font(text, scale)).horizontalAdvance(text.text)
+            assert text.x * scale + width <= view_math.VIEW_W * scale, (scale, text.text)
 
 
 def test_status_stays_empty_without_show_input(make):

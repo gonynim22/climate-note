@@ -7,6 +7,7 @@ from ministry_fighter.inputs import InputFrame, tap
 KINDS = ("stand", "crouch", "block", "jump", "attack")
 CYCLE = 90              # 번갈아 치기의 한 동작 간격(틱)
 _BREEZE = (InputFrame(2), InputFrame(3), tap(6, "main_light"))
+_BUTTONS = ("main_light", "main_heavy", "sub_light", "sub_heavy")
 
 
 class Dummy:
@@ -23,10 +24,10 @@ class Dummy:
             return InputFrame(4 if other.y > 0 else 1)
         if self.kind == "jump":
             return InputFrame(8)
-        if self.kind == "attack":                # 가볍게 → 세게 → 산들바람을 차례로
-            which, beat = match.clock // CYCLE % 3, match.clock % CYCLE
-            if which == 2:
+        if self.kind == "attack":                # 네 단추를 차례로 치고 산들바람
+            which, beat = match.clock // CYCLE % (len(_BUTTONS) + 1), match.clock % CYCLE
+            if which == len(_BUTTONS):
                 return _BREEZE[beat] if beat < len(_BREEZE) else InputFrame()
             if beat == 0:
-                return tap(5, ("main_light", "main_heavy")[which])
+                return tap(5, _BUTTONS[which])
         return InputFrame()
