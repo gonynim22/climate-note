@@ -5,14 +5,14 @@ import numpy as np
 import pytest
 from PySide6.QtGui import QImage
 
-from ministry_fighter import content, render
+from ministry_fighter import content, hud, render
 from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Effect, Match
 from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
-HUD_ROWS = 26                                      # 위쪽 얼굴 칸·체력 줄이 차지하는 줄(얼굴 칸에도 캐릭터 색이 있다)
+HUD_ROWS = 29                                      # 위쪽 얼굴 칸·체력 줄·이름판이 차지하는 줄(얼굴 칸에도 캐릭터 색이 있다)
 
 
 def rgb(image: QImage) -> np.ndarray:
@@ -51,39 +51,59 @@ def test_scene_is_224_by_126_without_alpha(painter, game):
     assert not image.hasAlphaChannel()
 
 
-def test_health_bars_are_72_wide_and_full_at_the_start(painter, game):
+def test_health_bars_are_73_wide_and_full_at_the_start(painter, game):
     image = painter.paint(game)
-    assert columns_of(image, render.BAR_FILL, 7) == list(range(27, 97)) + list(range(127, 197))
+    assert columns_of(image, hud.BAR_LIGHT, hud.BAR_Y) == list(range(30, 103)) + list(range(121, 194))
 
 
-def test_half_health_fills_35_dots_and_the_right_bar_drains_toward_the_middle(painter, game):
+def test_half_health_fills_37_dots_and_the_right_bar_drains_toward_the_middle(painter, game):
     game.fighters[0].health = game.fighters[1].health = 50
     image = painter.paint(game)
-    assert columns_of(image, render.BAR_FILL, 7) == list(range(27, 62)) + list(range(162, 197))
-    assert columns_of(image, render.BAR_LOST, 7) == list(range(62, 97)) + list(range(127, 162))
+    assert columns_of(image, hud.BAR_LIGHT, hud.BAR_Y) == list(range(30, 67)) + list(range(157, 194))
+    assert columns_of(image, hud.BAR_LOST, hud.BAR_Y) == list(range(67, 103)) + list(range(121, 157))
 
 
-def test_meter_gauge_changes_color_at_half_and_when_full(painter, game):
+def test_lost_health_is_painted_red_until_it_drains(painter, game):
+    painter.paint(game)
+    game.fighters[0].health = 70
+    assert columns_of(painter.paint(game), hud.TRAIL, hud.BAR_Y + 3) == list(range(81, 103))
+    game.tick += hud.TRAIL_DELAY + 100
+    assert columns_of(painter.paint(game), hud.TRAIL, hud.BAR_Y + 3) == []
+
+
+def test_meter_cells_change_color_at_half_and_when_full(painter, game):
+    row = VIEW_H - 6
     game.fighters[0].meter = 49
     low = painter.paint(game)
-    assert columns_of(low, render.GAUGE, VIEW_H - 6) == list(range(5, 28))           # 48칸의 49%
-    assert columns_of(low, render.GAUGE_HALF, VIEW_H - 6) == []
+    assert columns_of(low, hud.GAUGE, row) == list(range(20, 42))                 # 23칸의 49/50
     game.fighters[0].meter = 50
     half = painter.paint(game)
-    assert columns_of(half, render.GAUGE_HALF, VIEW_H - 6) == list(range(5, 29))     # 48칸의 절반
-    assert columns_of(half, render.GAUGE, VIEW_H - 6) == []
+    assert columns_of(half, hud.GAUGE_HALF, row) == list(range(20, 43)) and columns_of(half, hud.GAUGE, row) == []
     game.fighters[0].meter = 100
     full = painter.paint(game)
-    assert columns_of(full, render.GAUGE_FULL, VIEW_H - 6) == list(range(5, 53))
-    assert columns_of(full, render.GAUGE, VIEW_H - 6) == []
+    assert columns_of(full, hud.GAUGE_FULL, row) == list(range(20, 43)) + list(range(44, 67))
 
 
-def test_meter_gauge_has_a_notch_at_half(painter, game):
+def test_meter_cells_are_split_at_half(painter, game):
     for meter in (0, 100):
         game.fighters[0].meter = game.fighters[1].meter = meter
-        top = columns_of(painter.paint(game), render.LINE, VIEW_H - 7)
-        assert 29 in top and 194 in top                   # 왼쪽 줄은 안쪽 24번째, 오른쪽 줄은 거울 자리
-        assert 28 not in top and 30 not in top
+        line = columns_of(painter.paint(game), hud.INK, VIEW_H - 6)
+        assert 43 in line and VIEW_W - 1 - 43 in line              # 두 칸 사이(왼쪽, 오른쪽은 거울 자리)
+        assert 42 not in line and 44 not in line
+
+
+def test_face_frames_have_a_light_and_a_dark_edge(painter, game):
+    image = painter.paint(game)
+    assert 2 in columns_of(image, hud.FRAME_LIGHT, 10) and 26 in columns_of(image, hud.FRAME_DARK, 10)
+    assert 197 in columns_of(image, hud.FRAME_LIGHT, 10) and 221 in columns_of(image, hud.FRAME_DARK, 10)   # 빛은 늘 왼쪽 위
+
+
+def test_portraits_show_each_fighter(edition, painter):
+    defense, climate = edition.characters["defense"], edition.characters["climate"]
+    image = rgb(painter.paint(Match(defense, climate, intro=False)))
+    olive = np.all(image[4:25, 4:25] == color("#6f8a3c"), axis=2).any()           # 국방부 훈련 티
+    teal = np.all(image[4:25, VIEW_W - 25:VIEW_W - 4] == color("#25a797"), axis=2).any()   # 기후부 점퍼
+    assert olive and teal
 
 
 def test_ground_line_is_at_104(painter, game):
@@ -158,7 +178,7 @@ def test_texts_show_names_and_seconds(painter, game):
     words = [text.text for text in texts]
     assert words.count("기후부") == 2 and "60" in words
     names = [text for text in texts if text.text == "기후부"]
-    assert {text.align for text in names} == {"left", "right"}
+    assert {text.align for text in names} == {"center"} and names[0].x + names[1].x == VIEW_W
     assert all(0 <= text.x <= VIEW_W and 0 <= text.y <= VIEW_H for text in texts)
 
 

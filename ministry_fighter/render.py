@@ -1,42 +1,23 @@
 """대전 장면을 224×126 도트 그림으로 그린다. 글자는 따로 목록으로 내어 창이 키운 뒤 시스템 글꼴로 그린다.
 
-배치는 승인된 시안(battle-screen-size.html의 '가')을 따른다: 얼굴 칸 22×22, 체력 줄 72×7, 가운데 남은 시간,
-약칭, 팀 3칸, 아래 기력 줄 50×5. 배경은 임시다(무대 그림은 뒤 단계). 실제 청사 건물은 그리지 않는다.
+상태 표시(얼굴 칸·체력 줄·시간·이름판·팀 표·기력)는 Qt 없는 hud.py가 낸 목록을 칠한다(A안 '층진 금속 틀',
+2026-11-13 사용자 결정. 브라우저 확인판도 같은 목록을 칠한다). 배경은 임시다(무대 그림은 뒤 단계).
+실제 청사 건물은 그리지 않는다.
 """
-from dataclasses import dataclass
-
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
+from ministry_fighter import hud
 from ministry_fighter.content import Edition, Sheet
+from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W, camera_x
 
-LINE, HUD_INK = "#1b1b2a", "#1b1b2a"
+LINE = HUD_INK = hud.INK
 SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff", "#8cc7a1"
 FLOOR, FLOOR_MARK, SHADOW = "#cfc6b8", "#a89e90", "#a89e90"
-PORTRAIT = "#f4f1ea"
-BAR_FILL, BAR_LOST = "#f2c230", "#59607a"
-GAUGE, GAUGE_HALF, GAUGE_FULL = "#3aa0e8", "#5ad17a", "#ffd84a"      # 기력: 절반 아래·절반 이상·가득
 DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
-TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "이겼다!", "졌다…", "무승부", "시간 끝"
-TEXT_AGAIN = "Z: 다시 겨루기"
-BAR_X, BAR_Y, BAR_W, BAR_H = 26, 5, 72, 7
-FACE = 22
-GAUGE_W, GAUGE_H = 50, 5
 EFFECT_FRAME_TICKS = 4
 _CLOUDS = ((40, 30), (150, 35), (262, 29))
-
-
-@dataclass(frozen=True)
-class Text:
-    """도트 좌표의 글자. px는 글자 높이(도트)이고 창이 배율을 곱해 그린다."""
-    x: int
-    y: int
-    text: str
-    px: int
-    align: str = "left"                          # left·center·right
-    color: str = HUD_INK
-    bold: bool = True
 
 
 def screen_x(match, x: int) -> int:
@@ -61,13 +42,19 @@ def text_font(text: Text, k: int) -> QFont:
 
 
 def draw_text(painter: QPainter, text: Text, k: int) -> None:
-    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다."""
+    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다. outline이 있으면 둘레를 그 색으로 두른다."""
     painter.setFont(text_font(text, k))
-    painter.setPen(QColor(text.color))
     metrics = painter.fontMetrics()
     width = metrics.horizontalAdvance(text.text)
     left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
-    painter.drawText(left, text.y * k + metrics.ascent(), text.text)
+    top = text.y * k + metrics.ascent()
+    if text.outline:
+        painter.setPen(QColor(text.outline))
+        step = max(1, k // 2)
+        for dx, dy in ((-step, 0), (step, 0), (0, -step), (0, step), (step, step)):
+            painter.drawText(left + dx, top + dy, text.text)
+    painter.setPen(QColor(text.color))
+    painter.drawText(left, top, text.text)
 
 
 class Atlas:
@@ -102,6 +89,7 @@ class ScenePainter:
         self.edition = edition
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.characters.items()}
         self.effects = Atlas(edition.effects)
+        self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
 
     # ── 그림 ──
     def paint(self, match) -> QImage:
@@ -163,58 +151,19 @@ class ScenePainter:
         painter.drawImage(x - origin_x, y - origin_y, self.effects.frame(name, index, facing))
 
     def _hud(self, painter: QPainter, match) -> None:
-        half = VIEW_W // 2
-        for side, fighter in enumerate(match.fighters):
-            right = side == 1
-            # 얼굴 칸
-            face_x = VIEW_W - FACE - 2 if right else 2
-            painter.fillRect(face_x, 2, FACE, FACE, QColor(LINE))
-            painter.fillRect(face_x + 1, 3, FACE - 2, FACE - 2, QColor(PORTRAIT))
-            atlas = self.atlases[fighter.character.id]
-            facing = -1 if right else 1
-            origin_x, origin_y = atlas.origin(facing)
+        layout = self.hud.layout(match)
+        for box in layout.boxes:
+            painter.fillRect(box.x, box.y, box.w, box.h, QColor(box.color))
+        for face in layout.portraits:
+            atlas = self.atlases[face.character_id]
+            origin_x, origin_y = atlas.origin(face.facing)
             painter.save()
-            painter.setClipRect(QRect(face_x + 1, 3, FACE - 2, FACE - 2))
-            painter.drawImage(face_x + 11 - origin_x - 2 * facing, 4 - (origin_y - 37), atlas.frame("idle", 0, facing))
+            painter.setClipRect(QRect(face.x, face.y, face.w, face.h))
+            painter.drawImage(face.x + face.w // 2 - origin_x - 2 * face.facing, face.y + 2 - (origin_y - 37),
+                              atlas.frame("idle", 0, face.facing))
             painter.restore()
-            # 체력 줄: 오른쪽 사람의 줄은 가운데 쪽부터 줄어든다
-            bar_x = half + 14 if right else BAR_X
-            inner = BAR_W - 2
-            filled = (inner * max(0, fighter.health) + fighter.stats.health // 2) // fighter.stats.health
-            painter.fillRect(bar_x, BAR_Y, BAR_W, BAR_H, QColor(LINE))
-            painter.fillRect(bar_x + 1, BAR_Y + 1, inner, BAR_H - 2, QColor(BAR_LOST))
-            painter.fillRect(bar_x + 1 + (inner - filled if right else 0), BAR_Y + 1, filled, BAR_H - 2,
-                             QColor(BAR_FILL))
-            # 팀 3칸(지금은 한 명만 겨룬다)
-            for slot in range(3):
-                x = bar_x + BAR_W - 45 - slot * 7 if right else bar_x + 40 + slot * 7
-                painter.fillRect(x, 17, 5, 5, QColor(LINE))
-                painter.fillRect(x + 1, 18, 3, 3, QColor(BAR_FILL if slot == 0 else BAR_LOST))
-            # 기력 줄
-            gauge_x = VIEW_W - GAUGE_W - 4 if right else 4
-            inner = GAUGE_W - 2
-            filled = inner * fighter.meter // 100
-            painter.fillRect(gauge_x, VIEW_H - 8, GAUGE_W, GAUGE_H, QColor(LINE))
-            painter.fillRect(gauge_x + 1, VIEW_H - 7, inner, GAUGE_H - 2, QColor(PORTRAIT))
-            painter.fillRect(gauge_x + 1 + (inner - filled if right else 0), VIEW_H - 7, filled, GAUGE_H - 2,
-                             QColor(GAUGE_FULL if fighter.meter >= 100 else GAUGE_HALF if fighter.meter >= 50
-                                    else GAUGE))
-            painter.fillRect(gauge_x + 1 + (inner // 2 - 1 if right else inner // 2), VIEW_H - 7, 1, 1,
-                             QColor(LINE))                         # 절반 눈금(강화판을 쓸 수 있는 자리)
 
     # ── 글자 ──
     def texts(self, match) -> list:
-        half = VIEW_W // 2
-        left, right = match.fighters
-        result = [
-            Text(half, 2, str(match.seconds_left()), 11, "center"),
-            Text(BAR_X, 13, left.character.short_name, 7, "left"),
-            Text(half + 14 + BAR_W, 13, right.character.short_name, 7, "right"),
-        ]
-        if match.phase == "over":
-            headline = {"left": TEXT_WIN, "right": TEXT_LOSE}.get(match.result, TEXT_DRAW)
-            if match.reason == "time":                   # 결과 글은 캐릭터 머리 위(화면 y 66)보다 높이 둔다
-                result.append(Text(half, 25, TEXT_TIME, 7, "center"))
-            result.append(Text(half, 33, headline, 15, "center"))
-            result.append(Text(half, 54, TEXT_AGAIN, 7, "center", bold=False))
-        return result
+        """상태 표시와 판 결과의 글자(같은 틱에 다시 불러도 상태가 바뀌지 않는다)."""
+        return list(self.hud.layout(match).texts)

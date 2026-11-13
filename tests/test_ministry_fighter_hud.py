@@ -1,0 +1,175 @@
+"""「정부대전」 상태 표시(A안, 2026-11-13 사용자 결정): 층진 틀의 얼굴 칸·체력 줄·시간·이름판·팀 표·기력 두 칸.
+
+hud.py는 Qt 없이 '무엇을 어디에 어떤 색으로'만 낸다. 앱 창과 브라우저 확인판이 같은 목록을 칠한다.
+"""
+import ast
+from pathlib import Path
+
+import pytest
+
+from ministry_fighter import content, hud
+from ministry_fighter.match import Match
+from ministry_fighter.view_math import VIEW_H, VIEW_W
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+
+
+@pytest.fixture(scope="module")
+def edition():
+    return content.load_edition(DATA)
+
+
+@pytest.fixture
+def game(edition):
+    climate = edition.characters["climate"]
+    return Match(climate, climate, intro=False)
+
+
+def boxes_of(layout, color):
+    return [box for box in layout.boxes if box.color == color]
+
+
+def span(boxes, row):
+    """그 줄을 덮는 상자들의 x 칸(정렬)."""
+    return sorted({x for box in boxes if box.y <= row < box.y + box.h for x in range(box.x, box.x + box.w)})
+
+
+def test_hud_module_does_not_use_qt():
+    tree = ast.parse(Path(hud.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert not names & {"PySide6", "random", "time"}
+
+
+def test_every_box_stays_on_screen(game):
+    layout = hud.Hud().layout(game)
+    assert layout.boxes and all(0 <= box.x and box.x + box.w <= VIEW_W and 0 <= box.y and box.y + box.h <= VIEW_H
+                                for box in layout.boxes)
+
+
+def test_right_side_is_the_mirror_of_the_left(game):
+    """같은 체력·기력이면 오른쪽 상자는 왼쪽 상자의 거울 자리다(가운데 시간 판은 제 거울)."""
+    layout = hud.Hud().layout(game)
+    bevel = (hud.FRAME_LIGHT, hud.FRAME_DARK)                         # 틀의 밝은·어두운 테두리는 빛이 늘 왼쪽 위에서 온다
+    sides = [box for box in layout.boxes if box.color not in bevel]
+    left = {(box.x, box.y, box.w, box.h, box.color) for box in sides if box.x + box.w <= VIEW_W // 2}
+    right = {(VIEW_W - box.x - box.w, box.y, box.w, box.h, box.color) for box in sides if box.x >= VIEW_W // 2}
+    assert left and left == right
+    faces = layout.portraits
+    assert [face.facing for face in faces] == [1, -1] and faces[1].x == VIEW_W - faces[0].x - faces[0].w
+
+
+def test_frames_are_lit_from_the_top_left_on_both_sides(game):
+    """승인 시안대로 양쪽 틀 모두 밝은 테두리가 위·왼쪽, 어두운 테두리가 아래·오른쪽이다(거울로 뒤집지 않는다)."""
+    layout = hud.Hud().layout(game)
+    for outer in [box for box in layout.boxes if box.color == hud.INK and box.w >= 18 and box.h >= 10]:
+        inside = [box for box in layout.boxes if box.color in (hud.FRAME_LIGHT, hud.FRAME_DARK)
+                  and outer.x < box.x < outer.x + outer.w and outer.y < box.y < outer.y + outer.h]
+        if inside:
+            lights = [box for box in inside if box.color == hud.FRAME_LIGHT]
+            assert min(box.x for box in lights) == outer.x + 1 and min(box.y for box in lights) == outer.y + 1
+
+
+def test_health_bar_is_73_wide_and_drains_toward_the_middle(game):
+    left, right = list(range(30, 103)), list(range(121, 194))
+    full = hud.Hud().layout(game)
+    assert span(boxes_of(full, hud.BAR_FILL), hud.BAR_Y + 3) == left + right
+    game.fighters[0].health = game.fighters[1].health = 50
+    half = hud.Hud().layout(game)
+    assert span(boxes_of(half, hud.BAR_LIGHT), hud.BAR_Y) == list(range(30, 67)) + list(range(157, 194))
+    assert span(boxes_of(half, hud.BAR_LOST), hud.BAR_Y) == left + right
+
+
+def test_the_clock_does_not_cover_the_health_bars(game):
+    layout = hud.Hud().layout(game)
+    clock = [box for box in layout.boxes if box.x <= VIEW_W // 2 < box.x + box.w and box.y < hud.BAR_Y]
+    assert clock and min(box.x for box in clock) >= hud.BAR_X + hud.BAR_W
+    assert max(box.x + box.w for box in clock) <= VIEW_W - hud.BAR_X - hud.BAR_W
+
+
+def test_health_bar_has_a_highlight_and_a_shadow_row_and_ten_percent_ticks(game):
+    layout = hud.Hud().layout(game)
+    assert span(boxes_of(layout, hud.BAR_LIGHT), hud.BAR_Y) == list(range(30, 103)) + list(range(121, 194))
+    assert span(boxes_of(layout, hud.BAR_DARK), hud.BAR_Y + hud.BAR_H - 1)[:73] == list(range(30, 103))
+    ticks = span(boxes_of(layout, hud.BAR_DARK), hud.BAR_Y + 3)
+    assert [x for x in ticks if x < VIEW_W // 2] == [30 + 73 * n // 10 for n in range(1, 10)]
+
+
+def test_lost_health_stays_red_then_drains(game):
+    """맞은 자리는 붉게 남았다가 TRAIL_DELAY틱 뒤부터 틱마다 TRAIL_SPEED씩 줄어든다(표시 전용)."""
+    board = hud.Hud()
+    board.layout(game)
+    game.fighters[1].health = 60
+    first = board.layout(game)
+    red = span(boxes_of(first, hud.TRAIL), hud.BAR_Y + 3)
+    filled = (73 * 60 + 50) // 100                               # 오른쪽 사람: 가운데 쪽이 깎인 자리
+    assert red == list(range(VIEW_W - hud.BAR_X - hud.BAR_W, VIEW_W - hud.BAR_X - filled))
+    game.tick += hud.TRAIL_DELAY
+    assert span(boxes_of(board.layout(game), hud.TRAIL), hud.BAR_Y + 3) == red      # 아직 그대로
+    game.tick += 20
+    shorter = span(boxes_of(board.layout(game), hud.TRAIL), hud.BAR_Y + 3)
+    assert 0 < len(shorter) < len(red)
+    game.tick += 200
+    assert boxes_of(board.layout(game), hud.TRAIL) == []        # 다 줄면 사라진다
+
+
+def test_a_new_round_starts_without_a_red_trail(edition, game):
+    board = hud.Hud()
+    board.layout(game)
+    game.fighters[0].health = 30
+    board.layout(game)
+    climate = edition.characters["climate"]
+    fresh = Match(climate, climate, intro=False)
+    assert boxes_of(board.layout(fresh), hud.TRAIL) == []
+
+
+@pytest.mark.parametrize("meter, cell0, cell1", [(0, None, None), (49, (hud.GAUGE, 22), None),
+                                                  (50, (hud.GAUGE_HALF, 23), None),
+                                                  (75, (hud.GAUGE_HALF, 23), (hud.GAUGE, 11)),
+                                                  (100, (hud.GAUGE_FULL, 23), (hud.GAUGE_FULL, 23))])
+def test_meter_has_two_cells_for_the_enhanced_move_and_the_super(game, meter, cell0, cell1):
+    game.fighters[0].meter = meter
+    layout = hud.Hud().layout(game)
+    row = VIEW_H - 6
+    for (first, last), expected in (((20, 43), cell0), ((44, 67), cell1)):
+        colors = [box for box in layout.boxes if box.color in (hud.GAUGE, hud.GAUGE_HALF, hud.GAUGE_FULL)
+                  and box.y <= row < box.y + box.h and first <= box.x < last]
+        if expected is None:
+            assert colors == []
+        else:
+            assert [(box.color, box.w, box.x) for box in colors] == [(expected[0], expected[1], first)]
+
+
+def test_full_meter_says_the_super_is_ready(game):
+    game.fighters[1].meter = 100
+    texts = hud.Hud().layout(game).texts
+    ready = [text for text in texts if text.text == hud.TEXT_READY]
+    assert len(ready) == 1 and ready[0].x > VIEW_W // 2 and ready[0].color == hud.GOLD
+
+
+def test_team_has_three_slots_a_side(game):
+    layout = hud.Hud().layout(game)
+    slots = [box for box in layout.boxes if box.color in (hud.TEAM_ON, hud.TEAM_OFF) and box.w == 4]
+    assert len(slots) == 6
+
+
+def test_texts_show_names_on_plates_and_the_seconds(game):
+    texts = hud.Hud().layout(game).texts
+    names = [text for text in texts if text.text == "기후부"]
+    assert len(names) == 2 and {text.align for text in names} == {"center"}
+    assert names[0].x + names[1].x == VIEW_W and all(text.outline for text in names)
+    seconds = [text for text in texts if text.text == "60"]
+    assert len(seconds) == 1 and seconds[0].x == VIEW_W // 2 and seconds[0].color == hud.GOLD
+
+
+def test_texts_show_the_result_when_the_round_is_over(game):
+    from ministry_fighter.inputs import InputFrame
+    game.fighters[1].health = 0
+    game.step(InputFrame(), InputFrame())
+    words = [text.text for text in hud.Hud().layout(game).texts]
+    assert hud.TEXT_WIN in words and hud.TEXT_AGAIN in words
+    game.result = "right"
+    assert hud.TEXT_LOSE in [text.text for text in hud.Hud().layout(game).texts]
+    game.result, game.reason = "draw", "time"
+    words = [text.text for text in hud.Hud().layout(game).texts]
+    assert hud.TEXT_DRAW in words and hud.TEXT_TIME in words

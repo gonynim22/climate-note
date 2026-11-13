@@ -1,0 +1,206 @@
+"""대전 화면의 상태 표시(A안 '층진 금속 틀', 2026-11-13 사용자 결정). Qt를 쓰지 않는다.
+
+'무엇을 어디에 어떤 색으로'만 낸다: 칠할 상자(Box), 얼굴 칸(Portrait), 글자(Text). 앱 창(render.py)과
+브라우저 확인판이 같은 목록을 칠한다. 좌표는 224×126 도트이고 왼쪽 사람 자리를 정한 뒤 오른쪽은 거울로 놓는다.
+
+- 얼굴 칸·체력 줄·시간·기력은 바깥 어두운 줄 + 밝은(위·왼쪽)·어두운(아래·오른쪽) 테두리의 틀에 넣는다.
+- 체력 줄: 위 밝은 줄·가운데·아래 그림자 세 층, 10% 눈금, 깎인 자리는 붉게 남았다가 줄어든다(표시 전용).
+- 기력: 두 칸(절반 = 강화판, 가득 = 필살기). 가득이면 '필살기 준비!'.
+- 이름판(부처 약칭)과 팀 표 세 칸(지금은 한 명만 겨룬다: 첫 칸만 켠다).
+"""
+from dataclasses import dataclass
+
+from ministry_fighter.view_math import VIEW_H, VIEW_W
+
+INK, WHITE, GOLD = "#1b1b2a", "#ffffff", "#ffd84a"
+FRAME_LIGHT, FRAME_DARK = "#e7ebf3", "#69708a"
+PLATE, PLATE_LIGHT = "#2d3a66", "#5d6fa8"
+FACE_BG, FACE_BG_TOP = "#3b4466", "#4d5a86"
+BAR_LOST, BAR_LIGHT, BAR_FILL, BAR_DARK = "#2b3050", "#fff3a8", "#f6c531", "#c98a12"
+TRAIL_LIGHT, TRAIL, TRAIL_DARK = "#ff9a8a", "#e2483d", "#a3282a"
+GAUGE_BG, GAUGE, GAUGE_HALF, GAUGE_FULL = "#20253d", "#3aa0e8", "#5ad17a", "#ffd84a"   # 기력: 절반 아래·칸 가득·필살기
+GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
+TEAM_ON, TEAM_ON_LIGHT, TEAM_OFF = "#ffd84a", "#fff6c2", "#59607a"
+TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "이겼다!", "졌다…", "무승부", "시간 끝"
+TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
+
+BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)이 틀만 덮고 줄은 덮지 않게 73칸
+CELL_X, CELL_W, CELL_H = 20, 23, 4
+CELL_Y = VIEW_H - 8
+TRAIL_DELAY, TRAIL_SPEED = 30, 1            # 붉은 꼬리: 맞은 뒤 이만큼(틱) 그대로 있다가 틱마다 체력 이만큼씩 준다
+TEAM_SLOTS = 3
+
+
+@dataclass(frozen=True)
+class Box:
+    x: int
+    y: int
+    w: int
+    h: int
+    color: str
+
+
+@dataclass(frozen=True)
+class Portrait:
+    """얼굴 칸: 그 캐릭터의 서 있는 첫 장에서 머리 부분을 이 자리에 맞춰 넣는다."""
+    x: int
+    y: int
+    w: int
+    h: int
+    character_id: str
+    facing: int
+
+
+@dataclass(frozen=True)
+class Text:
+    """도트 좌표의 글자. px는 글자 높이(도트)이고 창이 배율을 곱해 그린다. outline은 글자 둘레 색."""
+    x: int
+    y: int
+    text: str
+    px: int
+    align: str = "left"                          # left·center·right
+    color: str = INK
+    bold: bool = True
+    outline: str | None = None
+
+
+@dataclass(frozen=True)
+class Layout:
+    boxes: tuple
+    portraits: tuple
+    texts: tuple
+
+
+@dataclass
+class _Trail:
+    shown: int                                   # 지금 보이는 꼬리 끝(체력 단위)
+    health: int                                  # 지난번 체력
+    hit: int                                     # 마지막으로 깎인 틱
+    tick: int                                    # 지난번 틱
+
+
+def _dots(value: int, maximum: int, width: int) -> int:
+    return (width * max(0, value) + maximum // 2) // maximum
+
+
+class Hud:
+    """판마다 붉은 꼬리 상태를 기억한다. 새 판(다른 Match)이 오면 잊는다."""
+
+    def __init__(self):
+        self._match = None
+        self._trails: list = [None, None]
+
+    def layout(self, match) -> Layout:
+        if match is not self._match:
+            self._match, self._trails = match, [None, None]
+        boxes, portraits, texts = [], [], []
+        for side, fighter in enumerate(match.fighters):
+            trail = self._trail(side, fighter.health, match.tick)
+            self._side(side, fighter, trail, boxes, portraits, texts)
+        self._clock(match, boxes, texts)
+        texts += _result_texts(match)
+        return Layout(tuple(boxes), tuple(portraits), tuple(texts))
+
+    def _trail(self, side: int, health: int, tick: int) -> int:
+        trail = self._trails[side]
+        if trail is None or health > trail.health or tick < trail.tick:
+            trail = _Trail(health, health, tick, tick)
+        elif health < trail.health:
+            trail.hit, trail.health = tick, health
+        elif tick - trail.hit > TRAIL_DELAY:
+            start = max(trail.tick, trail.hit + TRAIL_DELAY)
+            trail.shown = max(health, trail.shown - (tick - start) * TRAIL_SPEED)
+        trail.tick = tick
+        self._trails[side] = trail
+        return trail.shown
+
+    # ── 한쪽 사람: 왼쪽 자리로 정하고 오른쪽은 거울 ──
+    def _side(self, side: int, fighter, trail: int, boxes: list, portraits: list, texts: list) -> None:
+        right = side == 1
+
+        def put(x, y, w, h, color):
+            boxes.append(Box(VIEW_W - x - w if right else x, y, w, h, color))
+
+        def frame(x, y, w, h):                   # 바깥 어두운 줄 + 테두리. 빛은 양쪽 모두 왼쪽 위에서 온다(뒤집지 않는다)
+            boxes.extend(_frame(VIEW_W - x - w if right else x, y, w, h))
+
+        def center(x):
+            return VIEW_W - x if right else x
+
+        # 얼굴 칸
+        frame(1, 1, 27, 27)
+        put(4, 4, 21, 21, FACE_BG)
+        put(4, 4, 21, 9, FACE_BG_TOP)
+        portraits.append(Portrait(VIEW_W - 4 - 21 if right else 4, 4, 21, 21, fighter.character.id,
+                                  -1 if right else 1))
+        # 체력 줄
+        maximum = fighter.stats.health
+        filled = _dots(fighter.health, maximum, BAR_W)
+        tail = _dots(trail, maximum, BAR_W)
+        frame(BAR_X - 3, BAR_Y - 3, BAR_W + 6, BAR_H + 6)
+        put(BAR_X, BAR_Y, BAR_W, BAR_H, BAR_LOST)
+        if tail > filled:
+            put(BAR_X + filled, BAR_Y, tail - filled, BAR_H, TRAIL)
+            put(BAR_X + filled, BAR_Y, tail - filled, 1, TRAIL_LIGHT)
+            put(BAR_X + filled, BAR_Y + BAR_H - 1, tail - filled, 1, TRAIL_DARK)
+        if filled:
+            put(BAR_X, BAR_Y, filled, BAR_H, BAR_FILL)
+            put(BAR_X, BAR_Y, filled, 1, BAR_LIGHT)
+            put(BAR_X, BAR_Y + BAR_H - 1, filled, 1, BAR_DARK)
+        for tick in range(1, 10):                # 10% 눈금(찬 자리에만)
+            x = BAR_X + BAR_W * tick // 10
+            if x < BAR_X + filled:
+                put(x, BAR_Y + 1, 1, BAR_H - 2, BAR_DARK)
+        # 이름판과 팀 표
+        put(28, 15, 36, 9, INK)
+        put(29, 16, 34, 7, PLATE)
+        put(29, 16, 34, 1, PLATE_LIGHT)
+        texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center", WHITE, outline=INK))
+        for slot in range(TEAM_SLOTS):
+            x = 66 + slot * 7
+            on = slot == 0
+            put(x, 16, 6, 6, INK)
+            put(x + 1, 17, 4, 4, TEAM_ON if on else TEAM_OFF)
+            if on:
+                put(x + 1, 17, 4, 1, TEAM_ON_LIGHT)
+        # 기력: 이름표 + 두 칸
+        frame(3, VIEW_H - 11, 68, 10)
+        put(5, VIEW_H - 9, 14, 6, PLATE)
+        texts.append(Text(center(12), VIEW_H - 9, TEXT_METER, 5, "center", WHITE, outline=INK))
+        for cell in range(2):
+            x = CELL_X + cell * (CELL_W + 1)
+            put(x, CELL_Y, CELL_W, CELL_H, GAUGE_BG)
+            amount = max(0, min(50, fighter.meter - cell * 50))
+            length = CELL_W * amount // 50
+            if length:
+                color = GAUGE_FULL if fighter.meter >= 100 else GAUGE_HALF if amount == 50 else GAUGE
+                put(x, CELL_Y, length, CELL_H, color)
+                put(x, CELL_Y, length, 1, GAUGE_SHINE_FULL if amount == 50 else GAUGE_SHINE)
+        if fighter.meter >= 100:
+            texts.append(Text(center(37), VIEW_H - 19, TEXT_READY, 6, "center", GOLD, outline=INK))
+
+    @staticmethod
+    def _clock(match, boxes: list, texts: list) -> None:
+        middle = VIEW_W // 2
+        boxes += _frame(middle - 9, 1, 18, 17)
+        boxes.append(Box(middle - 6, 4, 12, 11, PLATE))
+        texts.append(Text(middle, 3, str(match.seconds_left()), 11, "center", GOLD, outline=INK))
+
+
+def _frame(x: int, y: int, w: int, h: int) -> list:
+    """틀: 바깥 어두운 줄, 위·왼쪽 밝은 테두리, 아래·오른쪽 어두운 테두리(안쪽 한 칸은 바깥 줄 색)."""
+    return [Box(x, y, w, h, INK), Box(x + 1, y + 1, w - 2, 1, FRAME_LIGHT), Box(x + 1, y + 1, 1, h - 2, FRAME_LIGHT),
+            Box(x + 1, y + h - 2, w - 2, 1, FRAME_DARK), Box(x + w - 2, y + 1, 1, h - 2, FRAME_DARK)]
+
+
+def _result_texts(match) -> list:
+    if match.phase != "over":
+        return []
+    middle = VIEW_W // 2
+    headline = {"left": TEXT_WIN, "right": TEXT_LOSE}.get(match.result, TEXT_DRAW)
+    result = []
+    if match.reason == "time":                   # 결과 글은 캐릭터 머리 위(화면 y 66)보다 높이 둔다
+        result.append(Text(middle, 25, TEXT_TIME, 7, "center"))
+    result.append(Text(middle, 33, headline, 15, "center"))
+    result.append(Text(middle, 54, TEXT_AGAIN, 7, "center", bold=False))
+    return result
