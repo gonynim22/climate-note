@@ -26,7 +26,6 @@ from ui_mini_app_frame import FRAME_SURFACE, MiniAppTitleBar, mini_app_icon_path
 _logger = logging.getLogger("app_error")
 
 TITLE = "정부대전 2026"
-PLAYER = "climate"                      # 이 단계에는 기후부 한 명뿐이다
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
 AGAIN_DELAY = 45                        # 판이 끝난 뒤 이만큼(틱) 지나야 단추로 다시 시작한다
@@ -98,8 +97,8 @@ class _View(QWidget):
 
 
 class MinistryFighterWindow(QWidget):
-    def __init__(self, parent=None, *, content_folder: Path | None = None, opponent: str = "stand",
-                 show_input: bool = False):
+    def __init__(self, parent=None, *, content_folder: Path | None = None, player: str = "climate",
+                 rival: str = "climate", opponent: str = "stand", show_input: bool = False):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -108,6 +107,7 @@ class MinistryFighterWindow(QWidget):
         self.setStyleSheet(STYLE)
         self.content_folder = Path(content_folder) if content_folder is not None else game_content.data_folder()
         self.show_input = show_input                # 개발 미리보기 전용: 최근 입력과 인식된 기술을 아래 띠에 보인다
+        self.player, self.rival = player, rival     # 왼쪽(나)·오른쪽(상대) 캐릭터 식별자
         self.mode = "notice"                        # fight · paused · movelist · notice
         self.match: Match | None = None
         self.keys = inputs.KeyState()
@@ -204,8 +204,14 @@ class MinistryFighterWindow(QWidget):
         """새 판을 등장 장면부터 시작한다."""
         if self._closed or self._edition is None:
             return
-        player = self._edition.characters[PLAYER]
-        self.match = Match(player, player)
+        characters = self._edition.characters
+        if self.player not in characters or self.rival not in characters:
+            _logger.error("정부대전 캐릭터가 명단에 없습니다")
+            self.mode, self.match = "notice", None
+            self.view.update()
+            self._update_timer()
+            return
+        self.match = Match(characters[self.player], characters[self.rival])
         self._forget_keys()
         self.mode = "fight"
         self._menu_index = self._over_ticks = 0
@@ -379,7 +385,7 @@ class MinistryFighterWindow(QWidget):
 
     def move_list_lines(self) -> list:
         """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
-        return labels.move_list_lines(self._edition.characters[PLAYER])
+        return labels.move_list_lines(self._edition.characters[self.player])
 
     # ── 시간 ──
     def advance(self, ticks: int = 1) -> None:
@@ -517,7 +523,7 @@ class MinistryFighterWindow(QWidget):
         return texts
 
     def _move_list_texts(self) -> list:
-        name = self._edition.characters[PLAYER].short_name
+        name = self._edition.characters[self.player].short_name
         texts = [Text(view_math.VIEW_W // 2, 5, f"{MENU_MOVES} · {name} (오른쪽을 볼 때)", 8, "center", _PICK)]
         for index, line in enumerate(self.move_list_lines()):
             texts.append(Text(14, 17 + index * 8, line, 7, "left", _WHITE, bold=False))

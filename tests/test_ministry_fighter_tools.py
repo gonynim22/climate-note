@@ -133,3 +133,23 @@ def test_preview_tool_rejects_an_unknown_opponent():
                            "--opponent", "fly", "--check-only"],
                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 2
+
+
+def test_preview_tool_reports_the_chosen_characters():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--player", "defense", "--rival", "climate", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert (report["player"], report["rival"]) == ("defense", "climate")
+    finally:
+        shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)
+
+
+def test_preview_tool_rejects_an_unknown_character():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--player", "nobody", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 2

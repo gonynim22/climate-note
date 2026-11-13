@@ -548,3 +548,27 @@ def test_every_move_list_line_fits_the_screen(qapp, character):
     for line in labels.move_list_lines(edition.characters[character]):
         width = QFontMetrics(render.text_font(Text(14, 0, line, 7, "left", "#ffffff", bold=False), k)).horizontalAdvance(line)
         assert 14 * k + width <= view_math.VIEW_W * k, line
+
+
+# ── 캐릭터 고르기 ──
+
+def test_player_and_rival_choose_the_two_characters(make):
+    win = fighting(make(player="defense", rival="climate"))
+    left, right = win.match.fighters
+    assert (left.character.id, right.character.id) == ("defense", "climate")
+    assert win.move_list_lines()[0] == "손 약 Z   손 강 X"
+    win.restart()
+    assert [f.character.id for f in win.match.fighters] == ["defense", "climate"]
+
+
+def test_default_is_climate_against_climate(make):
+    win = make()
+    assert [f.character.id for f in win.match.fighters] == ["climate", "climate"]
+
+
+@pytest.mark.parametrize("options", [{"player": "nobody"}, {"rival": "nobody"}])
+def test_unknown_character_shows_the_notice_instead_of_crashing(make, options):
+    win = make(**options)
+    assert (win.mode, win.match) == ("notice", None)
+    win.restart()
+    assert win.match is None

@@ -2,15 +2,18 @@
 
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --opponent attack --show-input
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --player defense --rival climate
 
 - 조작: 방향키 이동, Z 장비 약·X 장비 강·A 몸 약·S 몸 강, Esc 멈춤 메뉴(기술표). 뒤로 가는 방향을 누르고 있으면 막는다.
+- `--player`·`--rival`: 나(왼쪽)와 상대(오른쪽)의 캐릭터. climate(기후부)·defense(국방부), 기본은 둘 다 climate.
 - `--opponent`: 연습 상대. stand 가만히(기본), crouch 앉기, block 막기, jump 점프, attack 번갈아 치기.
 - `--show-input`: 아래 띠에 최근 입력과 인식된 기술 이름을 보인다(커맨드가 잘 나가는지 볼 때).
 - 데이터 폴더는 `output/harness/<run-id>/appdata`(합성)다. 실제 AppData·일정 DB·salt를 건드리지 않는다.
   이 단계의 게임은 파일을 쓰지 않는다.
 - 배포 EXE에는 진행 상태를 바꾸는 옵션이나 환경 변수를 두지 않는다. 이 도구는 `build.spec`·`build_app.py`에
   넣지 않는다(tests/test_source_layout.py가 막는다).
-- 시작할 때 {"run_dir": ..., "app_dir": ..., "opponent": ..., "show_input": ...}를 한 줄 JSON으로 찍는다.
+- 시작할 때 {"run_dir": ..., "app_dir": ..., "player": ..., "rival": ..., "opponent": ..., "show_input": ...}를
+  한 줄 JSON으로 찍는다.
 """
 
 import argparse
@@ -25,10 +28,13 @@ if str(ROOT) not in sys.path:
 from tools import dev_holiday_theme_preview as theme_preview  # noqa: E402  (합성 폴더 만들기 공유)
 
 OPPONENTS = ("stand", "crouch", "block", "jump", "attack")
+CHARACTER_IDS = ("climate", "defense")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--player", choices=CHARACTER_IDS, default="climate", help="내 캐릭터(왼쪽).")
+    parser.add_argument("--rival", choices=CHARACTER_IDS, default="climate", help="상대 캐릭터(오른쪽).")
     parser.add_argument("--opponent", choices=OPPONENTS, default="stand", help="연습 상대가 하는 일.")
     parser.add_argument("--show-input", action="store_true", help="최근 입력과 인식된 기술을 아래 띠에 보인다.")
     parser.add_argument("--check-only", action="store_true", help="창을 띄우지 않고 격리 경로만 JSON으로 출력한다.")
@@ -45,7 +51,8 @@ def main(argv=None) -> int:
 
     if Path(security.APP_DIR).resolve().parent != appdata.resolve():
         raise SystemExit(f"격리 실패: 앱 데이터 폴더가 합성 폴더가 아닙니다: {security.APP_DIR}")
-    print(json.dumps({"run_dir": str(run_dir), "app_dir": str(security.APP_DIR), "opponent": args.opponent,
+    print(json.dumps({"run_dir": str(run_dir), "app_dir": str(security.APP_DIR), "player": args.player,
+                      "rival": args.rival, "opponent": args.opponent,
                       "show_input": args.show_input}, ensure_ascii=False), flush=True)
     if args.check_only:
         return 0
@@ -60,7 +67,8 @@ def main(argv=None) -> int:
     font = QFont("Malgun Gothic")
     font.setPixelSize(13)
     app.setFont(font)
-    win = game_window.MinistryFighterWindow(opponent=args.opponent, show_input=args.show_input)
+    win = game_window.MinistryFighterWindow(player=args.player, rival=args.rival, opponent=args.opponent,
+                                            show_input=args.show_input)
 
     class _QuitOnClose(QObject):
         def eventFilter(self, watched, event):
