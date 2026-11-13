@@ -3,11 +3,13 @@
 흐름은 Qt 없는 flow.Game이 맡고 창·브라우저 확인판은 키(동작 이름)와 틱만 넘긴다. 저장은 save 함수 대역으로 본다.
 """
 import ast
+import logging
 from pathlib import Path
 
 import pytest
 
-from ministry_fighter import content, flow, labels, progress, savefile, team, tournament
+from ministry_fighter import content, controllers, flow, labels, progress, savefile, team, tournament
+from ministry_fighter.controllers import Dummy
 from ministry_fighter.cpu import Cpu
 from ministry_fighter.flow import RESULT_DELAY, SKIP_AFTER, VERSUS_TICKS, Game
 from ministry_fighter.progress import Progress
@@ -441,6 +443,207 @@ def test_an_autoplayed_tournament_reaches_the_champion_with_each_captain(edition
             game.tick()
     assert game.mode == "champion"
     assert saves.last["tournament"] is None and saves.last["level"] == "easy"
+
+
+# ── 멈춤 메뉴·연습 방·자유 대전(과제 7) ──
+def practicing(game: Game, ident: str = "climate") -> None:
+    """제목에서 연습 방까지(같은 캐릭터를 상대로)."""
+    choose(game, labels.TITLE_PRACTICE)
+    assert (game.mode, game.pick.purpose, game.pick.count, game.pick.entries) == (
+        "pick", "practice", 1, tuple(game.edition.characters))
+    pick_team(game, ident)
+    assert (game.mode, game.kind) == ("fight", "practice")
+
+
+def finish_round(game: Game, loser: int) -> None:
+    """겨루기 안의 지금 판만 끝내고 다음 판이 시작될 때까지."""
+    start = game.bout.round
+    for _ in range(3000):
+        if game.bout.round != start or game.mode != "fight":
+            return
+        if game.match.phase == "fight":
+            game.match.fighters[loser].health = 0
+        game.tick()
+    raise AssertionError("판이 끝나지 않았다")
+
+
+def test_pause_lines_depend_on_what_you_are_playing(edition):
+    tour, _ = make(edition, saved())
+    to_fight(tour)
+    press(tour, "menu")
+    assert tour.mode == "paused" and not tour.animating
+    assert tour.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 보통", labels.MENU_QUIT]
+    ticked = tour.match.tick
+    run(tour, 30)
+    assert tour.match.tick == ticked                          # 멈춘 동안 판이 흐르지 않는다
+    press(tour, "main_heavy")                                 # X·Esc는 계속하기
+    assert tour.mode == "fight"
+    practice, _ = make(edition)
+    practicing(practice)
+    press(practice, "menu")
+    assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", labels.MENU_TO_TITLE]
+    free, _ = make(edition)
+    free.free_match("climate", "defense", "cpu", "hard")
+    press(free, "menu")
+    assert free.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 어려움", labels.MENU_RESTART]
+    plain, _ = make(edition)
+    plain.free_match("climate", "climate")
+    press(plain, "menu")
+    assert plain.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, labels.MENU_RESTART]
+
+
+def test_quitting_a_bout_keeps_the_tournament(edition):
+    game, saves = make(edition, saved(2))
+    to_fight(game)
+    press(game, "menu")
+    choose(game, labels.MENU_QUIT)
+    assert (game.mode, game.kind, game.match, game.hud_marks()) == ("title", None, None, None)
+    assert game.progress.tournament.stage == 2 and not saves.calls
+    assert game.menu_labels()[0] == "이어 하기 · 3회전"
+
+
+def test_move_list_follows_the_fighter_now_on_screen(edition):
+    game, _ = make(edition, saved())                           # 내 팀: 기후부·국방부·기후부
+    to_fight(game)
+    press(game, "menu")
+    choose(game, labels.MENU_MOVES)
+    assert (game.mode, game.animating) == ("movelist", False)
+    assert game.move_list_lines() == labels.move_list_lines(edition.characters["climate"])
+    press(game, "main_light")
+    assert game.mode == "paused"
+    press(game, "menu")
+    assert game.mode == "fight"
+    finish_round(game, 0)                                     # 내 첫 사람이 졌다: 둘째(국방부)가 나온다
+    press(game, "menu")
+    choose(game, labels.MENU_MOVES)
+    assert game.move_list_lines() == labels.move_list_lines(edition.characters["defense"])
+    press(game, "menu")
+    assert game.mode == "paused"
+
+
+def test_changing_the_level_mid_bout_reaches_this_and_the_next_round(edition):
+    game, saves = make(edition, saved(4))
+    to_fight(game)
+    computer = game.opponent
+    press(game, "menu")
+    choose(game, labels.MENU_LEVEL)
+    assert (game.mode, game.menu_labels()[game.menu_index]) == ("paused", "난이도 어려움")
+    assert (computer.level, computer.final) == ("hard", True)                  # 결승 보정은 그대로 이어진다
+    assert game.progress.level == "hard" and saves.last["level"] == "hard"
+    press(game, "menu")
+    finish_round(game, 1)                                     # 상대 첫 사람이 졌다: 같은 컴퓨터가 다음 사람을 맡는다
+    assert game.bout.round == 1 and game.opponent is computer
+    assert (computer.level, computer.final) == ("hard", True)
+
+
+def test_practice_dummy_line_cycles(edition):
+    game, _ = make(edition)
+    practicing(game, "defense")
+    assert [f.character.id for f in game.match.fighters] == ["defense", "defense"] and game.match.practice
+    assert isinstance(game.opponent, Dummy) and game.opponent.kind == "stand"
+    assert game.hud_marks() is None
+    press(game, "menu")
+    seen = []
+    for _ in controllers.KINDS:
+        choose(game, labels.MENU_DUMMY)
+        seen.append((game.opponent.kind, game.menu_labels()[game.menu_index]))
+    assert seen == [("crouch", "상대 앉기"), ("block", "상대 막기"), ("jump", "상대 점프"),
+                    ("attack", "상대 번갈아 치기"), ("stand", "상대 가만히")]
+    press(game, "menu")
+    run(game, 70 * 60)
+    assert game.mode == "fight" and game.match.phase != "over"
+
+
+def test_practice_to_title(edition):
+    game, saves = make(edition)
+    practicing(game)
+    press(game, "menu")
+    choose(game, labels.MENU_TO_TITLE)
+    assert (game.mode, game.kind, game.match, game.opponent) == ("title", None, None, None)
+    assert not saves.calls
+    choose(game, labels.TITLE_PRACTICE)
+    press(game, "main_heavy")                                 # 고르지 않고 X면 제목으로
+    assert game.mode == "title"
+
+
+def test_free_match_restarts_on_z_after_the_round(edition):
+    game, _ = make(edition)
+    game.free_match("climate", "defense", "cpu", "easy")
+    assert (game.mode, game.kind, game.hud_marks()) == ("fight", "free", None)
+    assert [f.character.id for f in game.match.fighters] == ["climate", "defense"]
+    assert (game.opponent.level, game.opponent.final) == ("easy", False)
+    for _ in range(600):
+        if game.match.phase == "fight":
+            break
+        game.tick()
+    first = game.match
+    first.fighters[1].health = 0
+    game.tick()
+    assert first.phase == "over"
+    press(game, "main_light")                                 # 마지막 타격에 이어 누른 단추는 다시 시작하지 않는다
+    run(game, flow.AGAIN_DELAY - 2)
+    press(game, "main_light")
+    assert game.match is first
+    run(game, 1)
+    press(game, "main_light")
+    assert game.match is not first and (game.mode, game.match.phase) == ("fight", "intro")
+    assert game.opponent.level == "easy"
+    again = game.match
+    press(game, "menu")
+    choose(game, labels.MENU_RESTART)
+    assert game.match is not again and game.mode == "fight"
+    game.restart()
+    assert game.match is not again
+
+
+def test_free_match_with_an_unknown_character_shows_the_notice(edition, caplog):
+    game, _ = make(edition)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        game.free_match("nobody", "climate")
+    assert (game.mode, game.notice, game.match) == ("notice", labels.NOTICE_CONTENT, None)
+    assert "정부대전 캐릭터가 명단에 없습니다" in caplog.text
+    press(game, "main_light")
+    assert game.mode == "notice"
+
+
+def test_escape_keeps_held_directions_through_the_pause(edition):
+    game, _ = make(edition)
+    game.free_match("climate", "climate")
+    game.key_down("right")
+    game.key_down("main_light")
+    press(game, "menu")
+    game.key_up("main_light")
+    assert game.mode == "paused"
+    press(game, "main_light")                                 # 계속하기
+    frame = game.keys.frame(1)
+    assert game.mode == "fight" and frame.direction == 6 and not frame.held
+    press(game, "menu")
+    game.key_up("right")                                      # 멈춘 동안 뗀 방향은 이어 가지 않는다
+    press(game, "menu")
+    assert game.mode == "fight" and game.keys.frame(1).direction == 5
+
+
+def test_losing_focus_forgets_everything(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    game.key_down("right")
+    game.lose_focus()
+    assert game.mode == "paused"
+    press(game, "main_light")
+    assert game.mode == "fight" and game.keys.frame(1).direction == 5        # 다시 눌러야 한다
+    at_title, _ = make(edition)
+    at_title.key_down("down")
+    at_title.lose_focus()
+    assert at_title.mode == "title"
+    free, _ = make(edition)
+    free.free_match("climate", "climate")
+    free.match.fighters[1].health = 0
+    for _ in range(300):
+        if free.match.phase == "over":
+            break
+        free.tick()
+    free.lose_focus()
+    assert free.mode == "fight"                               # 판이 끝난 뒤에는 멈춤 메뉴로 가지 않는다
 
 
 def test_qt_free_modules_do_not_use_qt_clock_random_or_the_app():

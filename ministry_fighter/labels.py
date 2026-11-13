@@ -34,6 +34,14 @@ NOTICE_NEWER = "더 새로운 기후노트에서 저장한 대회라 열 수 없
 NOTICE_UNREADABLE = "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
 NOTICE_KEEP_FAILED = "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
 
+# ── 멈춤 메뉴·기술표·안내(창에서 옮겼다. 글은 그대로) ──
+MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
+MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
+MOVES_HINT = "Z · X · Esc 돌아가기"
+NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
+MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
+DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
+
 
 def stage_name(stage: int, themed: bool) -> str:
     """대진 이름: 1회전~4회전, 결승(주장이 결승 주장 후보면 '결승 · 예산 심의')."""

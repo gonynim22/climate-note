@@ -193,3 +193,9 @@ def test_trail_shrinks_one_percent_of_the_full_bar_each_tick(edition):
         return (hud.BAR_W * value + 150) // 300
 
     assert len(red) == dots(300 - 10 * 3) - dots(150)
+
+
+def test_practice_clock_shows_infinity(edition):
+    climate = edition.characters["climate"]
+    texts = [text.text for text in hud.Hud().layout(Match(climate, climate, practice=True, intro=False)).texts]
+    assert "∞" in texts and "60" not in texts

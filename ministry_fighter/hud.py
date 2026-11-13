@@ -23,6 +23,7 @@ GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
 TEAM_ON, TEAM_ON_LIGHT, TEAM_OFF = "#ffd84a", "#fff6c2", "#59607a"
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "이겼다!", "졌다…", "무승부", "시간 끝"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
+TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
 
 BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)이 틀만 덮고 줄은 덮지 않게 73칸
 CELL_X, CELL_W, CELL_H = 20, 23, 4
@@ -185,7 +186,8 @@ class Hud:
         middle = VIEW_W // 2
         boxes += _frame(middle - 9, 1, 18, 17)
         boxes.append(Box(middle - 6, 4, 12, 11, PLATE))
-        texts.append(Text(middle, 3, str(match.seconds_left()), 11, "center", GOLD, outline=INK))
+        seconds = match.seconds_left()
+        texts.append(Text(middle, 3, TEXT_ENDLESS if seconds is None else str(seconds), 11, "center", GOLD, outline=INK))
 
 
 def _frame(x: int, y: int, w: int, h: int) -> list:

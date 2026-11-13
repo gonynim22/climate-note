@@ -97,3 +97,15 @@ def test_screen_words_live_in_labels():
     assert labels.NOTICE_NEWER == "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
     assert labels.NOTICE_UNREADABLE == "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
     assert labels.NOTICE_KEEP_FAILED == "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
+
+
+def test_menu_words_moved_from_the_window_keep_their_text():
+    from ministry_fighter import controllers
+    assert (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES, labels.MENU_RESTART) == (
+        "멈춤", "계속하기", "기술표", "다시 겨루기")
+    assert (labels.MENU_HINT, labels.MOVES_HINT) == ("↑↓ 고르기 · Z 확인 · Esc 계속", "Z · X · Esc 돌아가기")
+    assert labels.NOTICE_CONTENT == "게임 자료를 읽지 못했습니다."
+    assert (labels.MENU_DUMMY, labels.MENU_TO_TITLE, labels.MENU_QUIT) == ("상대", "제목으로", "그만두기")
+    assert labels.DUMMY_NAMES == {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프",
+                                  "attack": "번갈아 치기"}
+    assert list(labels.DUMMY_NAMES) == list(controllers.KINDS)

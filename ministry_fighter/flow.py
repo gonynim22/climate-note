@@ -8,17 +8,26 @@
   누른 단추가 다음 화면을 건너뛰지 않게).
 - 저장은 바뀐 것이 있을 때만 save를 부른다. 실패하면 게임은 이어지고 다음 저장 시점에 다시 부른다.
 - 팀 안의 사람은 자리 번호로 가른다(같은 캐릭터가 둘 든 팀이 있다).
+- 멈춤 메뉴는 Esc로 멈춘 동안 누르고 있던 방향을 계속하기에서 이어 준다. 창이 초점을 잃으면 모두 잊는다.
+- 연습 방은 끝나지 않는 판(match practice)과 연습 상대(controllers.Dummy)다. 자유 대전(free_match)은 개발
+  미리보기 전용 1대1이다(배포 창은 늘 제목에서 시작한다).
 """
 from dataclasses import dataclass, field, replace
+import logging
 
 from ministry_fighter import inputs, labels, progress as progress_store, tournament
+from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
+from ministry_fighter.match import Match
 from ministry_fighter.progress import Progress
 from ministry_fighter.team import TEAM_SIZE, TeamBout
+
+_logger = logging.getLogger("app_error")
 
 VERSUS_TICKS = 180      # 대진 소개(3초) 뒤 겨루기가 시작된다
 SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
+AGAIN_DELAY = 45        # 자유 대전: 판이 끝난 뒤 이만큼(틱) 지나야 Z로 다시 시작한다
 PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
@@ -81,17 +90,31 @@ class Game:
         self.clock = 0                           # 지금 화면이 된 뒤의 틱
         self.result: str | None = None           # 마지막 겨루기 결과 "win"·"loss"·"draw"
         self.last_frame = inputs.InputFrame()    # 이번 틱 내 입력
+        self._single: Match | None = None        # 연습 방·자유 대전의 판(대회는 bout.match)
+        self._free: tuple | None = None          # 자유 대전 (왼쪽, 오른쪽, 상대 조종기 종류)
+        self._free_level = "normal"              # 자유 대전 컴퓨터 난이도(저장하지 않는다)
+        self._over = 0                           # 자유 대전: 판이 끝난 뒤 지난 틱
+        self._held: dict = {}                    # 지금 누르고 있는 키(누른 순서). 멈춤에서 돌아올 때 방향을 잇는다
 
     # ── 보기 ──
     @property
     def match(self):
-        return self.bout.match if self.bout is not None else None
+        return self.bout.match if self.bout is not None else self._single
 
     @property
     def animating(self) -> bool:
         return self.mode not in ("paused", "movelist", "notice")
 
     def menu_labels(self) -> list:
+        if self.mode == "paused":
+            if self.kind == "tour":
+                middle, last = [self._level_line()], labels.MENU_QUIT
+            elif self.kind == "practice":
+                middle, last = [f"{labels.MENU_DUMMY} {labels.DUMMY_NAMES[self.opponent.kind]}"], labels.MENU_TO_TITLE
+            else:
+                cpu = isinstance(self.opponent, Cpu)
+                middle, last = [self._level_line(self._free_level)] if cpu else [], labels.MENU_RESTART
+            return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, last]
         if self.mode == "title":
             lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, self._level_line()]
             saved = self.progress.tournament
@@ -113,18 +136,33 @@ class Game:
             return self.bout.marks(0), self.bout.marks(1)
         return None
 
-    def _level_line(self) -> str:
-        return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[self.progress.level]}"
+    def _level_line(self, level: str | None = None) -> str:
+        return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
+
+    def move_list_lines(self) -> list:
+        """지금 화면에 나와 있는 내 사람의 기술표."""
+        match = self.match
+        return labels.move_list_lines(match.fighters[0].character) if match is not None else []
 
     # ── 입력 ──
     def key_down(self, action: str) -> None:
+        self._held.pop(action, None)
+        self._held[action] = None
         handler = getattr(self, f"_key_{self.mode}", None)
         if handler is not None:
             handler(action)
 
     def key_up(self, action: str) -> None:
+        self._held.pop(action, None)
         if action in inputs.KEYS:
             self.keys.release(action)
+
+    def lose_focus(self) -> None:
+        """창이 초점을 잃었다: 누른 키를 모두 잊는다(그새 뗀 키가 오지 않는다). 겨루는 중이면 멈춘다."""
+        self._held.clear()
+        self.keys.clear()
+        if self.mode == "fight" and self.match is not None and self.match.phase != "over":
+            self._go("paused")
 
     def _menu_key(self, action: str) -> str | None:
         """위아래로 줄을 옮긴다. 확인이면 고른 줄을 돌려준다."""
@@ -148,6 +186,9 @@ class Game:
                 self._go("confirm_new")
             else:
                 self._pick_team()
+        elif line == labels.TITLE_PRACTICE:
+            self.pick = Pick("practice", tuple(self.edition.characters), 1, False)
+            self._go("pick")
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
 
@@ -181,8 +222,43 @@ class Game:
             self._fight()
 
     def _key_fight(self, action: str) -> None:
-        if action in inputs.KEYS:
+        if action == "menu":
+            self._go("paused")                   # 누르고 있던 방향은 _held에 남아 계속하기에서 이어진다
+        elif self.kind == "free" and self.match.phase == "over":
+            if action in _CONFIRM and self._over >= AGAIN_DELAY:
+                self.restart()
+        elif action in inputs.KEYS:
             self.keys.press(action)
+
+    def _key_paused(self, action: str) -> None:
+        line = self._menu_key(action)
+        if line is None:
+            if action in _BACK:
+                self._resume()
+            return
+        if line == labels.MENU_RESUME:
+            self._resume()
+        elif line == labels.MENU_MOVES:
+            self.mode = "movelist"
+        elif line.startswith(labels.MENU_LEVEL):
+            self._next_level()
+        elif line.startswith(labels.MENU_DUMMY):
+            self.opponent = Dummy(KINDS[(KINDS.index(self.opponent.kind) + 1) % len(KINDS)])
+        elif line in (labels.MENU_QUIT, labels.MENU_TO_TITLE):
+            self._title()                        # 대회는 그대로 남는다(다음에 그 상대의 첫 판부터)
+        elif line == labels.MENU_RESTART:
+            self.restart()
+
+    def _key_movelist(self, action: str) -> None:
+        if action in _CONFIRM or action in _BACK:
+            self.mode = "paused"
+
+    def _resume(self) -> None:
+        """멈춘 동안 계속 누르고 있던 방향키를 이어 간다(단추는 다시 눌러야 한다)."""
+        self._go("fight")
+        for action in self._held:
+            if action in _DIRECTIONS:
+                self.keys.press(action)
 
     def _key_result(self, action: str) -> None:
         if self.clock < RESULT_DELAY:
@@ -221,19 +297,30 @@ class Game:
         self.clock += 1
         if self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
-        elif self.mode == "fight":
+        elif self.mode == "fight" and self.bout is not None:
             self._step_bout()
+        elif self.mode == "fight":
+            self._step_single()
 
-    def _step_bout(self) -> None:
-        match = self.bout.match
+    def _my_frame(self, match: Match) -> inputs.InputFrame:
         if self._autoplay is not None:
             frame = self._autoplay.frame(match, 0)
         else:
             frame = self.keys.frame(match.facing_next(0))
         self.last_frame = frame
-        self.bout.step(frame, self.opponent.frame(match, 1))
+        return frame
+
+    def _step_bout(self) -> None:
+        match = self.bout.match
+        self.bout.step(self._my_frame(match), self.opponent.frame(match, 1))
         if self.bout.finished:
             self._bout_over()
+
+    def _step_single(self) -> None:
+        match = self._single
+        match.step(self._my_frame(match), self.opponent.frame(match, 1))
+        if match.phase == "over":
+            self._over += 1
 
     # ── 화면 옮기기 ──
     def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
@@ -241,7 +328,7 @@ class Game:
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
 
     def _title(self) -> None:
-        self.kind, self.bout, self.opponent, self.pick = None, None, None, None
+        self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
         self._go("title")
 
     def _pick_team(self) -> None:
@@ -250,19 +337,54 @@ class Game:
         self._go("pick")
 
     def _picked(self, pick: Pick) -> None:
+        if pick.purpose == "practice":
+            self._practice(pick.entries[pick.chosen[0]])
+            return
         if pick.purpose == "team":
             team = tuple(pick.entries[index] for index in pick.chosen)
             fresh = tournament.new_tournament(tuple(self.edition.characters), self.edition.final_captains,
                                               team, self._dice)
             self.progress = replace(self.progress, tournament=fresh)
-        elif pick.purpose == "order":
+        else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
         self._versus()
 
     def _versus(self) -> None:
-        self.kind, self.bout, self.opponent, self.pick = "tour", None, None, None
+        self.kind, self.bout, self.opponent, self.pick, self._single = "tour", None, None, None, None
         self._go("versus")
+
+    def _practice(self, ident: str) -> None:
+        """같은 캐릭터가 가만히 선 연습 방."""
+        character = self.edition.characters[ident]
+        self.kind, self.bout, self.pick = "practice", None, None
+        self._single = Match(character, character, practice=True)
+        self.opponent = Dummy("stand")
+        self._go("fight")
+
+    def free_match(self, player: str, rival: str, opponent: str = "stand", level: str = "normal") -> None:
+        """개발 미리보기 전용 1대1(연습 상대 또는 컴퓨터). 명단에 없는 캐릭터면 안내 화면."""
+        characters = self.edition.characters if self.edition is not None else {}
+        if player not in characters or rival not in characters:
+            _logger.error("정부대전 캐릭터가 명단에 없습니다")
+            self.kind, self.bout, self._single, self.opponent, self.pick = None, None, None, None, None
+            self.notice, self._on_fresh = labels.NOTICE_CONTENT, None
+            self._go("notice")
+            return
+        self._free, self._free_level = (player, rival, opponent), level
+        self.kind = "free"
+        self.restart()
+
+    def restart(self) -> None:
+        """자유 대전을 등장 장면부터 다시(지난 판의 계획을 잇지 않는 새 상대 조종기로)."""
+        if self.kind != "free" or self._free is None:
+            return
+        player, rival, kind = self._free
+        characters = self.edition.characters
+        self._single = Match(characters[player], characters[rival])
+        self.opponent = make_opponent(kind, self._free_level, self._dice)
+        self._over = 0
+        self._go("fight")
 
     def _fight(self) -> None:
         saved = self.progress.tournament
@@ -282,9 +404,16 @@ class Game:
         self._go(mode)
 
     def _next_level(self) -> None:
+        """쉬움→보통→어려움 차례로. 겨루는 중이면 지금 컴퓨터에 바로 적용한다(결승 보정은 Cpu가 이어 씌운다)."""
         order = list(LEVELS)
-        level = order[(order.index(self.progress.level) + 1) % len(order)]
-        self.progress = replace(self.progress, level=level)
+        if self.kind == "free":
+            self._free_level = order[(order.index(self._free_level) + 1) % len(order)]
+            level = self._free_level
+        else:
+            level = order[(order.index(self.progress.level) + 1) % len(order)]
+            self.progress = replace(self.progress, level=level)
+        if isinstance(self.opponent, Cpu):
+            self.opponent.level = level
         self.save_now()
 
     # ── 저장 ──

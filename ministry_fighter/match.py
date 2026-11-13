@@ -6,11 +6,13 @@
 - 두 사람은 서로 겹치지 않고, 무대 끝과 한 화면 폭(MAX_SPREAD) 밖으로 나가지 못한다.
 - 같은 틱의 타격은 양쪽 모두 판정한 뒤에 한꺼번에 적용한다(서로 때리면 둘 다 맞는다).
 - 체력이 다하거나 시간이 끝나면 phase가 "over"가 되고 그 뒤에는 입력이 먹지 않는다.
+- 연습 판(practice)은 끝나지 않는다: 시간이 없고 체력은 1 밑으로 내려가지 않으며, 두 사람이 움직일 수 있는 자세로
+  마지막으로 체력이 깎인 뒤 PRACTICE_REFILL틱이 지나면 두 사람 체력과 왼쪽(나) 기력이 가득 찬다.
 """
 from dataclasses import dataclass, replace
 
 from ministry_fighter.content import Character
-from ministry_fighter.fighter import Fighter
+from ministry_fighter.fighter import MAX_METER, Fighter
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.view_math import STAGE_W, SUB
 
@@ -22,7 +24,8 @@ HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격�
 EFFECT_TICKS = 12
 SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
 TICKS_PER_SECOND = 60
-_STUNNED = ("block_stand", "block_crouch", "hit_high", "hit_low")
+PRACTICE_REFILL = 60    # 연습 판: 마지막으로 체력이 깎인 뒤 이만큼(틱) 지나면 가득 찬다
+_STUNNED =("block_stand", "block_crouch", "hit_high", "hit_low")
 _NEUTRAL = InputFrame()
 
 
@@ -82,9 +85,9 @@ def _guarded(stance: str | None, guard: str) -> bool:
 
 class Match:
     def __init__(self, left: Character, right: Character, *, round_ticks: int = 3600, intro=True,
-                 health: tuple = (None, None), meter: tuple = (0, 0)):
+                 health: tuple = (None, None), meter: tuple = (0, 0), practice: bool = False):
         """intro는 둘 다(참·거짓) 또는 (왼쪽, 오른쪽) 짝이다. 3대3에서는 새로 나온 사람만 등장 동작을 하고
-        health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다."""
+        health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다. practice면 끝나지 않는 연습 판이다."""
         middle = STAGE_W * SUB // 2
         half = START_GAP * SUB // 2
         intros = tuple(intro) if isinstance(intro, tuple) else (intro, intro)
@@ -100,6 +103,9 @@ class Match:
         self.reason: str | None = None   # "ko"·"time"
         self.freeze = 0                  # 화면이 멈춘 남은 틱(필살기·타격 순간)
         self.flash = 0                   # 필살기 번쩍임이 남은 틱(그리기용)
+        self.practice = practice
+        self._calm = 0                   # 연습 판: 마지막으로 체력이 깎인 뒤 지난 틱
+        self._seen_health = tuple(fighter.health for fighter in self.fighters)
 
     # ── 틱 ──
     def step(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
@@ -299,11 +305,26 @@ class Match:
                             and -16 * SUB < shot.x < (STAGE_W + 16) * SUB]
 
     def _judge(self) -> None:
+        if self.practice:
+            self._practice_rules()
+            return
         a, b = self.fighters
         if a.health <= 0 or b.health <= 0:
             self._finish("draw" if a.health <= 0 and b.health <= 0 else ("right" if a.health <= 0 else "left"), "ko")
         elif self.clock >= self.round_ticks:
             self._finish("draw" if a.health == b.health else ("left" if a.health > b.health else "right"), "time")
+
+    def _practice_rules(self) -> None:
+        """연습 판: 1 밑으로 내려가지 않게 하고, 조용한 PRACTICE_REFILL틱 뒤 가득 채운다."""
+        dropped = any(fighter.health < seen for fighter, seen in zip(self.fighters, self._seen_health))
+        for fighter in self.fighters:
+            fighter.health = max(1, fighter.health)
+        self._calm = 0 if dropped else self._calm + 1
+        if self._calm >= PRACTICE_REFILL and all(fighter.actionable() for fighter in self.fighters):
+            for fighter in self.fighters:
+                fighter.health = fighter.stats.health
+            self.fighters[0].meter = MAX_METER
+        self._seen_health = tuple(fighter.health for fighter in self.fighters)
 
     def _finish(self, result: str, reason: str) -> None:
         self.phase, self.result, self.reason = "over", result, reason
@@ -321,7 +342,10 @@ class Match:
         self.effects = [effect for effect in self.effects if effect.age < EFFECT_TICKS]
 
     # ── 보기 ──
-    def seconds_left(self) -> int:
+    def seconds_left(self) -> int | None:
+        """남은 초(올림). 연습 판은 시간이 없어 None."""
+        if self.practice:
+            return None
         return -(-max(0, self.round_ticks - self.clock) // TICKS_PER_SECOND)
 
     def snapshot(self) -> tuple:

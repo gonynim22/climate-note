@@ -30,11 +30,10 @@ TITLE = "정부대전 2026"
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
 AGAIN_DELAY = 45                        # 판이 끝난 뒤 이만큼(틱) 지나야 단추로 다시 시작한다
-MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
+MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
+                                                     labels.MENU_RESTART)
 MENU_LEVEL = labels.MENU_LEVEL             # 상대가 컴퓨터일 때만 보인다. 고르면 쉬움→보통→어려움 차례로
-MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
-MOVES_HINT = "Z · X · Esc 돌아가기"
-NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
+MENU_HINT, MOVES_HINT, NOTICE_CONTENT = labels.MENU_HINT, labels.MOVES_HINT, labels.NOTICE_CONTENT
 _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑", 9: "↗"}
 _DIM = QColor(20, 28, 56, 215)
 _WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"

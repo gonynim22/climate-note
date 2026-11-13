@@ -868,3 +868,48 @@ def test_starting_health_meter_and_one_sided_intro(climate, defense):
             break
         game.step(NEUTRAL, NEUTRAL)
     assert game.phase == "fight" and left.health == 120          # 등장하는 동안 서 있었다
+
+
+# ── 연습 방(3단계): 판이 끝나지 않고, 체력은 1 밑으로 내려가지 않고, 조용한 1초 뒤 가득 찬다 ──
+
+def test_practice_never_ends_and_keeps_one_health(climate):
+    from ministry_fighter.cpu import Cpu
+    from tools.dev_ministry_fighter_balance import SeededDice
+    game, attacker, hit_ticks = Match(climate, climate, practice=True), Cpu("hard", SeededDice(3)), 0
+    for _ in range(70 * 60):
+        game.fighters[0].health = 1                      # 늘 한 대면 쓰러질 체력
+        game.step(NEUTRAL, attacker.frame(game, 1))
+        hit_ticks += game.fighters[0].state in ("hit_high", "hit_low", "fall", "held")
+        assert game.phase != "over" and game.fighters[0].health >= 1
+    assert hit_ticks > 0 and (game.result, game.seconds_left()) == (None, None)
+
+
+def test_practice_refills_after_a_calm_second(climate):
+    game = Match(climate, climate, practice=True, intro=False)
+    me, dummy = game.fighters
+    me.health, dummy.health, me.meter, dummy.meter = 100, 50, 0, 10
+    run(game, 1)                                           # 깎인 것을 본 틱부터 센다
+    run(game, match_module.PRACTICE_REFILL - 1)
+    assert (me.health, dummy.health, me.meter) == (100, 50, 0)
+    run(game, 1)
+    assert (me.health, dummy.health, me.meter, dummy.meter) == (FULL, FULL, 100, 10)   # 상대 기력은 그대로
+
+
+def test_practice_does_not_refill_while_someone_is_busy(climate):
+    game = Match(climate, climate, practice=True, intro=False)
+    me = game.fighters[0]
+    me.health = 100
+    run(game, 1, hold(2))                                   # 앉아 있는 것은 움직일 수 있는 자세다
+    run(game, match_module.PRACTICE_REFILL, hold(2))
+    assert me.health == FULL
+    me.health = 100
+    run(game, 1)
+    run(game, match_module.PRACTICE_REFILL - 2)
+    game.step(hold(8), NEUTRAL)                            # 뛰어오른 동안은 차지 않는다
+    run(game, 3)
+    assert me.health == 100 and me.state in ("prejump", "air")
+
+
+def test_a_normal_round_still_ends_and_counts_down(climate):
+    game = Match(climate, climate, intro=False)
+    assert game.seconds_left() == 60 and not game.practice
