@@ -123,6 +123,37 @@ def test_both_teams_running_out_together_is_a_drawn_bout(characters):
     assert (bout.finished, bout.result) == (True, "draw")
 
 
+def test_the_outcome_is_known_on_the_deciding_knockout(characters):
+    """겨루기를 끝내는 판이 끝난 그 틱에 결과가 정해진다(끝난 화면으로 가는 것은 ROUND_GAP 뒤). 창을 닫아도 남게."""
+    bout = TeamBout(characters, (MINE, THEIRS))
+    finish_round(bout, right=True)
+    finish_round(bout, right=True)
+    fighting(bout)
+    bout.match.fighters[1].health = 0
+    tick(bout)
+    assert bout.match.phase == "over" and bout.decided == "left"
+    assert (bout.finished, bout.result) == (False, None)
+    tick(bout, ROUND_GAP - 1)
+    assert (bout.finished, bout.result, bout.decided) == (True, "left", "left")
+
+
+def test_a_knockout_that_does_not_end_the_bout_decides_nothing(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    fighting(bout)
+    bout.match.fighters[0].health = 0
+    tick(bout)
+    assert bout.match.phase == "over" and bout.decided is None
+    tick(bout, ROUND_GAP)
+    assert (bout.round, bout.decided, bout.finished) == (1, None, False)
+    drawn = TeamBout(characters, (MINE, THEIRS))
+    for _ in range(2):
+        finish_round(drawn, left=True, right=True)
+    fighting(drawn)
+    drawn.match.fighters[0].health = drawn.match.fighters[1].health = 0
+    tick(drawn)
+    assert drawn.decided == "draw" and not drawn.finished
+
+
 def test_marks_follow_the_slots_even_with_repeated_characters(characters):
     bout = TeamBout(characters, (("climate", "climate", "defense"), THEIRS))
     finish_round(bout, left=True)

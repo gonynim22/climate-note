@@ -13,6 +13,7 @@
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 import sys
 
@@ -162,36 +163,49 @@ READ_TICKS = 3 * 60                      # 대회 시간 어림: 결과 화면�
 TOURNAMENT_BOUT_LIMIT = 100              # 대회 시간 어림: 이만큼 겨뤄도 우승하지 못하면 멈춘다
 
 
+@dataclass(frozen=True)
+class TournamentRun:
+    minutes: float                       # 어림 시간(분). 끝내지 못했으면 멈출 때까지의 시간
+    bouts: int                           # 치른 겨루기(다시 겨루기 포함)
+    finished: bool                       # 우승까지 갔는가(겨루기 상한에 닿으면 거짓)
+    by_stage: tuple                      # 회전마다 치른 겨루기(1회전 … 결승)
+
+
 def tournament_minutes(count: int, seed: int = 0) -> list:
-    """보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 count번의 (어림 분, 겨루기 수). 상대도 보통이다.
+    """보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 count번(TournamentRun). 상대도 보통이다.
 
     시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 기후부·국방부·기후부.
     """
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import RESULT_DELAY, Game
     from ministry_fighter.match import TICKS_PER_SECOND
+    from ministry_fighter.tournament import STAGES
 
-    results = []
+    runs = []
     for index in range(count):
         game = Game(edition(), dice=SeededDice(seed * 1000 + index),
                     autoplay=Cpu("normal", SeededDice(seed * 1000 + index + 500)))
         for action in ("main_light", "main_light", "right", "main_light", "left", "main_light", "main_light"):
             game.key_down(action)                  # 새 대회 → 기후부 · 국방부 · 기후부 → 확정
             game.key_up(action)
-        ticks = bouts = 0
-        while game.mode != "champion" and bouts < TOURNAMENT_BOUT_LIMIT:
+        ticks, by_stage, seen, bout_stage = 0, [0] * STAGES, None, 0
+        while game.mode != "champion" and sum(by_stage) < TOURNAMENT_BOUT_LIMIT:
             if game.mode == "result":
-                bouts += 1
                 for _ in range(RESULT_DELAY):
                     game.tick()
                 ticks += READ_TICKS
                 game.key_down("main_light")        # 이겼으면 다음 상대, 졌으면 첫 줄 '다시 겨루기'
                 game.key_up("main_light")
-            else:
-                game.tick()
-                ticks += 1
-        results.append((ticks / TICKS_PER_SECOND / 60, bouts + (game.mode == "champion")))
-    return results
+                continue
+            game.tick()
+            ticks += 1
+            if game.bout is not None and game.bout is not seen:      # 새 겨루기: 그 회전을 기억한다
+                seen, bout_stage = game.bout, game.progress.tournament.stage
+            if game.mode in ("result", "champion"):                  # 이 틱에 겨루기 하나가 끝났다
+                by_stage[bout_stage] += 1
+        runs.append(TournamentRun(ticks / TICKS_PER_SECOND / 60, sum(by_stage), game.mode == "champion",
+                                  tuple(by_stage)))
+    return runs
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -205,12 +219,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.tournament:
-        found = tournament_minutes(args.tournament, args.seed)
-        minutes = [value for value, _bouts in found]
-        bouts = [count for _minutes, count in found]
-        print(f"④ 대회 {args.tournament}번(보통 컴퓨터가 대신 치름, 상대도 보통, 겨루기·대진 소개·결과 3초): "
-              f"평균 {sum(minutes) / len(minutes):.1f}분(최소 {min(minutes):.1f} · 최대 {max(minutes):.1f}) · "
-              f"겨루기 평균 {sum(bouts) / len(bouts):.1f}번(다시 겨루기 포함)")
+        runs = tournament_minutes(args.tournament, args.seed)
+        done = [run for run in runs if run.finished]
+        print(f"④ 대회 {args.tournament}번(보통 컴퓨터가 대신 치름, 상대도 보통, 겨루기·대진 소개·결과 3초)")
+        if done:
+            minutes = [run.minutes for run in done]
+            print(f"   끝낸 대회 {len(done)}번: 평균 {sum(minutes) / len(minutes):.1f}분"
+                  f"(최소 {min(minutes):.1f} · 최대 {max(minutes):.1f}) · "
+                  f"겨루기 평균 {sum(run.bouts for run in done) / len(done):.1f}번(다시 겨루기 포함)")
+        print(f"   끝내지 못함 {len(runs) - len(done)}번(겨루기 {TOURNAMENT_BOUT_LIMIT}번에 우승하지 못함)")
+        stages = ("1회전", "2회전", "3회전", "4회전", "결승")
+        print("   단계별 겨루기 평균: " + " · ".join(
+            f"{name} {sum(run.by_stage[index] for run in runs) / len(runs):.1f}" for index, name in enumerate(stages)))
         return 0
     short ={key: character.short_name for key, character in edition().characters.items()}
     half = args.matches // 2 + args.matches % 2

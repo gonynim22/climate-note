@@ -5,6 +5,8 @@
 - 이긴 사람은 최대 체력의 1/RECOVER_SHARE를 되찾고(최대를 넘지 않음) 이어 싸운다.
 - 기력은 팀이 이어 받는다: 판이 끝날 때 각자의 기력이 그 팀 다음 판의 사람에게 간다.
 - 판이 끝나고 ROUND_GAP틱(이긴 쪽이 기뻐하는 동안) 뒤에 다음 판이 시작된다. 새로 나온 사람만 등장 동작을 한다.
+- 겨루기를 끝내는 판이면 그 판이 끝난 틱에 decided가 정해진다(끝난 화면으로 가는 finished·result는 ROUND_GAP 뒤).
+  그 2초 사이에 창을 닫아도 결과를 저장할 수 있게 하려는 것이다.
 - 팀 안의 사람은 자리 번호로 가른다(같은 캐릭터가 둘 든 팀이 있다).
 """
 from ministry_fighter.inputs import InputFrame
@@ -24,6 +26,7 @@ class TeamBout:
         self.slots = (0, 0)                      # 양쪽 지금 사람의 자리 번호
         self.finished = False
         self.result: str | None = None           # "left"·"right"·"draw"(끝났을 때만)
+        self.decided: str | None = None          # 겨루기를 끝내는 판이 끝난 틱부터의 결과(판 사이 2초 동안에도)
         self._over = 0                           # 지금 판이 끝난 뒤 지난 틱
         self.match = self._new_match(intro=(True, True), health=(None, None), meter=(0, 0))
 
@@ -38,18 +41,30 @@ class TeamBout:
         self.match.step(left_frame, right_frame)
         if self.match.phase != "over":
             return
+        if self._over == 0:
+            self.decided = self._outcome()
         self._over += 1
         if self._over >= ROUND_GAP:
             self._next_round()
 
-    def _next_round(self) -> None:
+    def _losers(self) -> tuple:
+        """(왼쪽이 이 판을 졌는가, 오른쪽이 졌는가). 무승부면 둘 다."""
         result = self.match.result
-        out = (result in ("right", "draw"), result in ("left", "draw"))          # 왼쪽이 졌는가, 오른쪽이 졌는가
-        slots = tuple(slot + 1 if lost else slot for slot, lost in zip(self.slots, out))
+        return result in ("right", "draw"), result in ("left", "draw")
+
+    def _outcome(self) -> str | None:
+        """이 판으로 한 팀이라도 다 나가면 겨루기의 결과, 아니면 None."""
+        slots = tuple(slot + 1 if lost else slot for slot, lost in zip(self.slots, self._losers()))
         left_done, right_done = (slot >= len(team) for slot, team in zip(slots, self.teams))
-        if left_done or right_done:
-            self.finished = True
-            self.result = "draw" if left_done and right_done else ("right" if left_done else "left")
+        if not (left_done or right_done):
+            return None
+        return "draw" if left_done and right_done else ("right" if left_done else "left")
+
+    def _next_round(self) -> None:
+        out = self._losers()
+        slots = tuple(slot + 1 if lost else slot for slot, lost in zip(self.slots, out))
+        if self.decided is not None:
+            self.finished, self.result = True, self.decided
             return
         health = []
         for fighter, lost in zip(self.match.fighters, out):

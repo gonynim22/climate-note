@@ -445,6 +445,78 @@ def test_an_autoplayed_tournament_reaches_the_champion_with_each_captain(edition
     assert saves.last["tournament"] is None and saves.last["level"] == "easy"
 
 
+# ── 겨루기를 정하는 판 뒤 2초(최종 검토 #1) ──
+def knock_out_until_decided(game: Game, loser: tuple = (1,)) -> None:
+    """겨루기를 정하는 판이 끝나는 틱까지(아직 결과 화면 전, 판 사이 2초 안)."""
+    for _ in range(5000):
+        if game.bout.decided is not None:
+            return
+        if game.match.phase == "fight":
+            for side in loser:
+                game.match.fighters[side].health = 0
+        game.tick()
+    raise AssertionError("겨루기가 정해지지 않았다")
+
+
+def test_a_decided_bout_is_saved_at_the_knockout_before_the_result_screen(edition):
+    game, saves = make(edition, saved(2))
+    to_fight(game)
+    knock_out_until_decided(game)
+    assert game.mode == "fight" and not game.bout.finished           # 아직 판 사이 2초 안
+    assert game.progress.tournament.stage == 3 and saves.last["tournament"]["stage"] == 3
+    calls = len(saves.calls)
+    game.lose_focus()                                                # 그 2초 안에 창을 숨기거나 닫아도
+    assert game.mode == "paused" and game.save_now() is True and len(saves.calls) == calls
+    press(game, "menu")                                              # 계속하기
+    end_bout(game)
+    assert (game.mode, game.result, game.progress.tournament.stage) == ("result", "win", 3)   # 두 번 올리지 않는다
+    assert len(saves.calls) == calls
+
+
+def test_a_decided_loss_changes_nothing(edition):
+    game, saves = make(edition, saved(2))
+    to_fight(game)
+    knock_out_until_decided(game, loser=(0,))
+    assert game.progress.tournament.stage == 2 and not saves.calls and game.result == "loss"
+    end_bout(game)
+    assert (game.mode, game.result) == ("result", "loss")
+
+
+def test_quitting_in_the_gap_after_the_deciding_knockout_keeps_the_win(edition):
+    game, saves = make(edition, saved(2))
+    to_fight(game)
+    knock_out_until_decided(game)
+    press(game, "menu")
+    choose(game, labels.MENU_QUIT)
+    assert game.mode == "title" and game.menu_labels()[0] == "이어 하기 · 4회전"
+    assert saves.last["tournament"]["stage"] == 3
+
+
+def test_winning_the_final_is_saved_at_the_knockout(edition):
+    game, saves = make(edition, saved(4))
+    to_fight(game)
+    knock_out_until_decided(game)
+    assert game.mode == "fight" and game.progress.tournament is None and saves.last["tournament"] is None
+    assert game.champion_team == MINE
+    end_bout(game)
+    assert game.mode == "champion"
+
+
+def test_losing_focus_between_rounds_pauses_the_tour(edition):
+    """판 사이 2초에 숨겼다 다시 보이면 멈춤 메뉴(설계 10절). 1대1은 판이 끝난 뒤 멈추지 않는다(그대로)."""
+    game, _ = make(edition, saved())
+    to_fight(game)
+    for _ in range(600):
+        if game.match.phase == "over":
+            break
+        if game.match.phase == "fight":
+            game.match.fighters[1].health = 0
+        game.tick()
+    assert game.match.phase == "over" and game.bout.decided is None
+    game.lose_focus()
+    assert game.mode == "paused"
+
+
 # ── 멈춤 메뉴·연습 방·자유 대전(과제 7) ──
 def practicing(game: Game, ident: str = "climate") -> None:
     """제목에서 연습 방까지(같은 캐릭터를 상대로)."""

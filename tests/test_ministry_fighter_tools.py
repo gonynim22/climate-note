@@ -208,13 +208,28 @@ def test_reel_tour_clip_keeps_the_start_and_end_of_each_round(mode, phase, fough
 
 def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
-    minutes, bouts = balance.tournament_minutes(1)[0]       # 실제로 한 번 치른다(약 20초)
-    assert minutes > 5 and 5 <= bouts < balance.TOURNAMENT_BOUT_LIMIT
-    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [(minutes, bouts)] * count)
+    run = balance.tournament_minutes(1)[0]                   # 실제로 한 번 치른다(약 20초)
+    assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
+    assert len(run.by_stage) == 5 and sum(run.by_stage) == run.bouts and all(run.by_stage)
+    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [run] * count)
     assert balance.main(["--tournament", "1"]) == 0
     out = capsys.readouterr().out
-    assert f"④ 대회 1번" in out and f"평균 {minutes:.1f}분" in out and f"겨루기 평균 {bouts:.1f}번" in out
+    assert "④ 대회 1번" in out and f"평균 {run.minutes:.1f}분" in out and f"겨루기 평균 {run.bouts:.1f}번" in out
+    assert "끝내지 못함 0번" in out and "단계별 겨루기 평균" in out
     assert "①" not in out                                   # 대회 어림만 찍는다
+
+
+def test_the_tournament_estimate_reports_runs_that_did_not_finish(capsys, monkeypatch):
+    """겨루기 상한에 닿아 우승하지 못한 대회는 끝난 시간처럼 찍지 않는다(최종 검토 #2)."""
+    from tools import dev_ministry_fighter_balance as balance
+    monkeypatch.setattr(balance, "TOURNAMENT_BOUT_LIMIT", 1)
+    capped = balance.tournament_minutes(1)[0]
+    assert (capped.finished, capped.bouts, sum(capped.by_stage)) == (False, 1, 1)
+    done = balance.TournamentRun(30.0, 6, True, (2, 1, 1, 1, 1))
+    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [done, capped])
+    assert balance.main(["--tournament", "2"]) == 0
+    out = capsys.readouterr().out
+    assert "끝내지 못함 1번" in out and "평균 30.0분" in out                # 끝낸 대회만으로 시간을 낸다
 
 
 def test_balance_tool_prints_three_tables(capsys):

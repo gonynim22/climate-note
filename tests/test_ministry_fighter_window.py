@@ -457,6 +457,26 @@ def test_closing_mid_bout_resumes_that_opponent_from_its_first_round(make, tmp_p
     assert [f.health for f in second.match.fighters] == [f.stats.health for f in second.match.fighters]
 
 
+def test_closing_right_after_the_deciding_knockout_keeps_the_win(make, tmp_path):
+    """'이겼다!'가 뜬 2초 안에 닫고 앱을 끝내도 이긴 겨루기는 남는다(최종 검토 #1)."""
+    folder = tmp_path / "save"
+    first = shown(make(start="title", save_folder=folder))
+    start_tournament(first)
+    win_round(first)
+    win_round(first)
+    for _ in range(2000):
+        if first.game.bout.decided is not None:
+            break
+        if first.match.phase == "fight":
+            first.match.fighters[1].health = 0
+        first.advance(1)
+    assert (first.mode, first.game.bout.decided, first.game.bout.finished) == ("fight", "left", False)
+    first.close()
+    first.shutdown()
+    second = shown(make(start="title", save_folder=folder))
+    assert second.menu_labels()[0] == "이어 하기 · 2회전"
+
+
 def test_newer_save_shows_a_notice_and_the_file_stays_byte_for_byte(make, tmp_path):
     folder = tmp_path / "save"
     folder.mkdir()

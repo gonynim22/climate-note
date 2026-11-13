@@ -96,6 +96,7 @@ class Game:
         self._free_level = "normal"              # 자유 대전 컴퓨터 난이도(저장하지 않는다)
         self._over = 0                           # 자유 대전: 판이 끝난 뒤 지난 틱
         self._held: dict = {}                    # 지금 누르고 있는 키(누른 순서). 멈춤에서 돌아올 때 방향을 잇는다
+        self._after_bout: str | None = None      # 정해진 겨루기가 끝난 뒤 갈 화면(정해지기 전에는 None)
 
     # ── 보기 ──
     @property
@@ -163,10 +164,13 @@ class Game:
             self.keys.release(action)
 
     def lose_focus(self) -> None:
-        """창이 초점을 잃었다: 누른 키를 모두 잊는다(그새 뗀 키가 오지 않는다). 겨루는 중이면 멈춘다."""
+        """창이 초점을 잃었다: 누른 키를 모두 잊는다(그새 뗀 키가 오지 않는다). 겨루는 중이면 멈춘다.
+
+        대회는 판 사이 2초에도 멈춘다(다시 보이면 멈춤 메뉴). 1대1은 판이 끝난 뒤 멈추지 않는다.
+        """
         self._held.clear()
         self.keys.clear()
-        if self.mode == "fight" and self.match is not None and self.match.phase != "over":
+        if self.mode == "fight" and self.match is not None and (self.kind == "tour" or self.match.phase != "over"):
             self._go("paused")
 
     def _menu_key(self, action: str) -> str | None:
@@ -318,8 +322,10 @@ class Game:
     def _step_bout(self) -> None:
         match = self.bout.match
         self.bout.step(self._my_frame(match), self.opponent.frame(match, 1))
+        if self.bout.decided is not None and self._after_bout is None:
+            self._settle(self.bout.decided)          # 정해진 틱에 대회에 넣고 저장한다(판 사이 2초에 닫아도 남게)
         if self.bout.finished:
-            self._bout_over()
+            self._go(self._after_bout)
 
     def _step_single(self) -> None:
         match = self._single
@@ -395,19 +401,20 @@ class Game:
         saved = self.progress.tournament
         self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent))
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_final)
+        self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")
 
-    def _bout_over(self) -> None:
-        self.result = {"left": "win", "right": "loss"}.get(self.bout.result, "draw")
-        mode = "result"
+    def _settle(self, outcome: str) -> None:
+        """정해진 겨루기를 대회에 넣고 저장한다. 화면은 판 사이 2초 뒤(bout.finished)에 바꾼다."""
+        self.result = {"left": "win", "right": "loss"}.get(outcome, "draw")
+        self._after_bout = "result"
         if self.result == "win":
             advanced = self.progress.tournament.won()
             if advanced.finished:
                 self.champion_team = advanced.team
-                advanced, mode = None, "champion"
+                advanced, self._after_bout = None, "champion"
             self.progress = replace(self.progress, tournament=advanced)
         self.save_now()
-        self._go(mode)
 
     def _next_level(self) -> None:
         """쉬움→보통→어려움 차례로. 겨루는 중이면 지금 컴퓨터에 바로 적용한다(결승 보정은 Cpu가 이어 씌운다)."""
