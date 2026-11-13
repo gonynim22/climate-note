@@ -439,14 +439,21 @@ def test_cpu_in_the_air_does_not_give_up_its_jump_to_block(always_blocks, defens
 # ── 결승 보정(3단계): 같은 난이도에서 더 잘 싸운다. 능력치는 그대로 ──
 
 @pytest.mark.parametrize("name", ["easy", "normal", "hard"])
-def test_boosted_is_quicker_and_steadier(name):
+def test_boosted_blocks_and_attacks_a_little_more_often(name):
+    """사용자 결정(2026-11-14): 결승 보정은 막기·치기·특수기·맞받아치기 +5%p(최대 95)뿐이다. 늦음·쉬는 틱은 그대로다."""
     level = cpu.LEVELS[name]
     boosted = cpu.boosted(level)
-    assert boosted.reaction == max(2, level.reaction * 3 // 4)
     for field in ("block", "attack", "special", "anti_air"):
-        assert getattr(boosted, field) == min(95, getattr(level, field) + 10), field
-    assert boosted.rest == (level.rest[0] * 3 // 4, level.rest[1] * 3 // 4)
-    assert (boosted.combo, boosted.meter) == (level.combo, level.meter)
+        assert getattr(boosted, field) == min(95, getattr(level, field) + 5), field
+    assert ((boosted.reaction, boosted.rest, boosted.combo, boosted.meter)
+            == (level.reaction, level.rest, level.combo, level.meter))
+
+
+def test_the_final_is_a_little_stronger_not_a_wall():
+    """설계 4절 '조금 더 세다'(사용자 결정 2026-11-14): 보통 컴퓨터가 대신 치면 3대3 결승을 보통 상대보다 덜 이기되 25% 이상
+    이긴다(씨앗 20개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번)."""
+    plain, final = balance.bout_wins("normal", 20), balance.bout_wins("normal", 20, final=True)
+    assert 5 <= final < plain, (plain, final)
 
 
 def test_a_final_computer_keeps_its_boost_when_the_level_changes():

@@ -8,6 +8,9 @@
   '쉬움 결승'은 결승 팀의 컴퓨터(cpu.boosted)다.
 - 표 ②: 보통 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). 한쪽으로 크게 기운 캐릭터가 없는지 본다(설계 12절).
 - 표 ③: 보통 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수(3단계: 체력 300, 약 50초).
+- `--tournament N`(④): 보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 N번의 시간 어림.
+- `--finals N`(⑤): 3대3 겨루기 N번씩, 보통 컴퓨터 대역과 아무 단추 대역이 보통 상대·결승 팀(cpu.boosted)을 이긴 수.
+  결승 보정이 '조금 더 세다'(설계 4절)인지 벽인지 본다.
 - `SeededDice`는 시험과 이 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
   배포 코드(`ministry_fighter/`)에는 이런 생성기를 두지 않는다. 게임은 `cpu.SecretDice`(secrets)를 쓴다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
@@ -159,6 +162,30 @@ def character_wins(level: str, matches: int, seed: int = 0) -> dict:
     return tally
 
 
+MY_TEAM, RIVAL_TEAM = ("climate", "defense", "climate"), ("defense", "climate", "defense")
+
+
+def bout_wins(stand_in: str, bouts: int, seed: int = 0, *, final: bool = False) -> int:
+    """내 쪽 대역이 보통 컴퓨터 팀과 치른 3대3 겨루기 bouts번 가운데 이긴 수.
+
+    stand_in은 'masher'(아무 단추나 누르는 사람) 또는 난이도 이름(그 난이도의 컴퓨터)이다. final이면 상대만 결승 팀의
+    컴퓨터(cpu.boosted)다. 팀은 기후부·국방부·기후부 대 국방부·기후부·국방부(3단계 최종 검토가 잰 것과 같다).
+    """
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.team import TeamBout
+
+    wins = 0
+    for index in range(bouts):
+        dice = SeededDice(seed * 1000 + index)
+        me = Masher(dice) if stand_in == "masher" else Cpu(stand_in, dice)
+        rival = Cpu("normal", SeededDice(seed * 1000 + index + 500), final=final)
+        bout = TeamBout(edition().characters, (MY_TEAM, RIVAL_TEAM))
+        while not bout.finished:
+            bout.step(me.frame(bout.match, 0), rival.frame(bout.match, 1))
+        wins += bout.result == "left"
+    return wins
+
+
 READ_TICKS = 3 * 60                      # 대회 시간 어림: 결과 화면을 읽는 시간(3초, 초당 60틱)
 TOURNAMENT_BOUT_LIMIT = 100              # 대회 시간 어림: 이만큼 겨뤄도 우승하지 못하면 멈춘다
 
@@ -213,11 +240,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--matches", type=int, default=20, help="표마다 판 수(기본 20).")
     parser.add_argument("--seed", type=int, default=0, help="주사위 씨앗(같으면 같은 결과).")
     parser.add_argument("--tournament", type=int, metavar="N", help="대회 N번을 보통 컴퓨터로 치른 시간 어림만 찍는다.")
+    parser.add_argument("--finals", type=int, metavar="N",
+                        help="3대3 겨루기 N번씩 보통 상대·결승 팀을 이긴 수만 찍는다(결승 보정의 세기).")
     return parser
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.finals:
+        short = {key: character.short_name for key, character in edition().characters.items()}
+        print(f"⑤ 3대3 겨루기 {args.finals}번에서 이긴 수(내 팀 {'·'.join(short[key] for key in MY_TEAM)} 대 "
+              f"보통 컴퓨터 {'·'.join(short[key] for key in RIVAL_TEAM)})")
+        for label, stand_in in (("보통 컴퓨터가 대신 침", "normal"), ("아무 단추나 누르는 사람", "masher")):
+            plain = bout_wins(stand_in, args.finals, args.seed)
+            final = bout_wins(stand_in, args.finals, args.seed, final=True)
+            print(f"   {label}: 보통 상대 {plain} · 결승 {final}")
+        return 0
     if args.tournament:
         runs = tournament_minutes(args.tournament, args.seed)
         done = [run for run in runs if run.finished]

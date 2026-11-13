@@ -232,6 +232,41 @@ def test_the_tournament_estimate_reports_runs_that_did_not_finish(capsys, monkey
     assert "끝내지 못함 1번" in out and "평균 30.0분" in out                # 끝낸 대회만으로 시간을 낸다
 
 
+def test_balance_tool_plays_bouts_against_the_final_team(monkeypatch):
+    """결승 보정의 세기: 내 쪽 대역이 보통 컴퓨터 팀과 3대3 겨루기를 치른다. final이면 상대만 결승 팀 컴퓨터다."""
+    from ministry_fighter import cpu
+    from tools import dev_ministry_fighter_balance as balance
+    made = []
+
+    class Recorded(cpu.Cpu):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append((self.level, self.final))
+
+    monkeypatch.setattr(cpu, "Cpu", Recorded)
+    assert balance.bout_wins("hard", 1, final=True) == 1              # 실제로 한 겨루기를 치른다
+    assert made == [("hard", False), ("normal", True)]
+    made.clear()
+    assert balance.bout_wins("masher", 1) in (0, 1)
+    assert made == [("normal", False)]                                  # 아무 단추 대역은 컴퓨터가 아니다
+
+
+def test_balance_tool_prints_bout_wins_against_the_final(capsys, monkeypatch):
+    from tools import dev_ministry_fighter_balance as balance
+    calls = []
+
+    def bout_wins(stand_in, bouts, seed=0, *, final=False):
+        calls.append((stand_in, bouts, final))
+        return 7 if final else 9
+
+    monkeypatch.setattr(balance, "bout_wins", bout_wins)
+    assert balance.main(["--finals", "40"]) == 0
+    out = capsys.readouterr().out
+    assert "⑤ 3대3 겨루기 40번" in out and "보통 상대 9 · 결승 7" in out
+    assert sorted(calls) == [("masher", 40, False), ("masher", 40, True), ("normal", 40, False), ("normal", 40, True)]
+    assert "①" not in out and "④" not in out                           # 결승 세기만 찍는다
+
+
 def test_balance_tool_prints_three_tables(capsys):
     from tools import dev_ministry_fighter_balance as balance
     assert balance.main(["--matches", "2"]) == 0

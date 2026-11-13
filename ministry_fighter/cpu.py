@@ -69,14 +69,20 @@ LEVELS = {
 }
 
 
-def boosted(level: Level) -> Level:
-    """결승 팀의 컴퓨터: 같은 난이도에서 더 빨리 보고 더 자주 막고 친다(설계 4절. 캐릭터 능력치는 그대로)."""
-    def more(percent: int) -> int:
-        return min(95, percent + 10)
+BOOST = 5               # 결승 팀의 컴퓨터가 막기·치기·특수기·맞받아치기를 더 하는 확률(%p)
 
-    return replace(level, reaction=max(2, level.reaction * 3 // 4), block=more(level.block), attack=more(level.attack),
-                   special=more(level.special), anti_air=more(level.anti_air),
-                   rest=(level.rest[0] * 3 // 4, level.rest[1] * 3 // 4))
+
+def boosted(level: Level) -> Level:
+    """결승 팀의 컴퓨터: 같은 난이도에서 조금 더 자주 막고 친다(설계 4절 '조금 더 세다'. 캐릭터 능력치는 그대로).
+
+    보는 늦음·쉬는 틱은 그대로다. 늦음 3/4·+10%p·쉬는 틱 3/4이던 처음 보정은 보통 컴퓨터가 대신 치면 3대3 결승을
+    40번 중 한 번도 이기지 못하는 벽이었다(사용자 결정 2026-11-14로 줄였다).
+    """
+    def more(percent: int) -> int:
+        return min(95, percent + BOOST)
+
+    return replace(level, block=more(level.block), attack=more(level.attack), special=more(level.special),
+                   anti_air=more(level.anti_air))
 
 
 class SecretDice:
