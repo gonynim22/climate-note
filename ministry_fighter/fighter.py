@@ -6,7 +6,7 @@
 상태: intro, idle, walk_f, walk_b, crouch, prejump, air, land, attack, block_stand, block_crouch, hit_high, hit_low,
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
 """
-from ministry_fighter.content import CROUCH_NORMALS, NORMALS, Character, Move
+from ministry_fighter.content import CROUCH_NORMALS, NORMALS, STATE_FRAMES, Character, Move
 from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, EX_GAP, PARTNER, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
@@ -482,10 +482,8 @@ class Fighter:
         state, tick = self.state, self.state_tick
         if state in ("attack", "intro") or (state == "air" and self.move is not None):
             return self.move.anim, self.move.frame_at(self.move_tick)
-        if state == "idle":
-            return "idle", tick // 5 % 16
-        if state in ("walk_f", "walk_b", "crouch", "win"):
-            return state, tick // 5 % 8
+        if state in ("idle", "walk_f", "walk_b", "crouch", "win"):
+            return state, tick // 5 % STATE_FRAMES[state]
         if state == "run":
             return "run", tick // RUN_FRAME_TICKS % len(self.character.sheet.animations["run"])
         if state == "backstep":
@@ -493,23 +491,24 @@ class Fighter:
             return "backstep", min(frames - 1, tick * frames // self.stats.backstep_ticks)
         if state == "prejump":
             return "jump", 0
-        if state == "air":
+        if state == "air":                       # 점프 5장: 웅크림, 오름·꼭대기·내려옴, 내려앉음
             third = self.stats.air_ticks // 3
-            return "jump", 1 + min(2, self._air_tick // third)
+            return "jump", 1 + min(STATE_FRAMES["jump"] - 3, self._air_tick // third)
         if state == "land":
-            return "jump", 4
+            return "jump", STATE_FRAMES["jump"] - 1
         if state in ("block_stand", "block_crouch"):
-            return state, min(2, tick // 4)
+            return state, min(STATE_FRAMES[state] - 1, tick // 4)
         if state in ("hit_high", "hit_low"):
-            return state, min(2, tick // 5)
+            return state, min(STATE_FRAMES[state] - 1, tick // 5)
         if state == "held":
             return "hit_high", 1
-        if state == "fall":
+        if state == "fall":                      # 넘어지는 2장 뒤 앉아 있는 3장
             return "fall", 0 if self._fall_tick < 10 else 1
         if state == "down":
-            return "fall", min(4, 2 + tick // 6)
+            return "fall", min(STATE_FRAMES["fall"] - 1, 2 + tick // 6)
         if state == "getup":
-            return "getup", min(3, tick // 5)
-        if state == "exhausted":
-            return "exhausted", tick // 6 if tick < 24 else 4 + (tick - 24) // 10 % 4
+            return "getup", min(STATE_FRAMES["getup"] - 1, tick // 5)
+        if state == "exhausted":                 # 주저앉는 4장 뒤 숨 고르는 4장을 되풀이
+            half = STATE_FRAMES["exhausted"] // 2
+            return "exhausted", tick // 6 if tick < 6 * half else half + (tick - 6 * half) // 10 % half
         return "idle", 0

@@ -25,8 +25,14 @@ REQUIRED_COMMON = (
     "idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "block_stand", "block_crouch", *NORMALS,
     "throw", "throw_toss", "hit_high", "hit_low", "fall", "getup", "exhausted", "win",
 )
-REQUIRED_UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
+# 상태가 장을 고르는 동작(틱 목록이 없다)의 장 수. 자세 두 벌이 같은 장 수를 쓰고 fighter.py가 이 표로 장을 고른다.
+# 고유 동작(특수기·필살기)의 그림 이름은 캐릭터 자료가 정한다(동작이 가리키는 그림이 시트에 있는지만 본다).
+STATE_FRAMES = {
+    "idle": 16, "walk_f": 8, "walk_b": 8, "crouch": 8, "win": 8, "jump": 5, "fall": 5, "getup": 4, "exhausted": 8,
+    "block_stand": 3, "block_crouch": 3, "hit_high": 3, "hit_low": 3,
+}
 REQUIRED_MOVES = NORMALS + ("throw", "throw_toss", "intro")
+_PNG = b"\x89PNG\r\n\x1a\n"
 REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
 GUARDS = ("any", "low", "high", "none")
@@ -189,11 +195,21 @@ def _amounts(raw: dict, names: tuple, where: str, problems: list[str], required:
     return not bad
 
 
+def _png_header(path: Path) -> bool:
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(len(_PNG)) == _PNG
+    except OSError:
+        return False
+
+
 def _sheet(folder: Path, name: str, required: tuple, problems: list[str]) -> Sheet | None:
     listing, image = folder / f"{name}.json", folder / f"{name}.png"
     raw = _read(listing, problems)
     if not image.is_file():
         problems.append(f"{image.name}: 그림 시트가 없습니다")
+    elif not _png_header(image):
+        problems.append(f"{image.name}: 그림 시트를 읽지 못했습니다")
     if not isinstance(raw, dict):
         return None
     cell, origin, columns, animations = raw.get("cell"), raw.get("origin"), raw.get("columns"), raw.get("animations")
@@ -208,6 +224,9 @@ def _sheet(folder: Path, name: str, required: tuple, problems: list[str]) -> She
     missing = [item for item in required if item not in animations]
     if missing:
         problems.append(f"{listing.name}: 동작 그림이 없습니다({', '.join(missing)})")
+    for item, frames in STATE_FRAMES.items():
+        if item in required and item in animations and len(animations[item]) != frames:
+            problems.append(f"{listing.name}: {item}은 {frames}장이어야 합니다({len(animations[item])}장)")
     return Sheet(image, tuple(cell), tuple(origin), columns, {key: tuple(cells) for key, cells in animations.items()})
 
 
@@ -319,7 +338,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     identity = entry["id"]
     before = len(problems)
     raw = _read(folder / "characters" / f"{identity}.json", problems)
-    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + REQUIRED_UNIQUE, problems)
+    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems)
     if not isinstance(raw, dict):
         if raw is not None:
             problems.append(f"{identity}.json: 형식이 맞지 않습니다")
@@ -340,9 +359,12 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     if missing:
         local.append(f"필수 동작이 없습니다({', '.join(missing)})")
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
+    if "super" not in commands or len(commands) != 4:
+        local.append("커맨드는 필살기 하나와 특수기 셋이어야 합니다")
     for motion, buttons in commands.items():
-        if motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(VERSIONS):
-            local.append(f"커맨드 {motion}: 형식이 맞지 않습니다")
+        if (motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(VERSIONS)
+                or not {"light", "heavy"} <= set(buttons)):
+            local.append(f"커맨드 {motion}: 형식이 맞지 않습니다(약·강 판이 있어야 합니다)")
             continue
         for button, target in buttons.items():
             if not isinstance(target, str) or target not in raw_moves:

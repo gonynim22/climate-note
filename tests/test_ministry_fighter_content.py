@@ -190,8 +190,17 @@ def test_every_move_has_one_duration_per_sheet_frame(edition):
     climate = edition.characters["climate"]
     for name, move in climate.moves.items():
         assert len(move.ticks) == len(climate.sheet.animations[move.anim]), name
-    assert set(content.REQUIRED_COMMON) | set(content.REQUIRED_UNIQUE) <= set(climate.sheet.animations)
-    assert len(content.REQUIRED_COMMON) == 29 and len(content.REQUIRED_UNIQUE) == 5
+    assert set(content.REQUIRED_COMMON) | {"intro"} <= set(climate.sheet.animations)
+    assert len(content.REQUIRED_COMMON) == 29 and not hasattr(content, "REQUIRED_UNIQUE")
+    for name, frames in content.STATE_FRAMES.items():
+        assert len(climate.sheet.animations[name]) == frames, name
+
+
+def test_state_frames_are_the_counts_the_fighter_draws():
+    assert content.STATE_FRAMES == {
+        "idle": 16, "walk_f": 8, "walk_b": 8, "crouch": 8, "win": 8, "jump": 5, "fall": 5, "getup": 4,
+        "exhausted": 8, "block_stand": 3, "block_crouch": 3, "hit_high": 3, "hit_low": 3}
+    assert set(content.STATE_FRAMES) <= set(content.REQUIRED_COMMON)
 
 
 def test_frame_at_follows_the_durations(edition):
@@ -262,6 +271,42 @@ def test_character_file_id_must_match_roster(copy):
 def test_command_pointing_at_a_missing_move(copy):
     _edit(copy, "characters/climate.json", lambda data: data["commands"]["qcf"].update(light="nothing"))
     assert "nothing" in _problems(copy)
+
+
+def test_a_character_may_name_its_own_unique_moves(copy):
+    """고유 동작의 그림 이름은 캐릭터 자료가 정한다(자료 검사에 박힌 이름이 없다)."""
+    def rename_sheet(data):
+        data["animations"]["special_gust"] = data["animations"].pop("special_breeze")
+
+    def rename_moves(data):
+        for move in data["moves"].values():
+            if move["anim"] == "special_breeze":
+                move["anim"] = "special_gust"
+    _edit(copy, "sprites/climate.json", rename_sheet)
+    _edit(copy, "characters/climate.json", rename_moves)
+    moves = content.load_edition(copy).characters["climate"].moves
+    assert moves["special_breeze_light"].anim == "special_gust"
+
+
+def test_state_animation_needs_its_fixed_frame_count(copy):
+    _edit(copy, "sprites/climate.json", lambda data: data["animations"]["idle"].pop())
+    problems = _problems(copy)
+    assert "idle" in problems and "16" in problems
+
+
+def test_commands_need_one_super_and_three_specials(copy):
+    _edit(copy, "characters/climate.json", lambda data: (data["commands"].pop("qcb"), data["names"].pop("qcb")))
+    assert "필살기 하나와 특수기 셋" in _problems(copy)
+
+
+def test_every_command_needs_a_light_and_a_heavy_version(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["super"].pop("heavy"))
+    assert "super" in _problems(copy)
+
+
+def test_unreadable_sheet_image_is_a_problem(copy):
+    (copy / "2026" / "sprites" / "climate.png").write_bytes(b"not a png")
+    assert "climate.png: 그림 시트를 읽지 못했습니다" in _problems(copy)
 
 
 def test_projectile_effect_must_exist(copy):
