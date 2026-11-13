@@ -1,0 +1,169 @@
+"""「정부대전」 대회(3단계): 다섯 상대(마지막은 결승 '예산 심의'), 이기면 다음, 지면 다시, 순서 바꾸기, 저장 내용."""
+import ast
+import json
+from pathlib import Path
+import shutil
+
+import pytest
+
+from ministry_fighter import content, labels, progress, tournament
+from ministry_fighter.progress import Progress, ProgressError
+from ministry_fighter.tournament import STAGES, Tournament, new_tournament
+from tools.dev_ministry_fighter_balance import SeededDice
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+CAPTAINS = ("budget", "finance")
+FULL = tuple(f"m{index:02d}" for index in range(18)) + CAPTAINS      # 20명(결승 주장 후보 둘 포함)
+NOW = ("climate", "defense")
+
+
+def members(t: Tournament) -> list:
+    return [ident for team in t.opponents for ident in team]
+
+
+@pytest.mark.parametrize("name", ["tournament", "progress"])
+def test_modules_do_not_use_qt_clock_random_or_the_app(name):
+    module = {"tournament": tournament, "progress": progress}[name]
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert not names & {"PySide6", "time", "random", "security", "database"}
+
+
+# ── 상대 팀 뽑기 ──
+
+def test_a_full_roster_gives_five_teams_without_repeats():
+    t = new_tournament(FULL, CAPTAINS, ("m00", "m01", "m02"), SeededDice(1))
+    assert len(t.opponents) == STAGES and all(len(team) == 3 for team in t.opponents)
+    drawn = members(t)
+    assert len(drawn) == len(set(drawn)) == 15                   # 한 대회 안에서 겹치지 않는다
+    assert not set(drawn) & {"m00", "m01", "m02"}                # 내 팀과 겹치지 않는다
+    assert t.opponents[-1][:2] == ("budget", "finance")         # 결승: 기획예산처가 주장, 재정경제부가 둘째
+    assert "budget" not in members(replace_final(t)) and tournament.themed_final(t, CAPTAINS)
+
+
+def replace_final(t: Tournament) -> Tournament:
+    """결승을 뺀 1~4회전만 본다."""
+    return Tournament(t.team, t.opponents[:-1] + ((),), t.stage)
+
+
+def test_picking_the_budget_office_makes_finance_the_final_captain():
+    t = new_tournament(FULL, CAPTAINS, ("budget", "m01", "m02"), SeededDice(2))
+    assert t.opponents[-1][0] == "finance" and "budget" not in members(t)
+    both = new_tournament(FULL, CAPTAINS, ("budget", "finance", "m02"), SeededDice(2))
+    assert not tournament.themed_final(both, CAPTAINS) and not set(members(both)) & set(CAPTAINS)
+
+
+def test_without_its_captains_the_final_is_drawn_like_the_others():
+    t = new_tournament(NOW, CAPTAINS, ("climate", "defense", "climate"), SeededDice(3))
+    assert set(members(t)) <= set(NOW) and not tournament.themed_final(t, CAPTAINS)
+
+
+def test_a_small_roster_repeats_only_when_it_must():
+    t = new_tournament(NOW, CAPTAINS, ("climate", "climate", "defense"), SeededDice(4))
+    for team in t.opponents:
+        assert set(team) == set(NOW)                             # 두 사람이 다 들고 한 사람만 겹친다
+
+
+def test_same_dice_gives_the_same_draw():
+    team = ("m00", "m01", "m02")
+    assert new_tournament(FULL, CAPTAINS, team, SeededDice(7)) == new_tournament(FULL, CAPTAINS, team, SeededDice(7))
+    draws = {new_tournament(FULL, CAPTAINS, team, SeededDice(seed)).opponents for seed in range(5)}
+    assert len(draws) >= 2
+
+
+@pytest.mark.parametrize("roster, team", [
+    (FULL, ("m00", "m01")), (FULL, ("m00", "m01", "m02", "m03")), (FULL, ("m00", "m01", "nobody")),
+    (FULL, ("m00", "m00", "m01")),
+])
+def test_team_rules(roster, team):
+    with pytest.raises(ValueError):
+        new_tournament(roster, CAPTAINS, team, SeededDice(1))
+
+
+def test_repeats_are_allowed_only_while_the_roster_is_too_small():
+    assert tournament.repeats_allowed(NOW) and not tournament.repeats_allowed(FULL)
+    assert new_tournament(NOW, CAPTAINS, ("climate", "climate", "climate"), SeededDice(1)).team == ("climate",) * 3
+
+
+# ── 진행 ──
+
+def test_wins_move_through_five_stages():
+    t = new_tournament(FULL, CAPTAINS, ("m00", "m01", "m02"), SeededDice(1))
+    assert (t.stage, t.opponent, t.is_final, t.finished) == (0, t.opponents[0], False, False)
+    for _ in range(4):
+        t = t.won()
+    assert t.is_final and t.opponent == t.opponents[-1] and not t.finished
+    assert t.won().finished
+
+
+def test_reordering_keeps_the_members():
+    t = new_tournament(NOW, CAPTAINS, ("climate", "climate", "defense"), SeededDice(1))
+    assert t.reordered((2, 0, 1)).team == ("defense", "climate", "climate")
+    for order in ((0, 0, 1), (0, 1), (0, 1, 3)):
+        with pytest.raises(ValueError):
+            t.reordered(order)
+
+
+def test_stage_names():
+    assert [labels.stage_name(stage, False) for stage in range(STAGES)] == ["1회전", "2회전", "3회전", "4회전", "결승"]
+    assert labels.stage_name(4, True) == "결승 · 예산 심의"
+
+
+# ── 저장 내용 ──
+
+def test_progress_round_trip():
+    t = new_tournament(NOW, CAPTAINS, ("climate", "defense", "climate"), SeededDice(5)).won()
+    for saved in (Progress(), Progress(level="hard", tournament=t)):
+        data = json.loads(json.dumps(progress.to_dict(saved, 2026)))       # 파일에 쓰는 모양 그대로
+        assert data["edition"] == 2026 and data["home"] is None and data["endings"] == []
+        assert progress.from_dict(data, NOW, 2026) == (saved, False)
+
+
+def _good() -> dict:
+    t = new_tournament(NOW, CAPTAINS, ("climate", "defense", "climate"), SeededDice(5))
+    return progress.to_dict(Progress(tournament=t), 2026)
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d.update(level="x"), lambda d: d.update(endings="a"), lambda d: d.update(home=3),
+    lambda d: d["tournament"].update(stage=5), lambda d: d["tournament"].update(stage="1"),
+    lambda d: d["tournament"]["opponents"].pop(), lambda d: d["tournament"].update(team=["climate", "defense"]),
+    lambda d: d.update(tournament=[1, 2]), lambda d: d.update(edition="2026"),
+])
+def test_progress_rejects_bad_shapes(change):
+    data = _good()
+    change(data)
+    with pytest.raises(ProgressError):
+        progress.from_dict(data, NOW, 2026)
+    with pytest.raises(ProgressError):
+        progress.from_dict([1, 2, 3], NOW, 2026)
+
+
+def test_unknown_characters_or_another_year_drop_only_the_tournament():
+    data = _good()
+    data["level"] = "hard"
+    data["tournament"]["opponents"][0][0] = "nobody"
+    assert progress.from_dict(data, NOW, 2026) == (Progress(level="hard"), True)
+    other = _good()
+    other["edition"] = 2027
+    assert progress.from_dict(other, NOW, 2026) == (Progress(), True)
+
+
+# ── 연도판 자료: 결승 주장 후보 ──
+
+def test_the_edition_names_the_final_captains():
+    assert content.load_edition(DATA).final_captains == ("budget", "finance")
+
+
+@pytest.mark.parametrize("value", [["budget", "budget"], ["budget", ""], "budget", [3]])
+def test_final_captains_are_checked(tmp_path, value):
+    copy = tmp_path / "data"
+    shutil.copytree(DATA, copy)
+    path = copy / "2026" / "edition.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["final_captains"] = value
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(content.ContentError) as caught:
+        content.load_edition(copy)
+    assert any("final_captains" in problem for problem in caught.value.problems)

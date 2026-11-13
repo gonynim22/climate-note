@@ -1,6 +1,6 @@
 """연도판 자료 읽기와 검사. Qt를 쓰지 않는다.
 
-    data/<연도>/edition.json                 판 연도·제목·명단(정식 이름, 약칭, 계보)
+    data/<연도>/edition.json                 판 연도·제목·명단(정식 이름, 약칭, 계보)·결승 주장 후보
     data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드·기술 이름
     data/<연도>/sprites/<id>.png·.json       구운 그림 시트와 목록(tools/dev_ministry_fighter_bake.py가 만든다)
     data/<연도>/sprites/effects.png·.json    효과 시트
@@ -157,6 +157,7 @@ class Edition:
     title: str
     characters: dict
     effects: Sheet
+    final_captains: tuple = ()           # 결승 '예산 심의' 주장 후보(차례대로). 명단에 아직 없어도 된다(4단계)
 
 
 def data_folder() -> Path:
@@ -395,6 +396,11 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             and isinstance(roster, list) and roster):
         raise ContentError(["edition.json: 연도·제목·명단이 맞지 않습니다"])
     effects = _sheet(base / "sprites", "effects", REQUIRED_EFFECTS, problems)
+    captains = raw.get("final_captains", [])
+    if not (isinstance(captains, list) and all(isinstance(item, str) and item for item in captains)
+            and len(set(captains)) == len(captains)):
+        problems.append("edition.json: 결승 주장 후보(final_captains)가 맞지 않습니다")
+        captains = []
     characters, seen = {}, set()
     for entry in roster:
         valid = (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key]
@@ -409,4 +415,4 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             characters[entry["id"]] = character
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
-    return Edition(year, raw["title"], characters, effects)
+    return Edition(year, raw["title"], characters, effects, tuple(captains))

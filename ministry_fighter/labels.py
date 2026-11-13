@@ -14,6 +14,16 @@ KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
+FINAL_STAGE, FINAL_THEME = "결승", "예산 심의"
+
+
+def stage_name(stage: int, themed: bool) -> str:
+    """대진 이름: 1회전~4회전, 결승(주장이 결승 주장 후보면 '결승 · 예산 심의')."""
+    if stage < 4:
+        return f"{stage + 1}회전"
+    return f"{FINAL_STAGE} · {FINAL_THEME}" if themed else FINAL_STAGE
+
+
 def button_label(stance: str, button: str) -> str:
     row, strength = button.split("_")
     return f"{ROWS[stance][0 if row == 'main' else 1]} {STRENGTHS[strength]}"
