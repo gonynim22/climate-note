@@ -28,12 +28,14 @@ assert set(_ORDER) == set(BUTTONS)
 
 
 class Fighter:
-    def __init__(self, character: Character, x: int, facing: int, *, intro: bool = False):
+    def __init__(self, character: Character, x: int, facing: int, *, intro: bool = False, health: int | None = None,
+                 meter: int = 0):
+        """health·meter는 3대3에서 이어 싸울 때의 시작 값(없으면 최대 체력, 기력 0)."""
         self.character = character
         self.stats = character.stats
         self.x, self.y, self.facing = x, 0, facing
-        self.health = self.stats.health
-        self.meter = 0
+        self.health = self.stats.health if health is None else health
+        self.meter = meter
         self._meter_part = 0                     # 비율로 번 기력의 나머지(gain_share)
         self.state = "idle"
         self.state_tick = 0

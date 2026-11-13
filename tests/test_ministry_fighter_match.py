@@ -854,3 +854,17 @@ def test_a_blocked_rush_lets_the_defender_move_first(defense, climate, button):
         if blocked and blocker_free is None and blocker.actionable():
             blocker_free = tick
     assert blocked and rusher_free - blocker_free >= 3, (rusher_free, blocker_free)
+
+
+# ── 3대3에서 이어 싸우기(3단계): 시작 체력·기력, 새로 나온 사람만 등장 ──
+
+def test_starting_health_meter_and_one_sided_intro(climate, defense):
+    game = Match(climate, defense, health=(120, None), meter=(40, 0), intro=(False, True))
+    left, right = game.fighters
+    assert (left.health, right.health, left.meter, right.meter) == (120, defense.stats.health, 40, 0)
+    assert game.phase == "intro" and left.state == "idle" and right.state == "intro"
+    for _ in range(200):
+        if game.phase != "intro":
+            break
+        game.step(NEUTRAL, NEUTRAL)
+    assert game.phase == "fight" and left.health == 120          # 등장하는 동안 서 있었다

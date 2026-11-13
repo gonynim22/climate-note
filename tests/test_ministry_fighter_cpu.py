@@ -569,3 +569,16 @@ def test_a_charged_computer_picks_its_farther_rising_version_for_a_distant_jumpe
     player = Cpu("hard", SeededDice(seed))
     player._rest = 400
     assert _knocked_down_by_the_rise(game, player, LateJumper()) in ("special_knee_heavy", "special_knee_ex")
+
+
+def test_cpu_forgets_the_last_round_when_a_new_match_begins(climate):
+    """3대3에서 컴퓨터 하나가 여러 판을 맡는다: 새 판이면 모은 틱·본 기록·계획을 잊는다(모으지 않은 새 사람이
+    모았다고 믿고 ↑ + 단추를 누르지 않게)."""
+    old = Match(climate, climate, intro=False)
+    player = Cpu("normal", SeededDice(4))
+    for _ in range(30):
+        player.frame(old, 0)
+    player._down, player._plan = 50, [hold(2)] * 5
+    fresh = Match(climate, climate, intro=False)
+    player.frame(fresh, 0)
+    assert player._down <= 1 and len(player._seen) == 1

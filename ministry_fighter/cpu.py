@@ -160,6 +160,7 @@ class Cpu:
         self._seen: deque = deque()
         self._kits: dict = {}                # 캐릭터 식별자 → _Kit
         self._final = final                  # 결승 팀: 난이도를 바꿔도 boosted를 씌운다
+        self._match = None                   # 지난번에 본 판(바뀌면 새 판이다)
         self.level = level
         self.reset()
 
@@ -205,6 +206,10 @@ class Cpu:
 
     # ── 틱 ──
     def frame(self, match, side: int) -> InputFrame:
+        if match is not self._match:                  # 새 판(3대3의 다음 사람): 모은 틱·본 기록·계획을 잊는다
+            if self._match is not None:               # 처음 보는 판은 만든 그대로라 잊을 것이 없다
+                self.reset()
+            self._match = match
         me, other = match.fighters[side], match.fighters[1 - side]
         if match.phase != "fight" or me.state in LOCKED:
             self._plan.clear()

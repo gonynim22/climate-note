@@ -100,6 +100,25 @@ def round_lengths(level: str, matches: int, seed: int = 0) -> tuple:
     return sum(clocks) / len(clocks) / TICKS_PER_SECOND, timeouts
 
 
+def bout_ticks(level: str, bouts: int, seed: int = 0) -> list:
+    """같은 난이도 컴퓨터끼리 3대3 한 겨루기의 길이(틱, 첫 등장부터 끝까지·판 사이 포함). 팀은 씨앗으로 섞는다."""
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.team import TEAM_SIZE, TeamBout
+
+    lengths = []
+    for index in range(bouts):
+        dice = SeededDice(seed * 1000 + index + 900)
+        teams = tuple(tuple(CHARACTER_IDS[dice.randbelow(len(CHARACTER_IDS))] for _ in range(TEAM_SIZE))
+                      for _ in range(2))
+        left, right = Cpu(level, SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500))
+        bout, ticks = TeamBout(edition().characters, teams), 0
+        while not bout.finished:
+            bout.step(left.frame(bout.match, 0), right.frame(bout.match, 1))
+            ticks += 1
+        lengths.append(ticks)
+    return lengths
+
+
 def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool = False) -> dict:
     """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 번갈아 바꾼다.
 

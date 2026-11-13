@@ -1,0 +1,137 @@
+"""「정부대전」 3대3 한 겨루기(3단계): 진 쪽은 다음 사람이 나오고, 이긴 사람은 체력을 조금 되찾고, 기력은 팀이 이어 받는다."""
+import ast
+from pathlib import Path
+
+import pytest
+
+from ministry_fighter import content, team
+from ministry_fighter.inputs import InputFrame
+from ministry_fighter.team import ROUND_GAP, TeamBout
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+NEUTRAL = InputFrame()
+MINE = ("climate", "defense", "climate")
+THEIRS = ("defense", "climate", "defense")
+
+
+@pytest.fixture(scope="module")
+def characters():
+    return content.load_edition(DATA).characters
+
+
+def tick(bout: TeamBout, count: int = 1) -> None:
+    for _ in range(count):
+        bout.step(NEUTRAL, NEUTRAL)
+
+
+def fighting(bout: TeamBout) -> TeamBout:
+    """등장을 지나 겨루는 상태로."""
+    for _ in range(300):
+        if bout.match.phase == "fight":
+            return bout
+        tick(bout)
+    raise AssertionError("등장이 끝나지 않았다")
+
+
+def finish_round(bout: TeamBout, *, left: bool = False, right: bool = False) -> None:
+    """지금 판을 끝내고(쓰러뜨릴 쪽의 체력을 0으로) 다음 판이 될 때까지 돌린다."""
+    fighting(bout)
+    for side, out in ((0, left), (1, right)):
+        if out:
+            bout.match.fighters[side].health = 0
+    tick(bout, ROUND_GAP)
+
+
+def test_team_module_does_not_use_qt_clock_or_random():
+    tree = ast.parse(Path(team.__file__).read_text(encoding="utf-8"))
+    names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert not names & {"PySide6", "time", "random", "security", "database"}
+
+
+def test_a_bout_starts_with_both_first_members_entering(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    assert (bout.round, bout.slots, bout.finished, bout.result) == (0, (0, 0), False, None)
+    assert [f.character.id for f in bout.match.fighters] == ["climate", "defense"]
+    assert bout.match.phase == "intro" and all(f.state == "intro" for f in bout.match.fighters)
+    assert bout.marks(0) == bout.marks(1) == (True, True, True)
+
+
+def test_the_loser_is_replaced_and_the_winner_stays(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    finish_round(bout, right=True)
+    assert (bout.round, bout.slots) == (1, (0, 1))
+    assert [f.character.id for f in bout.match.fighters] == ["climate", "climate"]
+
+
+@pytest.mark.parametrize("health, expected", [(100, 137), (280, 300)])
+def test_the_winner_recovers_an_eighth_of_its_health(characters, health, expected):
+    bout = fighting(TeamBout(characters, (MINE, THEIRS)))
+    bout.match.fighters[0].health = health
+    finish_round(bout, right=True)
+    assert bout.match.fighters[0].health == expected            # 최대 체력 300의 1/8 = 37, 최대를 넘지 않는다
+
+
+def test_meter_carries_over_for_both_teams(characters):
+    bout = fighting(TeamBout(characters, (MINE, THEIRS)))
+    bout.match.fighters[0].meter, bout.match.fighters[1].meter = 70, 30
+    finish_round(bout, right=True)
+    assert [f.meter for f in bout.match.fighters] == [70, 30]   # 진 팀의 다음 사람이 30을 이어 받는다
+
+
+def test_only_the_newcomer_plays_its_intro(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    finish_round(bout, right=True)
+    left, right = bout.match.fighters
+    assert bout.match.phase == "intro" and left.state != "intro" and right.state == "intro"
+
+
+def test_the_next_round_waits_two_seconds(characters):
+    bout = fighting(TeamBout(characters, (MINE, THEIRS)))
+    first = bout.match
+    first.fighters[1].health = 0
+    tick(bout)                                                  # 이 틱에 판이 끝난다
+    assert first.phase == "over"
+    tick(bout, ROUND_GAP - 2)
+    assert bout.match is first                                  # 이긴 쪽이 기뻐하는 2초
+    tick(bout)
+    assert bout.match is not first and bout.round == 1
+
+
+def test_a_drawn_round_sends_both_out(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    finish_round(bout, left=True, right=True)
+    assert (bout.round, bout.slots) == (1, (1, 1))
+    assert bout.match.phase == "intro" and all(f.state == "intro" for f in bout.match.fighters)
+
+
+def test_the_bout_ends_when_a_team_runs_out(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    for _ in range(3):
+        finish_round(bout, right=True)
+    assert (bout.finished, bout.result) == (True, "left")
+    assert bout.marks(0) == (True, True, True) and bout.marks(1) == (False, False, False)
+    last, clock = bout.match, bout.match.tick
+    tick(bout, 30)
+    assert bout.match is last and bout.match.tick == clock      # 끝난 뒤에는 아무것도 하지 않는다
+
+
+def test_both_teams_running_out_together_is_a_drawn_bout(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    for _ in range(3):
+        finish_round(bout, left=True, right=True)
+    assert (bout.finished, bout.result) == (True, "draw")
+
+
+def test_marks_follow_the_slots_even_with_repeated_characters(characters):
+    bout = TeamBout(characters, (("climate", "climate", "defense"), THEIRS))
+    finish_round(bout, left=True)
+    assert bout.marks(0) == (False, True, True) and bout.slots == (1, 0)
+    assert bout.match.fighters[0].character.id == "climate"
+
+
+def test_a_normal_bout_takes_two_and_a_half_to_four_minutes():
+    """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2.5~4분(설계 3절: 다섯 번이면 20분 남짓)."""
+    from tools import dev_ministry_fighter_balance as balance
+    ticks = balance.bout_ticks("normal", 8, 0)
+    assert 9000 <= sum(ticks) / len(ticks) <= 14400, ticks

@@ -81,16 +81,21 @@ def _guarded(stance: str | None, guard: str) -> bool:
 
 
 class Match:
-    def __init__(self, left: Character, right: Character, *, round_ticks: int = 3600, intro: bool = True):
+    def __init__(self, left: Character, right: Character, *, round_ticks: int = 3600, intro=True,
+                 health: tuple = (None, None), meter: tuple = (0, 0)):
+        """intro는 둘 다(참·거짓) 또는 (왼쪽, 오른쪽) 짝이다. 3대3에서는 새로 나온 사람만 등장 동작을 하고
+        health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다."""
         middle = STAGE_W * SUB // 2
         half = START_GAP * SUB // 2
-        self.fighters = (Fighter(left, middle - half, 1, intro=intro), Fighter(right, middle + half, -1, intro=intro))
+        intros = tuple(intro) if isinstance(intro, tuple) else (intro, intro)
+        self.fighters = (Fighter(left, middle - half, 1, intro=intros[0], health=health[0], meter=meter[0]),
+                         Fighter(right, middle + half, -1, intro=intros[1], health=health[1], meter=meter[1]))
         self.projectiles: list[Shot] = []
         self.effects: list[Effect] = []
         self.round_ticks = round_ticks
         self.tick = 0                    # 지나간 모든 틱
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
-        self.phase = "intro" if intro else "fight"
+        self.phase = "intro" if any(intros) else "fight"
         self.result: str | None = None   # "left"·"right"·"draw"
         self.reason: str | None = None   # "ko"·"time"
         self.freeze = 0                  # 화면이 멈춘 남은 틱(필살기·타격 순간)
