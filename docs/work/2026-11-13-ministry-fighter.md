@@ -125,6 +125,7 @@
 | `tools/verify.py quick --tests`(게임 시험 10개 + `test_source_layout.py`, 기술 이름 바꾼 뒤) | 통과 | `20261113-151506-f448dbb94c` | 2단계 시작 전 |
 | `tools/verify.py full`(커밋 `03b8458`, 2단계 과제 10개 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261113-161255-e9352f60c1` / `output/harness/20261113-161255-e9352f60c1/summary.md` | 5,152개 중 통과 5,145·건너뜀 7·실패 0 |
 | 게임 시험 전부 + `test_source_layout`·`test_security_scan_rules`·`test_packaging`(최종 검토 수정 `26c6311` 뒤) | 통과 | (pytest 직접) | 610개 통과 |
+| `tools/verify.py full`(커밋 `6a8de4d`, 최종 검토 수정 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261113-164022-d8aadc0ed4` / `output/harness/20261113-164022-d8aadc0ed4/summary.md` | 5,157개 중 통과 5,150·건너뜀 7·실패 0. 2단계 끝의 근거는 이 실행이다 |
 | 미리보기 실제 실행 6초(국방부 대 기후부, 컴퓨터 쉬움) | 통과(뜨는 것만) | 합성 폴더 `output/harness/20261113-160629-9f393e6d91` | 오류 없음 |
 | 브라우저 확인판(2단계)을 Chrome으로 열어 국방부 대 어려움 기후부 컴퓨터 | 통과 | `output/design/ministry-fighter-20261113/web/ministry-fighter-web.html` | 컴퓨터가 회오리·달리기·자원 순환으로 싸움, 콘솔 오류 없음 |
 | `release` | 미실행 | | `build.spec`·등록 줄을 바꾸지 않았다(5단계에서 실행) |
