@@ -101,6 +101,16 @@ def test_cancel_window_must_be_a_whole_number_that_is_not_negative(copy):
     assert "stand_main_light" in _problems(copy)
 
 
+def test_run_and_backstep_numbers(edition):
+    stats = edition.characters["climate"].stats
+    assert (stats.run_speed, stats.backstep_ticks, stats.backstep_speed) == (44, 16, 40)
+
+
+def test_missing_run_number_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["stats"].pop("run_speed"))
+    assert "stats" in _problems(copy)
+
+
 def test_missing_new_normal_is_reported(copy):
     _edit(copy, "characters/climate.json", lambda data: data["moves"].pop("jump_sub_light"))
     assert "jump_sub_light" in _problems(copy)

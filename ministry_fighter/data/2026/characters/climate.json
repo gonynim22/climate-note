@@ -6,6 +6,7 @@
   "walk_forward": 20, "walk_back": 16,
   "prejump": 4, "air_ticks": 38, "jump_height": 34, "jump_speed": 24,
   "width": 14, "throw_range": 18,
+  "run_speed": 44, "backstep_ticks": 16, "backstep_speed": 40,
   "hurt_stand": [-7, 0, 7, 34], "hurt_crouch": [-8, 0, 8, 28], "hurt_air": [-7, 4, 7, 34]
  },
  "moves": {

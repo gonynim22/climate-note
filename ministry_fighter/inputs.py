@@ -23,6 +23,8 @@ BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
 CHARGE_TICKS = 40       # 모으는 틱
 CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
+DASH_TAP = 15           # 두 번 누르기: 첫 누름의 길이(걷다가 다시 걷는 것, 막다가 다시 막는 것과 가른다)
+DASH_GAP = 12           # 두 번 누르기: 첫 누름을 뗀 뒤 다시 누를 때까지의 틱
 HISTORY_TICKS = 90
 
 # 단추 넷: main 줄은 장비(맨몸형은 손), sub 줄은 몸(맨몸형은 발). 줄마다 약(light)·강(heavy)이 있다.
@@ -116,6 +118,22 @@ class History:
     def consume(self, button: str) -> None:
         """이 단추를 동작에 썼다. 같은 누름이 다시 쓰이지 않게 한다."""
         self._consumed[button] = self._tick
+
+    def dash(self) -> str | None:
+        """이번 틱에 두 번 누르기가 끝났는가: 'forward'(앞 앞)·'back'(뒤 뒤)·None. 대각선은 세지 않는다."""
+        directions = [frame.direction for frame in self._frames]
+        last = len(directions) - 1
+        side = directions[last] if directions else 5
+        if side not in (4, 6) or last < 2 or directions[last - 1] != 5:
+            return None
+        first_end = last - 1
+        while first_end >= 0 and directions[first_end] == 5:
+            first_end -= 1
+        if first_end < 0 or directions[first_end] != side or last - 1 - first_end > DASH_GAP:
+            return None
+        if first_end - _run_start(directions, first_end, (side,)) + 1 > DASH_TAP:
+            return None
+        return "forward" if side == 6 else "back"
 
     def command(self, button: str) -> str | None:
         found = self.commands(button)

@@ -205,6 +205,48 @@ def test_charge_is_lost_after_ten_neutral_ticks():
     assert run((2, 40), (5, 10), (8, 1, "main_light")).command("main_light") is None
 
 
+# ── 두 번 누르기(달리기·뒤로 빠지기) ──
+
+def test_double_tap_forward_is_reported_on_the_tick_of_the_second_press():
+    history = run((6, 3), (5, 4))
+    assert history.dash() is None
+    feed(history, (6, 1))
+    assert history.dash() == "forward"
+    feed(history, (6, 1))
+    assert history.dash() is None                       # 그 틱에만
+
+
+def test_double_tap_back():
+    assert run((4, 3), (5, 4), (4, 1)).dash() == "back"
+
+
+def test_double_tap_allows_twelve_neutral_ticks_between_the_presses():
+    assert run((6, 3), (5, 12), (6, 1)).dash() == "forward"
+    assert run((6, 3), (5, 13), (6, 1)).dash() is None
+
+
+def test_first_press_of_a_double_tap_may_last_fifteen_ticks():
+    assert run((5, 2), (6, 15), (5, 3), (6, 1)).dash() == "forward"
+    assert run((5, 2), (6, 16), (5, 3), (6, 1)).dash() is None       # 걷다가 다시 걷는 것은 달리기가 아니다
+    assert run((5, 2), (4, 40), (5, 3), (4, 1)).dash() is None       # 오래 막다가 다시 막는 것도 아니다
+
+
+def test_double_tap_needs_a_plain_side_and_a_neutral_gap():
+    assert run((6, 3), (3, 2), (6, 1)).dash() is None                # 사이가 중립이 아니다
+    assert run((6, 3), (5, 3), (9, 1)).dash() is None                # 대각선은 세지 않는다
+    assert run((6, 3), (5, 3), (4, 1)).dash() is None                # 다른 쪽
+    assert run((6, 1)).dash() is None
+    assert (inputs.DASH_TAP, inputs.DASH_GAP) == (15, 12)
+
+
+def test_double_tap_with_mirrored_keys_when_facing_left():
+    keys, history = KeyState(), History()
+    for action in ("press", "release", "press"):
+        getattr(keys, action)("left")
+        history.push(keys.frame(-1))
+    assert history.dash() == "forward"
+
+
 # ── 필살기 ──
 
 def test_double_quarter_circle_is_a_super_within_forty_ticks():

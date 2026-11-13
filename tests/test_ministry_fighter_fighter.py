@@ -546,6 +546,105 @@ def test_planned_cancel_windows(climate):
                        "crouch_main_light": 10, "crouch_sub_light": 8}
 
 
+# ── 달리기와 뒤로 빠지기 ──
+
+def double_tap(who: Fighter, side: int, **options) -> None:
+    for direction in (side, 5, side):
+        who.step(hold(direction), **options)
+
+
+def test_double_tap_forward_runs_forty_four_per_tick_while_held(me):
+    run(me, hold(6))
+    run(me, hold(5))
+    before = me.x
+    run(me, hold(6))
+    assert (me.state, me.x) == ("run", before + 44)
+    run(me, hold(6), 9)
+    assert (me.state, me.x) == ("run", before + 440)
+    run(me, hold(5))
+    assert (me.state, me.x) == ("idle", before + 440)     # 떼면 그 틱에 선다
+
+
+def test_run_turns_into_a_walk_back_or_a_crouch_at_once(me):
+    double_tap(me, 6)
+    run(me, hold(4))
+    assert me.state == "walk_b"
+    double_tap(me, 6)
+    run(me, hold(2))
+    assert me.state == "crouch"
+
+
+def test_buttons_work_out_of_a_run(me, climate):
+    double_tap(me, 6)
+    run(me, tap(6, "main_light"))
+    assert (me.state, me.move.name) == ("attack", "stand_main_light")
+    grabber = Fighter(climate, START, 1)
+    double_tap(grabber, 6)
+    run(grabber, tap(6, "main_heavy"), throwable=True)
+    assert grabber.move.name == "throw"
+
+
+def test_up_forward_out_of_a_run_is_a_forward_jump(me):
+    double_tap(me, 6)
+    before = me.x
+    run(me, hold(9), 5)
+    run(me, hold(5), 37)
+    assert me.x == before + 38 * 24
+
+
+def test_running_fighter_cannot_block_but_can_act(me):
+    double_tap(me, 6)
+    assert me.blocking() is None and me.actionable() and me.can_turn()
+
+
+def test_double_tap_back_steps_thirty_dots_in_twelve_ticks_then_recovers(me):
+    run(me, hold(4))
+    run(me, hold(5))
+    before = me.x
+    run(me, hold(4))                                      # 1틱째
+    assert me.state == "backstep"
+    run(me, hold(4), 11)
+    assert me.x == before - 30 * SUB                      # 12틱 동안 30도트
+    run(me, hold(6), 4)                                   # 회복 4틱 동안은 입력이 먹지 않는다
+    assert (me.state, me.x) == ("backstep", before - 30 * SUB)
+    run(me, hold(5))
+    assert me.state == "idle"
+
+
+def test_backstep_cannot_block_and_can_be_hit(me, climate):
+    double_tap(me, 4)
+    run(me, hold(4), 3)
+    assert me.state == "backstep" and me.blocking() is None and me.hurtbox() is not None
+    me.take_hit(climate.moves["stand_main_light"].hits[0], blocked=False, toward=-1)
+    assert me.state == "hit_high"
+    while me.state == "hit_high":
+        run(me, hold(5))
+    assert me.state == "idle"
+
+
+def test_holding_back_long_then_tapping_again_keeps_blocking(me):
+    run(me, hold(4), 40)
+    run(me, hold(5), 2)
+    run(me, hold(4))
+    assert me.state == "walk_b" and me.blocking() == "stand"
+
+
+def test_run_and_backstep_pick_their_frames_from_the_sheet(me, climate):
+    double_tap(me, 6)
+    seen = [me.anim_frame]
+    for _ in range(23):
+        run(me, hold(6))
+        seen.append(me.anim_frame)
+    assert me.anim == "run" and seen == [index // 4 % 6 for index in range(24)]
+    other = Fighter(climate, START, 1)
+    double_tap(other, 4)
+    frames = [other.anim_frame]
+    for _ in range(15):
+        run(other, hold(5))
+        frames.append(other.anim_frame)
+    assert other.anim == "backstep" and frames == [index * 4 // 16 for index in range(16)]
+
+
 def test_rules_do_not_use_qt_or_random():
     tree = ast.parse(Path(fighter_module.__file__).read_text(encoding="utf-8"))
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

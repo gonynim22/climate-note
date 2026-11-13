@@ -122,6 +122,9 @@ class Stats:
     jump_speed: int
     width: int
     throw_range: int
+    run_speed: int                       # 달리기(1/16 도트/틱)
+    backstep_ticks: int                  # 뒤로 빠지기 전체 틱
+    backstep_speed: int                  # 뒤로 빠지는 속도(1/16 도트/틱)
     hurt_stand: tuple
     hurt_crouch: tuple
     hurt_air: tuple
@@ -296,7 +299,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
 
 def _stats(raw, problems: list[str]) -> Stats | None:
     numbers = ("health", "walk_forward", "walk_back", "prejump", "air_ticks", "jump_height", "jump_speed", "width",
-               "throw_range")
+               "throw_range", "run_speed", "backstep_ticks", "backstep_speed")
     boxes = ("hurt_stand", "hurt_crouch", "hurt_air")
     if not (isinstance(raw, dict) and all(_is_int(raw.get(name)) and raw[name] > 0 for name in numbers)
             and all(_box(raw.get(name)) for name in boxes)):

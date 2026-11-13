@@ -10,12 +10,14 @@ from ministry_fighter.content import CROUCH_NORMALS, NORMALS, Character, Move
 from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
-NEUTRAL = ("idle", "walk_f", "walk_b", "crouch")
+NEUTRAL = ("idle", "walk_f", "walk_b", "crouch", "run")
 LOCKED = ("intro", "held", "exhausted", "win")                       # 입력을 받지 않는 상태
 UNTOUCHABLE = ("intro", "held", "fall", "down", "getup", "exhausted", "win")
 LAND_TICKS, ATTACK_LAND_TICKS = 3, 4
 PUSH_TICKS = 8          # 맞거나 막은 뒤 밀려나는 틱
 HELD_TICKS = 8          # 잡혀 있는 틱
+BACKSTEP_RECOVERY = 4   # 뒤로 빠지기 끝의 멈춰 있는 틱
+RUN_FRAME_TICKS = 4     # 달리기 그림 한 장의 틱
 FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
 DOWN_TICKS, GETUP_TICKS = 30, 20
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력
@@ -88,7 +90,14 @@ class Fighter:
         if self._try_attack(frame, throwable, projectile_free, normals=True):
             return
         direction = frame.direction
-        if direction in _UP:
+        dash = self.history.dash() if direction in (4, 6) else None
+        if dash == "forward":
+            self.state, self.state_tick = "run", 0
+            self.x += self.facing * self.stats.run_speed
+        elif dash == "back":
+            self.state, self.state_tick = "backstep", 0
+            self.x -= self.facing * self.stats.backstep_speed
+        elif direction in _UP:
             self._jump_dir = {7: -1, 8: 0, 9: 1}[direction]
             self._enter("prejump")
         elif direction in _DOWN:
@@ -106,6 +115,22 @@ class Fighter:
         self.move = None
         self.state, self.state_tick = "idle", 0
         self._in_neutral(frame, throwable, projectile_free)
+
+    def _in_run(self, frame, throwable, projectile_free) -> None:
+        """앞을 누르고 있는 동안 달린다. 다른 방향이면 그 틱에 걷기·서기·앉기·점프로 돌아간다."""
+        if self._celebrating or frame.direction != 6:
+            self._in_neutral(frame, throwable, projectile_free)
+        elif not self._try_attack(frame, throwable, projectile_free, normals=True):
+            self.state_tick += 1
+            self.x += self.facing * self.stats.run_speed
+
+    def _in_backstep(self, frame, throwable, projectile_free) -> None:
+        """정해진 틱 동안 물러난다. 그동안 입력을 받지 않고 막지 못한다."""
+        self.state_tick += 1
+        if self.state_tick >= self.stats.backstep_ticks:
+            self._back_to_neutral(frame, throwable, projectile_free)
+        elif self.state_tick < self.stats.backstep_ticks - BACKSTEP_RECOVERY:
+            self.x -= self.facing * self.stats.backstep_speed
 
     def _in_prejump(self, frame, throwable, projectile_free) -> None:
         if self._try_attack(frame, throwable, projectile_free, normals=False):   # 점프 준비 중에는 특수기가 점프를 대신한다
@@ -418,6 +443,11 @@ class Fighter:
             return "idle", tick // 5 % 16
         if state in ("walk_f", "walk_b", "crouch", "win"):
             return state, tick // 5 % 8
+        if state == "run":
+            return "run", tick // RUN_FRAME_TICKS % len(self.character.sheet.animations["run"])
+        if state == "backstep":
+            frames = len(self.character.sheet.animations["backstep"])
+            return "backstep", min(frames - 1, tick * frames // self.stats.backstep_ticks)
         if state == "prejump":
             return "jump", 0
         if state == "air":

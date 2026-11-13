@@ -493,3 +493,15 @@ def test_command_finished_during_the_hit_pause_cancels_on_the_first_free_tick(cl
     until(game, lambda: game.freeze == 0)
     game.step(NEUTRAL, NEUTRAL)
     assert left.move.name == "special_spin_light"
+
+# ── 달리기 ──
+
+def test_running_stops_at_the_wall_and_at_the_other_fighter(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    place(game, 60, at=200)
+    for frame in (hold(6), hold(5)):
+        game.step(frame, NEUTRAL)
+    run(game, 200, left=hold(6))
+    assert left.state == "run"
+    assert right.x == (STAGE_W - 18) * SUB and left.x == right.x - 14 * SUB      # 밀고 가도 벽을 넘지 않는다
