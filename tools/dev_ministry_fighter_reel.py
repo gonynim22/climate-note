@@ -10,6 +10,9 @@
   순서다(`play_script`).
 - `--match --cpu easy|normal|hard --left ID --right ID --seed S`: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다
   (주사위는 tools/dev_ministry_fighter_balance.SeededDice, 같은 씨앗이면 같은 판). 판이 끝난 뒤 3초를 더 담는다.
+- `--tour --seed S [--seconds N] [--clip N]`: 대회 흐름(제목 → 팀 짜기 → 대진 소개 → 3대3 겨루기 → 결과)을 정해 둔
+  키로 지나가며 게임 창과 같은 그림(render.GamePainter)으로 `<out>/tour_frames/`와 `<out>/tour.mp4`에 낸다. 내 쪽은
+  보통 컴퓨터가 대신 친다. `--clip N`이면 판마다 겨루는 장면은 처음 N초만 담는다(등장·판 끝·메뉴 화면은 모두).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -50,7 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sheet", action="store_true", help="동작 모음 그림과 영상용 장을 만든다.")
     parser.add_argument("--match", action="store_true", help="정해 둔 입력으로 한 판을 돌려 게임 화면을 녹화한다.")
-    parser.add_argument("--seconds", type=int, metavar="N", help="--match: 처음 N초만 녹화한다.")
+    parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
+    parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
+    parser.add_argument("--seconds", type=int, metavar="N", help="--match·--tour: 처음 N초만 녹화한다.")
     parser.add_argument("--character", default="climate")
     parser.add_argument("--cpu", choices=("easy", "normal", "hard"), help="--match: 컴퓨터끼리 겨룬다(난이도).")
     parser.add_argument("--left", default="climate", help="--cpu: 왼쪽 캐릭터.")
@@ -282,6 +287,69 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
     return folder
 
 
+def tour_keeps(mode: str, phase: str | None, fought: int, clip: int | None) -> bool:
+    """--tour의 이 장을 담는가: 겨루는 장면(fight)은 그 판에서 clip초까지만, 나머지는 모두."""
+    return clip is None or mode != "fight" or phase != "fight" or fought <= clip * TICKS_PER_SECOND
+
+
+def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None) -> Path:
+    """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, render
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.flow import RESULT_DELAY, Game
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.GamePainter(edition)
+    game = Game(edition, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)))
+    folder = out / "tour_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    limit = None if seconds is None else seconds * MATCH_FPS
+    count = {"ticks": 0, "written": 0, "fought": 0, "match": None}
+
+    class Done(Exception):
+        pass
+
+    def tick(ticks: int = 1) -> None:
+        for _ in range(ticks):
+            game.tick()
+            count["ticks"] += 1
+            match = game.match
+            if match is not count["match"]:
+                count["match"], count["fought"] = match, 0
+            phase = match.phase if match is not None else None
+            if game.mode == "fight" and phase == "fight":
+                count["fought"] += 1
+            if count["ticks"] % MATCH_EVERY or not tour_keeps(game.mode, phase, count["fought"], clip):
+                continue
+            painter.frame(game, MATCH_ZOOM).save(str(folder / f"{count['written']:04d}.png"))
+            count["written"] += 1
+            if limit is not None and count["written"] >= limit:
+                raise Done
+
+    def tap(action: str, wait: int) -> None:
+        game.key_down(action)
+        game.key_up(action)
+        tick(wait)
+
+    try:
+        tick(60)                                                     # 제목
+        tap("main_light", 30)                                        # 새 대회
+        for action in ("main_light", "right", "main_light", "left", "main_light"):
+            tap(action, 18)                                          # 기후부 · 국방부 · 기후부
+        tap("main_light", 1)                                         # 확정 → 대진 소개 → 겨루기
+        while game.mode not in ("result", "champion"):
+            tick()
+        tick(RESULT_DELAY + 75)                                      # 결과 화면
+    except Done:
+        pass
+    return folder
+
+
 def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
@@ -301,9 +369,14 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not args.sheet and not args.match:
-        print("할 일을 골라 주세요: --sheet(동작 모음) 또는 --match(대전 녹화)")
+    if not args.sheet and not args.match and not args.tour:
+        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화) 또는 --tour(대회 흐름 녹화)")
         return 2
+    if args.tour:
+        frames = write_tour(out, args.seconds, args.seed, args.clip)
+        print(f"대회 흐름 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "tour.mp4", MATCH_FPS):
+            return 1
     if args.sheet:
         frames = write_sheet(args.character, out)
         print(f"동작 모음: {out / 'moves.png'}, 장 {len(list(frames.glob('*.png')))}개")

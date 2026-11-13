@@ -187,6 +187,36 @@ def test_preview_tool_rejects_an_unknown_character():
     assert done.returncode == 2
 
 
+def test_reel_tour_records_the_menus_and_the_fight(qapp, tmp_path):
+    """--tour: 제목 → 팀 짜기 → 대진 소개 → 겨루기를 정해 둔 키로 지나가며 게임 창과 같은 그림으로 장을 쓴다."""
+    assert reel.main(["--tour", "--seconds", "2", "--out", str(tmp_path)]) == 0
+    frames = sorted((tmp_path / "tour_frames").glob("*.png"))
+    assert len(frames) == 2 * reel.MATCH_FPS
+    from PySide6.QtGui import QImage
+    image = QImage(str(frames[0]))
+    assert (image.width(), image.height()) == (224 * reel.MATCH_ZOOM, 126 * reel.MATCH_ZOOM)
+
+
+@pytest.mark.parametrize("mode, phase, fought, clip, kept", [
+    ("title", None, 0, 3, True), ("versus", None, 0, 3, True), ("result", "over", 0, 3, True),
+    ("fight", "intro", 0, 3, True), ("fight", "fight", 180, 3, True), ("fight", "fight", 181, 3, False),
+    ("fight", "over", 9999, 3, True), ("fight", "fight", 9999, None, True)])
+def test_reel_tour_clip_keeps_the_start_and_end_of_each_round(mode, phase, fought, clip, kept):
+    """--clip N: 판마다 겨루는 장면은 처음 N초만, 등장·판 끝·메뉴 화면은 모두 담는다."""
+    assert reel.tour_keeps(mode, phase, fought, clip) is kept
+
+
+def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
+    from tools import dev_ministry_fighter_balance as balance
+    minutes, bouts = balance.tournament_minutes(1)[0]       # 실제로 한 번 치른다(약 20초)
+    assert minutes > 5 and 5 <= bouts < balance.TOURNAMENT_BOUT_LIMIT
+    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [(minutes, bouts)] * count)
+    assert balance.main(["--tournament", "1"]) == 0
+    out = capsys.readouterr().out
+    assert f"④ 대회 1번" in out and f"평균 {minutes:.1f}분" in out and f"겨루기 평균 {bouts:.1f}번" in out
+    assert "①" not in out                                   # 대회 어림만 찍는다
+
+
 def test_balance_tool_prints_three_tables(capsys):
     from tools import dev_ministry_fighter_balance as balance
     assert balance.main(["--matches", "2"]) == 0

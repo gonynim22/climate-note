@@ -158,15 +158,60 @@ def character_wins(level: str, matches: int, seed: int = 0) -> dict:
     return tally
 
 
+READ_TICKS = 3 * 60                      # 대회 시간 어림: 결과 화면을 읽는 시간(3초, 초당 60틱)
+TOURNAMENT_BOUT_LIMIT = 100              # 대회 시간 어림: 이만큼 겨뤄도 우승하지 못하면 멈춘다
+
+
+def tournament_minutes(count: int, seed: int = 0) -> list:
+    """보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 count번의 (어림 분, 겨루기 수). 상대도 보통이다.
+
+    시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 기후부·국방부·기후부.
+    """
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.flow import RESULT_DELAY, Game
+    from ministry_fighter.match import TICKS_PER_SECOND
+
+    results = []
+    for index in range(count):
+        game = Game(edition(), dice=SeededDice(seed * 1000 + index),
+                    autoplay=Cpu("normal", SeededDice(seed * 1000 + index + 500)))
+        for action in ("main_light", "main_light", "right", "main_light", "left", "main_light", "main_light"):
+            game.key_down(action)                  # 새 대회 → 기후부 · 국방부 · 기후부 → 확정
+            game.key_up(action)
+        ticks = bouts = 0
+        while game.mode != "champion" and bouts < TOURNAMENT_BOUT_LIMIT:
+            if game.mode == "result":
+                bouts += 1
+                for _ in range(RESULT_DELAY):
+                    game.tick()
+                ticks += READ_TICKS
+                game.key_down("main_light")        # 이겼으면 다음 상대, 졌으면 첫 줄 '다시 겨루기'
+                game.key_up("main_light")
+            else:
+                game.tick()
+                ticks += 1
+        results.append((ticks / TICKS_PER_SECOND / 60, bouts + (game.mode == "champion")))
+    return results
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--matches", type=int, default=20, help="표마다 판 수(기본 20).")
     parser.add_argument("--seed", type=int, default=0, help="주사위 씨앗(같으면 같은 결과).")
+    parser.add_argument("--tournament", type=int, metavar="N", help="대회 N번을 보통 컴퓨터로 치른 시간 어림만 찍는다.")
     return parser
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.tournament:
+        found = tournament_minutes(args.tournament, args.seed)
+        minutes = [value for value, _bouts in found]
+        bouts = [count for _minutes, count in found]
+        print(f"④ 대회 {args.tournament}번(보통 컴퓨터가 대신 치름, 상대도 보통, 겨루기·대진 소개·결과 3초): "
+              f"평균 {sum(minutes) / len(minutes):.1f}분(최소 {min(minutes):.1f} · 최대 {max(minutes):.1f}) · "
+              f"겨루기 평균 {sum(bouts) / len(bouts):.1f}번(다시 겨루기 포함)")
+        return 0
     short ={key: character.short_name for key, character in edition().characters.items()}
     half = args.matches // 2 + args.matches % 2
     print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {half}판)")
