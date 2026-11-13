@@ -52,6 +52,10 @@ class Effect:
     age: int = 0
 
 
+def _side(value: int) -> int:
+    return (value > 0) - (value < 0)
+
+
 def _overlap(a: tuple, b: tuple) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -162,7 +166,8 @@ class Match:
                  and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
         need = (a.stats.width + b.stats.width) * SUB // 2
         if solid and abs(b.x - a.x) < need:
-            side = 1 if b.x > a.x or (b.x == a.x and a.facing > 0) else -1       # b가 있는 쪽
+            side = _side(b.x - a.x) or (_side(before[1] - before[0]) if before else 0) or (1 if a.facing > 0 else -1)
+            # b가 있는 쪽. 같은 자리면 움직이기 전의 순서로, 그것도 같을 때만 왼쪽 자리의 보는 쪽으로
             half = (need - abs(b.x - a.x) + 1) // 2                              # 홀수면 올려서 양쪽에 똑같이
             a.x -= side * half
             b.x += side * half
@@ -213,6 +218,7 @@ class Match:
             return
         # 막았는지는 아무도 맞기 전의 자세로 정한다(서로 때리면 둘 다 맞는다)
         blocks = [_guarded(defender.blocking(), hit.guard) for _a, defender, _i, _b, _body, hit, _g in landed]
+        rebounds = []                    # 벽 앞 되밀림은 모두 맞은 뒤에 더한다(서로 때렸을 때 처리 순서와 무관하게)
         for (attacker, defender, index, box, body, hit, grab), blocked in zip(landed, blocks):
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
@@ -222,11 +228,13 @@ class Match:
             else:
                 defender.take_hit(hit, blocked=blocked, toward=toward)
                 if self._at_wall(defender, toward) and attacker.grounded():
-                    attacker.shove(hit.push * SUB, -toward)
+                    rebounds.append((attacker, hit.push * SUB, -toward))
             self._reward(attacker, defender, hit.damage, blocked)
             x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
             y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             self._impact(x, y, blocked)
+        for attacker, distance, toward in rebounds:
+            attacker.add_shove(distance, toward)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
         attacker.gain(damage // 2 if blocked else damage * 3 // 2)

@@ -549,10 +549,25 @@ def _seen(fighter, mirrored: bool) -> tuple:
             fighter.move.name if fighter.move is not None else None, fighter.move_tick)
 
 
+def _mirror_start(one: Match, other: Match, start: str, health: int) -> None:
+    """one을 start 자리에 세우고 other를 그 거울로 세운다. one의 왼쪽 사람(= other의 오른쪽 사람)의 체력을 health로."""
+    wall = match_module.WALL
+    if start == "left_wall":
+        place(one, 30, at=wall)
+    elif start == "right_wall":
+        place(one, 30, at=STAGE_W - wall - 30)
+    a, b = one.fighters
+    other.fighters[0].x, other.fighters[1].x = STAGE_W * SUB - b.x, STAGE_W * SUB - a.x
+    a.health = other.fighters[1].health = health
+
+
+@pytest.mark.parametrize("health", [100, 37])
+@pytest.mark.parametrize("start", ["middle", "left_wall", "right_wall"])
 @pytest.mark.parametrize("seeds", [(7, 99), (3, 4), (2026, 11), (51, 13), (8, 800)])
-def test_swapping_sides_gives_the_mirror_result(climate, seeds):
-    """두 사람의 입력을 맞바꾸면 결과가 정확히 거울이다(왼쪽·오른쪽 자리에 유리함이 없다)."""
+def test_swapping_sides_gives_the_mirror_result(climate, seeds, start, health):
+    """두 사람의 입력을 맞바꾸면 결과가 정확히 거울이다(왼쪽·오른쪽 자리에 유리함이 없다). 벽 앞·체력이 다른 판에서도."""
     one, other = Match(climate, climate, intro=False), Match(climate, climate, intro=False)
+    _mirror_start(one, other, start, health)
     for fighter in one.fighters + other.fighters:
         fighter.meter = 60                                # 강화판도 나오게
     first, second = _varied(seeds[0]), _varied(seeds[1])
@@ -565,7 +580,38 @@ def test_swapping_sides_gives_the_mirror_result(climate, seeds):
         assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
         assert (one.phase, one.freeze) == (other.phase, other.freeze), tick
         busy.update(fighter.state for fighter in one.fighters)
-    assert {"attack", "air"} <= busy and busy & {"run", "backstep"}      # 실제로 여러 가지가 일어났다
+    assert "attack" in busy                               # 실제로 서로 쳤다
+    if (start, health) == ("middle", 100):                # 체력이 적거나 벽 앞이면 판이 일찍 끝나기도 한다
+        assert "air" in busy and busy & {"run", "backstep"}
+
+
+def test_trading_hits_at_either_wall_ends_mirrored(climate):
+    """벽에 몰린 채 같은 틱에 서로 맞히면 어느 쪽 벽이든 결과가 거울이다(벽 앞 되밀림을 처리하는 순서와 무관)."""
+    wall = match_module.WALL
+    one, other = Match(climate, climate, intro=False), Match(climate, climate, intro=False)
+    place(one, 16, at=wall)                                # 왼쪽 사람이 왼쪽 벽에 붙었다
+    place(other, 16, at=STAGE_W - wall - 16)               # 오른쪽 사람이 오른쪽 벽에 붙었다
+    stand, low = tap(5, "main_light"), tap(2, "main_light")     # 둘 다 4틱째에 닿고 밀림이 6·5로 다르다
+    one.step(stand, low)
+    other.step(low, stand)
+    for tick in range(40):
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
+        one.step(NEUTRAL, NEUTRAL)
+        other.step(NEUTRAL, NEUTRAL)
+    assert all(fighter.health < 100 for fighter in one.fighters)       # 실제로 서로 맞았다
+
+
+@pytest.mark.parametrize("facings", [(1, 1), (-1, -1), (1, -1), (-1, 1)])
+def test_fighters_on_the_same_spot_are_parted_by_where_they_were(climate, facings):
+    """x가 같아지면 이 틱에 움직이기 전의 순서대로 갈라 놓는다(왼쪽 자리의 보는 쪽으로 정하지 않는다)."""
+    for before, left_first in (((1500, 1700), True), ((1700, 1500), False)):
+        game = Match(climate, climate, intro=False)
+        a, b = game.fighters
+        a.x = b.x = 1600
+        a.facing, b.facing = facings
+        game._keep_apart(before)
+        assert (a.x < b.x) == left_first, before
 
 
 def test_odd_overlap_is_split_evenly(climate):

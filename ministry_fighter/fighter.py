@@ -413,6 +413,13 @@ class Fighter:
         """distance(1/16 도트)만큼 toward 쪽으로 밀려난다."""
         self._push_left, self._push_ticks, self._push_dir = distance, PUSH_TICKS, toward
 
+    def add_shove(self, distance: int, toward: int) -> None:
+        """남은 밀림에 방향을 붙여 더한다(한 틱에 밀림이 둘 와도 순서와 무관하게 합이 같다)."""
+        left = self._push_left * self._push_dir if self._push_ticks > 0 else 0
+        total = left + distance * toward
+        self._push_left, self._push_dir = abs(total), (1 if total >= 0 else -1)
+        self._push_ticks = PUSH_TICKS if total else 0
+
     # ── 맞기 ──
     def take_hit(self, hit, *, blocked: bool, toward: int) -> None:
         """hit는 Hit 또는 Projectile. toward는 밀려나는 쪽(+1 오른쪽)."""
