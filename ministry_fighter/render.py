@@ -3,20 +3,24 @@
 상태 표시(얼굴 칸·체력 줄·시간·이름판·팀 표·기력)는 Qt 없는 hud.py가 낸 목록을 칠한다(A안 '층진 금속 틀',
 2026-11-13 사용자 결정. 브라우저 확인판도 같은 목록을 칠한다). 배경은 임시다(무대 그림은 뒤 단계).
 실제 청사 건물은 그리지 않는다.
+
+메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
 """
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-from ministry_fighter import hud
+from ministry_fighter import hud, screens
 from ministry_fighter.content import Edition, Sheet
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Text  # noqa: F401 (창이 쓴다)
-from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W, camera_x
+from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x
 
 LINE = HUD_INK = hud.INK
 SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff", "#8cc7a1"
 FLOOR, FLOOR_MARK, SHADOW = "#cfc6b8", "#a89e90", "#a89e90"
 DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
 EFFECT_FRAME_TICKS = 4
+MENU_CAMERA = (STAGE_W - VIEW_W) // 2           # 메뉴 화면 바닥은 무대 가운데
+_ON_STAGE = ("fight", "paused", "movelist")     # 판(장면과 상태 표시) 위에 그리는 화면
 _CLOUDS = ((40, 30), (150, 35), (262, 29))
 
 
@@ -57,6 +61,72 @@ def draw_text(painter: QPainter, text: Text, k: int) -> None:
     painter.drawText(left, top, text.text)
 
 
+def paint_backdrop(painter: QPainter, camera: int) -> None:
+    """임시 무대: 하늘·구름·언덕·바닥(도트 좌표). 실제 청사 건물은 그리지 않는다."""
+    painter.fillRect(0, 0, VIEW_W, VIEW_H, QColor(SKY))
+    painter.fillRect(0, 30, VIEW_W, 30, QColor(SKY_MID))
+    painter.fillRect(0, 50, VIEW_W, VIEW_H - 50, QColor(SKY_LOW))
+    for x, y in _CLOUDS:                                         # 먼 것일수록 화면을 덜 따라 움직인다
+        left = x - camera * 3 // 10
+        painter.fillRect(left, y, 18, 4, QColor(CLOUD))
+        painter.fillRect(left + 4, y - 3, 9, 3, QColor(CLOUD))
+    shift = camera * 6 // 10 % 46
+    for left in range(-10 - shift, VIEW_W, 46):
+        painter.fillRect(left, GROUND_Y - 30, 40, 30, QColor(HILL))
+        painter.fillRect(left + 8, GROUND_Y - 35, 24, 5, QColor(HILL))
+    painter.fillRect(0, GROUND_Y, VIEW_W, 1, QColor(LINE))
+    painter.fillRect(0, GROUND_Y + 1, VIEW_W, VIEW_H - GROUND_Y - 1, QColor(FLOOR))
+    for left in range(6 - camera % 16 - 16, VIEW_W, 16):
+        painter.fillRect(left, GROUND_Y + 6, 9, 1, QColor(FLOOR_MARK))
+        painter.fillRect(left - 6, GROUND_Y + 13, 9, 1, QColor(FLOOR_MARK))
+
+
+def silhouette(frame: QImage, color: str) -> QImage:
+    """그림의 칠한 자리만 한 색으로(빈 자리 그림자)."""
+    out = QImage(frame.size(), QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    try:
+        painter.drawImage(0, 0, frame)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(out.rect(), QColor(color))
+    finally:
+        painter.end()
+    return out
+
+
+def _portrait_at(face, origin: tuple) -> tuple:
+    """얼굴 칸에 넣을 서 있는 첫 장의 왼쪽 위(도트): 머리가 칸 가운데 위쪽에 오게."""
+    origin_x, origin_y = origin
+    return face.x + face.w // 2 - origin_x - 2 * face.facing, face.y + 2 - (origin_y - 37)
+
+
+def paint_layers(painter: QPainter, layers, k: int, atlases: dict) -> None:
+    """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 몸 그림 → 얼굴 칸 → 글자.
+
+    상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다.
+    """
+    for layout in layers:
+        for box in layout.boxes:
+            color = QColor(box.color)
+            color.setAlpha(box.alpha)
+            painter.fillRect(box.x * k, box.y * k, box.w * k, box.h * k, color)
+        for figure in layout.figures:
+            atlas = atlases[figure.character_id]
+            origin_x, origin_y = atlas.origin(figure.facing)
+            painter.drawImage((figure.x - origin_x) * k, (figure.y - origin_y) * k,
+                              atlas.scaled(figure.anim, figure.frame, figure.facing, k))
+        for face in layout.portraits:
+            atlas = atlases[face.character_id]
+            x, y = _portrait_at(face, atlas.origin(face.facing))
+            painter.save()
+            painter.setClipRect(QRect(face.x * k, face.y * k, face.w * k, face.h * k))
+            painter.drawImage(x * k, y * k, atlas.scaled("idle", 0, face.facing, k, face.shade))
+            painter.restore()
+        for text in layout.texts:
+            draw_text(painter, text, k)
+
+
 class Atlas:
     """구운 시트에서 장을 꺼낸다. 왼쪽을 보는 장은 뒤집어 만들어 둔다."""
 
@@ -64,6 +134,7 @@ class Atlas:
         self.sheet = sheet
         self._image = QImage(str(sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
         self._frames: dict = {}
+        self._scaled: dict = {}
 
     def origin(self, facing: int = 1) -> tuple:
         x, y = self.sheet.origin
@@ -83,6 +154,16 @@ class Atlas:
             self._frames[key] = found
         return found
 
+    def scaled(self, anim: str, index: int, facing: int, k: int, shade: str | None = None) -> QImage:
+        """k배로 키운 장(보간 없음). shade면 그 한 색의 그림자."""
+        key = (anim, index, facing >= 0, k, shade)
+        found = self._scaled.get(key)
+        if found is None:
+            frame = self.frame(anim, index, facing)
+            found = upscale(silhouette(frame, shade) if shade else frame, k)
+            self._scaled[key] = found
+        return found
+
 
 class ScenePainter:
     def __init__(self, edition: Edition):
@@ -92,7 +173,8 @@ class ScenePainter:
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
 
     # ── 그림 ──
-    def paint(self, match) -> QImage:
+    def paint(self, match, *, marks: tuple | None = None, again: bool = True) -> QImage:
+        """marks·again은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기')."""
         image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
         a, b = match.fighters
         camera = camera_x(a.x, b.x)
@@ -113,28 +195,13 @@ class ScenePainter:
             for effect in match.effects:
                 self._effect(painter, effect.name, effect.age // EFFECT_FRAME_TICKS,
                              effect.x - camera, GROUND_Y - effect.y, 1)
-            self._hud(painter, match)
+            self._hud(painter, match, marks, again)
         finally:
             painter.end()
         return image
 
     def _backdrop(self, painter: QPainter, camera: int) -> None:
-        painter.fillRect(0, 0, VIEW_W, VIEW_H, QColor(SKY))
-        painter.fillRect(0, 30, VIEW_W, 30, QColor(SKY_MID))
-        painter.fillRect(0, 50, VIEW_W, VIEW_H - 50, QColor(SKY_LOW))
-        for x, y in _CLOUDS:                                         # 먼 것일수록 화면을 덜 따라 움직인다
-            left = x - camera * 3 // 10
-            painter.fillRect(left, y, 18, 4, QColor(CLOUD))
-            painter.fillRect(left + 4, y - 3, 9, 3, QColor(CLOUD))
-        shift = camera * 6 // 10 % 46
-        for left in range(-10 - shift, VIEW_W, 46):
-            painter.fillRect(left, GROUND_Y - 30, 40, 30, QColor(HILL))
-            painter.fillRect(left + 8, GROUND_Y - 35, 24, 5, QColor(HILL))
-        painter.fillRect(0, GROUND_Y, VIEW_W, 1, QColor(LINE))
-        painter.fillRect(0, GROUND_Y + 1, VIEW_W, VIEW_H - GROUND_Y - 1, QColor(FLOOR))
-        for left in range(6 - camera % 16 - 16, VIEW_W, 16):
-            painter.fillRect(left, GROUND_Y + 6, 9, 1, QColor(FLOOR_MARK))
-            painter.fillRect(left - 6, GROUND_Y + 13, 9, 1, QColor(FLOOR_MARK))
+        paint_backdrop(painter, camera)
 
     def _shadow(self, painter: QPainter, fighter, camera: int) -> None:
         width = max(10, 22 - fighter.y // SUB // 4)                  # 높이 뜰수록 그림자가 작다
@@ -150,20 +217,58 @@ class ScenePainter:
         origin_x, origin_y = self.effects.origin(facing)
         painter.drawImage(x - origin_x, y - origin_y, self.effects.frame(name, index, facing))
 
-    def _hud(self, painter: QPainter, match) -> None:
-        layout = self.hud.layout(match)
+    def _hud(self, painter: QPainter, match, marks: tuple | None, again: bool) -> None:
+        layout = self.hud.layout(match, marks=marks, again=again)
         for box in layout.boxes:
             painter.fillRect(box.x, box.y, box.w, box.h, QColor(box.color))
         for face in layout.portraits:
             atlas = self.atlases[face.character_id]
-            origin_x, origin_y = atlas.origin(face.facing)
+            x, y = _portrait_at(face, atlas.origin(face.facing))
             painter.save()
             painter.setClipRect(QRect(face.x, face.y, face.w, face.h))
-            painter.drawImage(face.x + face.w // 2 - origin_x - 2 * face.facing, face.y + 2 - (origin_y - 37),
-                              atlas.frame("idle", 0, face.facing))
+            painter.drawImage(x, y, atlas.frame("idle", 0, face.facing))
             painter.restore()
 
     # ── 글자 ──
-    def texts(self, match) -> list:
+    def texts(self, match, *, marks: tuple | None = None, again: bool = True) -> list:
         """상태 표시와 판 결과의 글자(같은 틱에 다시 불러도 상태가 바뀌지 않는다)."""
-        return list(self.hud.layout(match).texts)
+        return list(self.hud.layout(match, marks=marks, again=again).texts)
+
+
+class GamePainter:
+    """flow.Game의 지금 화면을 k배 그림으로(앱 창과 녹화 도구가 같이 쓴다).
+
+    판이 있는 화면(겨루기·멈춤·기술표)은 장면과 상태 표시를 키운 뒤 그 글자를, 나머지는 메뉴 바닥(무대 가운데)을
+    키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
+    """
+
+    def __init__(self, edition: Edition | None):
+        self.edition = edition
+        self.scene = ScenePainter(edition) if edition is not None else None
+
+    @property
+    def atlases(self) -> dict:
+        return self.scene.atlases if self.scene is not None else {}
+
+    def frame(self, game, k: int) -> QImage:
+        match = game.match
+        if self.scene is not None and match is not None and game.mode in _ON_STAGE:
+            options = screens.scene_options(game)
+            image = upscale(self.scene.paint(match, **options), k)
+            texts = self.scene.texts(match, **options)
+        else:
+            small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+            backdrop = QPainter(small)
+            try:
+                paint_backdrop(backdrop, MENU_CAMERA)
+            finally:
+                backdrop.end()
+            image, texts = upscale(small, k), []
+        painter = QPainter(image)
+        try:
+            for text in texts:
+                draw_text(painter, text, k)
+            paint_layers(painter, screens.layers(game), k, self.atlases)
+        finally:
+            painter.end()
+        return image

@@ -3,7 +3,7 @@
  "title": "정부대전 2026",
  "final_captains": ["budget", "finance"],
  "characters": [
-  {"id": "climate", "name": "기후에너지환경부", "short_name": "기후부", "lineage": []},
-  {"id": "defense", "name": "국방부", "short_name": "국방부", "lineage": []}
+  {"id": "climate", "name": "기후에너지환경부", "short_name": "기후부", "gear": "바람개비 봉", "lineage": []},
+  {"id": "defense", "name": "국방부", "short_name": "국방부", "gear": "특공무술", "lineage": []}
  ]
 }

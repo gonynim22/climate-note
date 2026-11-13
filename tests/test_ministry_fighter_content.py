@@ -62,6 +62,22 @@ def test_defense_is_the_second_character_and_fights_bare_handed(edition):
     assert set(content.REQUIRED_MOVES) <= set(defense.moves)
 
 
+def test_gear_is_read_from_the_roster(edition):
+    """팀 짜기 소개 판의 '형 · 무기' 줄(설계 5절 표의 무기·특기)."""
+    assert (edition.characters["climate"].gear, edition.characters["defense"].gear) == ("바람개비 봉", "특공무술")
+
+
+@pytest.mark.parametrize("value", [5, "", ["봉"]])
+def test_gear_must_be_a_name(copy, value):
+    _edit(copy, "edition.json", lambda data: data["characters"][0].update(gear=value))
+    assert "명단 항목이 맞지 않거나" in _problems(copy)
+
+
+def test_gear_may_be_left_out(copy):
+    _edit(copy, "edition.json", lambda data: data["characters"][0].pop("gear"))
+    assert content.load_edition(copy).characters["climate"].gear == ""
+
+
 def test_climate_numbers_are_the_planned_ones(edition):
     climate = edition.characters["climate"]
     stats = climate.stats

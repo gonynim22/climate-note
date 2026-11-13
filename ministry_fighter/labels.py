@@ -41,6 +41,21 @@ MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
+MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
+
+# ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
+GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
+HINT_MENU = "↑↓ 고르기 · Z 확인"
+PICK_HEADINGS = {"team": "팀 짜기", "order": "순서 바꾸기", "practice": "연습"}
+PICK_HINT = "방향키 고르기 · Z 넣기 · X 빼기"
+PICK_HINT_FULL = "Z 확정 · X 빼기"
+STANCE_NAMES = {"equipped": "장비형", "bare": "맨몸형"}
+EMPTY_SEAT = "?"
+VERSUS = "VS"
+OUR_TEAM, THEIR_TEAM = "우리 팀", "상대 팀"
+CLEARED = "통과"                             # 이긴 결과: '1회전 통과'
+NEXT_OPPONENT = "다음 상대"
+LOST_TO, DREW_WITH = "팀에게", "팀과"         # 진·비긴 결과: '1회전 · 국방부 팀에게'
 
 
 def stage_name(stage: int, themed: bool) -> str:

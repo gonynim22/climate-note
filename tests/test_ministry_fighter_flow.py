@@ -228,7 +228,7 @@ def test_winning_the_final_shows_the_champion_and_clears_the_tournament(edition)
     game, saves = make(edition, saved(4))
     to_fight(game)
     end_bout(game)
-    assert (game.mode, game.result) == ("champion", "win")
+    assert (game.mode, game.result, game.champion_team) == ("champion", "win", MINE)   # 우승 화면이 그릴 팀
     assert game.progress.tournament is None and saves.last["tournament"] is None
     run(game, RESULT_DELAY - 1)
     press(game, "main_light")
@@ -647,7 +647,8 @@ def test_losing_focus_forgets_everything(edition):
 
 
 def test_qt_free_modules_do_not_use_qt_clock_random_or_the_app():
-    for module in (team, tournament, progress, savefile, flow):
+    from ministry_fighter import screens
+    for module in (team, tournament, progress, savefile, flow, screens):
         tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
                  for alias in node.names}

@@ -1,0 +1,398 @@
+"""「정부대전」 화면 배치(3단계, A안 '층진 금속 틀', 2026-11-13 사용자 결정): 제목·팀 짜기·대진 소개·결과·우승·안내와
+멈춤 메뉴·기술표.
+
+screens.py는 Qt 없이 화면마다 칠할 층(hud.Layout)을 낸다. 앱 창(render.GamePainter)과 브라우저 확인판이 같은 층을
+칠한다. 한 층은 상자 → 몸 그림 → 얼굴 칸 → 글자 순서로 칠한다.
+"""
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter
+
+from ministry_fighter import content, hud, labels, render, screens
+from ministry_fighter.flow import RESULT_DELAY, VERSUS_TICKS, Game
+from ministry_fighter.hud import Box, Figure, Layout, Portrait
+from ministry_fighter.inputs import InputFrame
+from ministry_fighter.match import Match
+from ministry_fighter.progress import Progress
+from ministry_fighter.tournament import Tournament
+from ministry_fighter.view_math import VIEW_H, VIEW_W
+from tools.dev_ministry_fighter_balance import SeededDice
+
+DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+MINE = ("climate", "defense", "climate")
+THEIRS = (("defense", "climate", "defense"), ("climate", "defense", "defense"), ("defense", "defense", "climate"),
+          ("climate", "climate", "defense"), ("defense", "climate", "climate"))
+
+
+@pytest.fixture(scope="module")
+def edition():
+    return content.load_edition(DATA)
+
+
+def saved(stage: int = 0) -> Progress:
+    return Progress(tournament=Tournament(MINE, THEIRS, stage))
+
+
+def game_at(edition, start: Progress | None = None, **options) -> Game:
+    return Game(edition, start, dice=SeededDice(1), **options)
+
+
+def press(game: Game, *actions: str) -> None:
+    for action in actions:
+        game.key_down(action)
+        game.key_up(action)
+
+
+def run(game: Game, ticks: int) -> None:
+    for _ in range(ticks):
+        game.tick()
+
+
+def choose(game: Game, prefix: str) -> None:
+    lines = game.menu_labels()
+    index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
+    while game.menu_index != index:
+        press(game, "down")
+    press(game, "main_light")
+
+
+def to_fight(game: Game) -> Game:
+    choose(game, labels.TITLE_CONTINUE)
+    run(game, VERSUS_TICKS)
+    return game
+
+
+def end_bout(game: Game, loser: tuple = (1,)) -> Game:
+    for _ in range(5000):
+        if game.mode != "fight":
+            return game
+        if game.match.phase == "fight":
+            for side in loser:
+                game.match.fighters[side].health = 0
+        game.tick()
+    raise AssertionError("겨루기가 끝나지 않았다")
+
+
+def finish_round(game: Game, loser: int) -> None:
+    start = game.bout.round
+    for _ in range(3000):
+        if game.bout.round != start:
+            return
+        if game.match.phase == "fight":
+            game.match.fighters[loser].health = 0
+        game.tick()
+    raise AssertionError("판이 끝나지 않았다")
+
+
+def words(layers) -> list:
+    return [text.text for layout in layers for text in layout.texts]
+
+
+def figures(layers) -> list:
+    return [figure for layout in layers for figure in layout.figures]
+
+
+@pytest.fixture(scope="module")
+def states(edition) -> dict:
+    """화면마다 하나 이상의 상태."""
+    found = {"title": game_at(edition), "title_continue": game_at(edition, saved(4))}
+    confirm = game_at(edition, saved())
+    choose(confirm, labels.TITLE_NEW)
+    found["confirm_new"] = confirm
+    empty = game_at(edition)
+    press(empty, "main_light")
+    found["pick_empty"] = empty
+    full = game_at(edition)
+    press(full, "main_light", "main_light", "right", "main_light", "main_light")
+    found["pick_full"] = full
+    practice_pick = game_at(edition)
+    choose(practice_pick, labels.TITLE_PRACTICE)
+    found["pick_practice"] = practice_pick
+    versus = game_at(edition, saved())
+    choose(versus, labels.TITLE_CONTINUE)
+    found["versus"] = versus
+    final = game_at(edition, saved(4))
+    choose(final, labels.TITLE_CONTINUE)
+    found["versus_final"] = final
+    found["fight"] = to_fight(game_at(edition, saved()))
+    paused = to_fight(game_at(edition, saved()))
+    press(paused, "menu")
+    found["paused"] = paused
+    moves = to_fight(game_at(edition, saved()))
+    press(moves, "menu")
+    choose(moves, labels.MENU_MOVES)
+    found["movelist"] = moves
+    practice = game_at(edition)
+    choose(practice, labels.TITLE_PRACTICE)
+    press(practice, "main_light", "main_light")
+    found["practice"] = practice
+    practice_paused = game_at(edition)
+    choose(practice_paused, labels.TITLE_PRACTICE)
+    press(practice_paused, "main_light", "main_light", "menu")
+    found["practice_paused"] = practice_paused
+    free = game_at(edition)
+    free.free_match("climate", "defense", "cpu")
+    found["free"] = free
+    found["result_win"] = end_bout(to_fight(game_at(edition, saved())))
+    found["result_loss"] = end_bout(to_fight(game_at(edition, saved())), (0,))
+    found["result_draw"] = end_bout(to_fight(game_at(edition, saved())), (0, 1))
+    order = end_bout(to_fight(game_at(edition, saved())), (0,))
+    run(order, RESULT_DELAY)
+    choose(order, labels.RESULT_REORDER)
+    press(order, "right", "main_light")
+    found["pick_order"] = order
+    found["champion"] = end_bout(to_fight(game_at(edition, saved(4))))
+    for key, notice in (("notice_unreadable", labels.NOTICE_UNREADABLE), ("notice_newer", labels.NOTICE_NEWER),
+                        ("notice_keep_failed", labels.NOTICE_KEEP_FAILED)):
+        found[key] = game_at(edition, notice=notice)
+    found["notice_content"] = Game(None, notice=labels.NOTICE_CONTENT)
+    expected = {"title": "title", "title_continue": "title", "confirm_new": "confirm_new", "pick_empty": "pick",
+                "pick_full": "pick", "pick_practice": "pick", "pick_order": "pick", "versus": "versus",
+                "versus_final": "versus", "fight": "fight", "paused": "paused", "movelist": "movelist",
+                "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
+                "result_loss": "result", "result_draw": "result", "champion": "champion"}
+    for key, mode in expected.items():
+        assert found[key].mode == mode, key
+    return found
+
+
+# ── 배치(Qt 없음) ──
+def test_every_screen_has_layers_inside_the_view(states):
+    for name, game in states.items():
+        layers = screens.layers(game)
+        assert isinstance(layers, tuple), name
+        if game.mode == "fight":
+            assert layers == (), name                          # 겨루는 화면은 장면과 상태 표시뿐이다
+            continue
+        assert layers, name
+        for layout in layers:
+            for box in layout.boxes:
+                assert box.w > 0 and box.h > 0 and 0 < box.alpha <= 255, (name, box)
+                assert 0 <= box.x and box.x + box.w <= VIEW_W and 0 <= box.y and box.y + box.h <= VIEW_H, (name, box)
+            for face in layout.portraits:
+                assert 0 <= face.x and face.x + face.w <= VIEW_W and 0 <= face.y and face.y + face.h <= VIEW_H, name
+            for figure in layout.figures:
+                frames = game.edition.characters[figure.character_id].sheet.animations[figure.anim]
+                assert 0 <= figure.frame < len(frames) and figure.facing in (1, -1), (name, figure)
+                assert 0 <= figure.x <= VIEW_W and 0 <= figure.y <= VIEW_H, (name, figure)
+            for text in layout.texts:
+                assert 0 <= text.x <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, (name, text)
+
+
+def test_title_shows_the_name_year_and_menu(states):
+    layers = screens.layers(states["title_continue"])
+    found = words(layers)
+    assert {labels.GAME_NAME, "2026", labels.SUBTITLE, labels.HINT_MENU} <= set(found)
+    assert ["▶ 이어 하기 · 결승", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"] == [
+        word for word in found if word.lstrip("▶ ").startswith((labels.TITLE_CONTINUE, labels.TITLE_NEW,
+                                                                labels.TITLE_PRACTICE, labels.MENU_LEVEL))]
+    assert [(figure.character_id, figure.facing) for figure in figures(layers)] == [("climate", 1), ("defense", -1)]
+
+
+def test_pick_numbers_follow_the_slots(edition):
+    game = game_at(edition)
+    press(game, "main_light", "main_light", "main_light")       # 팀 짜기 → 기후부를 두 번(지금 명단은 겹쳐도 된다)
+    layers = screens.layers(game)
+    texts = [text for layout in layers for text in layout.texts]
+    slots = [face for layout in layers for face in layout.portraits if face.y == screens.TEAM_SLOT_Y]
+    assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], "climate"),
+                                                               (screens.TEAM_SLOT_X[1], "climate")]
+    numbers = {text.text: text.x for text in texts if text.y == screens.TEAM_SLOT_Y + 3 and text.text.isdigit()}
+    assert numbers == {str(slot + 1): screens.TEAM_SLOT_X[slot] + 23 for slot in range(3)}
+    captain = [text for text in texts if text.text == labels.CAPTAIN]
+    assert len(captain) == 1 and captain[0].x == screens.TEAM_SLOT_X[0] + 10
+    assert "?" in [text.text for text in texts]                  # 아직 비어 있는 셋째 자리
+    badges = sorted((text.x, text.text) for text in texts if text.text.isdigit() and text.y < screens.GRID_Y)
+    assert [number for _x, number in badges] == ["1", "2"] and badges[0][0] != badges[1][0]   # 한 칸에 따로 붙는다
+    assert f"{labels.PICK_HEADINGS['team']} · {labels.PICK_TEAM}" in words(layers)
+    assert labels.PICK_HINT in words(layers)
+    press(game, "main_light")
+    assert labels.PICK_HINT_FULL in words(screens.layers(game))  # 다 차면 Z로 확정
+
+
+def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(states, edition):
+    layers = screens.layers(states["pick_empty"])
+    seats = [face for layout in layers for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 4]
+    assert len(seats) == screens.GRID_CELLS == 20
+    assert [face.character_id for face in seats[:2]] == ["climate", "defense"] and seats[0].shade is None
+    assert all(face.shade == screens.LOCKED_FACE for face in seats[2:])          # 4단계에 채울 빈 자리
+    found = words(layers)
+    assert "기후에너지환경부" in found and "장비형 · 바람개비 봉" in found
+    assert ["바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050"] == [word for word in found if word in (
+        "바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050")]
+    assert [figure.character_id for figure in figures(layers)] == ["climate"]
+    game = game_at(edition)
+    press(game, "main_light", "right")
+    assert "맨몸형 · 특공무술" in words(screens.layers(game))
+    practice = words(screens.layers(states["pick_practice"]))
+    assert f"{labels.PICK_HEADINGS['practice']} · {labels.PICK_PRACTICE}" in practice
+    assert labels.CAPTAIN not in practice and "1" not in practice                # 한 명만 고른다
+    order = screens.layers(states["pick_order"])
+    assert f"{labels.PICK_HEADINGS['order']} · {labels.PICK_ORDER}" in words(order)
+    assert len([face for layout in order for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 4]) == 3
+
+
+def test_versus_shows_both_teams_and_the_stage_name(states, edition):
+    layers = screens.layers(states["versus"])
+    found = words(layers)
+    assert {"1회전", labels.VERSUS, labels.OUR_TEAM, labels.THEIR_TEAM} <= set(found)
+    assert "기후부 · 국방부 · 기후부" in found and "국방부 · 기후부 · 국방부" in found
+    assert sorted((figure.character_id, figure.facing) for figure in figures(layers)) == sorted(
+        [(ident, 1) for ident in MINE] + [(ident, -1) for ident in THEIRS[0]])
+    final = words(screens.layers(states["versus_final"]))
+    assert "결승" in final and "결승 · 예산 심의" not in final
+    themed = Game(replace(edition, final_captains=("defense",)), saved(4), dice=SeededDice(1))
+    choose(themed, labels.TITLE_CONTINUE)                        # 결승 팀 주장(국방부)이 결승 주장 후보다
+    assert "결승 · 예산 심의" in words(screens.layers(themed))
+
+
+def test_result_shows_the_outcome_and_the_menu(states):
+    win = screens.layers(states["result_win"])
+    assert {hud.TEXT_WIN, "1회전 통과", "다음 상대: 기후부 · 국방부 · 국방부", labels.RESULT_NEXT} <= set(words(win))
+    assert [(figure.anim, figure.facing) for figure in figures(win)] == [("win", 1), ("exhausted", -1)]
+    loss = screens.layers(states["result_loss"])
+    lost = words(loss)
+    assert hud.TEXT_LOSE in lost and "1회전 · 국방부 팀에게" in lost and labels.HINT_MENU in lost
+    assert [word for word in lost if word.endswith((labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT))
+            ] == ["▶ 다시 겨루기", "순서 바꾸기", "그만두기"]
+    assert [(figure.character_id, figure.anim) for figure in figures(loss)] == [("climate", "exhausted"),
+                                                                                ("defense", "win")]
+    drawn = screens.layers(states["result_draw"])
+    assert hud.TEXT_DRAW in words(drawn) and "1회전 · 국방부 팀과" in words(drawn)
+    assert [figure.anim for figure in figures(drawn)] == ["exhausted", "exhausted"]
+
+
+def test_champion_shows_the_winning_team(states):
+    layers = screens.layers(states["champion"])
+    assert {labels.CHAMPION, f"{labels.SUBTITLE} 2026", labels.TO_TITLE} <= set(words(layers))
+    assert [(figure.character_id, figure.anim) for figure in figures(layers)] == [(ident, "win") for ident in MINE]
+
+
+def test_pause_and_move_list_dim_the_scene(states, edition):
+    paused = screens.layers(states["paused"])
+    assert paused[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
+    found = words(paused)
+    assert found[0] == labels.MENU_TITLE and found[-1] == labels.MENU_HINT
+    assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", labels.MENU_QUIT]
+    assert words(screens.layers(states["practice_paused"]))[3] == "상대 가만히"
+    moves = words(screens.layers(states["movelist"]))
+    assert moves[0] == f"{labels.MENU_MOVES} · 기후부 {labels.MOVES_FACING}" and moves[-1] == labels.MOVES_HINT
+    assert moves[1:-1] == labels.move_list_lines(edition.characters["climate"])
+
+
+def test_confirm_and_notice_screens(states):
+    found = words(screens.layers(states["confirm_new"]))
+    assert {labels.CONFIRM_NEW, "▶ 아니오", labels.ASK_YES} <= set(found)
+    assert labels.GAME_NAME in found                              # 제목 화면 위에 묻는다
+    assert " ".join(words(screens.layers(states["notice_unreadable"]))) == labels.NOTICE_UNREADABLE   # 줄만 나눈다
+    assert words(screens.layers(states["notice_content"])) == [labels.NOTICE_CONTENT]
+
+
+def test_hud_team_marks_follow_the_bout(edition):
+    game = to_fight(game_at(edition, saved()))
+    finish_round(game, 0)                                         # 내 첫 사람이 졌다
+    marks = game.hud_marks()
+    assert marks == ((False, True, True), (True, True, True))
+
+    def lamps(layout, left: bool) -> list:
+        return [box.color for box in layout.boxes if (box.y, box.w, box.h) == (17, 4, 4)
+                and (box.x < VIEW_W // 2) == left]
+
+    marked = hud.Hud().layout(game.match, marks=marks)
+    assert lamps(marked, True) == [hud.TEAM_OFF, hud.TEAM_ON, hud.TEAM_ON] and lamps(marked, False) == [hud.TEAM_ON] * 3
+    plain = hud.Hud().layout(game.match)
+    assert lamps(plain, True) == [hud.TEAM_ON, hud.TEAM_OFF, hud.TEAM_OFF]      # 1대1은 첫 칸만
+
+
+def test_free_match_alone_says_press_z_again(states, edition):
+    assert screens.scene_options(states["free"]) == {"marks": None, "again": True}
+    tour = screens.scene_options(states["fight"])
+    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False}
+    assert screens.scene_options(states["practice"]) == {"marks": None, "again": False}
+    climate = edition.characters["climate"]
+    match = Match(climate, climate, intro=False)
+    match.fighters[1].health = 0
+    match.step(InputFrame(), InputFrame())
+    assert hud.TEXT_AGAIN in [text.text for text in hud.Hud().layout(match).texts]
+    assert hud.TEXT_AGAIN not in [text.text for text in hud.Hud().layout(match, again=False).texts]
+    assert hud.TEXT_WIN in [text.text for text in hud.Hud().layout(match, again=False).texts]
+
+
+# ── 칠하기(Qt) ──
+def rgb(image: QImage) -> np.ndarray:
+    image = image.convertToFormat(QImage.Format_RGBA8888)
+    rows = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, :3].copy()
+
+
+def blank(k: int) -> QImage:
+    image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_RGB32)
+    image.fill(QColor("#000000"))
+    return image
+
+
+@pytest.fixture(scope="module")
+def painter(qapp, edition):
+    return render.GamePainter(edition)
+
+
+def test_every_screen_paints_and_its_text_fits(states, painter, edition):
+    k = 3
+    for name, game in states.items():
+        image = (painter if game.edition is not None else render.GamePainter(None)).frame(game, k)
+        assert (image.width(), image.height()) == (VIEW_W * k, VIEW_H * k), name
+        texts = [text for layout in screens.layers(game) for text in layout.texts]
+        if game.mode in ("fight", "paused", "movelist"):
+            texts += render.ScenePainter(edition).texts(game.match, **screens.scene_options(game))
+        for text in texts:
+            metrics = QFontMetrics(render.text_font(text, k))
+            width = metrics.horizontalAdvance(text.text)
+            left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
+            assert 0 <= left and left + width <= VIEW_W * k, (name, text.text)
+            assert text.y * k + metrics.ascent() + metrics.descent() <= VIEW_H * k, (name, text.text)
+
+
+def test_layers_paint_whole_dots(qapp):
+    k = 3
+    image = blank(k)
+    canvas = QPainter(image)
+    render.paint_layers(canvas, (Layout((Box(10, 20, 5, 3, "#ff0000"), Box(0, 0, 2, 2, "#00ff00", 128)), (), ()),), k, {})
+    canvas.end()
+    pixels = rgb(image)
+    red = np.argwhere(np.all(pixels == (255, 0, 0), axis=2))
+    assert red.min(axis=0).tolist() == [60, 30] and red.max(axis=0).tolist() == [68, 44]
+    assert pixels[0, 0, 0] == 0 and 120 <= pixels[0, 0, 1] <= 136                # 반투명 상자
+    assert np.all(pixels[:6, :6, 1] == pixels[0, 0, 1]) and pixels[6, 6, 1] == 0
+
+
+def test_figures_and_portraits_match_the_dot_drawing(painter):
+    """키워서 칠한 몸 그림·얼굴 칸이 도트로 칠한 뒤 키운 그림과 같다(뭉개지거나 한 칸 어긋나지 않는다)."""
+    k = 3
+    layout = Layout((), (Portrait(4, 4, 21, 21, "defense", 1), Portrait(60, 4, 18, 18, "climate", -1, "#5b6489")), (),
+                    (Figure(112, 104, "climate", "win", 3, -1), Figure(40, 90, "defense", "exhausted", 7, 1)))
+    big, small = blank(k), blank(1)
+    for image, scale in ((big, k), (small, 1)):
+        canvas = QPainter(image)
+        render.paint_layers(canvas, (layout,), scale, painter.atlases)
+        canvas.end()
+    assert np.array_equal(rgb(big), rgb(render.upscale(small, k)))
+    seat = {tuple(pixel) for pixel in rgb(small)[4:22, 60:78].reshape(-1, 3)}
+    assert seat == {(0, 0, 0), (0x5b, 0x64, 0x89)}                               # 빈 자리는 한 색 그림자
+    assert len({tuple(pixel) for pixel in rgb(small)[4:25, 4:25].reshape(-1, 3)}) > 3
+
+
+def test_fight_frame_is_unchanged_by_the_new_painter(painter, edition):
+    game = game_at(edition)
+    game.free_match("climate", "defense")
+    run(game, 200)
+    k = 3
+    old = render.ScenePainter(edition)
+    expected = render.upscale(old.paint(game.match), k)
+    canvas = QPainter(expected)
+    for text in old.texts(game.match):
+        render.draw_text(canvas, text, k)
+    canvas.end()
+    assert np.array_equal(rgb(render.GamePainter(edition).frame(game, k)), rgb(expected))

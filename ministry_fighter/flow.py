@@ -89,6 +89,7 @@ class Game:
         self.menu_index = 0
         self.clock = 0                           # 지금 화면이 된 뒤의 틱
         self.result: str | None = None           # 마지막 겨루기 결과 "win"·"loss"·"draw"
+        self.champion_team: tuple | None = None  # 방금 우승한 팀(우승 화면이 그린다. 대회는 비운 뒤다)
         self.last_frame = inputs.InputFrame()    # 이번 틱 내 입력
         self._single: Match | None = None        # 연습 방·자유 대전의 판(대회는 bout.match)
         self._free: tuple | None = None          # 자유 대전 (왼쪽, 오른쪽, 상대 조종기 종류)
@@ -116,16 +117,20 @@ class Game:
                 middle, last = [self._level_line(self._free_level)] if cpu else [], labels.MENU_RESTART
             return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, last]
         if self.mode == "title":
-            lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, self._level_line()]
-            saved = self.progress.tournament
-            if saved is not None:
-                lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
-            return lines
+            return self.title_lines()
         if self.mode == "confirm_new":
             return [labels.ASK_NO, labels.ASK_YES]
         if self.mode == "result" and self.result != "win":
             return [labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT]
         return []
+
+    def title_lines(self) -> list:
+        """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위). 묻는 화면도 이 줄 위에 그린다."""
+        lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, self._level_line()]
+        saved = self.progress.tournament
+        if saved is not None:
+            lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
+        return lines
 
     def stage_name(self, saved: tournament.Tournament) -> str:
         return labels.stage_name(saved.stage, tournament.themed_final(saved, self.edition.final_captains))
@@ -398,6 +403,7 @@ class Game:
         if self.result == "win":
             advanced = self.progress.tournament.won()
             if advanced.finished:
+                self.champion_team = advanced.team
                 advanced, mode = None, "champion"
             self.progress = replace(self.progress, tournament=advanced)
         self.save_now()

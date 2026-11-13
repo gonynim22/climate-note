@@ -1,12 +1,13 @@
 """대전 화면의 상태 표시(A안 '층진 금속 틀', 2026-11-13 사용자 결정). Qt를 쓰지 않는다.
 
-'무엇을 어디에 어떤 색으로'만 낸다: 칠할 상자(Box), 얼굴 칸(Portrait), 글자(Text). 앱 창(render.py)과
-브라우저 확인판이 같은 목록을 칠한다. 좌표는 224×126 도트이고 왼쪽 사람 자리를 정한 뒤 오른쪽은 거울로 놓는다.
+'무엇을 어디에 어떤 색으로'만 낸다: 칠할 상자(Box), 얼굴 칸(Portrait), 글자(Text), 몸 그림(Figure, 메뉴 화면).
+앱 창(render.py)과 브라우저 확인판이 같은 목록을 칠한다. 좌표는 224×126 도트이고 왼쪽 사람 자리를 정한 뒤 오른쪽은
+거울로 놓는다. 한 층(Layout)은 상자 → 몸 그림 → 얼굴 칸 → 글자 순서로 칠한다.
 
 - 얼굴 칸·체력 줄·시간·기력은 바깥 어두운 줄 + 밝은(위·왼쪽)·어두운(아래·오른쪽) 테두리의 틀에 넣는다.
 - 체력 줄: 위 밝은 줄·가운데·아래 그림자 세 층, 10% 눈금, 깎인 자리는 붉게 남았다가 줄어든다(표시 전용).
 - 기력: 두 칸(절반 = 강화판, 가득 = 필살기). 가득이면 '필살기 준비!'.
-- 이름판(부처 약칭)과 팀 표 세 칸(지금은 한 명만 겨룬다: 첫 칸만 켠다).
+- 이름판(부처 약칭)과 팀 표 세 칸(3대3이면 자리마다 아직 나갈 수 있는 사람을 켠다. 1대1은 첫 칸만).
 """
 from dataclasses import dataclass
 
@@ -39,16 +40,29 @@ class Box:
     w: int
     h: int
     color: str
+    alpha: int = 255                             # 아래를 가라앉히는 반투명 상자(메뉴 화면)
 
 
 @dataclass(frozen=True)
 class Portrait:
-    """얼굴 칸: 그 캐릭터의 서 있는 첫 장에서 머리 부분을 이 자리에 맞춰 넣는다."""
+    """얼굴 칸: 그 캐릭터의 서 있는 첫 장에서 머리 부분을 이 자리에 맞춰 넣는다. shade면 그 한 색의 그림자로."""
     x: int
     y: int
     w: int
     h: int
     character_id: str
+    facing: int
+    shade: str | None = None
+
+
+@dataclass(frozen=True)
+class Figure:
+    """몸 그림 한 장: (x, y)는 발 자리(도트), anim·frame은 그림 시트의 동작과 장 번호."""
+    x: int
+    y: int
+    character_id: str
+    anim: str
+    frame: int
     facing: int
 
 
@@ -70,6 +84,7 @@ class Layout:
     boxes: tuple
     portraits: tuple
     texts: tuple
+    figures: tuple = ()
 
 
 @dataclass
@@ -91,15 +106,17 @@ class Hud:
         self._match = None
         self._trails: list = [None, None]
 
-    def layout(self, match) -> Layout:
+    def layout(self, match, *, marks: tuple | None = None, again: bool = True) -> Layout:
+        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 아직 나갈 수 있는가. again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다."""
         if match is not self._match:
             self._match, self._trails = match, [None, None]
         boxes, portraits, texts = [], [], []
         for side, fighter in enumerate(match.fighters):
             trail = self._trail(side, fighter.health, fighter.stats.health, match.tick)
-            self._side(side, fighter, trail, boxes, portraits, texts)
+            lamps = marks[side] if marks is not None else tuple(slot == 0 for slot in range(TEAM_SLOTS))
+            self._side(side, fighter, trail, lamps, boxes, portraits, texts)
         self._clock(match, boxes, texts)
-        texts += _result_texts(match)
+        texts += _result_texts(match, again)
         return Layout(tuple(boxes), tuple(portraits), tuple(texts))
 
     def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
@@ -117,7 +134,7 @@ class Hud:
         return trail.shown
 
     # ── 한쪽 사람: 왼쪽 자리로 정하고 오른쪽은 거울 ──
-    def _side(self, side: int, fighter, trail: int, boxes: list, portraits: list, texts: list) -> None:
+    def _side(self, side: int, fighter, trail: int, lamps: tuple, boxes: list, portraits: list, texts: list) -> None:
         right = side == 1
 
         def put(x, y, w, h, color):
@@ -160,7 +177,7 @@ class Hud:
         texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center", WHITE, outline=INK))
         for slot in range(TEAM_SLOTS):
             x = 66 + slot * 7
-            on = slot == 0
+            on = lamps[slot]
             put(x, 16, 6, 6, INK)
             put(x + 1, 17, 4, 4, TEAM_ON if on else TEAM_OFF)
             if on:
@@ -196,7 +213,12 @@ def _frame(x: int, y: int, w: int, h: int) -> list:
             Box(x + 1, y + h - 2, w - 2, 1, FRAME_DARK), Box(x + w - 2, y + 1, 1, h - 2, FRAME_DARK)]
 
 
-def _result_texts(match) -> list:
+def frame_boxes(x: int, y: int, w: int, h: int) -> list:
+    """상태 표시와 같은 틀(메뉴 화면의 판이 쓴다)."""
+    return _frame(x, y, w, h)
+
+
+def _result_texts(match, again: bool = True) -> list:
     if match.phase != "over":
         return []
     middle = VIEW_W // 2
@@ -205,5 +227,6 @@ def _result_texts(match) -> list:
     if match.reason == "time":                   # 결과 글은 캐릭터 머리 위(화면 y 66)보다 높이 둔다
         result.append(Text(middle, 25, TEXT_TIME, 7, "center"))
     result.append(Text(middle, 33, headline, 15, "center"))
-    result.append(Text(middle, 54, TEXT_AGAIN, 7, "center", bold=False))
+    if again:
+        result.append(Text(middle, 54, TEXT_AGAIN, 7, "center", bold=False))
     return result
