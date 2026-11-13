@@ -1,9 +1,27 @@
-"""「정부대전」 난이도·균형 재기(개발 도구): 컴퓨터 상대의 재현용 주사위.
+"""「정부대전」 난이도·균형 재기(개발 도구): 재현용 주사위, '아무 단추나 누르는 사람', 승률표.
 
-- `SeededDice`는 시험과 개발 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_balance.py              # 표 두 개(판 20개씩)
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_balance.py --matches 40 --seed 7
+
+- 표 ①: 난이도마다 '아무 단추나 누르는 사람'(Masher)이 컴퓨터에게 이긴 판 수. 설계 4절 '쉬움은 처음 하는 사람이
+  끝까지 갈 수 있어야 한다'를 사람 대신 이 대역으로 잰다. 두 캐릭터를 번갈아 맡는다.
+- 표 ②: 보통 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). 한쪽으로 크게 기운 캐릭터가 없는지 본다(설계 12절).
+- `SeededDice`는 시험과 이 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
   배포 코드(`ministry_fighter/`)에는 이런 생성기를 두지 않는다. 게임은 `cpu.SecretDice`(secrets)를 쓴다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
+import argparse
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+for _path in (ROOT, ROOT / "src"):                   # `python tools/...` 직접 실행에서 게임과 app_paths를 찾게 한다
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+CHARACTER_IDS = ("climate", "defense")
+LEVEL_NAMES = ("easy", "normal", "hard")
+_edition = None
 
 
 class SeededDice:
@@ -15,3 +33,99 @@ class SeededDice:
     def randbelow(self, n: int) -> int:
         self._state = (self._state * 1103515245 + 12345) & 0x7FFFFFFF
         return (self._state >> 8) % n
+
+
+class Masher:
+    """격투 게임을 처음 하는 사람의 대역: 대개 앞으로 걷고, 6~20틱마다 네 단추 가운데 하나를 아무렇게나 누르고,
+    가끔 뛰거나 잠깐 물러난다. 커맨드는 일부러 넣지 않는다."""
+
+    def __init__(self, dice):
+        self.dice = dice
+        self.direction, self.left, self.wait = 6, 0, 0
+
+    def frame(self, match, side):
+        from ministry_fighter.inputs import BUTTONS, hold, tap
+
+        if self.left <= 0:
+            roll = self.dice.randbelow(100)
+            self.direction = 6 if roll < 70 else 9 if roll < 80 else 4 if roll < 90 else 5
+            self.left = 1 if self.direction == 9 else 4 + self.dice.randbelow(12)
+        self.left -= 1
+        self.wait -= 1
+        if self.wait <= 0:
+            self.wait = 6 + self.dice.randbelow(15)
+            return tap(self.direction, BUTTONS[self.dice.randbelow(len(BUTTONS))])
+        return hold(self.direction)
+
+
+def edition():
+    global _edition
+    if _edition is None:
+        from ministry_fighter import content
+        _edition = content.load_edition(content.data_folder())
+    return _edition
+
+
+def play(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600) -> str:
+    """두 조종기(frame(match, side))로 한 판을 끝까지 돌려 결과(left·right·draw)를 돌려준다."""
+    from ministry_fighter.match import Match
+
+    characters = edition().characters
+    match = Match(characters[left_id], characters[right_id], round_ticks=round_ticks, intro=False)
+    while match.phase != "over":
+        match.step(left.frame(match, 0), right.frame(match, 1))
+    return match.result
+
+
+def masher_wins(level: str, matches: int, seed: int = 0) -> int:
+    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수. 판마다 캐릭터와 자리를 번갈아 바꾼다."""
+    from ministry_fighter.cpu import Cpu
+
+    wins = 0
+    for index in range(matches):
+        me, them = CHARACTER_IDS[index % 2], CHARACTER_IDS[(index + 1) % 2]
+        masher, computer = Masher(SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500))
+        if index % 4 < 2:
+            wins += play(masher, computer, me, them) == "left"
+        else:
+            wins += play(computer, masher, them, me) == "right"
+    return wins
+
+
+def character_wins(level: str, matches: int, seed: int = 0) -> dict:
+    """같은 난이도 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). {"climate": 승, "defense": 승, "draw": 무}"""
+    from ministry_fighter.cpu import Cpu
+
+    first, second = CHARACTER_IDS
+    tally = {first: 0, second: 0, "draw": 0}
+    for index in range(matches):
+        left_id, right_id = (first, second) if index % 2 == 0 else (second, first)
+        left = Cpu(level, SeededDice(seed * 1000 + index))
+        right = Cpu(level, SeededDice(seed * 1000 + index + 500))
+        result = play(left, right, left_id, right_id)
+        tally[{"left": left_id, "right": right_id}.get(result, "draw")] += 1
+    return tally
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--matches", type=int, default=20, help="표마다 판 수(기본 20).")
+    parser.add_argument("--seed", type=int, default=0, help="주사위 씨앗(같으면 같은 결과).")
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    names = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
+    print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판)")
+    print("   " + "  ".join(f"{names[level]} {masher_wins(level, args.matches, args.seed)}/{args.matches}"
+                            for level in LEVEL_NAMES))
+    tally = character_wins("normal", args.matches, args.seed)
+    short = {key: character.short_name for key, character in edition().characters.items()}
+    print(f"② 보통 컴퓨터끼리({args.matches}판, 자리 반씩)")
+    print("   " + " · ".join(f"{short[key]} {tally[key]}승" for key in CHARACTER_IDS) + f" · 무승부 {tally['draw']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

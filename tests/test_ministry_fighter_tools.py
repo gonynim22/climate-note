@@ -153,3 +153,11 @@ def test_preview_tool_rejects_an_unknown_character():
                            "--player", "nobody", "--check-only"],
                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 2
+
+
+def test_balance_tool_prints_both_tables(capsys):
+    from tools import dev_ministry_fighter_balance as balance
+    assert balance.main(["--matches", "2"]) == 0
+    out = capsys.readouterr().out
+    assert "① 아무 단추나 누르는 사람 대 컴퓨터(2판" in out and "쉬움" in out and "어려움" in out
+    assert "② 보통 컴퓨터끼리(2판" in out and "기후부" in out and "국방부" in out

@@ -619,6 +619,23 @@ def test_fighters_on_the_same_spot_are_parted_by_where_they_were(climate, facing
         assert (a.x < b.x) == left_first, before
 
 
+@pytest.mark.parametrize("facing", [1, -1])
+@pytest.mark.parametrize("higher", [0, 1])
+def test_stacked_fighters_part_toward_the_middle_from_either_wall(climate, defense, facing, higher):
+    """벽에서 위에서 내려와 같은 자리에 겹치고 보는 쪽도 같으면, 높이 뜬 쪽이 무대 가운데 쪽으로 간다(어느 벽이든 같게)."""
+    for left_wall in (True, False):
+        game = Match(climate, defense, intro=False)
+        a, b = game.fighters
+        x = match_module.WALL * SUB if left_wall else (STAGE_W - match_module.WALL) * SUB
+        a.x = b.x = x
+        a.facing = b.facing = facing
+        game.fighters[higher].y = 300
+        game._keep_apart((x, x))
+        middle = 1 if left_wall else -1
+        top, bottom = game.fighters[higher], game.fighters[1 - higher]
+        assert (top.x - bottom.x) * middle > 0, (left_wall, facing, higher)
+
+
 def test_odd_overlap_is_split_evenly(climate):
     """겹친 거리가 홀수여도 한쪽이 더 밀리지 않는다(1/16 도트를 올려 양쪽에 똑같이)."""
     game = Match(climate, climate, intro=False)
@@ -675,7 +692,8 @@ def test_defense_axe_kick_beats_a_crouching_block_but_not_a_standing_one(climate
     _command(game, (hold(2), hold(1), tap(4, "main_heavy")), hold(guard))
     assert left.move.name == "special_axe_heavy"
     until(game, lambda: right.health < 100, limit=60, right=hold(guard))
-    assert right.health == (99 if blocked else 89)
+    hit = defense.moves["special_axe_heavy"].hits[0]
+    assert right.health == 100 - (hit.chip if blocked else hit.damage)
 
 
 def test_defense_knee_is_invulnerable_at_the_start(defense, climate):
@@ -695,7 +713,7 @@ def test_defense_knee_is_invulnerable_at_the_start(defense, climate):
 
 
 def test_defense_rush_moves_forward_and_hits_twice(defense, climate):
-    """5분 대기(↓↘→ + 약)는 달려 나가며 두 번 지른다(4 + 5)."""
+    """5분 대기(↓↘→ + 약)는 달려 나가며 두 번 지른다."""
     game = Match(defense, climate, intro=False)
     left, right = game.fighters
     place(game, 24)
@@ -703,7 +721,8 @@ def test_defense_rush_moves_forward_and_hits_twice(defense, climate):
     _command(game, (hold(2), hold(3), tap(6, "main_light")))
     assert left.move.name == "special_rush_light"
     run(game, 40)
-    assert right.health == 100 - 4 - 5
+    hits = defense.moves["special_rush_light"].hits
+    assert len(hits) == 2 and right.health == 100 - sum(hit.damage for hit in hits)
     assert (left.x - start) // SUB >= 15
 
 

@@ -3,7 +3,8 @@
 - frame(match, side)가 그 틱의 입력(InputFrame, 바라보는 쪽 기준)을 낸다. 연습 상대(controllers.Dummy)와 같은 모양이다.
   규칙을 건너뛰는 특권은 없다: 기술은 사람이 누르는 것과 같은 입력(motion_frames)으로만 낸다.
 - 상대(자리·상태·동작·탄)는 난이도의 reaction 틱만큼 늦게 본다. 자기 상태는 바로 안다.
-- 막기·맞받아치기는 위협이 새로 보일 때 한 번만 굴려 정하고, 위협이 사라질 때까지 지킨다(틱마다 굴리면 거의 늘 막게 된다).
+- 막기·맞받아치기는 위협이 새로 보일 때 한 번만 굴려 정하고, 그 위협이 이어지는 동안 지킨다(틱마다 굴리면 거의 늘
+  막게 된다). 상대가 새 동작을 시작하면(뛰어들다 공중 공격을 내면) 새 위협이다.
 - 기본기·특수기는 동작 자료(타격 범위·탄·무적·전진)로 고르므로 캐릭터가 늘어도 이 코드를 고치지 않는다(roles).
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
@@ -54,7 +55,7 @@ LEVELS = {
     "easy": Level(reaction=30, block=15, attack=30, special=10, anti_air=5, rest=(20, 50), combo=False, meter="none"),
     "normal": Level(reaction=16, block=50, attack=60, special=30, anti_air=40, rest=(8, 24), combo=False,
                     meter="super"),
-    "hard": Level(reaction=8, block=85, attack=85, special=45, anti_air=80, rest=(2, 10), combo=True, meter="all"),
+    "hard": Level(reaction=4, block=85, attack=85, special=45, anti_air=80, rest=(2, 10), combo=True, meter="all"),
 }
 
 
@@ -96,6 +97,7 @@ class _Seen:
     y: int
     state: str
     move: object        # content.Move | None
+    move_tick: int
     shots: tuple        # 상대 탄 ((x, 방향), ...)
 
 
@@ -114,6 +116,11 @@ class _Kit:
     normals: tuple
     roles: dict
     shot_super: bool    # 필살기가 탄이다(거리와 무관하게 쓸 수 있다)
+
+
+def _advance(move) -> int:
+    """동작이 앞으로 나가는 거리(도트)."""
+    return sum((last - first + 1) * speed for first, last, speed in move.advance) // SUB
 
 
 def _kit(character) -> _Kit:
@@ -153,7 +160,7 @@ class Cpu:
         self._plan: list = []
         self._seen = deque(maxlen=self._level.reaction + 1)
         self._rest = 0
-        self._threat = False
+        self._threat: tuple | None = None    # 지금 위협(상대 상태, 동작). 바뀌면 다시 정한다
         self._guard: int | None = None
         self._anti_air = False
         self._down = 0                       # 아래(↙↓↘)를 이어서 쥔 틱(모으기)
@@ -169,24 +176,25 @@ class Cpu:
         me, other = match.fighters[side], match.fighters[1 - side]
         if match.phase != "fight" or me.state in LOCKED:
             self._plan.clear()
-            self._threat, self._guard, self._anti_air, self._down = False, None, False, 0
+            self._threat, self._guard, self._anti_air, self._down = None, None, False, 0
             return InputFrame()
         shots = tuple((shot.x, shot.direction) for shot in match.projectiles if shot.owner != side)
-        self._seen.append(_Seen(other.x, other.y, other.state, other.move, shots))
+        self._seen.append(_Seen(other.x, other.y, other.state, other.move, other.move_tick, shots))
         own_shot = any(shot.owner == side for shot in match.projectiles)
-        result = self._next(me, self._seen[0], own_shot)
+        result = self._next(me, other, self._seen[0], own_shot)
         down = result.direction in (1, 2, 3)
         self._down = self._down + 1 if down else 0
         self._since_down = 0 if down else self._since_down + 1
         return result
 
-    def _next(self, me, seen: _Seen, own_shot: bool) -> InputFrame:
+    def _next(self, me, other, seen: _Seen, own_shot: bool) -> InputFrame:
         level = self._level
         threat = self._threat_of(me, seen)
+        identity = None if threat is None else (seen.state, seen.move.name if seen.move is not None else None)
         if threat is None:
-            self._threat, self._guard, self._anti_air = False, None, False
-        elif not self._threat:                        # 새 위협: 맞받아칠지·막을지 한 번만 정한다
-            self._threat = True
+            self._threat, self._guard, self._anti_air = None, None, False
+        elif identity != self._threat:                # 새 위협: 맞받아칠지·막을지 한 번만 정한다
+            self._threat, self._guard, self._anti_air = identity, None, False
             jump_in = seen.y > 0 or seen.state == "air"
             if jump_in and self._rise(me) is not None and self._chance(level.anti_air):
                 self._anti_air = True
@@ -212,7 +220,7 @@ class Cpu:
             return self._waiting(me)
         if not me.actionable():
             return InputFrame()
-        self._plan = self._decide(me, seen, own_shot)
+        self._plan = self._decide(me, other, seen, own_shot)
         self._rest = self._between(*level.rest)
         return self._plan.pop(0)
 
@@ -222,7 +230,9 @@ class Cpu:
         gap = abs(seen.x - me.x) // SUB
         move = seen.move
         if seen.state == "attack" and move is not None and move.hits and not move.throw:
-            if gap <= max(hit.box[2] for hit in move.hits) + REACH_MARGIN:
+            ending = max(hit.active[1] for hit in move.hits)          # 회복 구간은 위협이 아니다(반격할 틈)
+            reach = max(hit.box[2] for hit in move.hits) + _advance(move) + REACH_MARGIN
+            if seen.move_tick <= ending and gap <= reach:
                 high = seen.y > 0 or any(hit.guard == "high" for hit in move.hits)
                 return 4 if high else 1
         if (seen.y > 0 or seen.state == "air") and gap <= JUMP_THREAT:
@@ -233,7 +243,7 @@ class Cpu:
         return None
 
     # ── 고르기 ──
-    def _decide(self, me, seen: _Seen, own_shot: bool) -> list:
+    def _decide(self, me, other, seen: _Seen, own_shot: bool) -> list:
         level = self._level
         kit = self._kit_for(me.character)
         gap = abs(seen.x - me.x) // SUB
@@ -269,10 +279,29 @@ class Cpu:
             if roll < 40 and level.reaction <= LEVELS["normal"].reaction:
                 return [hold(6), hold(5)] + [hold(6)] * self._between(8, 20)      # 앞 앞: 달리기
             return [hold(6)] * self._between(8, 24)
-        if roll < 25 and not self._back_to_wall(me):
+        if self._chance(level.special):
+            special = self._special(me, kit, gap, own_shot)
+            if special is not None:
+                return special
+        quick = level.reaction <= LEVELS["normal"].reaction
+        mine = max(normal.reach for normal in ground)
+        theirs = max(normal.reach for normal in self._kit_for(other.character).normals if normal.posture != "jump")
+        if mine < theirs:                             # 사거리에서 밀린다: 기다리지 말고 파고든다
+            if roll < 35 and quick:
+                return [hold(6), hold(5)] + [hold(6)] * self._between(4, 10)   # 달려든다
+            if roll < 60 and gap > 30:
+                return self._jump_in(me, kit)
+            if roll < 85:
+                return [hold(6)] * self._between(4, 12)
+            return [self._waiting(me)] * self._between(4, 12)
+        if roll < 25 and not self._back_to_wall(me):  # 사거리가 길다: 물러나 거리를 지키기도 한다
             return [hold(4)] * self._between(6, 16)
         if roll < 45:
             return [self._waiting(me)] * self._between(4, 12)
+        if roll < 55 and gap > 30:
+            return self._jump_in(me, kit)
+        if roll < 75 and quick:
+            return [hold(6), hold(5)] + [hold(6)] * self._between(4, 10)
         return [hold(6)] * self._between(4, 12)
 
     def _special(self, me, kit: _Kit, gap: int, own_shot: bool, roles_wanted=("shot", "rush", "strike")) -> list | None:

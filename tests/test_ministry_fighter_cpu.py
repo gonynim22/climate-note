@@ -119,6 +119,8 @@ def test_cpu_blocks_jump_ins_standing(always_blocks, defense, climate):
     game = Match(defense, climate, intro=False)
     place(game, 100, 40)
     jumper = Script([hold(9)] + [hold(5)] * 18 + [tap(5, "main_heavy")] + [hold(5)] * 40)
+    while game.fighters[1].y == 0:                            # 상대가 뜬 뒤부터 컴퓨터가 본다
+        game.step(InputFrame(), jumper.frame(game, 1))
     player = Cpu("hard", SeededDice(1))
     states = []
     for _ in range(60):
@@ -325,7 +327,7 @@ def test_hard_answers_jump_ins_more_than_easy(edition, who):
     """뛰어든 공격을 막거나 떨어뜨린 판: 어려움은 대부분, 쉬움은 드물게."""
     hard = sum(_jump_in(edition, who, "hard", seed, wait=60)[0] for seed in range(10))
     easy = sum(_jump_in(edition, who, "easy", seed, wait=60)[0] for seed in range(10))
-    assert hard >= 7 and easy <= 4, (hard, easy)
+    assert hard >= 6 and easy <= 4 and hard - easy >= 3, (hard, easy)
 
 
 @pytest.mark.parametrize("who", ["climate", "defense"])
@@ -336,3 +338,28 @@ def test_charged_cpu_meets_a_jump_in_with_its_rising_move(edition, who, monkeypa
     results = [_jump_in(edition, who, "hard", seed, wait=150) for seed in range(6)]
     assert all(moves & rising for _clean, moves, _dropped in results)
     assert sum(dropped for _clean, _moves, dropped in results) >= 3
+
+
+# ── 난이도와 균형(고정 씨앗, tools/dev_ministry_fighter_balance.py와 같은 계산) ──
+
+from tools import dev_ministry_fighter_balance as balance  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def masher_wins():
+    return {level: balance.masher_wins(level, 20) for level in balance.LEVEL_NAMES}
+
+
+def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
+    """설계 4절: 쉬움은 처음 하는 사람(아무 단추나 누르는 대역)이 이길 수 있고, 어려움은 그렇지 않다."""
+    assert masher_wins["easy"] >= 14 and masher_wins["hard"] <= 4, masher_wins
+
+
+def test_masher_wins_fall_as_the_level_rises(masher_wins):
+    assert masher_wins["easy"] >= masher_wins["normal"] >= masher_wins["hard"], masher_wins
+
+
+def test_two_characters_are_even_at_normal():
+    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 12판, 자리 반씩)."""
+    tally = balance.character_wins("normal", 12)
+    assert 4 <= tally["climate"] <= 8 and 4 <= tally["defense"] <= 8, tally

@@ -56,6 +56,20 @@ def _side(value: int) -> int:
     return (value > 0) - (value < 0)
 
 
+def _parting(a, b) -> int:
+    """지금도 움직이기 전에도 같은 자리일 때 b가 갈 쪽. 자리를 맞바꿔도(거울) 결과가 같게 정한다.
+
+    보는 쪽이 다르면 서로 마주 본 대로(a가 오른쪽을 보면 b가 오른쪽). 같으면(벽에서 위로 넘다 내려온 경우)
+    높이 뜬 쪽이 무대 가운데 쪽으로 간다. 그것도 같으면 왼쪽 자리의 보는 쪽을 쓴다(거울 판에서 생길 수 없다).
+    """
+    if a.facing != b.facing:
+        return 1 if a.facing > 0 else -1
+    middle = 1 if a.x < STAGE_W * SUB // 2 else -1
+    if a.y != b.y:
+        return middle if b.y > a.y else -middle
+    return 1 if a.facing > 0 else -1
+
+
 def _overlap(a: tuple, b: tuple) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -166,8 +180,8 @@ class Match:
                  and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
         need = (a.stats.width + b.stats.width) * SUB // 2
         if solid and abs(b.x - a.x) < need:
-            side = _side(b.x - a.x) or (_side(before[1] - before[0]) if before else 0) or (1 if a.facing > 0 else -1)
-            # b가 있는 쪽. 같은 자리면 움직이기 전의 순서로, 그것도 같을 때만 왼쪽 자리의 보는 쪽으로
+            side = _side(b.x - a.x) or (_side(before[1] - before[0]) if before else 0) or _parting(a, b)
+            # b가 있는 쪽. 같은 자리면 움직이기 전의 순서로, 그것도 같으면 _parting으로
             half = (need - abs(b.x - a.x) + 1) // 2                              # 홀수면 올려서 양쪽에 똑같이
             a.x -= side * half
             b.x += side * half
