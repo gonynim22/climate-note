@@ -401,3 +401,45 @@ def test_real_window_follows_the_main_window(isolated_main):
     tick = game.match.tick
     game.advance(5)
     assert game.match.tick == tick and not game.timer.isActive()
+
+# ── 같은 동작의 두 키, 멈춤 뒤 방향키 ──
+
+def test_two_keys_of_the_same_action_keep_it_held_until_both_are_released(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    start = me.x
+    win.keyPressEvent(key(Qt.Key_Right))
+    win.keyPressEvent(key(Qt.Key_D))
+    win.advance(5)
+    win.keyReleaseEvent(key(Qt.Key_D, kind=QEvent.KeyRelease))
+    win.advance(5)
+    assert me.x == start + 200                             # 하나를 떼도 계속 걷는다
+    win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
+    win.advance(5)
+    assert (me.x, me.state) == (start + 200, "idle")
+
+
+def test_direction_held_through_the_pause_menu_works_again_on_its_auto_repeat(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.keyPressEvent(key(Qt.Key_Right))
+    win.advance(20)                                        # 한참 걷는 중이었다(짧게 누른 뒤면 두 번 누르기로 읽힌다)
+    win.keyPressEvent(key(Qt.Key_Escape))
+    win.keyPressEvent(key(Qt.Key_Escape))                  # 계속하기
+    assert win.mode == "fight"
+    start = me.x
+    win.advance(3)
+    assert me.x == start                                   # 멈춤에서 돌아오면 누른 키를 잊었다
+    win.keyPressEvent(key(Qt.Key_Right, auto=True))        # 계속 누르고 있어 자동 반복이 온다
+    win.advance(5)
+    assert me.x == start + 100
+    win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
+    win.advance(3)
+    assert me.x == start + 100
+
+
+def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):
+    win = fighting(make())
+    win.keyPressEvent(key(Qt.Key_Escape))
+    win.keyPressEvent(key(Qt.Key_Down, auto=True))
+    assert win.menu_label() == w.MENU_RESUME

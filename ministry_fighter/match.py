@@ -109,9 +109,11 @@ class Match:
                 me.facing = 1 if other.x > me.x else -1
         before = [fighter.state for fighter in self.fighters]
         places = (a.x, b.x)
-        for index, (me, other, frame) in enumerate(((a, b, left_frame), (b, a, right_frame))):
-            me.step(frame, throwable=self._throwable(me, other),
-                    projectile_free=all(shot.owner != index for shot in self.projectiles))
+        # 잡을 거리와 탄은 누구도 움직이기 전에 본다(먼저 움직이는 쪽에 유리함이 없게)
+        ready = [(self._throwable(me, other), all(shot.owner != index for shot in self.projectiles))
+                 for index, (me, other) in enumerate(((a, b), (b, a)))]
+        for (me, frame), (throwable, free) in zip(((a, left_frame), (b, right_frame)), ready):
+            me.step(frame, throwable=throwable, projectile_free=free)
         for index, fighter in enumerate(self.fighters):
             shot = fighter.take_projectile()
             if shot is not None:
@@ -147,9 +149,9 @@ class Match:
         need = (a.stats.width + b.stats.width) * SUB // 2
         if solid and abs(b.x - a.x) < need:
             side = 1 if b.x > a.x or (b.x == a.x and a.facing > 0) else -1       # b가 있는 쪽
-            gap = need - abs(b.x - a.x)
-            a.x -= side * (gap // 2)
-            b.x += side * (gap - gap // 2)
+            half = (need - abs(b.x - a.x) + 1) // 2                              # 홀수면 올려서 양쪽에 똑같이
+            a.x -= side * half
+            b.x += side * half
             if a.x < low or a.x > high:                                          # 벽에 막힌 쪽 대신 다른 쪽이 물러난다
                 a.x = min(max(a.x, low), high)
                 b.x = a.x + side * need
@@ -162,9 +164,12 @@ class Match:
             went_a = max(0, (before[0] - a.x) * side) if before else 0
             went_b = max(0, (b.x - before[1]) * side) if before else 0
             total = went_a + went_b
-            back_a = spread * went_a // total if total else spread // 2
+            if total:                                                            # 멀어진 만큼 나눠 되돌린다(올림)
+                back_a, back_b = -(-spread * went_a // total), -(-spread * went_b // total)
+            else:
+                back_a = back_b = (spread + 1) // 2
             a.x += side * back_a
-            b.x -= side * (spread - back_a)
+            b.x -= side * back_b
 
     def _at_wall(self, fighter: Fighter, toward: int) -> bool:
         return fighter.x <= WALL * SUB if toward < 0 else fighter.x >= (STAGE_W - WALL) * SUB
@@ -185,6 +190,8 @@ class Match:
                     continue
                 landed.append((attacker, defender, index, box, body, hit, grab))
                 break
+        if len(landed) == 2 and landed[0][6] != landed[1][6]:        # 같은 틱의 잡기 대 타격: 타격이 이긴다
+            landed = [item for item in landed if not item[6]]
         if len(landed) == 2 and all(item[6] for item in landed):     # 서로 잡으면 둘 다 풀린다
             for attacker, _defender, index, _box, _body, _hit, _grab in landed:
                 attacker.connected.add(index)

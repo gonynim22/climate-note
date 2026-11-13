@@ -65,6 +65,14 @@ STYLE = f"""
 """
 
 
+_DIRECTIONS = ("up", "down", "left", "right")
+
+
+def _key_id(event: QKeyEvent) -> int:
+    """물리 키를 가르는 값(누름과 뗌이 같은 값으로 온다)."""
+    return event.nativeScanCode() or event.nativeVirtualKey() or int(event.key())
+
+
 def key_action(event: QKeyEvent) -> str | None:
     action = _KEYS.get(int(event.key()))
     if action is None:
@@ -110,6 +118,7 @@ class MinistryFighterWindow(QWidget):
         self.mode = "notice"                        # fight · paused · movelist · notice
         self.match: Match | None = None
         self.keys = inputs.KeyState()
+        self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(같은 동작의 키가 둘이다)
         self.dot_scale = 3
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
         self._edition = None
@@ -204,7 +213,7 @@ class MinistryFighterWindow(QWidget):
             return
         player = self._edition.characters[PLAYER]
         self.match = Match(player, player)
-        self.keys.clear()
+        self._forget_keys()
         self.mode = "fight"
         self._menu_index = self._over_ticks = 0
         self._trail, self._seen_move, self._move_name = [], None, ""
@@ -320,7 +329,14 @@ class MinistryFighterWindow(QWidget):
             super().keyPressEvent(event)
             return
         event.accept()
-        if not event.isAutoRepeat():                # 누르고 있을 때 오는 자동 반복은 새 입력이 아니다
+        held = self._down.setdefault(action, set())
+        if not event.isAutoRepeat():
+            held.add(_key_id(event))
+            self.press(action)
+        elif action in _DIRECTIONS and self.mode == "fight" and not held:
+            # 누르고 있을 때 오는 자동 반복은 새 입력이 아니다. 다만 멈춤에서 돌아온 뒤(누른 키를 잊었다)
+            # 계속 누르고 있던 방향키는 다시 누른 것으로 받는다. 단추의 자동 반복은 받지 않는다.
+            held.add(_key_id(event))
             self.press(action)
 
     def keyReleaseEvent(self, event):
@@ -330,7 +346,14 @@ class MinistryFighterWindow(QWidget):
             return
         event.accept()
         if not event.isAutoRepeat():
-            self.release(action)
+            held = self._down.get(action, set())
+            held.discard(_key_id(event))
+            if not held:                            # 같은 동작의 다른 키를 아직 누르고 있으면 떼지 않는다
+                self.release(action)
+
+    def _forget_keys(self) -> None:
+        self.keys.clear()
+        self._down.clear()
 
     # ── 멈춤 메뉴 ──
     def menu_labels(self) -> list:
@@ -340,19 +363,19 @@ class MinistryFighterWindow(QWidget):
         return self.menu_labels()[self._menu_index]
 
     def _open_menu(self) -> None:
-        self.keys.clear()
+        self._forget_keys()
         self.mode, self._menu_index = "paused", 0
 
     def _pause(self) -> None:
         """누른 키를 잊는다. 겨루는 중이면 멈춤 메뉴로 간다."""
-        self.keys.clear()
+        self._forget_keys()
         if self.mode == "fight" and self.match is not None and self.match.phase != "over":
             self._open_menu()
         self.timer.stop()
         self.view.update()
 
     def _resume(self) -> None:
-        self.keys.clear()
+        self._forget_keys()
         self.mode = "fight"
 
     def _choose(self, label: str) -> None:

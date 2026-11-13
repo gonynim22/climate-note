@@ -519,3 +519,88 @@ def test_enhanced_breeze_hits_twice_and_shows_a_spark(climate):
     assert [effect.name for effect in game.effects] == ["ex_spark"]
     run(game, 120)
     assert right.health == 88 and right.state == "idle"         # 6 + 6, 넘어뜨리지 않는다
+
+# ── 자리 대칭 ──
+
+def _varied(seed: int):
+    """방향을 몇 틱씩 쥐고 네 단추를 섞어 누르는 입력(걷기·달리기·빠지기·점프·기본기·특수기가 고루 나온다)."""
+    state = seed
+    while True:
+        state = (state * 1103515245 + 12345) % (1 << 31)
+        pick, span = (state >> 8) % 14, 1 + (state >> 13) % 6
+        if pick >= 12:                                    # 두 번 누르기: 앞 앞(달리기) 또는 뒤 뒤(빠지기)
+            side = 6 if pick == 12 else 4
+            steps = [side, side, 5, 5] + [side] * span
+        else:
+            steps = [(5, 6, 6, 4, 4, 2, 8, 3, 1, 9, 5, 6)[pick]] * span
+        for direction in steps:
+            state = (state * 1103515245 + 12345) % (1 << 31)
+            buttons = [name for shift, name, every in ((14, "main_light", 23), (17, "main_heavy", 29),
+                                                       (20, "sub_light", 31), (23, "sub_heavy", 37))
+                       if (state >> shift) % every == 0]
+            yield inputs.tap(direction, *buttons)
+
+
+def _seen(fighter, mirrored: bool) -> tuple:
+    x, facing = (STAGE_W * SUB - fighter.x, -fighter.facing) if mirrored else (fighter.x, fighter.facing)
+    return (x, fighter.y, facing, fighter.health, fighter.meter, fighter.state,
+            fighter.move.name if fighter.move is not None else None, fighter.move_tick)
+
+
+@pytest.mark.parametrize("seeds", [(7, 99), (3, 4), (2026, 11), (51, 13), (8, 800)])
+def test_swapping_sides_gives_the_mirror_result(climate, seeds):
+    """두 사람의 입력을 맞바꾸면 결과가 정확히 거울이다(왼쪽·오른쪽 자리에 유리함이 없다)."""
+    one, other = Match(climate, climate, intro=False), Match(climate, climate, intro=False)
+    for fighter in one.fighters + other.fighters:
+        fighter.meter = 60                                # 강화판도 나오게
+    first, second = _varied(seeds[0]), _varied(seeds[1])
+    busy = set()
+    for tick in range(600):
+        a, b = next(first), next(second)
+        one.step(a, b)
+        other.step(b, a)
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
+        assert (one.phase, one.freeze) == (other.phase, other.freeze), tick
+        busy.update(fighter.state for fighter in one.fighters)
+    assert {"attack", "air"} <= busy and busy & {"run", "backstep"}      # 실제로 여러 가지가 일어났다
+
+
+def test_odd_overlap_is_split_evenly(climate):
+    """겹친 거리가 홀수여도 한쪽이 더 밀리지 않는다(1/16 도트를 올려 양쪽에 똑같이)."""
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    left.x, right.x = 2400, 2400 + 14 * SUB - 3
+    game.step(NEUTRAL, NEUTRAL)
+    assert (2400 - left.x, right.x - (2400 + 14 * SUB - 3)) == (2, 2)
+
+
+def test_odd_overstretch_is_pulled_back_evenly(climate):
+    game = Match(climate, climate, intro=False)
+    left, right = game.fighters
+    start = 1000
+    far = start + 188 * SUB + 1                           # 이미 1/16 도트 더 벌어져 있다
+    left.x, right.x = start, far
+    game.step(hold(4), hold(4))                           # 둘 다 16씩 더 물러난다 → 33 넘침
+    assert (left.x - start, far - right.x) == (1, 1)
+
+
+@pytest.mark.parametrize("thrower", [0, 1])
+def test_strike_beats_a_throw_on_the_same_tick_from_either_side(climate, thrower):
+    game = Match(climate, climate, intro=False)
+    place(game, 16)
+    grab, kick = tap(6, "main_heavy"), tap(5, "sub_light")       # 둘 다 3틱 뒤에 닿는다
+    game.step(*((grab, kick) if thrower == 0 else (kick, grab)))
+    run(game, 3)
+    grabber, kicker = game.fighters[thrower], game.fighters[1 - thrower]
+    assert (grabber.health, grabber.state) == (97, "hit_high")
+    assert (kicker.health, kicker.state) == (100, "attack")
+
+
+def test_two_throws_on_the_same_tick_still_break_each_other(climate):
+    game = Match(climate, climate, intro=False)
+    place(game, 16)
+    game.step(tap(6, "main_heavy"), tap(6, "main_heavy"))
+    run(game, 6)
+    assert [fighter.health for fighter in game.fighters] == [100, 100]
+    assert all(fighter.state not in ("held", "fall") for fighter in game.fighters)
