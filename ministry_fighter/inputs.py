@@ -141,7 +141,8 @@ class History:
             first_end -= 1
         if first_end < 0 or directions[first_end] != side or last - 1 - first_end > DASH_GAP:
             return None
-        if first_end - _run_start(directions, first_end, (side,)) + 1 > DASH_TAP:
+        # 첫 누름의 길이: 같은 좌우 키를 누르고 있던 틱은 대각선(앉아 막기 등)이어도 센다
+        if first_end - _run_start(directions, first_end, (side - 3, side, side + 3)) + 1 > DASH_TAP:
             return None
         return "forward" if side == 6 else "back"
 

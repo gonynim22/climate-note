@@ -458,23 +458,66 @@ def test_two_keys_of_the_same_action_keep_it_held_until_both_are_released(make):
     assert (me.x, me.state) == (start + 200, "idle")
 
 
-def test_direction_held_through_the_pause_menu_works_again_on_its_auto_repeat(make):
+def test_direction_held_through_the_pause_menu_keeps_working_after_resume(make):
+    """Esc로 멈췄다 돌아오면 계속 누르고 있던 방향키가 다시 누르지 않아도 먹는다(멈춘 동안에도 뗌은 들어온다)."""
     win = fighting(make())
     me = win.match.fighters[0]
     win.keyPressEvent(key(Qt.Key_Right))
-    win.advance(20)                                        # 한참 걷는 중이었다(짧게 누른 뒤면 두 번 누르기로 읽힌다)
+    win.advance(20)
     win.keyPressEvent(key(Qt.Key_Escape))
+    start = me.x
+    win.advance(5)
+    assert me.x == start                                   # 멈춘 동안은 흐르지 않는다
     win.keyPressEvent(key(Qt.Key_Escape))                  # 계속하기
     assert win.mode == "fight"
-    start = me.x
-    win.advance(3)
-    assert me.x == start                                   # 멈춤에서 돌아오면 누른 키를 잊었다
-    win.keyPressEvent(key(Qt.Key_Right, auto=True))        # 계속 누르고 있어 자동 반복이 온다
     win.advance(5)
     assert me.x == start + 100
     win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
     win.advance(3)
     assert me.x == start + 100
+
+
+def test_direction_released_during_the_pause_menu_stays_released(make):
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.keyPressEvent(key(Qt.Key_Right))
+    win.keyPressEvent(key(Qt.Key_Z))                       # 단추는 멈춤을 넘어 이어지지 않는다
+    win.advance(20)
+    win.keyPressEvent(key(Qt.Key_Escape))
+    win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
+    win.keyPressEvent(key(Qt.Key_Escape))
+    start = me.x
+    win.advance(30)
+    assert (me.x, me.state) == (start, "idle")
+
+
+def test_direction_held_when_the_window_lost_focus_must_be_pressed_again(make):
+    """창이 비활성이 되면 뗌이 오지 않으므로 누른 키를 모두 잊는다. 자동 반복도 새 누름이 아니다."""
+    win = fighting(make())
+    me = win.match.fighters[0]
+    win.keyPressEvent(key(Qt.Key_Right))
+    win.advance(20)
+    QApplication.sendEvent(win, QEvent(QEvent.WindowDeactivate))
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    win.press("confirm")                                   # 계속하기
+    assert win.mode == "fight"
+    start = me.x
+    win.keyPressEvent(key(Qt.Key_Right, auto=True))
+    win.advance(5)
+    assert me.x == start
+
+
+def test_walking_under_a_jumping_opponent_goes_through_without_turning_back(make):
+    """→를 누른 채 뛰는 상대 밑을 지나면 돌아선 뒤에도 같은 쪽으로 계속 간다(한 틱도 되돌아가지 않는다)."""
+    win = fighting(make(opponent="jump"))
+    me, other = win.match.fighters
+    win.keyPressEvent(key(Qt.Key_Right))
+    places = [me.x]
+    for _ in range(150):
+        win.advance(1)
+        places.append(me.x)
+    assert all(later >= earlier for earlier, later in zip(places, places[1:]))
+    assert me.x > other.x and me.facing == -1
 
 
 def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):

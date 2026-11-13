@@ -239,6 +239,14 @@ def test_double_tap_needs_a_plain_side_and_a_neutral_gap():
     assert (inputs.DASH_TAP, inputs.DASH_GAP) == (15, 12)
 
 
+def test_first_press_counts_the_diagonals_held_with_the_same_key():
+    """앉아 막기(↙)를 오래 하다 ←만 남기고 다시 누른 것은 두 번 누르기가 아니다(같은 ← 키를 계속 누르고 있었다)."""
+    assert run((1, 30), (4, 2), (5, 3), (4, 1)).dash() is None
+    assert run((3, 30), (6, 2), (5, 3), (6, 1)).dash() is None
+    assert run((7, 20), (4, 2), (5, 3), (4, 1)).dash() is None
+    assert run((1, 5), (4, 2), (5, 3), (4, 1)).dash() == "back"       # 짧게 눌렀으면 대각선이 섞여도 된다
+
+
 def test_double_tap_with_mirrored_keys_when_facing_left():
     keys, history = KeyState(), History()
     for action in ("press", "release", "press"):

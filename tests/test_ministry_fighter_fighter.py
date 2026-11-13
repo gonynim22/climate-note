@@ -629,6 +629,42 @@ def test_holding_back_long_then_tapping_again_keeps_blocking(me):
     assert me.state == "walk_b" and me.blocking() == "stand"
 
 
+def test_crouch_blocking_long_then_back_again_keeps_blocking(me):
+    run(me, hold(1), 30)
+    run(me, hold(4), 2)
+    run(me, hold(5), 3)
+    run(me, hold(4), 5)
+    assert me.state == "walk_b" and me.blocking() == "stand"
+
+
+def test_double_tap_finished_on_a_frozen_tick_still_dashes(me, climate):
+    """닿은 순간·필살기로 화면이 멈춘 틱에 두 번째 누름이 들어와도 멈춤이 풀리면 달린다."""
+    run(me, hold(6), 4)
+    run(me, hold(5), 3)
+    me.remember(hold(6))
+    me.remember(hold(6))
+    run(me, hold(6))
+    assert me.state == "run"
+    back = Fighter(climate, START, 1)
+    run(back, hold(4), 4)
+    run(back, hold(5), 3)
+    back.remember(hold(4))
+    run(back, hold(4))
+    assert back.state == "backstep"
+
+
+def test_double_tap_on_a_frozen_tick_is_dropped_if_the_key_was_let_go(me):
+    run(me, hold(6), 4)
+    run(me, hold(5), 3)
+    me.remember(hold(6))
+    me.remember(hold(5))
+    run(me, hold(5))
+    assert me.state == "idle"
+    run(me, hold(5), 13)                                  # 새 두 번 누르기로 읽히지 않을 만큼 쉰다
+    run(me, hold(6))
+    assert me.state == "walk_f"                           # 지난 두 번 누르기가 뒤늦게 살아나지 않는다
+
+
 def test_run_and_backstep_pick_their_frames_from_the_sheet(me, climate):
     double_tap(me, 6)
     seen = [me.anim_frame]

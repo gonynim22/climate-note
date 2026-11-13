@@ -295,7 +295,7 @@ class MinistryFighterWindow(QWidget):
             return
         if self.mode == "fight":
             if action == "menu":
-                self._open_menu()
+                self._open_menu(keep_directions=True)
             elif self.match.phase == "over":
                 if action in ("main_light", "confirm") and self._over_ticks >= AGAIN_DELAY:
                     self.restart()
@@ -324,14 +324,8 @@ class MinistryFighterWindow(QWidget):
             super().keyPressEvent(event)
             return
         event.accept()
-        held = self._down.setdefault(action, set())
-        if not event.isAutoRepeat():
-            held.add(_key_id(event))
-            self.press(action)
-        elif action in _DIRECTIONS and self.mode == "fight" and not held:
-            # 누르고 있을 때 오는 자동 반복은 새 입력이 아니다. 다만 멈춤에서 돌아온 뒤(누른 키를 잊었다)
-            # 계속 누르고 있던 방향키는 다시 누른 것으로 받는다. 단추의 자동 반복은 받지 않는다.
-            held.add(_key_id(event))
+        if not event.isAutoRepeat():                # 누르고 있을 때 오는 자동 반복은 새 입력이 아니다
+            self._down.setdefault(action, set()).add(_key_id(event))
             self.press(action)
 
     def keyReleaseEvent(self, event):
@@ -346,9 +340,11 @@ class MinistryFighterWindow(QWidget):
             if not held:                            # 같은 동작의 다른 키를 아직 누르고 있으면 떼지 않는다
                 self.release(action)
 
-    def _forget_keys(self) -> None:
+    def _forget_keys(self, *, keep_directions: bool = False) -> None:
+        """누른 키를 잊는다. keep_directions면 방향키가 눌려 있다는 것만 남긴다(Esc로 멈춘 동안에도 뗌은 들어온다)."""
         self.keys.clear()
-        self._down.clear()
+        self._down = {action: held for action, held in self._down.items()
+                      if keep_directions and action in _DIRECTIONS and held}
 
     # ── 멈춤 메뉴 ──
     def menu_labels(self) -> list:
@@ -357,8 +353,8 @@ class MinistryFighterWindow(QWidget):
     def menu_label(self) -> str:
         return self.menu_labels()[self._menu_index]
 
-    def _open_menu(self) -> None:
-        self._forget_keys()
+    def _open_menu(self, *, keep_directions: bool = False) -> None:
+        self._forget_keys(keep_directions=keep_directions)
         self.mode, self._menu_index = "paused", 0
 
     def _pause(self) -> None:
@@ -370,7 +366,9 @@ class MinistryFighterWindow(QWidget):
         self.view.update()
 
     def _resume(self) -> None:
-        self._forget_keys()
+        self._forget_keys(keep_directions=True)
+        for action in self._down:                   # 멈춘 동안 계속 누르고 있던 방향키를 이어 간다
+            self.keys.press(action)
         self.mode = "fight"
 
     def _choose(self, label: str) -> None:
@@ -392,7 +390,7 @@ class MinistryFighterWindow(QWidget):
             return
         me = self.match.fighters[0]
         for _ in range(ticks):
-            frame = self.keys.frame(me.facing)
+            frame = self.keys.frame(self.match.facing_next(0))
             self.match.step(frame, self._dummy.frame(self.match, 1))
             if self.match.phase == "over":
                 self._over_ticks += 1

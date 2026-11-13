@@ -104,9 +104,8 @@ class Match:
 
     def _fight(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
         a, b = self.fighters
-        for me, other in ((a, b), (b, a)):
-            if me.can_turn() and me.x != other.x:
-                me.facing = 1 if other.x > me.x else -1
+        for index, me in enumerate(self.fighters):
+            me.facing = self._turned(index)
         before = [fighter.state for fighter in self.fighters]
         places = (a.x, b.x)
         # 잡을 거리와 탄은 누구도 움직이기 전에 본다(먼저 움직이는 쪽에 유리함이 없게)
@@ -132,6 +131,21 @@ class Match:
         self._move_shots()
         self.clock += 1
         self._judge()
+
+    def _turned(self, index: int) -> int:
+        me, other = self.fighters[index], self.fighters[1 - index]
+        if me.can_turn() and me.x != other.x:
+            return 1 if other.x > me.x else -1
+        return me.facing
+
+    def facing_next(self, index: int) -> int:
+        """다음 step에서 index번 사람이 볼 쪽. 키의 좌우를 앞·뒤로 바꿀 때 이 쪽을 기준으로 한다.
+
+        지금 보는 쪽으로 바꾸면 상대 밑을 지나 돌아서는 틱에 앞·뒤가 한 틱 뒤집힌다.
+        """
+        if self.phase == "fight" and self.freeze == 0:
+            return self._turned(index)
+        return self.fighters[index].facing
 
     def _throwable(self, me: Fighter, other: Fighter) -> bool:
         return (other.grounded() and other.hurtbox() is not None and other.state not in _STUNNED

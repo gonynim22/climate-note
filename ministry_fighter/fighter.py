@@ -54,6 +54,7 @@ class Fighter:
         self._upgrade: str | None = None         # 지금 특수기의 강화판(짝 단추가 조금 늦게 와도 바꿔 준다)
         self._meter_before = 0                   # 지금 동작을 내기 전의 기력
         self._spark: str | None = None
+        self._late_dash: str | None = None       # 화면이 멈춘 틱에 끝난 두 번 누르기(멈춤이 풀린 첫 틱에 쓴다)
         self._held_left = 0
         self._fall_tick = self._fall_from = self._fall_dir = 0
         self._projectile = None
@@ -72,6 +73,7 @@ class Fighter:
         self.direction = frame.direction
         handler = getattr(self, f"_in_{self.state}", None) or self._in_neutral
         handler(frame, throwable, projectile_free)
+        self._late_dash = None
         self._slide()
 
     def remember(self, frame: InputFrame) -> None:
@@ -80,6 +82,7 @@ class Fighter:
             frame = InputFrame()
         self.history.push(frame)
         self.direction = frame.direction
+        self._late_dash = self.history.dash() or self._late_dash     # 멈춘 틱에 끝난 두 번 누르기
 
     def _enter(self, state: str) -> None:
         if self.state == state:
@@ -94,7 +97,9 @@ class Fighter:
         if self._try_attack(frame, throwable, projectile_free, normals=True):
             return
         direction = frame.direction
-        dash = self.history.dash() if direction in (4, 6) else None
+        dash = (self.history.dash() or self._late_dash) if direction in (4, 6) else None
+        if dash != {6: "forward", 4: "back"}.get(direction):          # 멈춘 사이에 다른 쪽으로 바꿨다
+            dash = None
         if dash == "forward":
             self.state, self.state_tick = "run", 0
             self.x += self.facing * self.stats.run_speed
