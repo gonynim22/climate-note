@@ -162,10 +162,36 @@ def test_climate_adds_its_five_unique_moves():
     assert not any(moves[name].loop for name in UNIQUE)
 
 
-@pytest.mark.parametrize("name", ALL)
-def test_hands_and_feet_stay_within_reach_of_the_bones(name):
+def test_bare_stance_has_every_common_move_with_the_same_frame_counts():
+    """맨몸 자세 한 벌은 장비 자세와 같은 이름의 공통 동작 29개이고, 상태가 장을 고르는 동작은 장 수도 같다."""
+    bare, equipped = poses.load("bare", rig.BARE_STANCE), poses.load("equipped")
+    assert set(bare) == set(content.REQUIRED_COMMON)
+    for name, frames in content.STATE_FRAMES.items():
+        assert bare[name].frames == frames, name
+    for name in ("run", "backstep"):
+        assert (bare[name].frames, bare[name].loop) == (equipped[name].frames, equipped[name].loop), name
+    for animation in bare.values():                     # 맨손이라 봉에서 손을 떼는 값을 쓰지 않는다
+        assert all(pose.free is None and pose.freeb is None for _at, pose in animation.keys), animation.name
+
+
+def test_loading_with_a_stance_starts_every_move_from_it():
+    bare = poses.load("bare", rig.BARE_STANCE)
+    assert bare["idle"].keys[0][1].fh == rig.BARE_STANCE.fh
+    assert poses.load("equipped")["idle"].keys[0][1] == rig.Pose()      # 기본값은 그대로 장비 자세
+
+
+def test_two_hands_on_the_same_spot_do_not_break_the_staff_line():
+    skeleton = rig.solve(rig.Pose(bh=(10, 50), fh=(10, 50)), n=36, tick=0, vel=0, angle=0)
+    assert all(abs(value) < 1000 for value in skeleton.tail + skeleton.tip)
+
+
+CHARACTER_MOVES = [("climate", name) for name in ALL] + [("defense", name) for name in COMMON]
+
+
+@pytest.mark.parametrize("character, name", CHARACTER_MOVES)
+def test_hands_and_feet_stay_within_reach_of_the_bones(character, name):
     """손·발을 너무 먼 자리에 두면 팔다리가 늘어나 보인다. 승인된 시안의 찌르기(뒷다리 4% 늘어남)까지 받는다."""
-    for index, k in enumerate(poses.skeletons(sheet.animations("climate")[name])):
+    for index, k in enumerate(poses.skeletons(sheet.animations(character)[name])):
         limbs = {"뒷손": (k.sh_b, k.bh, ARM_REACH), "앞손": (k.sh_f, k.fh, ARM_REACH),
                  "뒷발": (k.hip_b, k.an_b, LEG_REACH), "앞발": (k.hip_f, k.an_f, LEG_REACH)}
         for label, (root, end, reach) in limbs.items():
@@ -173,9 +199,10 @@ def test_hands_and_feet_stay_within_reach_of_the_bones(name):
             assert distance <= reach * 1.06, f"{name} {index}번 장 {label}: {distance:.1f} > {reach}"
 
 
-def test_head_moves_in_whole_dots_in_every_move():
-    for name in ALL:
-        for k in poses.skeletons(sheet.animations("climate")[name]):
+@pytest.mark.parametrize("character", ["climate", "defense"])
+def test_head_moves_in_whole_dots_in_every_move(character):
+    for name, animation in sheet.animations(character).items():
+        for k in poses.skeletons(animation):
             for value in (k.ux, k.uy, k.hx, k.hy):
                 assert abs(value * 0.36 - round(value * 0.36)) < 1e-9, name
 
@@ -185,17 +212,25 @@ def climate_sheet(qapp):
     return sheet.build("climate")
 
 
-def test_sheet_lists_every_move_with_one_cell_per_frame(climate_sheet):
-    moves = sheet.animations("climate")
-    animations = climate_sheet.manifest["animations"]
-    for name in ALL:
-        assert len(animations[name]) == moves[name].frames, name
+@pytest.fixture(scope="module", params=["climate", "defense"])
+def built(request, qapp):
+    """(캐릭터, 구운 시트)"""
+    return request.param, sheet.build(request.param)
+
+
+def test_sheet_lists_every_move_with_one_cell_per_frame(built):
+    character, baked = built
+    moves = sheet.animations(character)
+    animations = baked.manifest["animations"]
+    assert set(animations) == set(moves)
+    for name, animation in moves.items():
+        assert len(animations[name]) == animation.frames, name
     cells = [cell for name in animations for cell in animations[name]]
     assert sorted(cells) == list(range(len(cells)))            # 칸 번호가 겹치거나 비지 않는다
-    width, height = climate_sheet.manifest["cell"]
-    columns = climate_sheet.manifest["columns"]
-    assert climate_sheet.image.width() == width * columns
-    assert climate_sheet.image.height() == height * -(-len(cells) // columns)
+    width, height = baked.manifest["cell"]
+    columns = baked.manifest["columns"]
+    assert baked.image.width() == width * columns
+    assert baked.image.height() == height * -(-len(cells) // columns)
 
 
 def test_renamed_normals_keep_their_stage_one_dots(climate_sheet):
@@ -208,8 +243,8 @@ def test_renamed_normals_keep_their_stage_one_dots(climate_sheet):
         assert np.array_equal(_rgba(frame.image), saved[:, index * width:(index + 1) * width]), index
 
 
-def test_no_frame_is_empty_or_cut_at_the_cell_edge(climate_sheet):
-    for name, frames in climate_sheet.frames.items():
+def test_no_frame_is_empty_or_cut_at_the_cell_edge(built):
+    for name, frames in built[1].frames.items():
         for index, frame in enumerate(frames):
             alpha = _rgba(frame.image)[:, :, 3]
             assert alpha.any(), f"{name} {index}번 장이 비었다"
@@ -217,19 +252,22 @@ def test_no_frame_is_empty_or_cut_at_the_cell_edge(climate_sheet):
             assert not edge.any(), f"{name} {index}번 장이 칸 밖으로 잘렸다"
 
 
-def test_sheet_dots_are_palette_colors_only(climate_sheet):
-    palette = {_hex(color) for color in climate.PAL.values()}
-    art = _rgba(climate_sheet.image)
+def test_sheet_dots_are_palette_colors_only(built):
+    character, baked = built
+    palette = {_hex(color) for color in sheet.CHARACTERS[character].look.palette.values()}
+    art = _rgba(baked.image)
     assert set(np.unique(art[:, :, 3])) <= {0, 255}
     assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
 
 
-def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp):
+@pytest.mark.parametrize("character", ["climate", "defense"])
+def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp, character):
     """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다)."""
-    head_only = raster.Look(climate.PAL, tuple(part for part in climate.PARTS if part.face), climate.face)
-    eye = np.array(_hex(climate.PAL["eye"]))
-    for name in ALL:
-        for index, k in enumerate(poses.skeletons(sheet.animations("climate")[name])):
+    look = sheet.CHARACTERS[character].look
+    head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), look.face)
+    eye = np.array(_hex(look.palette["eye"]))
+    for name, animation in sheet.animations(character).items():
+        for index, k in enumerate(poses.skeletons(animation)):
             art = _rgba(raster.render(head_only, k, 36, sheet.BOUNDS).image)
             columns = np.flatnonzero(np.all(art[:, :, :3] == eye, axis=2).any(axis=0))
             groups = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)

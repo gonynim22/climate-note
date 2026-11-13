@@ -45,6 +45,10 @@ class Pose:
                                 for key, value in changes.items()})
 
 
+# 맨몸 자세의 서 있는 모습: 앞 주먹은 턱 아래 앞에, 뒷 주먹은 가슴 앞에 둔다(손이 얼굴을 가리지 않게).
+BARE_STANCE = Pose(bh=(4, 51), fh=(22, 48), spin=0)
+
+
 def _mix(a, b, u: float):
     if isinstance(a, str):
         return a if u < 0.5 else b       # 낱말은 가까운 키의 것
@@ -119,7 +123,7 @@ def _knee_above_ground(a, b):
 def staff_of(pose: Pose):
     """두 손을 지나는 봉의 뒤 끝과 앞 끝."""
     dx, dy = pose.fh[0] - pose.bh[0], pose.fh[1] - pose.bh[1]
-    d = math.hypot(dx, dy)
+    d = max(0.01, math.hypot(dx, dy))                # 맨몸 자세는 두 손이 한 자리에 올 수 있다
     dx, dy = dx / d, dy / d
     return (pose.bh[0] - dx * 24, pose.bh[1] - dy * 24), (pose.fh[0] + dx * 28, pose.fh[1] + dy * 28)
 

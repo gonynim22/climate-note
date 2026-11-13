@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
-from tools.ministry_fighter_art import effects, poses, raster
-from tools.ministry_fighter_art.looks import climate
+from tools.ministry_fighter_art import effects, poses, raster, rig
+from tools.ministry_fighter_art.looks import climate, defense
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,9 +26,14 @@ DOTS = 36                                # 캐릭터 키(칸)
 class Source:
     look: raster.Look
     pose_files: tuple                    # 앞 파일의 동작을 뒤 파일이 덮어쓸 수 있다
+    stance: str                          # 자세 벌: equipped(장비)·bare(맨몸). 동작이 출발하는 서 있는 모습을 정한다
 
 
-CHARACTERS = {"climate": Source(climate.LOOK, ("equipped", "climate"))}
+STANCE_POSES = {"equipped": rig.Pose(), "bare": rig.BARE_STANCE}
+CHARACTERS = {
+    "climate": Source(climate.LOOK, ("equipped", "climate"), "equipped"),
+    "defense": Source(defense.LOOK, ("bare",), "bare"),
+}
 
 
 @dataclass(frozen=True)
@@ -40,9 +45,10 @@ class Sheet:
 
 def animations(character_id: str) -> dict:
     """캐릭터가 쓰는 동작 전부(공통 자세 + 고유 동작)."""
+    source = CHARACTERS[character_id]
     result = {}
-    for name in CHARACTERS[character_id].pose_files:
-        result.update(poses.load(name))
+    for name in source.pose_files:
+        result.update(poses.load(name, STANCE_POSES[source.stance]))
     return result
 
 
