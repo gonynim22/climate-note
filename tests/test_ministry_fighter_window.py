@@ -46,27 +46,25 @@ def fighting(win):
     return win
 
 
-def key(code, native=0, auto=False, kind=QEvent.KeyPress):
-    return QKeyEvent(kind, code, Qt.NoModifier, 0, native, 0, "", auto)
+def key(code, native=0, auto=False, kind=QEvent.KeyPress, scan=0):
+    return QKeyEvent(kind, code, Qt.NoModifier, scan, native, 0, "", auto)
 
 
 # ── 키 ──
 
 @pytest.mark.parametrize("codes, action", [
-    ((Qt.Key_Up, Qt.Key_W), "up"), ((Qt.Key_Down, Qt.Key_S), "down"),
-    ((Qt.Key_Left, Qt.Key_A), "left"), ((Qt.Key_Right, Qt.Key_D), "right"),
-    ((Qt.Key_Z, Qt.Key_J), "main_light"), ((Qt.Key_X, Qt.Key_K), "main_heavy"),
-    ((Qt.Key_C, Qt.Key_U), "sub_light"), ((Qt.Key_V, Qt.Key_I), "sub_heavy"),
+    ((Qt.Key_Up,), "up"), ((Qt.Key_Down,), "down"), ((Qt.Key_Left,), "left"), ((Qt.Key_Right,), "right"),
+    ((Qt.Key_Z,), "main_light"), ((Qt.Key_X,), "main_heavy"),
+    ((Qt.Key_A,), "sub_light"), ((Qt.Key_S,), "sub_heavy"),
     ((Qt.Key_Escape,), "menu"), ((Qt.Key_Return, Qt.Key_Enter), "confirm"),
 ])
-def test_both_key_layouts_map_to_the_same_actions(codes, action):
+def test_keys_map_to_actions(codes, action):
+    """방향키로 움직이고 윗줄 A·S가 몸 약·강, 아랫줄 Z·X가 장비 약·강이다(2026-11-13 사용자 결정)."""
     assert {w.key_action(key(code)) for code in codes} == {action}
 
 
 @pytest.mark.parametrize("native, action", [
-    (0x5A, "main_light"), (0x58, "main_heavy"), (0x4A, "main_light"), (0x4B, "main_heavy"),
-    (0x43, "sub_light"), (0x56, "sub_heavy"), (0x55, "sub_light"), (0x49, "sub_heavy"),
-    (0x57, "up"), (0x41, "left"), (0x53, "down"), (0x44, "right"),
+    (0x5A, "main_light"), (0x58, "main_heavy"), (0x41, "sub_light"), (0x53, "sub_heavy"),
 ])
 def test_hangul_input_state_still_reads_the_letter_keys(native, action):
     """한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 본다."""
@@ -74,8 +72,14 @@ def test_hangul_input_state_still_reads_the_letter_keys(native, action):
     assert w.key_action(key(0x3147, native)) == action
 
 
-def test_other_keys_are_not_game_keys():
-    assert w.key_action(key(Qt.Key_Q, 0x51)) is None
+@pytest.mark.parametrize("code, native", [
+    (Qt.Key_Q, 0x51), (Qt.Key_W, 0x57), (Qt.Key_D, 0x44), (Qt.Key_C, 0x43), (Qt.Key_V, 0x56),
+    (Qt.Key_J, 0x4A), (Qt.Key_K, 0x4B), (Qt.Key_U, 0x55), (Qt.Key_I, 0x49),
+])
+def test_other_keys_are_not_game_keys(code, native):
+    """예전 키(둘째 배치 WASD + J·K·U·I, 몸 줄 C·V)는 2026-11-13에 없앴다. 한글 입력 상태에서도 아니다."""
+    assert w.key_action(key(code, native)) is None
+    assert w.key_action(key(0x3147, native)) is None
 
 
 def test_arrow_key_walks_and_releasing_stops(make):
@@ -101,12 +105,15 @@ def test_auto_repeat_is_not_a_new_press(make):
     assert me.state == "idle"
 
 
-def test_wasd_and_j_work_like_arrows_and_z(make):
+@pytest.mark.parametrize("code, move", [(Qt.Key_A, "stand_sub_light"), (Qt.Key_S, "stand_sub_heavy")])
+def test_a_and_s_are_the_body_row_not_left_and_down(make, code, move):
+    """A·S는 예전 둘째 배치의 왼쪽·아래였다. 이제 서서 몸 약·강이 나가고 움직이거나 앉지 않는다."""
     win = fighting(make())
     me = win.match.fighters[0]
-    win.keyPressEvent(key(Qt.Key_J))
+    start = me.x
+    win.keyPressEvent(key(code))
     win.advance(1)
-    assert me.move.name == "stand_main_light"
+    assert (me.move.name, me.x) == (move, start)
 
 
 # ── 창이 비활성·숨김이면 멈춘다 ──
@@ -444,16 +451,17 @@ def test_real_window_follows_the_main_window(isolated_main):
 # ── 같은 동작의 두 키, 멈춤 뒤 방향키 ──
 
 def test_two_keys_of_the_same_action_keep_it_held_until_both_are_released(make):
+    """방향키 →와 숫자판 6(NumLock 꺼짐)은 같은 Key_Right로 오고 물리 키(스캔 코드)만 다르다."""
     win = fighting(make())
     me = win.match.fighters[0]
     start = me.x
-    win.keyPressEvent(key(Qt.Key_Right))
-    win.keyPressEvent(key(Qt.Key_D))
+    win.keyPressEvent(key(Qt.Key_Right, scan=0x14D))
+    win.keyPressEvent(key(Qt.Key_Right, scan=0x4D))
     win.advance(5)
-    win.keyReleaseEvent(key(Qt.Key_D, kind=QEvent.KeyRelease))
+    win.keyReleaseEvent(key(Qt.Key_Right, scan=0x4D, kind=QEvent.KeyRelease))
     win.advance(5)
     assert me.x == start + 200                             # 하나를 떼도 계속 걷는다
-    win.keyReleaseEvent(key(Qt.Key_Right, kind=QEvent.KeyRelease))
+    win.keyReleaseEvent(key(Qt.Key_Right, scan=0x14D, kind=QEvent.KeyRelease))
     win.advance(5)
     assert (me.x, me.state) == (start + 200, "idle")
 

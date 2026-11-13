@@ -8,9 +8,9 @@ ROWS = {"equipped": ("장비", "몸"), "bare": ("손", "발")}             # 자
 STRENGTHS = {"light": "약", "heavy": "강"}
 VERSIONS = {"light": "약", "heavy": "강", "ex": "강화"}
 POSTURES = {"stand": "서서", "crouch": "앉아", "jump": "점프"}
-KEY_NAMES = {"main_light": "Z·J", "main_heavy": "X·K", "sub_light": "C·U", "sub_heavy": "V·I"}
+KEY_NAMES = {"main_light": "Z", "main_heavy": "X", "sub_light": "A", "sub_heavy": "S"}
 MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
-KEYS_HINT = "방향키·WASD 이동 · Z X C V / J K U I 공격 · Esc 멈춤"
+KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
 
 def button_label(stance: str, button: str) -> str:

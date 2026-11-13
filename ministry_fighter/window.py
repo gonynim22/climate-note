@@ -38,18 +38,16 @@ _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑",
 _DIM = QColor(20, 28, 56, 215)
 _WHITE, _PICK, _BACKDROP = "#ffffff", "#ffd84a", "#eef3f8"
 
+# 배치는 하나다(2026-11-13 사용자 결정): 방향키로 움직이고 윗줄 A·S가 몸 약·강, 아랫줄 Z·X가 장비 약·강.
+# A·S가 WASD의 왼쪽·아래와 겹쳐 둘째 배치(WASD + J·K·U·I)는 없앴다.
 _KEYS = {
-    Qt.Key_Up: "up", Qt.Key_W: "up", Qt.Key_Down: "down", Qt.Key_S: "down",
-    Qt.Key_Left: "left", Qt.Key_A: "left", Qt.Key_Right: "right", Qt.Key_D: "right",
-    Qt.Key_Z: "main_light", Qt.Key_J: "main_light", Qt.Key_X: "main_heavy", Qt.Key_K: "main_heavy",
-    Qt.Key_C: "sub_light", Qt.Key_U: "sub_light", Qt.Key_V: "sub_heavy", Qt.Key_I: "sub_heavy",
+    Qt.Key_Up: "up", Qt.Key_Down: "down", Qt.Key_Left: "left", Qt.Key_Right: "right",
+    Qt.Key_Z: "main_light", Qt.Key_X: "main_heavy", Qt.Key_A: "sub_light", Qt.Key_S: "sub_heavy",
     Qt.Key_Escape: "menu", Qt.Key_Return: "confirm", Qt.Key_Enter: "confirm",
 }
 _KEYS = {int(key.value if hasattr(key, "value") else key): action for key, action in _KEYS.items()}
 # 한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 한 번 더 본다.
-_NATIVE = {0x5A: "main_light", 0x4A: "main_light", 0x58: "main_heavy", 0x4B: "main_heavy",
-           0x43: "sub_light", 0x55: "sub_light", 0x56: "sub_heavy", 0x49: "sub_heavy",
-           0x57: "up", 0x41: "left", 0x53: "down", 0x44: "right"}
+_NATIVE = {0x5A: "main_light", 0x58: "main_heavy", 0x41: "sub_light", 0x53: "sub_heavy"}
 
 STYLE = f"""
     QWidget#ministryFighterSurface {{ background:{FRAME_SURFACE}; border-radius:16px; }}
@@ -113,7 +111,7 @@ class MinistryFighterWindow(QWidget):
         self.mode = "notice"                        # fight · paused · movelist · notice
         self.match: Match | None = None
         self.keys = inputs.KeyState()
-        self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(같은 동작의 키가 둘이다)
+        self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(방향키와 숫자판 화살표처럼 둘일 수 있다)
         self.dot_scale = 3
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
         self._edition = None

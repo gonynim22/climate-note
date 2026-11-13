@@ -3,7 +3,7 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --opponent attack --show-input
 
-- 조작: 방향키(또는 WASD) 이동, Z(J) 가볍게, X(K) 세게, Esc 멈춤 메뉴(기술표). 뒤로 가는 방향을 누르고 있으면 막는다.
+- 조작: 방향키 이동, Z 장비 약·X 장비 강·A 몸 약·S 몸 강, Esc 멈춤 메뉴(기술표). 뒤로 가는 방향을 누르고 있으면 막는다.
 - `--opponent`: 연습 상대. stand 가만히(기본), crouch 앉기, block 막기, jump 점프, attack 번갈아 치기.
 - `--show-input`: 아래 띠에 최근 입력과 인식된 기술 이름을 보인다(커맨드가 잘 나가는지 볼 때).
 - 데이터 폴더는 `output/harness/<run-id>/appdata`(합성)다. 실제 AppData·일정 DB·salt를 건드리지 않는다.

@@ -42,8 +42,8 @@ def test_specials_show_their_version_and_the_super_only_its_name(climate):
 
 def test_move_list_has_eleven_lines_with_the_names_from_the_data(climate):
     assert labels.move_list_lines(climate) == [
-        "장비 약 Z·J   장비 강 X·K",
-        "몸 약 C·U   몸 강 V·I",
+        "장비 약 Z   장비 강 X",
+        "몸 약 A   몸 강 S",
         "앉아서·공중에서도 단추마다 다른 기본기",
         "달리기 → →   뒤로 빠지기 ← ←",
         "잡기 붙어서 → + 장비 강   막기 ← 또는 ↙",
@@ -56,8 +56,8 @@ def test_move_list_has_eleven_lines_with_the_names_from_the_data(climate):
     ]
 
 
-def test_keys_hint_names_both_layouts():
-    assert labels.KEYS_HINT == "방향키·WASD 이동 · Z X C V / J K U I 공격 · Esc 멈춤"
+def test_keys_hint_names_the_one_layout():
+    assert labels.KEYS_HINT == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
 
 def test_labels_module_does_not_use_qt_or_random():
