@@ -62,13 +62,13 @@
    {"active": [14, 17], "box": [4, 8, 16, 24], "damage": 12, "chip": 1, "guard": "high", "hitstun": 18, "blockstun": 12, "push": 8, "knockdown": true}]},
 
   "special_knee_light": {"anim": "special_knee", "ticks": [2, 3, 4, 6, 5, 4, 4], "invulnerable": [0, 4], "hits": [
-   {"active": [3, 12], "box": [2, 10, 12, 30], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
+   {"active": [3, 12], "box": [2, 10, 12, 36], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_knee_heavy": {"anim": "special_knee", "ticks": [2, 3, 6, 8, 5, 4, 4], "invulnerable": [0, 6], "hits": [
-   {"active": [3, 16], "box": [2, 10, 12, 30], "damage": 11, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
+   {"active": [3, 16], "box": [2, 10, 12, 36], "damage": 11, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
 
   "special_knee_ex": {"anim": "special_knee", "ticks": [2, 3, 6, 8, 5, 4, 4], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [
-   {"active": [3, 8], "box": [2, 10, 12, 30], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2},
-   {"active": [9, 14], "box": [2, 10, 12, 30], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
+   {"active": [3, 8], "box": [2, 10, 12, 36], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2},
+   {"active": [9, 14], "box": [2, 10, 12, 36], "damage": 7, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
 
   "super": {"anim": "super", "ticks": [6, 4, 4, 4, 4, 4, 8, 10], "cost": 100, "freeze": 20, "invulnerable": [0, 12],
    "advance": [[4, 24, 40]], "hits": [

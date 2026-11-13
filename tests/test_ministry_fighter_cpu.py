@@ -202,3 +202,137 @@ def test_cpu_module_does_not_use_qt_clock_or_random():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert not names & {"PySide6", "random", "time"}
+
+
+# ── 특수기·이어 넣기·기력 ──
+
+VERSION_BUTTONS = {"light": ("main_light",), "heavy": ("main_heavy",), "ex": ("main_light", "main_heavy")}
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_motion_frames_make_each_command(edition, climate, who):
+    """만든 입력 목록을 실제 입력 판정에 넣으면 그 판의 기술이 나간다(↓↙←의 끝 ←이 막기·뒤로 빠지기가 되지 않는다)."""
+    character = edition.characters[who]
+    for motion, versions in character.commands.items():
+        for version, target in versions.items():
+            game = Match(character, climate, intro=False)
+            place(game, 60, 120)
+            me = game.fighters[0]
+            me.meter = 100 if motion == "super" else (50 if version == "ex" else 0)
+            for frame in cpu.motion_frames(motion, VERSION_BUTTONS[version]):
+                game.step(frame, InputFrame())
+            assert (me.state, me.move.name if me.move else None) == ("attack", target), (who, motion, version)
+
+
+def test_roles_read_the_move_data(climate, defense):
+    assert cpu.roles(climate) == {"qcf": "shot", "qcb": "rush", "charge_up": "rise"}
+    assert cpu.roles(defense) == {"qcf": "rush", "qcb": "strike", "charge_up": "rise"}
+
+
+def _cancels(edition, who: str, level: str, seed: int) -> int:
+    """닿은 기본기에서 중립을 거치지 않고 특수기로 바뀐 횟수."""
+    character = edition.characters[who]
+    specials = {name for versions in character.commands.values() for name in versions.values()}
+    game = Match(character, edition.characters["climate"], intro=False)
+    player, dummy = Cpu(level, SeededDice(seed)), Dummy("stand")
+    me, count, before = game.fighters[0], 0, None
+    for _ in range(1200):
+        step(game, player, dummy)
+        now = me.move.name if me.state == "attack" and me.move is not None else None
+        if before is not None and before[0] in content.NORMALS and before[1] and now in specials:
+            count += 1
+        before = (now, bool(me.connected)) if now is not None else None
+        game.fighters[1].health = 100                         # 판이 끝나지 않게
+    return count
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_hard_cancels_a_landed_normal_into_a_special_and_easy_never_does(edition, who):
+    hard = sum(_cancels(edition, who, "hard", seed) for seed in range(10))
+    easy = sum(_cancels(edition, who, "easy", seed) for seed in range(10))
+    assert hard >= 3 and easy == 0, (hard, easy)
+
+
+def _spent(edition, who: str, level: str, seed: int) -> set:
+    """기력 100으로 시작해 1,800틱 동안 낸 기력 쓰는 동작."""
+    character = edition.characters[who]
+    game = Match(character, edition.characters["climate"], intro=False)
+    game.fighters[0].meter = 100
+    player, dummy = Cpu(level, SeededDice(seed)), Dummy("stand")
+    me, used = game.fighters[0], set()
+    for _ in range(1800):
+        step(game, player, dummy)
+        if me.state == "attack" and me.move is not None and me.move.cost:
+            used.add(me.move.name)
+        game.fighters[1].health = 100
+    return used
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_easy_never_spends_meter_and_hard_uses_the_super(edition, who):
+    assert all(not _spent(edition, who, "easy", seed) for seed in range(5))
+    assert sum("super" in _spent(edition, who, "hard", seed) for seed in range(5)) >= 3
+
+
+class JumpIn:
+    """뛰어드는 사람: wait틱 뒤 45~70도트에서 앞으로 한 번 뛰어 내려오며 강하게 친다. 가까우면 물러나고 멀면 다가간다."""
+
+    def __init__(self, wait: int = 0):
+        self.wait, self.after = wait, None                    # after: 뛴 뒤 지난 틱
+
+    def frame(self, match, side):
+        me, other = match.fighters[side], match.fighters[1 - side]
+        if self.after is not None:
+            self.after += 1
+            return tap(5, "main_heavy") if self.after == 22 else hold(5)
+        if self.wait > 0:
+            self.wait -= 1
+            return InputFrame()
+        if not me.actionable():
+            return InputFrame()
+        gap = abs(other.x - me.x) // SUB
+        if gap < 45:
+            return hold(4)
+        if gap > 70:
+            return hold(6)
+        self.after = 0
+        return hold(9)
+
+
+def _jump_in(edition, who: str, level: str, seed: int, wait: int = 0):
+    """뛰어드는 상대 한 번: (컴퓨터가 뛰어든 공격에 맞지 않았는가, 낸 동작 이름들, 상대가 공중에서 떨어졌는가)."""
+    game = Match(edition.characters[who], edition.characters["climate"], intro=False)
+    place(game, 60, 60)
+    jumper, player = JumpIn(wait), Cpu(level, SeededDice(seed))
+    me, other = game.fighters
+    moves, dropped, health, before = set(), False, None, None
+    for _ in range(600):
+        if jumper.after == 0:
+            health = me.health                                # 뛰는 순간의 체력
+        step(game, player, jumper)
+        if me.move is not None:
+            moves.add(me.move.name)
+        if other.state == "fall" and before is not None and before > 0:
+            dropped = True
+        before = other.y
+        if jumper.after is not None and jumper.after > 50:
+            break
+    return health is not None and me.health >= health - 1, moves, dropped
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_hard_answers_jump_ins_more_than_easy(edition, who):
+    """뛰어든 공격을 막거나 떨어뜨린 판: 어려움은 대부분, 쉬움은 드물게."""
+    hard = sum(_jump_in(edition, who, "hard", seed, wait=60)[0] for seed in range(10))
+    easy = sum(_jump_in(edition, who, "easy", seed, wait=60)[0] for seed in range(10))
+    assert hard >= 7 and easy <= 4, (hard, easy)
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_charged_cpu_meets_a_jump_in_with_its_rising_move(edition, who, monkeypatch):
+    """모아 둔 솟구치기 기술(무적으로 시작)이 있으면 뛰어드는 상대를 그것으로 맞받는다."""
+    monkeypatch.setitem(cpu.LEVELS, "hard", replace(cpu.LEVELS["hard"], anti_air=100, reaction=0, rest=(300, 300)))
+    rising = set(edition.characters[who].commands["charge_up"].values())
+    results = [_jump_in(edition, who, "hard", seed, wait=150) for seed in range(6)]
+    assert all(moves & rising for _clean, moves, _dropped in results)
+    assert sum(dropped for _clean, _moves, dropped in results) >= 3

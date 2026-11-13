@@ -1,10 +1,10 @@
 """컴퓨터 상대: 사람처럼 키를 눌러 싸운다. Qt·시계를 쓰지 않는다.
 
 - frame(match, side)가 그 틱의 입력(InputFrame, 바라보는 쪽 기준)을 낸다. 연습 상대(controllers.Dummy)와 같은 모양이다.
-  규칙을 건너뛰는 특권은 없다: 기술은 사람이 누르는 것과 같은 입력으로만 낸다.
+  규칙을 건너뛰는 특권은 없다: 기술은 사람이 누르는 것과 같은 입력(motion_frames)으로만 낸다.
 - 상대(자리·상태·동작·탄)는 난이도의 reaction 틱만큼 늦게 본다. 자기 상태는 바로 안다.
-- 막기는 위협이 새로 보일 때 한 번만 굴려 정하고, 위협이 사라질 때까지 지킨다(틱마다 굴리면 거의 늘 막게 된다).
-- 기본기는 동작 자료(타격 범위)로 고르므로 캐릭터가 늘어도 이 코드를 고치지 않는다.
+- 막기·맞받아치기는 위협이 새로 보일 때 한 번만 굴려 정하고, 위협이 사라질 때까지 지킨다(틱마다 굴리면 거의 늘 막게 된다).
+- 기본기·특수기는 동작 자료(타격 범위·탄·무적·전진)로 고르므로 캐릭터가 늘어도 이 코드를 고치지 않는다(roles).
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
 from collections import deque
@@ -13,7 +13,7 @@ import secrets
 
 from ministry_fighter.content import NORMALS
 from ministry_fighter.fighter import LOCKED
-from ministry_fighter.inputs import InputFrame, hold, tap
+from ministry_fighter.inputs import CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
 from ministry_fighter.match import WALL
 from ministry_fighter.view_math import STAGE_W, SUB
 
@@ -21,8 +21,21 @@ HALF_BODY = 7           # 상대 몸 상자의 반 폭(도트). 기본기가 닿
 REACH_MARGIN = 8        # 상대 동작의 타격 범위 끝에서 이만큼 더 떨어져 있어도 위협으로 본다
 JUMP_THREAT = 60        # 이만큼 안에서 뛰어든 상대는 위협이다
 SHOT_THREAT = 80        # 나를 향한 탄이 이만큼 안이면 위협이다
+ANTI_AIR_MARGIN = 2     # 맞받아치기: 뛰어든 상대가 솟구치기 기술의 타격 범위 앞 끝 + 몸 반 폭 + 이만큼 안에 보이면 낸다
 FAR = 50                # 이보다 멀면 다가간다
+SHOT_GAP = 50           # 탄은 이보다 멀 때 쏜다
+RUSH_GAP = 40           # 돌진 기술은 이 거리 안에서
+STRIKE_GAP = 26         # 그 밖의 특수기는 이 거리 안에서
 THROW_CHANCE = 25       # 잡을 거리에서 잡기를 고를 확률(%)
+COMBO_CHANCE = 60       # combo 난이도가 이어지는 기본기를 칠 때 특수기를 이어 넣을 확률(%)
+EX_CHANCE = 50          # 기력 절반 이상일 때 강화판을 고를 확률(%)
+COMBO_DELAY = 2         # 기본기 뒤 커맨드를 시작하기 전 틱(누른 단추로 바로 특수기가 되지 않게)
+
+_MOTIONS = {
+    "qcf": (2, 2, 3, 3, 6),
+    "qcb": (2, 2, 1, 1, 4),
+    "super": (2, 3, 6, 2, 3, 6),
+}
 
 
 @dataclass(frozen=True)
@@ -50,6 +63,32 @@ class SecretDice:
         return secrets.randbelow(n)
 
 
+def motion_frames(motion: str, buttons: tuple) -> list:
+    """커맨드 하나의 입력 순서(바라보는 쪽 기준, 한 틱에 하나). buttons가 같은 줄의 약·강 둘이면 강화판이다."""
+    if motion == "charge_up":
+        return [hold(2)] * (CHARGE_TICKS + 2) + [tap(8, *buttons)]
+    *directions, last = _MOTIONS[motion]
+    return [hold(direction) for direction in directions] + [tap(last, *buttons)]
+
+
+def roles(character) -> dict:
+    """특수기 커맨드 → 쓰임: shot(약 판에 탄), rise(약 판이 0틱부터 무적), rush(전진하며 친다), strike(그 밖)."""
+    result = {}
+    for motion, versions in character.commands.items():
+        if motion == "super":
+            continue
+        move = character.moves[versions["light"]]
+        if move.projectile is not None:
+            result[motion] = "shot"
+        elif move.invulnerable is not None and move.invulnerable[0] == 0:
+            result[motion] = "rise"
+        elif move.advance and move.hits:
+            result[motion] = "rush"
+        else:
+            result[motion] = "strike"
+    return result
+
+
 @dataclass(frozen=True)
 class _Seen:
     """reaction 틱 전에 본 상대."""
@@ -66,23 +105,34 @@ class _Normal:
     button: str
     reach: int          # 타격 범위 앞 끝(도트)
     top: int            # 타격 범위 위 끝(도트)
+    cancel: bool        # 닿으면 특수기로 이을 수 있다
 
 
-def normals_of(character) -> tuple:
-    result = []
+@dataclass(frozen=True)
+class _Kit:
+    """한 캐릭터를 컴퓨터가 쓰는 데 필요한 것(자료에서 한 번 계산한다)."""
+    normals: tuple
+    roles: dict
+    shot_super: bool    # 필살기가 탄이다(거리와 무관하게 쓸 수 있다)
+
+
+def _kit(character) -> _Kit:
+    normals = []
     for name in NORMALS:
-        hits = character.moves[name].hits
-        if hits:
+        move = character.moves[name]
+        if move.hits:
             posture, button = name.split("_", 1)
-            result.append(_Normal(posture, button, max(hit.box[2] for hit in hits), max(hit.box[3] for hit in hits)))
-    return tuple(result)
+            normals.append(_Normal(posture, button, max(hit.box[2] for hit in move.hits),
+                                   max(hit.box[3] for hit in move.hits), move.cancel > 0))
+    super_move = character.moves[character.commands["super"]["light"]]
+    return _Kit(tuple(normals), roles(character), super_move.projectile is not None)
 
 
 class Cpu:
     def __init__(self, level: str = "normal", dice=None):
         self._dice = dice if dice is not None else SecretDice()
         self._seen: deque = deque()
-        self._normals: dict = {}             # 캐릭터 식별자 → 기본기 정보
+        self._kits: dict = {}                # 캐릭터 식별자 → _Kit
         self.level = level
         self.reset()
 
@@ -99,12 +149,15 @@ class Cpu:
         self._seen = deque(self._seen, maxlen=self._level.reaction + 1)
 
     def reset(self) -> None:
-        """새 판: 계획한 입력·본 기록·쉬는 틱·막기를 모두 잊는다."""
+        """새 판: 계획한 입력·본 기록·쉬는 틱·막기·모은 틱을 모두 잊는다."""
         self._plan: list = []
         self._seen = deque(maxlen=self._level.reaction + 1)
         self._rest = 0
         self._threat = False
         self._guard: int | None = None
+        self._anti_air = False
+        self._down = 0                       # 아래(↙↓↘)를 이어서 쥔 틱(모으기)
+        self._since_down = STEP_GAP + 1      # 아래를 뗀 뒤 지난 틱(앉았다 바로 앞 + 단추면 ↓→ 커맨드로 읽힌다)
 
     @property
     def busy(self) -> bool:
@@ -116,32 +169,51 @@ class Cpu:
         me, other = match.fighters[side], match.fighters[1 - side]
         if match.phase != "fight" or me.state in LOCKED:
             self._plan.clear()
-            self._threat, self._guard = False, None
+            self._threat, self._guard, self._anti_air, self._down = False, None, False, 0
             return InputFrame()
         shots = tuple((shot.x, shot.direction) for shot in match.projectiles if shot.owner != side)
         self._seen.append(_Seen(other.x, other.y, other.state, other.move, shots))
-        seen = self._seen[0]
+        own_shot = any(shot.owner == side for shot in match.projectiles)
+        result = self._next(me, self._seen[0], own_shot)
+        down = result.direction in (1, 2, 3)
+        self._down = self._down + 1 if down else 0
+        self._since_down = 0 if down else self._since_down + 1
+        return result
+
+    def _next(self, me, seen: _Seen, own_shot: bool) -> InputFrame:
+        level = self._level
         threat = self._threat_of(me, seen)
         if threat is None:
-            self._threat, self._guard = False, None
-        elif not self._threat:                        # 새 위협: 막을지 한 번만 정한다
+            self._threat, self._guard, self._anti_air = False, None, False
+        elif not self._threat:                        # 새 위협: 맞받아칠지·막을지 한 번만 정한다
             self._threat = True
-            self._guard = threat if self._chance(self._level.block) else None
-            if self._guard is not None:
+            jump_in = seen.y > 0 or seen.state == "air"
+            if jump_in and self._rise(me) is not None and self._chance(level.anti_air):
+                self._anti_air = True
+                self._plan.clear()
+            elif self._chance(level.block):
+                self._guard = threat
                 self._plan.clear()
         elif self._guard is not None:                 # 막는 중: 위협의 높이를 따라간다
             self._guard = threat
+        if self._anti_air:
+            rise = self._rise(me)
+            if rise is not None and abs(seen.x - me.x) // SUB <= self._rise_gap(me, rise) and me.actionable():
+                self._anti_air = False
+                self._plan = self._command(me, rise)
+                return self._plan.pop(0)
+            return self._waiting(me)
         if self._guard is not None:
             return hold(self._guard)
         if self._plan:
             return self._plan.pop(0)
         if self._rest > 0:
             self._rest -= 1
-            return InputFrame()
+            return self._waiting(me)
         if not me.actionable():
             return InputFrame()
-        self._plan = self._decide(me, seen)
-        self._rest = self._between(*self._level.rest)
+        self._plan = self._decide(me, seen, own_shot)
+        self._rest = self._between(*level.rest)
         return self._plan.pop(0)
 
     # ── 보기 ──
@@ -161,49 +233,110 @@ class Cpu:
         return None
 
     # ── 고르기 ──
-    def _decide(self, me, seen: _Seen) -> list:
+    def _decide(self, me, seen: _Seen, own_shot: bool) -> list:
         level = self._level
+        kit = self._kit_for(me.character)
         gap = abs(seen.x - me.x) // SUB
-        normals = self._normals_for(me.character)
-        ground = [normal for normal in normals if normal.posture != "jump"]
         airborne = seen.y > 0 or seen.state == "air"
-        if airborne and gap <= JUMP_THREAT and self._chance(level.anti_air):
-            return [self._normal_input(max(ground, key=lambda normal: normal.top))]
+        if level.meter != "none" and me.meter >= 100 and (kit.shot_super or gap <= RUSH_GAP + 10):
+            return motion_frames("super", (self._strength(),))
         if not airborne and gap <= me.stats.throw_range and self._chance(THROW_CHANCE):
-            return [tap(6, "main_heavy")]
+            stand_up = max(0, STEP_GAP + 1 - self._since_down)      # 앉아 있었으면 일어선 뒤에 잡는다
+            return [hold(5)] * stand_up + [tap(6, "main_heavy")]
+        ground = [normal for normal in kit.normals if normal.posture != "jump"]
         reachable = [normal for normal in ground if normal.reach + HALF_BODY >= gap]
         if reachable and self._chance(level.attack):
-            return [self._normal_input(reachable[self._dice.randbelow(len(reachable))])]
+            special = self._special(me, kit, gap, own_shot) if self._chance(level.special) else None
+            if special is not None:
+                return special
+            normal = reachable[self._dice.randbelow(len(reachable))]
+            frames = [self._normal_input(normal)]
+            if level.combo and normal.cancel and self._chance(COMBO_CHANCE):
+                follow = self._special(me, kit, 0, own_shot, roles_wanted=("rush", "shot"))
+                if follow is not None:
+                    frames += [hold(2 if normal.posture == "crouch" else 5)] * COMBO_DELAY + follow
+            return frames
         roll = self._dice.randbelow(100)
         if gap > FAR:
+            if self._chance(level.special):
+                special = self._special(me, kit, gap, own_shot)
+                if special is not None:
+                    return special
             if roll < 15:
-                return self._jump_in(me, normals)
+                return self._jump_in(me, kit)
+            if roll < 30 and self._waiting(me).direction == 2:
+                return [hold(2)] * self._between(CHARGE_TICKS // 2, CHARGE_TICKS + 10)   # 앉아 모으며 기다린다
             if roll < 40 and level.reaction <= LEVELS["normal"].reaction:
                 return [hold(6), hold(5)] + [hold(6)] * self._between(8, 20)      # 앞 앞: 달리기
             return [hold(6)] * self._between(8, 24)
         if roll < 25 and not self._back_to_wall(me):
             return [hold(4)] * self._between(6, 16)
         if roll < 45:
-            return [hold(5)] * self._between(4, 12)
+            return [self._waiting(me)] * self._between(4, 12)
         return [hold(6)] * self._between(4, 12)
 
-    def _jump_in(self, me, normals) -> list:
+    def _special(self, me, kit: _Kit, gap: int, own_shot: bool, roles_wanted=("shot", "rush", "strike")) -> list | None:
+        """거리에 맞는 특수기의 입력. 없으면 None."""
+        options = []
+        for motion, role in kit.roles.items():
+            if role not in roles_wanted or (motion == "charge_up" and not self._charged()):
+                continue
+            if ((role == "shot" and not own_shot and (gap == 0 or gap > SHOT_GAP))
+                    or (role == "rush" and gap <= RUSH_GAP) or (role == "strike" and gap <= STRIKE_GAP)):
+                options.append(motion)
+        if not options:
+            return None
+        motion = options[self._dice.randbelow(len(options))]
+        return self._command(me, motion)
+
+    def _command(self, me, motion: str) -> list:
+        versions = me.character.commands[motion]
+        if self._level.meter == "all" and me.meter >= 50 and "ex" in versions and self._chance(EX_CHANCE):
+            buttons = ("main_light", "main_heavy")
+        else:
+            buttons = (self._strength(),)
+        if motion == "charge_up" and self._charged():
+            return [tap(8, *buttons)]                 # 이미 모았다
+        return motion_frames(motion, buttons)
+
+    @staticmethod
+    def _rise_gap(me, motion: str) -> int:
+        move = me.character.moves[me.character.commands[motion]["light"]]
+        return max(hit.box[2] for hit in move.hits) + HALF_BODY + ANTI_AIR_MARGIN
+
+    def _rise(self, me) -> str | None:
+        """지금 낼 수 있는 솟구치기(무적으로 시작하는) 기술의 커맨드. 모으는 커맨드는 모아 두었을 때만."""
+        for motion, role in self._kit_for(me.character).roles.items():
+            if role == "rise" and (motion != "charge_up" or self._charged()):
+                return motion
+        return None
+
+    def _jump_in(self, me, kit: _Kit) -> list:
         """앞으로 뛰어 내려오면서 점프 기본기."""
-        air = [normal for normal in normals if normal.posture == "jump"]
+        air = [normal for normal in kit.normals if normal.posture == "jump"]
         rise = me.stats.prejump + me.stats.air_ticks // 2 - 2
         frames = [hold(9)] + [hold(5)] * rise
         if air:
             frames.append(tap(5, air[self._dice.randbelow(len(air))].button))
         return frames + [hold(5)] * 12
 
+    def _waiting(self, me) -> InputFrame:
+        """기다리는 틱: 솟구치기 기술을 모아 쓰는 캐릭터는 앉아서 모은다(쉬움은 모으지 않는다)."""
+        kit = self._kit_for(me.character)
+        charging = self._level.anti_air >= LEVELS["normal"].anti_air and kit.roles.get("charge_up") == "rise"
+        return hold(2) if charging else InputFrame()
+
+    def _charged(self) -> bool:
+        return self._down >= CHARGE_TICKS
+
     @staticmethod
     def _normal_input(normal: _Normal) -> InputFrame:
         return tap(2 if normal.posture == "crouch" else 5, normal.button)
 
-    def _normals_for(self, character) -> tuple:
-        found = self._normals.get(character.id)
+    def _kit_for(self, character) -> _Kit:
+        found = self._kits.get(character.id)
         if found is None:
-            found = self._normals[character.id] = normals_of(character)
+            found = self._kits[character.id] = _kit(character)
         return found
 
     @staticmethod
@@ -213,6 +346,9 @@ class Cpu:
         return me.x >= (STAGE_W - WALL - 4) * SUB
 
     # ── 주사위 ──
+    def _strength(self) -> str:
+        return ("main_light", "main_heavy")[self._dice.randbelow(2)]
+
     def _chance(self, percent: int) -> bool:
         return self._dice.randbelow(100) < percent
 
