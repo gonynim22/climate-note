@@ -21,18 +21,27 @@ if str(ROOT) not in sys.path:
 
 ZOOM, FPS, LABEL_H = 8, 12, 48
 SKY, SKY_LOW, GROUND, INK = "#dff1fb", "#eef8fd", "#d2c9bb", "#1a1c2c"
-NAMES = {
+NAMES = {                                # 캐릭터와 무관한 공통 동작의 이름표(기본기·고유 동작은 자료에서 읽는다)
     "idle": "서기", "walk_f": "앞으로 걷기", "walk_b": "뒤로 걷기", "jump": "점프", "crouch": "앉기",
-    "block_stand": "서서 막기", "block_crouch": "앉아 막기", "stand_main_light": "서서 장비 약",
-    "stand_main_heavy": "서서 장비 강", "stand_sub_light": "서서 몸 약", "stand_sub_heavy": "서서 몸 강",
-    "crouch_main_light": "앉아 장비 약", "crouch_main_heavy": "앉아 장비 강", "crouch_sub_light": "앉아 몸 약",
-    "crouch_sub_heavy": "앉아 몸 강", "jump_main_light": "점프 장비 약", "jump_main_heavy": "점프 장비 강",
-    "jump_sub_light": "점프 몸 약", "jump_sub_heavy": "점프 몸 강", "run": "달리기", "backstep": "뒤로 빠지기", "throw": "잡기(헛침)", "throw_toss": "잡기(넘기기)",
-    "hit_high": "맞기(위)", "hit_low": "맞기(아래)", "fall": "넘어지기", "getup": "일어서기",
-    "exhausted": "지쳐 주저앉기", "win": "이겼을 때", "special_breeze": "특수기: 바람도 출근한다",
-    "special_spin": "특수기: 자원 순환", "special_rise": "특수기: 새싹 쑥쑥", "super": "필살기: 탄소중립 2050",
-    "intro": "등장",
+    "block_stand": "서서 막기", "block_crouch": "앉아 막기", "run": "달리기", "backstep": "뒤로 빠지기",
+    "throw": "잡기(헛침)", "throw_toss": "잡기(넘기기)", "hit_high": "맞기(위)", "hit_low": "맞기(아래)",
+    "fall": "넘어지기", "getup": "일어서기", "exhausted": "지쳐 주저앉기", "win": "이겼을 때", "intro": "등장",
 }
+
+
+def labels_for(character_id: str) -> dict:
+    """그림 이름 → 영상 이름표. 기본기는 자세 벌(장비·맨몸)의 단추 이름, 고유 동작은 기술 이름이다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
+    from ministry_fighter import content, labels
+
+    character = content.load_edition(content.data_folder()).characters[character_id]
+    names = dict(NAMES)
+    names.update({name: labels.display_name(character, name) for name in content.NORMALS})
+    for motion, versions in character.commands.items():
+        kind = "필살기" if motion == "super" else "특수기"
+        names[character.moves[versions["light"]].anim] = f"{kind}: {character.command_names[motion]}"
+    return names
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -85,8 +94,9 @@ def write_sheet(character: str, out: Path) -> Path:
     for stale in folder.glob("*.png"):
         stale.unlink()
     count = 0
+    names = labels_for(character)
     for name, frames in built.frames.items():
-        label = NAMES.get(name, name)
+        label = names.get(name, name)
         for frame in list(frames) * 2 + [frames[-1]] * 4:      # 두 번 보이고 마지막 장에서 잠깐 선다
             _page(frame, feet_y, label).save(str(folder / f"{count:04d}.png"))
             count += 1

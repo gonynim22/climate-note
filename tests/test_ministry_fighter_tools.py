@@ -51,6 +51,15 @@ def test_reel_sheet_writes_a_labelled_overview_and_frames_without_ffmpeg(qapp, t
     assert not list(tmp_path.glob("*.mp4"))                   # ffmpeg를 주지 않으면 장만 남긴다
 
 
+def test_reel_labels_come_from_the_character_data():
+    """동작 모음 영상의 이름표는 캐릭터 자료에서 온다(두 캐릭터 모두 필살기 그림 이름이 super다)."""
+    defense, climate = reel.labels_for("defense"), reel.labels_for("climate")
+    assert (defense["super"], climate["super"]) == ("필살기: 마지막 구호는 생략", "필살기: 탄소중립 2050")
+    assert (defense["special_axe"], climate["special_breeze"]) == ("특수기: 철통 경계", "특수기: 바람도 출근한다")
+    assert (defense["stand_main_light"], climate["stand_main_light"]) == ("서서 손 약", "서서 장비 약")
+    assert defense["idle"] == "서기" and defense["intro"] == "등장"
+
+
 def test_reel_reports_a_missing_ffmpeg(qapp, tmp_path, capsys):
     assert reel.main(["--sheet", "--out", str(tmp_path), "--ffmpeg", str(tmp_path / "none.exe")]) == 1
     assert "ffmpeg" in capsys.readouterr().out
