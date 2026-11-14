@@ -70,11 +70,11 @@ def test_lineup_pages_loop_some_moves_and_hold_the_rest():
     counts = {"a": {name: 3 for name, _label, _loops in reel.LINEUP_STEPS},
               "b": {name: 5 for name, _label, _loops in reel.LINEUP_STEPS}}
     pages = reel.lineup_pages(counts)
-    idle = [pick for name, _label, pick in pages if name == "idle"]
+    idle = [pick for _label, pick in pages if pick["a"][0] == "idle"]
     assert len(idle) == 5 * 2 + reel.LINEUP_HOLD                    # 긴 쪽 × 두 번 + 서 있는 장
-    assert [pick["a"] for pick in idle[:6]] == [0, 1, 2, 0, 1, 2]   # 서기는 되풀이한다
-    hits = [pick for name, _label, pick in pages if name == "hit_high"]
-    assert [pick["a"] for pick in hits] == [0, 1, 2, 2, 2, 2, 2, 2, 2]   # 맞기는 마지막 장에서 선다
+    assert [pick["a"] for pick in idle[:6]] == [("idle", index) for index in (0, 1, 2, 0, 1, 2)]   # 서기는 되풀이한다
+    hits = [pick for _label, pick in pages if pick["a"][0] == "hit_high"]
+    assert [pick["a"][1] for pick in hits] == [0, 1, 2, 2, 2, 2, 2, 2, 2]   # 맞기는 마지막 장에서 선다
 
 
 def test_reel_match_can_record_two_computers(qapp, tmp_path):
@@ -510,3 +510,21 @@ def test_scale_tool_refuses_an_unknown_character(capsys):
     from tools import dev_ministry_fighter_scale as scale
     assert scale.main(["--character", "nobody", "--from", "36", "--to", "40"]) == 2
     assert "nobody" in capsys.readouterr().out
+
+
+# ── 몸 다양화 과제 4: 줄 세운 영상에 대기 두 바퀴와 몸짓 도중 끊기는 장면(설계 5.6) ──
+
+def test_the_lineup_shows_idle_and_a_cut_from_the_biggest_gesture():
+    counts = {character: {name: 4 for name, _label, _loops in reel.LINEUP_STEPS} for character in ("a", "b")}
+    for character in counts:
+        counts[character]["idle"] = 16
+    pages = reel.lineup_pages(counts, peaks={"a": 9, "b": 0})
+    standing = [pick for label, pick in pages if label == "서기"]
+    assert len(standing) == 16 * 2 + reel.LINEUP_HOLD               # 대기 두 바퀴 + 서 있는 장
+    cut = [pick for label, pick in pages if label == reel.LINEUP_CUT_LABEL]
+    a, b = [pick["a"] for pick in cut], [pick["b"] for pick in cut]
+    assert a[:10] == [("idle", index) for index in range(10)] and a[10] == ("stand_main_heavy", 0)
+    assert b[:2] == [("idle", 0), ("stand_main_heavy", 0)]            # 몸짓이 없으면 곧바로 넘어간다
+    assert a[-1] == b[-1] == ("stand_main_heavy", 3)                  # 먼저 끝난 쪽은 마지막 장에서 선다
+    labels = [label for label, _pick in pages]
+    assert labels.index(reel.LINEUP_CUT_LABEL) == len(standing)       # 서기 바로 뒤

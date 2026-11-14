@@ -203,7 +203,8 @@ CULTURE_UNIQUE = ("special_kicks", "special_back_kick", "special_whirl", "super"
 def test_first_batch_bare_two_use_the_bare_stance_and_their_own_moves(character, unique):
     """설계 8절: 맨몸 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(잡기형은 메치는 동작 하나를 더 가진다)."""
     own = poses.load(character, rig.BARE_STANCE)
-    assert set(own) == set(unique) and not set(own) & set(content.REQUIRED_COMMON)
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
     assert sheet.CHARACTERS[character].pose_files == ("bare", character)
     assert not any(own[name].loop for name in unique)
 
@@ -216,7 +217,8 @@ FINANCE_UNIQUE = ("special_coin", "special_sweep", "special_rebound", "super", "
 def test_first_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(character, unique):
     """설계 8절: 장비 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(받아넘기기형은 받은 뒤의 동작 하나를 더 가진다)."""
     own = poses.load(character, rig.Pose())
-    assert set(own) == set(unique) and not set(own) & set(content.REQUIRED_COMMON)
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
     assert sheet.CHARACTERS[character].pose_files == ("equipped", character)
     assert not any(own[name].loop for name in unique)
 
@@ -246,8 +248,9 @@ def test_labels_match_the_roster():
 def test_defense_is_built_from_the_bare_stance_and_its_own_five_moves_only():
     """설계 8절 2단계 합격 기준: 캐릭터용 자세를 따로 만들지 않고 맨몸 자세 한 벌 + 겉모습 + 고유 동작 다섯으로 완성된다."""
     own = poses.load("defense", rig.BARE_STANCE)
-    assert set(own) == set(DEFENSE_UNIQUE)
-    assert not set(own) & set(content.REQUIRED_COMMON)
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(DEFENSE_UNIQUE)
+    assert not mine & set(content.REQUIRED_COMMON)
     assert sheet.CHARACTERS["defense"].pose_files == ("bare", "defense")
     assert sheet.CHARACTERS["defense"].stance == "bare"
     assert not any(own[name].loop for name in DEFENSE_UNIQUE)
@@ -408,3 +411,47 @@ def test_the_sheet_listing_names_the_face_point(qapp):
     built = sheet.build("climate")
     assert built.manifest["face"] == [30, 22]
     assert built.frames["idle"][0].face_y == 22
+
+
+# ── 몸 다양화 과제 4: 캐릭터마다 대기 동작의 틀(설계 5.5, 몸짓 크기 '중간' 2026-11-14) ──
+
+from tools.ministry_fighter_art import idle  # noqa: E402
+
+
+def _shifted(stance, dx: float):
+    return stance.but(fh=(stance.fh[0] + dx, stance.fh[1]))
+
+
+def test_idle_reaches_measure_from_the_stance():
+    stance = rig.Pose()
+    keys = ((0, stance), (4, stance), (5, _shifted(stance, 8)), (6, stance), (16, stance))
+    reaches = idle.reaches_of(poses.Animation("idle", 16, True, keys), stance, equipped=False)
+    assert [round(reach["hand"], 6) for reach in reaches] == [0] * 5 + [8] + [0] * 10
+    assert all(reach["staff"] == 0 and reach["foot"] == 0 and reach["upper"] == 0 for reach in reaches)
+    tipped = idle.reaches_of(poses.Animation("idle", 16, True, keys), stance, equipped=True)
+    assert tipped[5]["staff"] > 0 and tipped[0]["staff"] == 0           # 장비형은 봉의 두 끝도 잰다
+
+
+def test_idle_problems_name_each_broken_limit():
+    stance = rig.Pose()
+    keys = ((0, _shifted(stance, 5)), *((frame, _shifted(stance, 7)) for frame in range(1, 6)),
+            (6, _shifted(stance, 11)), (7, stance), (15, stance), (16, _shifted(stance, 5)))
+    lines = idle.problems_of(idle.reaches_of(poses.Animation("idle", 16, True, keys), stance, equipped=False))
+    assert any(line.startswith("손·장비가 10을 넘는 장") for line in lines), lines
+    assert any(line.startswith("6을 넘는 장이 6장") for line in lines), lines
+    assert any(line.startswith("첫 장") for line in lines) and not any(line.startswith("끝 장") for line in lines)
+    assert idle.problems_of(idle.reaches_of(poses.Animation("idle", 16, True, ((0, stance), (16, stance))), stance,
+                                            equipped=True)) == []
+
+
+def test_every_character_keeps_its_idle_within_the_limits():
+    for character in sheet.CHARACTERS:
+        assert idle.problems(character) == [], character
+
+
+def test_character_pose_files_may_override_idle_only():
+    """캐릭터 고유 자세 파일은 고유 동작과 대기(idle)만 갖는다. 다른 공통 동작은 자세 벌 하나를 함께 쓴다."""
+    for character, source in sheet.CHARACTERS.items():
+        for name in source.pose_files[1:]:
+            own = poses.load(name, sheet.STANCE_POSES[source.stance])
+            assert set(own) & set(content.REQUIRED_COMMON) <= {"idle"}, character

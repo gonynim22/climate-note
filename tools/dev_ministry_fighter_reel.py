@@ -130,15 +130,29 @@ LINEUP_STEPS = (                                       # (그림, 이름표, 되
 LINEUP_LOOPED = {"idle", "walk_f", "crouch", "win"}
 
 
-def lineup_pages(frame_counts: dict) -> list:
-    """[(그림, 이름표, {캐릭터: 장 번호})] 한 장씩. 되풀이 동작은 돌고, 나머지는 마지막 장에서 선다."""
+LINEUP_CUT_LABEL = "몸짓 도중 서서 X"                     # 대기에서 몸짓이 가장 큰 장에서 기본기로 넘어가는 장면(설계 5.6)
+
+
+def lineup_pages(frame_counts: dict, peaks: dict | None = None) -> list:
+    """[(이름표, {캐릭터: (그림, 장 번호)})] 한 장씩. 되풀이 동작은 돌고, 나머지는 마지막 장에서 선다.
+
+    peaks(캐릭터 → 대기에서 손·장비가 가장 크게 벗어난 장)를 주면 서기 바로 뒤에 '몸짓 도중 서서 X'를 넣는다:
+    캐릭터마다 대기를 0장부터 그 장까지 돌린 다음 장에 서서 X 첫 장으로 넘어간다. 먼저 끝난 캐릭터는 마지막 장에서 선다.
+    """
     pages = []
     for name, label, loops in LINEUP_STEPS:
         length = max(counts[name] for counts in frame_counts.values()) * loops
         for index in range(length + LINEUP_HOLD):
-            pick = {character: (index % counts[name] if name in LINEUP_LOOPED else min(index, counts[name] - 1))
+            pages.append((label, {character: (name, index % counts[name] if name in LINEUP_LOOPED
+                                              else min(index, counts[name] - 1))
+                                  for character, counts in frame_counts.items()}))
+        if name == "idle" and peaks:
+            runs = {character: [("idle", index) for index in range(peaks[character] + 1)]
+                    + [("stand_main_heavy", index) for index in range(counts["stand_main_heavy"])]
                     for character, counts in frame_counts.items()}
-            pages.append((name, label, pick))
+            longest = max(len(run) for run in runs.values())
+            pages += [(LINEUP_CUT_LABEL, {character: run[min(index, len(run) - 1)] for character, run in runs.items()})
+                      for index in range(longest + LINEUP_HOLD)]
     return pages
 
 
@@ -167,7 +181,7 @@ def write_lineup(ids: tuple, out: Path) -> Path:
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-    from tools.ministry_fighter_art import sheet
+    from tools.ministry_fighter_art import idle, sheet
 
     cast = tuple(dict.fromkeys(LINEUP_REFERENCE + tuple(ids)))
     built = {character: sheet.build(character) for character in cast}
@@ -183,12 +197,13 @@ def write_lineup(ids: tuple, out: Path) -> Path:
         stale.unlink()
     counts = {character: {name: len(built[character].frames[name]) for name, _label, _loops in LINEUP_STEPS}
               for character in cast}
+    peaks = {character: idle.peak(character) for character in cast}
     title_font, name_font = QFont("Malgun Gothic"), QFont("Malgun Gothic")
     title_font.setPixelSize(26)
     title_font.setBold(True)
     name_font.setPixelSize(22)
     name_font.setBold(True)
-    for number, (name, label, pick) in enumerate(lineup_pages(counts)):
+    for number, (label, pick) in enumerate(lineup_pages(counts, peaks)):
         page = QImage(width, height, QImage.Format_RGB32)
         page.fill(QColor("#ffffff"))
         painter = QPainter(page)
@@ -204,7 +219,8 @@ def write_lineup(ids: tuple, out: Path) -> Path:
                                  QColor(SKY_LOW))
                 painter.fillRect(seat_left, ground, seat_w, row_top + row_h - ground, QColor(GROUND))
                 painter.fillRect(seat_left, ground, seat_w, LINEUP_ZOOM, QColor(INK))
-                image = built[character].frames[name][pick[character]].image
+                anim, index = pick[character]
+                image = built[character].frames[anim][index].image
                 painter.drawImage(left, top, image.scaled(image.width() * LINEUP_ZOOM,
                                                           image.height() * LINEUP_ZOOM))   # 보간 없이 키운다
                 painter.setFont(name_font)
