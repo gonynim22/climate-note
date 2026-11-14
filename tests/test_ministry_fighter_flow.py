@@ -634,7 +634,8 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     practice, _ = make(edition)
     practicing(practice)
     press(practice, "menu")
-    assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", labels.MENU_TO_TITLE]
+    assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", "무대 얕은 강물",
+                                      labels.MENU_TO_TITLE]
     free, _ = make(edition)
     free.free_match("climate", "defense", "cpu", "hard")
     press(free, "menu")
@@ -808,3 +809,66 @@ def test_qt_free_modules_do_not_use_qt_clock_random_or_the_app():
         names |= {node.module.split(".")[0] for node in ast.walk(tree)
                   if isinstance(node, ast.ImportFrom) and node.module}
         assert not names & {"PySide6", "time", "random", "security", "database"}, module.__name__
+
+
+
+# ── 회전마다 무대·연습 방 무대(무대 설계 9절) ──
+
+def with_arenas(edition, regular=("a", "b"), final="cyber", menu="b"):
+    """실제 강물 층 그림을 빌린 시험용 무대들(흐름은 식별자와 이름만 쓴다)."""
+    import dataclasses
+    from ministry_fighter.content import Arena
+    layers = edition.arenas["river"].layers
+    names = {"a": "에이", "b": "비", "cyber": "사이버"}
+    arenas = {ident: Arena(ident, names.get(ident, ident), layers) for ident in (*regular, final) if ident}
+    return dataclasses.replace(edition, arenas=arenas, regular_arenas=tuple(regular), final_arena=final,
+                               menu_arena=menu)
+
+
+def test_a_new_tournament_in_the_game_draws_its_arenas(edition):
+    game, _ = make(with_arenas(edition))
+    choose(game, labels.TITLE_NEW)
+    pick_team(game, "climate", "defense", "budget")
+    arenas = game.progress.tournament.arenas
+    assert len(arenas) == tournament.STAGES and arenas[-1] == "cyber" and set(arenas[:-1]) == {"a", "b"}
+
+
+def test_game_arena_follows_the_tournament_round(edition):
+    staged = with_arenas(edition)
+    game, _ = make(staged, Progress(tournament=Tournament(MINE, THEIRS, 2, arenas=("a", "b", "b", "a", "cyber"))))
+    assert game.arena is None                                  # 제목 화면
+    to_fight(game)
+    assert game.arena == "b"
+    old, _ = make(staged, Progress(tournament=Tournament(MINE, THEIRS, 4)))
+    to_fight(old)
+    assert old.arena == "cyber"
+
+
+def test_practice_menu_cycles_arenas_without_restarting_the_match(edition):
+    """검토 초점 5: 무대를 바꿔도 같은 판이다(체력·위치·기력 그대로). 차례는 regular 다음 결승 무대, 처음은 메뉴 무대."""
+    game, _ = make(with_arenas(edition))
+    practicing(game)
+    assert game.arena == "b"
+    match = game.match
+    match.fighters[0].health, match.fighters[0].meter, match.fighters[0].x = 123, 40, match.fighters[0].x + 5 * 16
+    before = (match.fighters[0].health, match.fighters[0].meter, match.fighters[0].x)
+    press(game, "menu")
+    seen = []
+    for _ in range(3):
+        choose(game, labels.MENU_ARENA)
+        seen.append((game.arena, game.menu_labels()[game.menu_index]))
+    assert seen == [("cyber", "무대 사이버"), ("a", "무대 에이"), ("b", "무대 비")]
+    assert game.match is match and (match.fighters[0].health, match.fighters[0].meter, match.fighters[0].x) == before
+
+
+def test_free_matches_take_the_given_or_the_first_arena(edition):
+    staged = with_arenas(edition)
+    given, _ = make(staged)
+    given.free_match("climate", "defense", "stand", arena="cyber")
+    assert given.arena == "cyber"
+    first, _ = make(staged)
+    first.free_match("climate", "defense", "stand")
+    assert first.arena == "b"
+    real, _ = make(edition)
+    real.free_match("climate", "defense", "stand")
+    assert real.arena == "river"

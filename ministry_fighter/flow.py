@@ -97,11 +97,36 @@ class Game:
         self._over = 0                           # 자유 대전: 판이 끝난 뒤 지난 틱
         self._held: dict = {}                    # 지금 누르고 있는 키(누른 순서). 멈춤에서 돌아올 때 방향을 잇는다
         self._after_bout: str | None = None      # 정해진 겨루기가 끝난 뒤 갈 화면(정해지기 전에는 None)
+        self._practice_arena: str | None = None  # 연습 방 무대(멈춤 메뉴에서 바꾼다)
+        self._free_arena: str | None = None      # 자유 대전 무대
 
     # ── 보기 ──
     @property
     def match(self):
         return self.bout.match if self.bout is not None else self._single
+
+    @property
+    def arena(self) -> str | None:
+        """지금 판의 무대 식별자(무대 설계 9절): 대회는 회전의 무대, 연습 방·자유 대전은 고른 무대. 그 밖은 None."""
+        if self.edition is None:
+            return None
+        if self.kind == "tour" and self.progress.tournament is not None:
+            return tournament.arena_of(self.progress.tournament, self.edition.regular_arenas, self.edition.final_arena)
+        if self.kind == "practice":
+            return self._practice_arena
+        if self.kind == "free":
+            return self._free_arena
+        return None
+
+    def _first_arena(self) -> str | None:
+        """연습 방·자유 대전의 처음 무대: 메뉴 무대, 없으면 첫 regular 무대."""
+        cycle = self._arena_cycle()
+        return self.edition.menu_arena if self.edition.menu_arena in cycle else (cycle[0] if cycle else None)
+
+    def _arena_cycle(self) -> tuple:
+        """연습 방에서 무대를 바꾸는 차례: regular 다음 결승 무대(겹치지 않게, 자료가 있는 것만)."""
+        order = [*self.edition.regular_arenas, self.edition.final_arena, self.edition.menu_arena]
+        return tuple(ident for ident in dict.fromkeys(order) if ident is not None and ident in self.edition.arenas)
 
     @property
     def animating(self) -> bool:
@@ -113,6 +138,8 @@ class Game:
                 middle, last = [self._level_line()], labels.MENU_QUIT
             elif self.kind == "practice":
                 middle, last = [f"{labels.MENU_DUMMY} {labels.DUMMY_NAMES[self.opponent.kind]}"], labels.MENU_TO_TITLE
+                if self._practice_arena is not None:
+                    middle.append(f"{labels.MENU_ARENA} {self.edition.arenas[self._practice_arena].name}")
             else:
                 cpu = isinstance(self.opponent, Cpu)
                 middle, last = [self._level_line(self._free_level)] if cpu else [], labels.MENU_RESTART
@@ -253,6 +280,9 @@ class Game:
             self._next_level()
         elif line.startswith(labels.MENU_DUMMY):
             self.opponent = Dummy(KINDS[(KINDS.index(self.opponent.kind) + 1) % len(KINDS)])
+        elif line.startswith(labels.MENU_ARENA):
+            cycle = self._arena_cycle()                  # 판은 그대로 두고 무대만 바꾼다
+            self._practice_arena = cycle[(cycle.index(self._practice_arena) + 1) % len(cycle)]
         elif line in (labels.MENU_QUIT, labels.MENU_TO_TITLE):
             self._title()                        # 대회는 그대로 남는다(다음에 그 상대 팀의 남은 사람부터)
         elif line == labels.MENU_RESTART:
@@ -354,7 +384,8 @@ class Game:
         if pick.purpose == "team":
             team = tuple(pick.entries[index] for index in pick.chosen)
             fresh = tournament.new_tournament(tuple(self.edition.characters), self.edition.final_captains,
-                                              team, self._dice)
+                                              team, self._dice, arenas=self.edition.regular_arenas,
+                                              final_arena=self.edition.final_arena)
             self.progress = replace(self.progress, tournament=fresh)
         else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
@@ -371,10 +402,13 @@ class Game:
         self.kind, self.bout, self.pick = "practice", None, None
         self._single = Match(character, character, practice=True)
         self.opponent = Dummy("stand")
+        self._practice_arena = self._first_arena()
         self._go("fight")
 
-    def free_match(self, player: str, rival: str, opponent: str = "stand", level: str = "normal") -> None:
-        """개발 미리보기 전용 1대1(연습 상대 또는 컴퓨터). 명단에 없는 캐릭터면 안내 화면."""
+    def free_match(self, player: str, rival: str, opponent: str = "stand", level: str = "normal",
+                   arena: str | None = None) -> None:
+        """개발 미리보기 전용 1대1(연습 상대 또는 컴퓨터). 명단에 없는 캐릭터면 안내 화면. arena가 없거나 모르는
+        무대면 연습 방과 같은 처음 무대."""
         characters = self.edition.characters if self.edition is not None else {}
         if player not in characters or rival not in characters:
             _logger.error("정부대전 캐릭터가 명단에 없습니다")
@@ -383,6 +417,7 @@ class Game:
             self._go("notice")
             return
         self._free, self._free_level = (player, rival, opponent), level
+        self._free_arena = arena if arena in self.edition.arenas else self._first_arena()
         self.kind = "free"
         self.restart()
 

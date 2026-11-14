@@ -9,6 +9,8 @@
 - 진 겨루기 이어 하기(2026-11-14 사용자 결정): 진(비긴) 겨루기에서 쓰러뜨린 상대는 다시 나오지 않는다(beaten, 상대 팀
   앞에서부터 센 수). 다시 겨룰 때 상대 팀의 남은 사람(remaining)이 체력·기력 가득으로 나오고 내 팀은 세 명 모두 나온다.
   마지막 사람은 늘 남는다(다 쓰러뜨린 무승부여도). 끝나지 않은 겨루기(그만두기·창 닫기)는 세지 않는다.
+- 회전마다 무대(무대 설계 9절): 상대 팀을 다 뽑은 뒤 연도판의 regular 무대를 섞어 1~4회전에 차례로(적으면 되풀이),
+  결승에 결승 무대를 둔다. 무대가 없던 저장·모르는 무대는 막지 않고 회전 번호로 정한다(arena_of).
 """
 from dataclasses import dataclass, replace
 
@@ -27,6 +29,7 @@ class Tournament:
     opponents: tuple                     # 상대 다섯 팀
     stage: int = 0                       # 지금 겨루는 상대(0부터)
     beaten: int = 0                      # 지금 상대 팀에서 진 겨루기들로 이미 쓰러뜨린 사람 수(앞에서부터)
+    arenas: tuple = ()                   # 회전마다 무대 식별자(다섯). 비면 회전 번호로 정한다
 
     @property
     def opponent(self) -> tuple:
@@ -88,8 +91,12 @@ def _draw(pool: list, regular: tuple, members: list, dice) -> str:
     return pool.pop(0)
 
 
-def new_tournament(roster: tuple, final_captains: tuple, team: tuple, dice) -> Tournament:
-    """새 대회. 팀이 세 명이 아니거나, 명단에 없는 캐릭터거나, 겹치면 안 되는데 겹치면 ValueError."""
+def new_tournament(roster: tuple, final_captains: tuple, team: tuple, dice, *, arenas: tuple = (),
+                   final_arena: str | None = None) -> Tournament:
+    """새 대회. 팀이 세 명이 아니거나, 명단에 없는 캐릭터거나, 겹치면 안 되는데 겹치면 ValueError.
+
+    arenas(연도판 regular 무대)·final_arena는 상대 팀을 다 뽑은 뒤에 뽑는다(같은 주사위면 상대 팀은 무대와 무관하다).
+    """
     roster, team = tuple(roster), tuple(team)
     if len(team) != TEAM_SIZE:
         raise ValueError(f"팀은 {TEAM_SIZE}명이어야 합니다")
@@ -110,12 +117,33 @@ def new_tournament(roster: tuple, final_captains: tuple, team: tuple, dice) -> T
     while len(final) < TEAM_SIZE:
         final.append(_draw(pool, regular, final, dice))
     opponents.append(tuple(final))
-    return Tournament(team, tuple(opponents))
+    return Tournament(team, tuple(opponents), arenas=_arena_rounds(tuple(arenas), final_arena, dice))
+
+
+def _arena_rounds(arenas: tuple, final: str | None, dice) -> tuple:
+    """섞은 regular를 1~4회전에 차례로(적으면 되풀이), 결승에 final(없으면 섞은 차례의 다음). regular가 비면 ()."""
+    if not arenas:
+        return ()
+    order = _shuffled(arenas, dice)
+    rounds = [order[index % len(order)] for index in range(STAGES - 1)]
+    rounds.append(final if final is not None else order[(STAGES - 1) % len(order)])
+    return tuple(rounds)
+
+
+def arena_of(t: Tournament, regular: tuple, final: str | None) -> str | None:
+    """지금 회전의 무대. 저장된 무대가 regular·final에 있으면 그것, 아니면 결승은 final, 그 밖은 regular[회전 % 개수]."""
+    stage = min(t.stage, STAGES - 1)
+    known = set(regular) | ({final} if final is not None else set())
+    if len(t.arenas) == STAGES and t.arenas[stage] in known:
+        return t.arenas[stage]
+    if stage == STAGES - 1 and final is not None:
+        return final
+    return regular[stage % len(regular)] if regular else None
 
 
 def to_dict(t: Tournament) -> dict:
     return {"team": list(t.team), "opponents": [list(team) for team in t.opponents], "stage": t.stage,
-            "beaten": t.beaten}
+            "beaten": t.beaten, "arenas": list(t.arenas)}
 
 
 def _names(value, size: int) -> bool:
@@ -130,7 +158,7 @@ def _count(value, below: int) -> bool:
 def from_dict(raw) -> Tournament:
     """모양만 본다(캐릭터가 명단에 있는지는 progress가 본다). 맞지 않으면 TournamentError.
 
-    beaten이 없으면 0이다(이어 하기 전의 저장).
+    beaten이 없으면 0이다(이어 하기 전의 저장). arenas가 없거나 다섯 개의 비지 않은 글이 아니면 ()(무대 전의 저장).
     """
     if not isinstance(raw, dict):
         raise TournamentError("대회 형식이 맞지 않습니다")
@@ -144,4 +172,8 @@ def from_dict(raw) -> Tournament:
         raise TournamentError("몇 번째 상대인지가 맞지 않습니다")
     if not _count(beaten, TEAM_SIZE):
         raise TournamentError("이미 이긴 상대 수가 맞지 않습니다")
-    return Tournament(tuple(team), tuple(tuple(item) for item in opponents), stage, beaten)
+    arenas = raw.get("arenas")
+    if not (isinstance(arenas, list) and len(arenas) == STAGES
+            and all(isinstance(item, str) and item for item in arenas)):
+        arenas = []
+    return Tournament(tuple(team), tuple(tuple(item) for item in opponents), stage, beaten, tuple(arenas))

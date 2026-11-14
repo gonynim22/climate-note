@@ -41,6 +41,7 @@ MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
 MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
+MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르면 무대가 차례로 바뀐다(무대 설계 9절)
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
 MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
 

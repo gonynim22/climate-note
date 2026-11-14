@@ -423,7 +423,8 @@ def test_fight_frame_is_unchanged_by_the_new_painter(painter, edition):
     run(game, 200)
     k = 3
     old = render.ScenePainter(edition)
-    expected = render.upscale(old.paint(game.match), k)
+    expected = render.upscale(old.paint(game.match, arena=game.arena), k)        # 자유 대전도 무대가 있다(강물)
+    assert game.arena == "river"
     canvas = QPainter(expected)
     for text in old.texts(game.match):
         render.draw_text(canvas, text, k)
