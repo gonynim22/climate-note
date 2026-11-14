@@ -26,6 +26,7 @@ HALF_BODY = 7           # 상대 몸 상자의 반 폭(도트). 기본기가 닿
 REACH_MARGIN = 8        # 상대 동작의 타격 범위 끝에서 이만큼 더 떨어져 있어도 위협으로 본다
 DANGER_MARGIN = 2       # 손발이 짧은 쪽: 상대 땅 기본기 범위 끝 + 몸 반 폭 + 이만큼 안이 위험한 거리
 CALM_TICKS = 30         # 위협이 이만큼(틱) 보이지 않으면 손발이 짧은 쪽도 위험한 거리로 다가간다(멈춰 서지 않게)
+SHORT_REACH = 20        # 땅 기본기 범위가 이보다 짧으면 손발이 짧다(국방부형 16, 기후부형 29)
 JUMP_THREAT = 60        # 이만큼 안에서 다가오며 뛰어든 상대는 위협이다
 CLOSE_AIR = 30          # 가까이 떠 있는 상대 앞에서는 땅 공격을 시작하지 않는다(기다렸다 막거나 반격)
 AIR_MARGIN = 2          # 다가오지 않는 공중 상대는 그 점프 기본기가 닿는 거리 + 몸 반 폭 + 이만큼 안일 때만 막는다
@@ -414,9 +415,11 @@ class Cpu:
         quick = level.reaction <= LEVELS["normal"].reaction
         if self._outranged(me, other):
             # 손발이 짧다(3단계 진단: 상대 기본기만 닿는 거리에서 걸어 들어가거나 달려들다 크게 맞았다).
-            # 그 거리에서는 막으며 기다리거나 물러나고, 상대가 헛친 틈에만 돌진 특수기나 달리기로 파고든다.
+            # 그 거리에서는 막으며 기다리거나 물러나고, 상대가 헛친 틈에만 특수기나 달리기로 파고든다.
+            # 특수기는 돌진 기술과 닿는 거리의 다른 특수기 가운데 고른다(4단계 첫 묶음 진단: 돌진 기술만 보면
+            # 돌진이 없는 캐릭터는 틈을 보고도 달리기만 했고, 문체부는 늘 같은 돌진으로 아무 단추 대역을 너무 쉽게 이겼다).
             if self._opening(seen) and quick:
-                rush = self._special(me, kit, gap, own_shot, ("rush",))
+                rush = self._special(me, kit, gap, own_shot, ("rush", "strike"))
                 return rush if rush is not None else [hold(6), hold(5)] + [hold(6)] * self._between(3, 8)
             if gap <= self._danger(other) and self._calm < CALM_TICKS:
                 if roll < 30 and not self._back_to_wall(me):
@@ -580,11 +583,17 @@ class Cpu:
         return hold(1) if self._wait_guard else hold(2)
 
     def _outranged(self, me, other) -> bool:
-        """상대의 땅 기본기가 내 것보다 멀리 닿는가(손발이 짧은 쪽)."""
+        """상대의 땅 기본기가 내 것보다 멀리 닿는가(손발이 짧은 쪽). 손발이 짧은 캐릭터끼리는 길이가 같아도 그렇다.
+
+        같은 짧은 손발을 '내가 길다'로 보면 물러나며 재는 규칙을 타서, 같은 기본기를 쓰는 상대(국방부·외교부·문체부)를
+        맡은 아무 단추 대역에게 거의 다 졌다(4단계 첫 묶음 진단). 그래서 막으며 기다리다 헛친 틈에 파고든다.
+        긴 손발끼리(기후부 거울판)는 원래 잘 싸웠고, 같다고 조심하게 하면 제자리에서 뛰는 상대에게 묶여 시간 끝으로 갔다.
+        """
         def reach(character):
             return max(normal.reach for normal in self._kit_for(character).normals if normal.posture != "jump")
 
-        return reach(me.character) < reach(other.character)
+        mine, theirs = reach(me.character), reach(other.character)
+        return mine < theirs or (mine == theirs and mine < SHORT_REACH)
 
     def _danger(self, other) -> int:
         """상대 땅 기본기가 닿는 거리(도트): 그 범위 끝 + 몸 반 폭 + 여유."""

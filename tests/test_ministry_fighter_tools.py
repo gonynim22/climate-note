@@ -12,8 +12,6 @@ from tools import dev_ministry_fighter_bake as bake
 from tools import dev_ministry_fighter_balance as balance
 from tools import dev_ministry_fighter_reel as reel
 
-TUNED = ("climate", "defense")               # 균형을 맞춘 캐릭터(4단계 과제 10에서 명단 전체로 넓힌다)
-
 ROOT = Path(__file__).resolve().parent.parent
 SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
 
@@ -287,7 +285,7 @@ def test_reel_tour_clip_keeps_the_start_and_end_of_each_round(mode, phase, fough
 
 def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
-    run = balance.tournament_minutes(1, ids=TUNED)[0]        # 실제로 한 번 치른다(약 20초, 균형을 맞춘 캐릭터만)
+    run = balance.tournament_minutes(1)[0]                  # 실제로 한 번 치른다(명단 전체)
     assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
     assert len(run.by_stage) == 5 and sum(run.by_stage) == run.bouts and all(run.by_stage)
     monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0, ids=None: [run] * count)

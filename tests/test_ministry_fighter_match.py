@@ -1313,7 +1313,7 @@ def test_foreign_handshake_grabs_a_blocking_opponent(climate, foreign):
     """반갑게 악수(↓↘→ + 약): 막기 자세로 선 상대를 악수하듯 잡아 돌려 메친다."""
     game = Match(foreign, climate, intro=False)
     left, right = game.fighters
-    place(game, 20)
+    place(game, 16)                                       # 뒤로 걷는 상대에게 약 판(앞 끝 16)이 닿는 자리
     _command(game, QCF_LIGHT, hold(4))
     assert left.move.name == "special_handshake_light"
     until(game, lambda: right.state == "held", limit=8, right=hold(4))

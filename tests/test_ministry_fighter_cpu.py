@@ -346,7 +346,7 @@ from tools import dev_ministry_fighter_balance as balance  # noqa: E402
 
 
 SEEDS = range(4)
-TUNED = ("climate", "defense")               # 균형을 맞춘 캐릭터(4단계 묶음마다 맞춘 뒤 넓힌다)
+TUNED = balance.roster()                     # 균형을 맞춘 캐릭터: 명단 전체(4단계 첫 묶음 과제 10에서 넓혔다)
 
 
 @pytest.fixture(scope="module")
@@ -380,10 +380,35 @@ def test_masher_wins_fall_as_the_level_rises(masher_wins):
                 >= wins["hard"][character]), wins
 
 
-def test_two_characters_are_even_at_normal():
-    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 씨앗 8개 × 12판, 자리 반씩, 40~60%)."""
-    defense = sum(balance.character_wins("normal", 12, seed, ids=TUNED)["defense"] for seed in range(8))
-    assert 38 <= defense <= 58, defense                       # 96판의 40~60%
+def test_six_characters_are_even_at_normal():
+    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 4개 × 6판, 자리 반씩).
+
+    캐릭터마다 다른 다섯 명에 대한 합계가 40~60%(120판 중 48~72승), 어느 짝도 25~75%(24판 중 6~18승)다.
+    """
+    table = {}
+    for seed in SEEDS:
+        for pair, wins in balance.win_table("normal", 6, seed, ids=TUNED).items():
+            table[pair] = table.get(pair, 0) + wins
+    games = 24 * (len(TUNED) - 1)
+    for character in TUNED:
+        total = sum(table[(character, other)] for other in TUNED if other != character)
+        assert 0.4 * games <= total <= 0.6 * games, (character, total, table)
+    for pair, wins in table.items():
+        assert 6 <= wins <= 18, (pair, wins, table)
+
+
+@pytest.mark.parametrize("character", ["defense", "culture"])
+def test_a_normal_computer_is_not_swept_by_a_masher_with_the_same_reach(character):
+    """손발 길이가 같은 상대(4단계 첫 묶음 진단): 사거리가 긴 쪽처럼 물러나며 재다가 아무 단추 대역에게 40판 중
+    35~40판을 졌다. 길이가 같으면 짧은 쪽처럼 막으며 기다리고 헛친 틈에 파고든다."""
+    masher_wins = 0
+    for index in range(40):
+        masher, computer = balance.Masher(SeededDice(index)), Cpu("normal", SeededDice(index + 500))
+        if index % 2 == 0:
+            masher_wins += balance.play(masher, computer, character, character) == "left"
+        else:
+            masher_wins += balance.play(computer, masher, character, character) == "right"
+    assert masher_wins <= 28, masher_wins
 
 
 # ── 검토 지적: 제자리 점프 공격, 넘어지는 상대, 공중의 컴퓨터 ──
@@ -467,8 +492,13 @@ def test_a_final_computer_keeps_its_boost_when_the_level_changes():
 
 # ── 판 길이(3단계: 체력 300, 한 판 약 50초) ──
 
+REFERENCE = ("climate", "defense")           # 3단계에서 체력 300을 맞춘 짝. 판 길이는 이 짝으로 지킨다
+
+
 def test_rounds_last_about_fifty_seconds_at_normal():
-    seconds, timeouts = balance.round_lengths("normal", 12, 0, ids=TUNED)
+    """3단계 기준 짝의 판 길이. 여섯 명 전체는 더 길다(약 57초, 재정경제부가 낀 판은 대개 시간 끝. 작업 기록 '과제 10').
+    대회 길이는 사용자가 첫 묶음을 해 본 뒤 정한다(설계 16절 2026-11-14)."""
+    seconds, timeouts = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
     assert 40 <= seconds <= 55 and timeouts <= 3, (seconds, timeouts)
 
 
@@ -529,6 +559,27 @@ def test_an_outranged_hard_computer_punishes_a_whiff(defense, climate):
     """손발이 짧은 캐릭터는 상대가 헛친 회복 구간에 돌진 특수기나 달리기로 파고든다(어려움은 대부분)."""
     hard = sum(_whiff_punished(defense, climate, "hard", seed) for seed in range(10))
     assert hard >= 7, hard
+
+
+def test_a_computer_without_a_rush_punishes_a_whiff_with_its_other_special(defense, climate, monkeypatch):
+    """손발이 짧은 쪽은 헛친 틈에 돌진 특수기뿐 아니라 닿는 거리의 다른 특수기로도 파고든다(전에는 돌진이 없으면
+    달리기만 했다. 4단계 첫 묶음 진단). 국방부 5분 대기에서 전진을 뺀 사본(돌진 기술이 없다)으로 본다.
+    치기·특수기·막기 확률을 0으로 두어 틈 보기만 남긴다.
+    """
+    monkeypatch.setitem(cpu.LEVELS, "normal", replace(cpu.LEVELS["normal"], attack=0, special=0, block=0))
+    no_rush = variants.with_move(defense, replace(defense.moves["special_rush_light"], advance=()))
+    assert "rush" not in cpu.roles(no_rush).values()
+    game = Match(climate, no_rush, intro=False)
+    place(game, 120, 24)                                  # 앉아 보조 강(15 + 몸 반 폭, 전진 없음)은 헛치고 특수기는 닿는 거리
+    player = Cpu("normal", SeededDice(0))
+    player._rest = 60                                     # 처음엔 기다리고 있다
+    whiff = Script([hold(5)] * 20 + [tap(2, "sub_heavy")] + [hold(5)] * 60)
+    struck = False
+    for _ in range(90):
+        step(game, whiff, player)
+        move = game.fighters[1].move
+        struck = struck or (move is not None and move.name.startswith("special_"))
+    assert struck
 
 
 class LateJumper:
