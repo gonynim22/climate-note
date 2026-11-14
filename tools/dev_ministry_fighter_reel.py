@@ -13,6 +13,9 @@
 - `--tour --seed S [--seconds N] [--clip N]`: 대회 흐름(제목 → 팀 짜기 → 대진 소개 → 3대3 겨루기 → 결과)을 정해 둔
   키로 지나가며 게임 창과 같은 그림(render.GamePainter)으로 `<out>/tour_frames/`와 `<out>/tour.mp4`에 낸다. 내 쪽은
   보통 컴퓨터가 대신 친다. `--clip N`이면 판마다 겨루는 장면은 처음 N초만 담는다(등장·판 끝·메뉴 화면은 모두).
+- `--lineup budget,finance,…`: 새 캐릭터 겉모습을 기준 캐릭터(기후부·국방부) 옆에 3칸씩 줄 세워 같은 공통 동작
+  (서기·걷기·기본기 넷·앉기·점프·막기·맞기·지침·이김)을 함께 하는 `<out>/lineup_frames/`와 `lineup.mp4`(초당 12장)를
+  낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -56,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
     parser.add_argument("--seconds", type=int, metavar="N", help="--match·--tour: 처음 N초만 녹화한다.")
+    parser.add_argument("--lineup", metavar="IDS",
+                        help="겉모습 승인 영상: 쉼표로 적은 캐릭터를 기후부·국방부 옆에 줄 세워 공통 동작을 함께 한다.")
     parser.add_argument("--character", default="climate")
     parser.add_argument("--cpu", choices=("easy", "normal", "hard"), help="--match: 컴퓨터끼리 겨룬다(난이도).")
     parser.add_argument("--left", default="climate", help="--cpu: 왼쪽 캐릭터.")
@@ -111,6 +116,82 @@ def write_sheet(character: str, out: Path) -> Path:
         for frame in list(frames) * 2 + [frames[-1]] * 4:      # 두 번 보이고 마지막 장에서 잠깐 선다
             _page(frame, feet_y, label).save(str(folder / f"{count:04d}.png"))
             count += 1
+    return folder
+
+
+LINEUP_REFERENCE = ("climate", "defense")              # 겉모습 승인 영상에서 앞에 세우는 기준 캐릭터(설계 13절)
+LINEUP_ZOOM, LINEUP_COLUMNS, LINEUP_NAME_H, LINEUP_HOLD = 5, 3, 34, 4
+LINEUP_STEPS = (                                       # (그림, 이름표, 되풀이 수). 공통 동작은 겉모습만 있으면 나온다
+    ("idle", "서기", 2), ("walk_f", "앞으로 걷기", 1), ("stand_main_light", "서서 Z", 1),
+    ("stand_main_heavy", "서서 X", 1), ("stand_sub_light", "서서 A", 1), ("stand_sub_heavy", "서서 S", 1),
+    ("crouch", "앉기", 1), ("jump", "점프", 1), ("block_stand", "서서 막기", 1), ("hit_high", "맞기(위)", 1),
+    ("exhausted", "지쳐 주저앉기", 1), ("win", "이겼을 때", 1),
+)
+LINEUP_LOOPED = {"idle", "walk_f", "crouch", "win"}
+
+
+def lineup_pages(frame_counts: dict) -> list:
+    """[(그림, 이름표, {캐릭터: 장 번호})] 한 장씩. 되풀이 동작은 돌고, 나머지는 마지막 장에서 선다."""
+    pages = []
+    for name, label, loops in LINEUP_STEPS:
+        length = max(counts[name] for counts in frame_counts.values()) * loops
+        for index in range(length + LINEUP_HOLD):
+            pick = {character: (index % counts[name] if name in LINEUP_LOOPED else min(index, counts[name] - 1))
+                    for character, counts in frame_counts.items()}
+            pages.append((name, label, pick))
+    return pages
+
+
+def write_lineup(ids: tuple, out: Path) -> Path:
+    """새 캐릭터 겉모습을 기준 캐릭터 옆에 줄 세워 공통 동작을 함께 하는 영상용 장을 쓰고 장 폴더를 돌려준다."""
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+
+    from tools.ministry_fighter_art import sheet
+
+    cast = tuple(dict.fromkeys(LINEUP_REFERENCE + tuple(ids)))
+    built = {character: sheet.build(character) for character in cast}
+    first = built[cast[0]]
+    cell_w, cell_h = (value * LINEUP_ZOOM for value in first.manifest["cell"])
+    feet_y = first.manifest["origin"][1] * LINEUP_ZOOM
+    rows = -(-len(cast) // LINEUP_COLUMNS)
+    width, height = cell_w * LINEUP_COLUMNS, LABEL_H + rows * (cell_h + LINEUP_NAME_H)
+    width, height = width + width % 2, height + height % 2            # MP4(yuv420p)는 폭·높이가 짝수여야 한다
+    folder = out / "lineup_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    counts = {character: {name: len(built[character].frames[name]) for name, _label, _loops in LINEUP_STEPS}
+              for character in cast}
+    title_font, name_font = QFont("Malgun Gothic"), QFont("Malgun Gothic")
+    title_font.setPixelSize(26)
+    title_font.setBold(True)
+    name_font.setPixelSize(22)
+    name_font.setBold(True)
+    for number, (name, label, pick) in enumerate(lineup_pages(counts)):
+        page = QImage(width, height, QImage.Format_RGB32)
+        page.fill(QColor("#ffffff"))
+        painter = QPainter(page)
+        try:
+            painter.setPen(QColor(INK))
+            painter.setFont(title_font)
+            painter.drawText(14, 34, label)
+            for seat, character in enumerate(cast):
+                left = seat % LINEUP_COLUMNS * cell_w
+                top = LABEL_H + seat // LINEUP_COLUMNS * (cell_h + LINEUP_NAME_H)
+                painter.fillRect(left, top, cell_w, cell_h, QColor(SKY))
+                painter.fillRect(left, top + cell_h * 45 // 100, cell_w, cell_h - cell_h * 45 // 100, QColor(SKY_LOW))
+                painter.fillRect(left, top + feet_y, cell_w, cell_h - feet_y, QColor(GROUND))
+                painter.fillRect(left, top + feet_y, cell_w, LINEUP_ZOOM, QColor(INK))
+                image = built[character].frames[name][pick[character]].image
+                painter.drawImage(left, top, image.scaled(cell_w, cell_h))        # 보간 없이 키운다
+                painter.setFont(name_font)
+                painter.drawText(QRect(left, top + cell_h, cell_w, LINEUP_NAME_H), Qt.AlignCenter,
+                                 sheet.CHARACTERS[character].label)
+        finally:
+            painter.end()
+        if not page.save(str(folder / f"{number:04d}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
     return folder
 
 
@@ -369,9 +450,14 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not args.sheet and not args.match and not args.tour:
-        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화) 또는 --tour(대회 흐름 녹화)")
+    if not args.sheet and not args.match and not args.tour and not args.lineup:
+        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화) 또는 --lineup(겉모습 줄 세우기)")
         return 2
+    if args.lineup:
+        frames = write_lineup(tuple(name for name in args.lineup.split(",") if name), out)
+        print(f"겉모습 줄 세우기: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "lineup.mp4"):
+            return 1
     if args.tour:
         frames = write_tour(out, args.seconds, args.seed, args.clip)
         print(f"대회 흐름 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")

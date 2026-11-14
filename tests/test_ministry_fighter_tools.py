@@ -53,6 +53,29 @@ def test_reel_sheet_writes_a_labelled_overview_and_frames_without_ffmpeg(qapp, t
     assert not list(tmp_path.glob("*.mp4"))                   # ffmpeg를 주지 않으면 장만 남긴다
 
 
+def test_reel_lineup_puts_new_looks_beside_the_references(qapp, tmp_path):
+    """4단계 겉모습 승인 영상: 기준 둘 + 새 넷이 3칸씩 두 줄, 폭 1,600 이하, 동작 순서대로 장이 나온다."""
+    from PySide6.QtGui import QImage
+    assert reel.main(["--lineup", "budget,finance,foreign,culture", "--out", str(tmp_path)]) == 0
+    frames = sorted((tmp_path / "lineup_frames").glob("*.png"))
+    first = QImage(str(frames[0]))
+    assert first.width() <= 1600 and first.height() > first.width() // 3
+    assert first.width() % 2 == 0 and first.height() % 2 == 0          # MP4(yuv420p)로 묶을 수 있다
+    assert len(frames) > 100                                  # 공통 동작 열두 가지를 차례로
+    assert not list(tmp_path.glob("*.mp4"))                   # ffmpeg를 주지 않으면 장만 남긴다
+
+
+def test_lineup_pages_loop_some_moves_and_hold_the_rest():
+    counts = {"a": {name: 3 for name, _label, _loops in reel.LINEUP_STEPS},
+              "b": {name: 5 for name, _label, _loops in reel.LINEUP_STEPS}}
+    pages = reel.lineup_pages(counts)
+    idle = [pick for name, _label, pick in pages if name == "idle"]
+    assert len(idle) == 5 * 2 + reel.LINEUP_HOLD                    # 긴 쪽 × 두 번 + 서 있는 장
+    assert [pick["a"] for pick in idle[:6]] == [0, 1, 2, 0, 1, 2]   # 서기는 되풀이한다
+    hits = [pick for name, _label, pick in pages if name == "hit_high"]
+    assert [pick["a"] for pick in hits] == [0, 1, 2, 2, 2, 2, 2, 2, 2]   # 맞기는 마지막 장에서 선다
+
+
 def test_reel_match_can_record_two_computers(qapp, tmp_path):
     """--cpu: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다(캐릭터와 씨앗을 고른다)."""
     assert reel.main(["--match", "--cpu", "normal", "--left", "defense", "--right", "climate", "--seed", "3",

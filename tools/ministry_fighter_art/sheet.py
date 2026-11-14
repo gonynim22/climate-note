@@ -12,7 +12,7 @@ import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
 from tools.ministry_fighter_art import effects, poses, raster, rig
-from tools.ministry_fighter_art.looks import climate, defense
+from tools.ministry_fighter_art.looks import budget, climate, culture, defense, finance, foreign
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,12 +27,18 @@ class Source:
     look: raster.Look
     pose_files: tuple                    # 앞 파일의 동작을 뒤 파일이 덮어쓸 수 있다
     stance: str                          # 자세 벌: equipped(장비)·bare(맨몸). 동작이 출발하는 서 있는 모습을 정한다
+    label: str                           # 도구에서 쓰는 약칭(설계 5절 표, 명단에 오르면 short_name과 같아야 한다)
 
 
 STANCE_POSES = {"equipped": rig.Pose(), "bare": rig.BARE_STANCE}
 CHARACTERS = {
-    "climate": Source(climate.LOOK, ("equipped", "climate"), "equipped"),
-    "defense": Source(defense.LOOK, ("bare", "defense"), "bare"),
+    "climate": Source(climate.LOOK, ("equipped", "climate"), "equipped", "기후부"),
+    "defense": Source(defense.LOOK, ("bare", "defense"), "bare", "국방부"),
+    # 4단계 첫 묶음: 겉모습 승인 전에는 자세 벌의 공통 동작만 있다(고유 동작은 승인 뒤, 설계 13절)
+    "budget": Source(budget.LOOK, ("equipped",), "equipped", "기획처"),
+    "finance": Source(finance.LOOK, ("equipped",), "equipped", "재경부"),
+    "foreign": Source(foreign.LOOK, ("bare",), "bare", "외교부"),
+    "culture": Source(culture.LOOK, ("bare",), "bare", "문체부"),
 }
 
 

@@ -186,7 +186,25 @@ def test_two_hands_on_the_same_spot_do_not_break_the_staff_line():
 
 
 DEFENSE_UNIQUE = ("special_rush", "special_axe", "special_knee", "super", "intro")
-CHARACTER_MOVES = [("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
+NEW_LOOKS = ("budget", "finance", "foreign", "culture")      # 4단계 첫 묶음(겉모습 승인 전에는 공통 동작만)
+ALL_LOOKS = ("climate", "defense") + NEW_LOOKS
+CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
+                   + [(character, name) for character in NEW_LOOKS for name in sorted(sheet.animations(character))])
+
+
+@pytest.mark.parametrize("character", NEW_LOOKS)
+def test_new_looks_draw_the_common_moves_of_their_stance(character):
+    """설계 13절: 새 캐릭터는 자세 벌의 공통 동작만으로 겉모습 영상을 낸다(고유 동작은 겉모습 승인 뒤)."""
+    source = sheet.CHARACTERS[character]
+    assert source.pose_files == (source.stance,)
+    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+
+
+def test_labels_match_the_roster():
+    """도구가 쓰는 약칭은 명단에 오르면 그 약칭과 같다(설계 5절 표)."""
+    edition = content.load_edition(content.data_folder())
+    for identity, character in edition.characters.items():
+        assert sheet.CHARACTERS[identity].label == character.short_name, identity
 
 
 def test_defense_is_built_from_the_bare_stance_and_its_own_five_moves_only():
@@ -210,7 +228,7 @@ def test_hands_and_feet_stay_within_reach_of_the_bones(character, name):
             assert distance <= reach * 1.06, f"{name} {index}번 장 {label}: {distance:.1f} > {reach}"
 
 
-@pytest.mark.parametrize("character", ["climate", "defense"])
+@pytest.mark.parametrize("character", ALL_LOOKS)
 def test_head_moves_in_whole_dots_in_every_move(character):
     for name, animation in sheet.animations(character).items():
         for k in poses.skeletons(animation):
@@ -223,7 +241,7 @@ def climate_sheet(qapp):
     return sheet.build("climate")
 
 
-@pytest.fixture(scope="module", params=["climate", "defense"])
+@pytest.fixture(scope="module", params=ALL_LOOKS)
 def built(request, qapp):
     """(캐릭터, 구운 시트)"""
     return request.param, sheet.build(request.param)
@@ -271,7 +289,7 @@ def test_sheet_dots_are_palette_colors_only(built):
     assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
 
 
-@pytest.mark.parametrize("character", ["climate", "defense"])
+@pytest.mark.parametrize("character", ALL_LOOKS)
 def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp, character):
     """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다)."""
     look = sheet.CHARACTERS[character].look
