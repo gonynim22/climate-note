@@ -12,6 +12,8 @@
 - `--tournament N`(④): 보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 N번의 시간 어림.
 - `--finals N`(⑤): 3대3 겨루기 N번씩, 보통 컴퓨터 대역과 아무 단추 대역이 보통 상대·결승 팀(cpu.boosted)을 이긴 수.
   결승 보정이 '조금 더 세다'(설계 4절)인지 벽인지 본다.
+- `--seeds 0-3`·`--seeds 4-7`: 표 ①·②를 씨앗 여럿의 합으로 잰다(시험 씨앗·확인 씨앗, 4단계 2묶음). `--jobs N`이면
+  씨앗마다 프로세스를 나눠 돈다(같은 씨앗이면 같은 수). 표 ③은 첫 씨앗만 쓴다.
 - `SeededDice`는 시험과 이 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
   배포 코드(`ministry_fighter/`)에는 이런 생성기를 두지 않는다. 게임은 `cpu.SecretDice`(secrets)를 쓴다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
@@ -202,6 +204,60 @@ def win_table(level: str, matches: int, seed: int = 0, ids=None) -> dict:
     return table
 
 
+def parse_seeds(spec: str) -> tuple:
+    """씨앗 글('0-3', '4,6', '0-1,5')을 씨앗 목록으로. 빈 글·거꾸로 된 범위·음수·숫자 아닌 글은 ValueError."""
+    seeds = []
+    for part in spec.split(","):
+        first, dash, last = part.strip().partition("-")
+        if not (first.isascii() and first.isdigit()) or (dash and not (last.isascii() and last.isdigit())):
+            raise ValueError(f"씨앗 글이 맞지 않습니다: {spec}")
+        low, high = int(first), int(last) if dash else int(first)
+        if high < low:
+            raise ValueError(f"씨앗 범위가 거꾸로입니다: {spec}")
+        seeds.extend(range(low, high + 1))
+    return tuple(seeds)
+
+
+def _masher_job(work: tuple) -> dict:
+    level, matches, seed, final, ids = work
+    return masher_wins_by_cpu(level, matches, seed, final=final, ids=ids)
+
+
+def _win_job(work: tuple) -> dict:
+    level, matches, seed, ids = work
+    return win_table(level, matches, seed, ids)
+
+
+def _run(job, works: list, jobs: int) -> list:
+    """일을 차례로(jobs 1) 또는 프로세스 jobs개로 나눠 돌린다. 결과 순서는 일 순서다(같은 씨앗이면 같은 수)."""
+    if jobs <= 1 or len(works) <= 1:
+        return [job(work) for work in works]
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=min(jobs, len(works))) as pool:
+        return list(pool.map(job, works))
+
+
+def _added(tables: list) -> dict:
+    total: dict = {}
+    for table in tables:
+        for key, value in table.items():
+            total[key] = total.get(key, 0) + value
+    return total
+
+
+def masher_table(level: str, matches: int, seeds: tuple, *, final: bool = False, ids=None, jobs: int = 1) -> dict:
+    """씨앗마다 masher_wins_by_cpu를 더한 {컴퓨터 캐릭터: Masher가 이긴 판}. jobs > 1이면 씨앗마다 프로세스를 나눈다."""
+    names = roster(ids)
+    return _added(_run(_masher_job, [(level, matches, seed, final, names) for seed in seeds], jobs))
+
+
+def win_tables(level: str, matches: int, seeds: tuple, *, ids=None, jobs: int = 1) -> dict:
+    """씨앗마다 win_table을 더한 승수표 {(가, 나): 가가 나를 이긴 판}. jobs > 1이면 씨앗마다 프로세스를 나눈다."""
+    names = roster(ids)
+    return _added(_run(_win_job, [(level, matches, seed, names) for seed in seeds], jobs))
+
+
 MY_TEAM, RIVAL_TEAM = ("climate", "defense", "climate"), ("defense", "climate", "defense")
 
 
@@ -290,6 +346,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--finals", type=int, metavar="N",
                         help="3대3 겨루기 N번씩 보통 상대·결승 팀을 이긴 수만 찍는다(결승 보정의 세기).")
     parser.add_argument("--only", metavar="IDS", help="쉼표로 적은 캐릭터만 잰다(없으면 명단 전체).")
+    parser.add_argument("--seeds", metavar="SPEC",
+                        help="표 ①·②를 이 씨앗들의 합으로 잰다('0-3', '4,6', '0-1,5'). 없으면 --seed 하나.")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N", help="표 ①·②를 씨앗마다 프로세스 N개로 나눠 돈다.")
     return parser
 
 
@@ -297,6 +356,7 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
         ids = roster(tuple(name for name in args.only.split(",") if name) if args.only else None)
+        seeds = parse_seeds(args.seeds) if args.seeds is not None else (args.seed,)
     except ValueError as error:
         print(error)
         return 2
@@ -325,20 +385,21 @@ def main(argv=None) -> int:
         return 0
     short = {key: character.short_name for key, character in edition().characters.items()}
     each = -(-args.matches // len(ids))
-    print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {each}판)")
+    head = "" if args.seeds is None else f"씨앗 {args.seeds}, 씨앗마다 "    # 씨앗 하나면 머리글은 예전 그대로
+    print(f"① 아무 단추나 누르는 사람 대 컴퓨터({head}{args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {each}판)")
     for label, level, final in (("쉬움", "easy", False), ("쉬움 결승", "easy", True), ("보통", "normal", False),
                                 ("어려움", "hard", False)):
-        wins = masher_wins_by_cpu(level, args.matches, args.seed, final=final, ids=ids)
+        wins = masher_table(level, args.matches, seeds, final=final, ids=ids, jobs=args.jobs)
         print(f"   {label}: " + " · ".join(f"{short[key]} 컴퓨터 {wins[key]}" for key in ids))
-    table = win_table("normal", args.matches, args.seed, ids)
-    print(f"② 보통 컴퓨터끼리 승수표(짝마다 {args.matches}판, 자리 반씩, 줄이 이긴 판 · 끝은 다른 모두에 대한 승률)")
+    table = win_tables("normal", args.matches, seeds, ids=ids, jobs=args.jobs)
+    print(f"② 보통 컴퓨터끼리 승수표({head}짝마다 {args.matches}판, 자리 반씩, 줄이 이긴 판 · 끝은 다른 모두에 대한 승률)")
     print("   " + " " * 8 + "".join(f"{short[key]:>7}" for key in ids))
     for a in ids:
-        played = args.matches * (len(ids) - 1)
+        played = args.matches * (len(ids) - 1) * len(seeds)
         won = sum(table[(a, b)] for b in ids if b != a)
         cells = "".join(f"{'-' if a == b else table[(a, b)]:>7}" for b in ids)
         print(f"   {short[a]:<8}{cells}   {won * 100 // max(1, played)}%")
-    seconds, timeouts = round_lengths("normal", args.matches, args.seed, ids)
+    seconds, timeouts = round_lengths("normal", args.matches, seeds[0], ids)
     print(f"③ 보통 컴퓨터끼리 한 판 길이({args.matches}판): 평균 {seconds:.1f}초 · 시간 끝 {timeouts}판")
     return 0
 

@@ -387,3 +387,48 @@ def test_masher_faces_each_computer_with_every_other_character(monkeypatch):
         assert len(faced) == 10 and {masher for masher, _ in faced} == set(ids) - {computer}, (computer, faced)
         for masher in set(ids) - {computer}:
             assert sorted(side for name, side in faced if name == masher) == ["left", "right"], (computer, masher)
+
+
+# ── 4단계 2묶음 과제 3: 균형 도구의 씨앗 묶음·병렬 실행 ──
+
+def test_parse_seeds():
+    assert balance.parse_seeds("0-3") == (0, 1, 2, 3)
+    assert balance.parse_seeds("4,6") == (4, 6)
+    assert balance.parse_seeds("0-1,5") == (0, 1, 5)
+    for bad in ("", "3-1", "-1", "a"):
+        with pytest.raises(ValueError):
+            balance.parse_seeds(bad)
+
+
+def test_seed_sets_add_up():
+    """씨앗 묶음의 표는 씨앗마다 잰 표의 합이다(시험 씨앗 0~3·확인 씨앗 4~7을 도구 한 줄로 잰다)."""
+    pair = ("climate", "defense")
+    one, two = (balance.win_table("normal", 2, seed, pair) for seed in (0, 1))
+    assert balance.win_tables("normal", 2, (0, 1), ids=pair) == {key: one[key] + two[key] for key in one}
+    first, second = (balance.masher_wins_by_cpu("normal", 4, seed, ids=pair) for seed in (0, 1))
+    assert balance.masher_table("normal", 4, (0, 1), ids=pair) == {key: first[key] + second[key] for key in first}
+
+
+def test_jobs_give_the_same_numbers():
+    pair = ("climate", "defense")
+    assert (balance.win_tables("normal", 2, (0, 1), ids=pair, jobs=2)
+            == balance.win_tables("normal", 2, (0, 1), ids=pair, jobs=1))
+
+
+def test_bad_seed_spec_ends_with_2(capsys):
+    assert balance.main(["--seeds", "3-1"]) == 2
+    assert "3-1" in capsys.readouterr().out
+
+
+def test_seed_sets_reach_the_printed_tables(capsys, monkeypatch):
+    """표 ①·②는 --seeds의 씨앗을 모두 더해 찍는다(짝마다 판 수 × 씨앗 수를 판 수로 센다)."""
+    asked = []
+    monkeypatch.setattr(balance, "masher_table", lambda level, matches, seeds, **kw: asked.append(("m", seeds, kw["jobs"]))
+                        or {key: 1 for key in kw["ids"]})
+    monkeypatch.setattr(balance, "win_tables", lambda level, matches, seeds, **kw: asked.append(("w", seeds, kw["jobs"]))
+                        or {(a, b): 1 for a in kw["ids"] for b in kw["ids"] if a != b})
+    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0))
+    assert balance.main(["--only", "climate,defense", "--matches", "2", "--seeds", "4-5", "--jobs", "3"]) == 0
+    assert asked == [("m", (4, 5), 3)] * 4 + [("w", (4, 5), 3)]
+    out = capsys.readouterr().out
+    assert "씨앗 4-5" in out and "25%" in out and "50%" not in out   # 1승 / (짝마다 2판 × 씨앗 2)
