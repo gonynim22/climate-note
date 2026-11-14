@@ -1,0 +1,31 @@
+{
+ "name": "사이버 공간",
+ "layers": [
+  {
+   "frames": [
+    "layer0_0.png"
+   ],
+   "speed": 100
+  },
+  {
+   "frames": [
+    "layer1_0.png"
+   ],
+   "speed": 300
+  },
+  {
+   "frames": [
+    "layer2_0.png"
+   ],
+   "speed": 500,
+   "every": 30,
+   "drift": 1
+  },
+  {
+   "frames": [
+    "layer3_0.png"
+   ],
+   "speed": 1000
+  }
+ ]
+}

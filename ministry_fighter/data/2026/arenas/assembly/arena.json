@@ -1,0 +1,37 @@
+{
+ "name": "국회의사당 앞",
+ "layers": [
+  {
+   "frames": [
+    "layer0_0.png"
+   ],
+   "speed": 100
+  },
+  {
+   "frames": [
+    "layer1_0.png"
+   ],
+   "speed": 150,
+   "every": 90,
+   "drift": 1
+  },
+  {
+   "frames": [
+    "layer2_0.png"
+   ],
+   "speed": 300
+  },
+  {
+   "frames": [
+    "layer3_0.png"
+   ],
+   "speed": 600
+  },
+  {
+   "frames": [
+    "layer4_0.png"
+   ],
+   "speed": 1000
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "name": "체육관 안쪽",
+ "layers": [
+  {
+   "frames": [
+    "layer0_0.png"
+   ],
+   "speed": 300
+  },
+  {
+   "frames": [
+    "layer1_0.png"
+   ],
+   "speed": 600
+  },
+  {
+   "frames": [
+    "layer2_0.png"
+   ],
+   "speed": 800
+  },
+  {
+   "frames": [
+    "layer3_0.png"
+   ],
+   "speed": 1000
+  }
+ ]
+}

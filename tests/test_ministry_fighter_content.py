@@ -643,7 +643,6 @@ def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
 
 def test_river_arena_is_listed_with_its_layers_and_wade(edition):
     from ministry_fighter.content import Wade
-    assert edition.regular_arenas == ("river",)
     river = edition.arenas["river"]
     assert (river.id, river.name) == ("river", "얕은 강물")
     assert [layer.speed for layer in river.layers] == [150, 350, 650, 1000]
@@ -706,3 +705,15 @@ def test_real_arena_pngs_are_binary_alpha_and_the_first_layer_is_full(edition):
                     assert alphas == {255}, (ident, path.name)
                 colors |= set(map(tuple, pixels[pixels[:, :, 3] == 255][:, :3].tolist()))
         assert len(colors) <= 64, (ident, len(colors))
+
+
+def test_the_six_arenas_are_listed(edition):
+    """무대 다섯과 결승 무대, 메뉴는 세종청사 앞(무대 설계 5·7절). 물 무대는 강물 하나다."""
+    assert edition.regular_arenas == ("assembly", "sejong", "parade", "river", "gym")
+    assert (edition.final_arena, edition.menu_arena) == ("cyber", "sejong")
+    assert {ident: arena.name for ident, arena in edition.arenas.items()} == {
+        "assembly": "국회의사당 앞", "sejong": "세종청사 앞", "parade": "군대 연병장", "river": "얕은 강물",
+        "gym": "체육관 안쪽", "cyber": "사이버 공간"}
+    assert [ident for ident, arena in edition.arenas.items() if arena.wade is not None] == ["river"]
+    drifting = {ident for ident, arena in edition.arenas.items() if any(layer.drift for layer in arena.layers)}
+    assert drifting == {"assembly", "sejong", "parade", "cyber"}

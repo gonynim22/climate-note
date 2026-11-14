@@ -634,7 +634,7 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     practice, _ = make(edition)
     practicing(practice)
     press(practice, "menu")
-    assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", "무대 얕은 강물",
+    assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", "무대 세종청사 앞",
                                       labels.MENU_TO_TITLE]
     free, _ = make(edition)
     free.free_match("climate", "defense", "cpu", "hard")
@@ -871,4 +871,4 @@ def test_free_matches_take_the_given_or_the_first_arena(edition):
     assert first.arena == "b"
     real, _ = make(edition)
     real.free_match("climate", "defense", "stand")
-    assert real.arena == "river"
+    assert real.arena == "sejong"
