@@ -528,3 +528,46 @@ def test_the_lineup_shows_idle_and_a_cut_from_the_biggest_gesture():
     assert a[-1] == b[-1] == ("stand_main_heavy", 3)                  # 먼저 끝난 쪽은 마지막 장에서 선다
     labels = [label for label, _pick in pages]
     assert labels.index(reel.LINEUP_CUT_LABEL) == len(standing)       # 서기 바로 뒤
+
+
+
+# ── 무대 그림 만들기(사용자가 만든 배경을 무대 크기로) ──
+
+def _gradient(size: tuple):
+    from PIL import Image
+    image = Image.new("RGB", size)
+    image.putdata([(x * 255 // size[0], y * 255 // size[1], 128) for y in range(size[1]) for x in range(size[0])])
+    return image
+
+
+def test_stage_tool_fits_the_stage_and_keeps_the_floor():
+    """폭 800 → 320(높이 132)이면 위 6줄을 자른다: 맨 아래 띠(바닥)는 남고 맨 위 띠(하늘 끝)는 잘린다."""
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_stage as stage_tool
+    source = _gradient((800, 330))
+    draw = ImageDraw.Draw(source)
+    draw.rectangle((0, 0, 799, 9), fill=(0, 0, 255))        # 위 10줄(줄이면 4줄): 잘려야 한다
+    draw.rectangle((0, 300, 799, 329), fill=(255, 0, 0))    # 아래 30줄(줄이면 12줄): 남아야 한다
+    out = stage_tool.stage_image(source, colors=32)
+    assert out.size == (320, 126) and out.mode == "RGB"
+    assert len(out.getcolors(1 << 16)) <= 32
+    assert out.getpixel((160, 125)) == (255, 0, 0)
+    assert all(out.getpixel((x, 0)) != (0, 0, 255) for x in range(0, 320, 40))
+
+
+def test_stage_tool_refuses_a_picture_too_flat_for_the_stage():
+    from tools import dev_ministry_fighter_stage as stage_tool
+    with pytest.raises(ValueError):
+        stage_tool.stage_image(_gradient((900, 300)))      # 폭 320으로 줄이면 높이 106 < 126
+
+
+def test_stage_tool_writes_the_stage_png(tmp_path, capsys):
+    from tools import dev_ministry_fighter_stage as stage_tool
+    source = tmp_path / "source.png"
+    _gradient((800, 330)).save(source)
+    out = tmp_path / "stages"
+    assert stage_tool.main([str(source), "--name", "plaza", "--out", str(out)]) == 0
+    from PIL import Image
+    assert Image.open(out / "plaza.png").size == (320, 126)
+    assert stage_tool.main([str(tmp_path / "none.png"), "--name", "plaza", "--out", str(out)]) == 2
+    assert "none.png" in capsys.readouterr().out

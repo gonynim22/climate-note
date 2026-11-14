@@ -1,8 +1,9 @@
 """대전 장면을 224×126 도트 그림으로 그린다. 글자는 따로 목록으로 내어 창이 키운 뒤 시스템 글꼴로 그린다.
 
 상태 표시(얼굴 칸·체력 줄·시간·이름판·팀 표·기력)는 Qt 없는 hud.py가 낸 목록을 칠한다(A안 '층진 금속 틀',
-2026-11-13 사용자 결정. 브라우저 확인판도 같은 목록을 칠한다). 배경은 임시다(무대 그림은 뒤 단계).
-실제 청사 건물은 그리지 않는다.
+2026-11-13 사용자 결정. 브라우저 확인판도 같은 목록을 칠한다). 배경은 연도판의 무대 그림(320×126 도트 한 장,
+2026-11-14 사용자가 만든 청사 앞마당)을 카메라만큼 밀어 그린다. 무대 그림이 없거나 읽지 못하면 임시 무대(하늘·언덕·바닥)다.
+실제 청사 건물·정부 상징은 그리지 않는다.
 
 메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
 """
@@ -16,7 +17,8 @@ from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, c
 
 LINE = HUD_INK = hud.INK
 SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff", "#8cc7a1"
-FLOOR, FLOOR_MARK, SHADOW = "#cfc6b8", "#a89e90", "#a89e90"
+FLOOR, FLOOR_MARK = "#cfc6b8", "#a89e90"
+SHADOW = QColor(40, 32, 40, 110)                 # 반투명: 어느 바닥 그림 위에서도 발밑이 어둡게 보인다
 DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
 EFFECT_FRAME_TICKS = 4
 MENU_CAMERA = (STAGE_W - VIEW_W) // 2           # 메뉴 화면 바닥은 무대 가운데
@@ -61,8 +63,11 @@ def draw_text(painter: QPainter, text: Text, k: int) -> None:
     painter.drawText(left, top, text.text)
 
 
-def paint_backdrop(painter: QPainter, camera: int) -> None:
-    """임시 무대: 하늘·구름·언덕·바닥(도트 좌표). 실제 청사 건물은 그리지 않는다."""
+def paint_backdrop(painter: QPainter, camera: int, stage: QImage | None = None) -> None:
+    """무대: stage(무대 폭 그림)를 카메라만큼 왼쪽으로 밀어 그린다. 없으면 임시 무대(하늘·구름·언덕·바닥)."""
+    if stage is not None:
+        painter.drawImage(-camera, 0, stage)
+        return
     painter.fillRect(0, 0, VIEW_W, VIEW_H, QColor(SKY))
     painter.fillRect(0, 30, VIEW_W, 30, QColor(SKY_MID))
     painter.fillRect(0, 50, VIEW_W, VIEW_H - 50, QColor(SKY_LOW))
@@ -185,12 +190,23 @@ class Atlas:
         self._scaled.clear()
 
 
+def _load_stage(edition: Edition) -> QImage | None:
+    """연도판 첫 무대 그림. 자료 검사를 지났어도 Qt가 읽지 못하면(깨진 PNG) None으로 임시 무대를 그린다."""
+    if not edition.stages:
+        return None
+    image = QImage(str(edition.stages[0]))
+    if image.isNull():
+        return None
+    return image.convertToFormat(QImage.Format_RGB32)
+
+
 class ScenePainter:
     def __init__(self, edition: Edition):
         self.edition = edition
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.characters.items()}
         self.effects = Atlas(edition.effects)
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
+        self.stage = _load_stage(edition)        # 무대 그림(없거나 읽지 못하면 None → 임시 무대)
         self._match = None                       # 지난번에 그린 판
 
     # ── 그림 ──
@@ -231,11 +247,11 @@ class ScenePainter:
         return image
 
     def _backdrop(self, painter: QPainter, camera: int) -> None:
-        paint_backdrop(painter, camera)
+        paint_backdrop(painter, camera, self.stage)
 
     def _shadow(self, painter: QPainter, fighter, camera: int) -> None:
         width = max(10, 22 - fighter.y // SUB // 4)                  # 높이 뜰수록 그림자가 작다
-        painter.fillRect(fighter.x // SUB - camera - width // 2, GROUND_Y + 2, width, 3, QColor(SHADOW))
+        painter.fillRect(fighter.x // SUB - camera - width // 2, GROUND_Y + 2, width, 3, SHADOW)
 
     def _fighter(self, painter: QPainter, fighter, camera: int) -> None:
         atlas = self.atlases[fighter.character.id]
@@ -290,7 +306,7 @@ class GamePainter:
             small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
             backdrop = QPainter(small)
             try:
-                paint_backdrop(backdrop, MENU_CAMERA)
+                paint_backdrop(backdrop, MENU_CAMERA, self.scene.stage if self.scene is not None else None)
             finally:
                 backdrop.end()
             image, texts = upscale(small, k), []
