@@ -1467,3 +1467,140 @@ def test_finance_coin_flies_over_a_close_opponent(climate, finance, gap):
         game.step(NEUTRAL, NEUTRAL)
         thrown = thrown or bool(game.projectiles) or game.fighters[1].health < FULL
     assert thrown and game.fighters[1].health == FULL
+
+
+# ── 4단계 2묶음: 과학기술정보통신부(원거리형)·교육부(기본형) ──
+
+@pytest.fixture(scope="module")
+def science():
+    return content.load_edition(DATA).characters["science"]
+
+
+@pytest.fixture(scope="module")
+def education():
+    return content.load_edition(DATA).characters["education"]
+
+
+def test_science_drone_is_slow_and_lives_long(climate, science):
+    """신호 양호(↓↘→): 느리고 오래 사는 곧은 탄(2묶음 계획 '드론 탄'). 약은 기후부 바람 탄 약의 절반 이하 속도에
+    수명 1.5배 이상, 강은 조금 빠르고 멀리 가고, 강화판은 2타다."""
+    breeze = climate.moves["special_breeze_light"].projectile
+    light, heavy = (science.moves[f"special_drone_{version}"].projectile for version in ("light", "heavy"))
+    assert light.speed * 2 <= breeze.speed and light.life * 2 >= breeze.life * 3
+    assert not light.drop and light.effect == "drone"
+    assert heavy.speed > light.speed and heavy.speed * heavy.life > light.speed * light.life
+    ex = science.moves["special_drone_ex"].projectile
+    assert (ex.hits, ex.effect) == (2, "drone_ex")
+
+
+def test_science_drone_does_not_outlive_the_round(climate, science):
+    """검토 초점 2: 드론이 떠 있는 동안 같은 사람의 탄 특수기는 나가지 않고(지금 규칙), 떠 있는 채로 판이 끝나
+    다음 판이 시작되면 새 판에 남지 않는다."""
+    from ministry_fighter.team import TeamBout
+    bout = TeamBout({"science": science, "climate": climate}, (("science",) * 3, ("climate",) * 3), round_ticks=120)
+    while bout.match.phase != "fight":
+        bout.step(NEUTRAL, NEUTRAL)
+    first = bout.match
+    left = first.fighters[0]
+    place(first, 180, at=20)
+    for frame in QCF_LIGHT:
+        bout.step(frame, NEUTRAL)
+    assert left.move.name == "special_drone_light"
+    while not (first.projectiles and left.actionable()):
+        bout.step(NEUTRAL, NEUTRAL)
+    for frame in QCF_LIGHT:
+        bout.step(frame, NEUTRAL)
+    assert left.move.name == "stand_main_light" and len(first.projectiles) == 1
+    while first.phase != "over":
+        assert first.projectiles, "드론이 판이 끝나기 전에 사라졌다"
+        bout.step(NEUTRAL, NEUTRAL)
+    while bout.match is first:
+        bout.step(NEUTRAL, NEUTRAL)
+    assert first.reason == "time" and bout.round == 1 and bout.match.projectiles == []
+
+
+def test_science_wave_hits_a_jumping_opponent(climate, science):
+    """전파 관리(↓↙← + 강): 안테나 봉을 머리 위로 크게 휘둘러 점프 정점 근처의 상대에게도 닿는다."""
+    game = Match(science, climate, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    until(game, lambda: right.state == "air", limit=10, right=hold(8))     # 제자리에서 뛴다
+    until(game, lambda: right.y >= 20 * SUB, limit=30)                     # 오르는 중
+    _both(game, (hold(2), hold(1), tap(4, "main_heavy")), ())
+    assert left.move.name == "special_wave_heavy"
+    height = right.y
+    for _ in range(40):
+        height = right.y
+        game.step(NEUTRAL, NEUTRAL)
+        if right.health < FULL:
+            break
+    wave = science.moves["special_wave_heavy"]
+    assert len(wave.hits) == 1 and wave.invulnerable is None
+    assert right.health == FULL - wave.hits[0].damage
+    assert height >= 26 * SUB                                              # 정점(34도트) 가까이에서 맞았다
+
+
+@pytest.mark.parametrize("who, motion", [("science", "special_innovation"), ("education", "special_promotion")])
+def test_science_and_education_rise_from_tick_zero_invulnerable(who, motion):
+    """기술 혁신·학년 진급(↓ 모았다 ↑): 무적으로 시작하는 대공(약·강·강화판 모두)."""
+    character = content.load_edition(DATA).characters[who]
+    assert set(character.commands["charge_up"].values()) == {f"{motion}_{version}" for version in ("light", "heavy", "ex")}
+    for version in ("light", "heavy", "ex"):
+        move = character.moves[f"{motion}_{version}"]
+        assert move.invulnerable is not None and move.invulnerable[0] == 0, version
+        assert move.hits and move.projectile is None, version
+
+
+def test_science_super_is_not_a_projectile_and_hits_eight_times(climate, science):
+    """초고속 인터넷(필살기): 안테나로 빠르게 찌르며 나아가는 8타 연타다(무적으로 시작, 탄이 아니다)."""
+    move = science.moves["super"]
+    assert move.projectile is None and len(move.hits) == 8 and move.advance
+    assert move.invulnerable is not None and move.invulnerable[0] == 0
+    game = Match(science, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 30)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super" and left.meter == 0
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+@pytest.mark.parametrize("guard", [4, 1])
+def test_education_point_hits_three_times_and_the_last_is_low(climate, education, guard):
+    """요점 정리(↓↘→ + 약): 지시봉으로 세 번 짚으며 나아간다. 마지막 타는 앉아서만 막힌다(서서 막으면 맞는다)."""
+    move = education.moves["special_point_light"]
+    assert [hit.guard for hit in move.hits] == ["any", "any", "low"] and move.advance
+    game = Match(education, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다(뒤로 걸어 빠지지 않게)
+    left.x = right.x - 26 * SUB
+    start = left.x
+    _both(game, QCF_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_point_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+    first, second, last = move.hits
+    assert right.health == FULL - first.chip - second.chip - (last.damage if guard == 4 else last.chip)
+    assert left.x > start
+
+
+@pytest.mark.parametrize("guard, blocked", [(1, False), (4, True)])
+def test_education_homework_must_be_blocked_standing(climate, education, guard, blocked):
+    """숙제 검사(↓↙← + 약): 큰 책을 머리 위에서 내려쳐 앉아 막기를 깬다(서서만 막힌다). 강은 넘어뜨린다."""
+    game = Match(education, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB
+    left.x = right.x - 24 * SUB
+    _both(game, QCB_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_homework_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = education.moves["special_homework_light"].hits[0]
+    assert hit.guard == "high"
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
+    assert ("block_stand" in seen) == blocked
+    assert education.moves["special_homework_heavy"].hits[-1].knockdown

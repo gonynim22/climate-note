@@ -580,3 +580,42 @@ def test_a_face_point_must_sit_inside_the_cell(copy, value):
             data["face"] = value
     _edit(copy, "sprites/climate.json", change)
     assert "climate.json: 얼굴 기준점(face)이 맞지 않습니다" in _problems(copy)
+
+
+# ── 4단계 2묶음: 과학기술정보통신부·교육부 ──
+
+def test_science_and_education_join_the_roster_with_their_moves(edition):
+    science, education = edition.characters["science"], edition.characters["education"]
+    assert (science.name, science.short_name, science.stance, science.gear) == (
+        "과학기술정보통신부", "과기정통부", "equipped", "안테나 봉·드론")
+    assert (education.name, education.short_name, education.stance, education.gear) == (
+        "교육부", "교육부", "equipped", "지시봉·큰 책")
+    assert science.command_names == {"qcf": "신호 양호", "qcb": "전파 관리", "charge_up": "기술 혁신",
+                                     "super": "초고속 인터넷"}
+    assert education.command_names == {"qcf": "요점 정리", "qcb": "숙제 검사", "charge_up": "학년 진급",
+                                       "super": "백년지대계"}
+    assert science.moves["special_drone_ex"].projectile.effect == "drone_ex"
+    assert (len(science.moves["super"].hits), len(education.moves["super"].hits)) == (8, 6)
+    assert list(edition.characters)[6:8] == ["science", "education"]          # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+
+
+def _climate_pattern(character) -> dict:
+    """기후부 짜임의 넷(설계 5절): 곧은 탄 특수기, 0틱부터 무적인 특수기, 전진하며 2타 이상 치는 ↓↙←, 탄 필살기."""
+    specials = [character.moves[name] for motion, versions in character.commands.items() if motion != "super"
+                for name in versions.values()]
+    qcb = [character.moves[name] for name in character.commands["qcb"].values()]
+    supers = [character.moves[name] for name in character.commands["super"].values()]
+    return {
+        "곧은 탄": any(move.projectile is not None and not move.projectile.drop for move in specials),
+        "무적 솟구치기": any(move.invulnerable is not None and move.invulnerable[0] == 0 for move in specials),
+        "전진 2타 ↓↙←": any(move.advance and len(move.hits) >= 2 for move in qcb),
+        "탄 필살기": any(move.projectile is not None for move in supers),
+    }
+
+
+def test_no_one_but_climate_has_all_four_of_its_pattern(edition):
+    """설계 5절(사용자 결정 2026-11-14): 기후부 말고는 기후부 짜임의 넷을 한데 갖지 않는다(명단 전체를 지킨다)."""
+    patterns = {ident: _climate_pattern(character) for ident, character in edition.characters.items()}
+    assert all(patterns["climate"].values()), patterns["climate"]
+    assert [ident for ident, found in patterns.items() if all(found.values())] == ["climate"], patterns

@@ -120,7 +120,8 @@ COMMON = ("idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "bloc
 STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.png"
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
-EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex")
+EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex",
+           "drone", "drone_ex")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -223,7 +224,21 @@ def test_first_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(ch
     assert not any(own[name].loop for name in unique)
 
 
-@pytest.mark.parametrize("character", SECOND_LOOKS)
+SCIENCE_UNIQUE = ("special_drone", "special_wave", "special_innovation", "super", "intro")
+EDUCATION_UNIQUE = ("special_point", "special_homework", "special_promotion", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("science", SCIENCE_UNIQUE), ("education", EDUCATION_UNIQUE)])
+def test_second_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(character, unique):
+    """설계 8절: 장비 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(2묶음 장비형 둘)."""
+    own = poses.load(character, rig.Pose())
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == ("equipped", character)
+    assert not any(own[name].loop for name in unique)
+
+
+@pytest.mark.parametrize("character", ("veterans", "labor"))     # 고유 동작은 몸 다양화 계획 과제 7에서 더한다
 def test_second_batch_looks_use_only_their_stance_poses(character):
     """설계 13절: 겉모습 승인 전에는 고유 동작 없이 자세 벌 하나로 공통 동작만 굽는다."""
     stance, _label = SECOND_LOOKS[character]

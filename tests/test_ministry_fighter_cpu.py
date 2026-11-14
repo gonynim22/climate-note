@@ -346,7 +346,8 @@ from tools import dev_ministry_fighter_balance as balance  # noqa: E402
 
 
 SEEDS = range(4)
-TUNED = balance.roster()                     # 균형을 맞춘 캐릭터: 명단 전체(4단계 첫 묶음 과제 10에서 넓혔다)
+# 균형을 맞춘 캐릭터: 4단계 첫 묶음까지의 여섯(2묶음 넷은 몸 다양화 계획 과제 8에서 맞추고 명단 전체로 넓힌다)
+TUNED = ("climate", "defense", "budget", "finance", "foreign", "culture")
 
 
 @pytest.fixture(scope="module")

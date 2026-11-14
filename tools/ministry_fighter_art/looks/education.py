@@ -71,14 +71,31 @@ def _back_arm(c, k):
     c.fill(arm, "knitS")
 
 
-def _book(c, k):
-    """뒷팔에 낀 큰 책: 아래팔을 따라 세워 쥐고 표지가 보인다."""
-    middle = _along(k.el_b, k.bh, 0.2)
-    angle = math.atan2(k.bh[1] - k.el_b[1], k.bh[0] - k.el_b[0])
+BOOK_FRONT = 13                  # 뒷손이 어깨보다 이만큼 넘게 앞으로 나오면 책을 몸 앞에 그린다(내려치기·등장).
+                                 # 공통 동작은 많아야 11.9라 승인된 그림은 바뀌지 않는다(2026-11-14 잼)
+
+
+def _book_in_front(k) -> bool:
+    return k.bh[0] - k.sh_b[0] > BOOK_FRONT
+
+
+def _book_shape(c, middle, angle: float) -> None:
     with c.moved(middle[0], middle[1], angle):
         c.shade(lambda p: p.addRoundedRect(-9, -7.5, 18, 15, 1.5, 1.5), "book", "bookS", 1.2, -1.2)
         c.fill(lambda p: p.addRect(-9, 5, 18, 2.2), "page")                                     # 책장 끝
         c.fill(lambda p: p.addRect(-7, -5, 3, 9), "bookS")                                      # 책등 띠
+
+
+def _book(c, k):
+    """뒷팔에 낀 큰 책: 아래팔을 따라 세워 쥐고 표지가 보인다(몸 뒤)."""
+    if not _book_in_front(k):
+        _book_shape(c, _along(k.el_b, k.bh, 0.2), math.atan2(k.bh[1] - k.el_b[1], k.bh[0] - k.el_b[0]))
+
+
+def _book_front(c, k):
+    """앞으로 내민 뒷손이 쥔 큰 책(맨 앞): 손에서 아래팔 방향으로 조금 나간 자리."""
+    if _book_in_front(k):
+        _book_shape(c, _along(k.el_b, k.bh, 1.6), math.atan2(k.bh[1] - k.el_b[1], k.bh[0] - k.el_b[0]))
 
 
 def _torso(c, k):
@@ -159,6 +176,7 @@ PARTS = (
     Part("skinL", _back_hand),
     Part("knitL", _front_arm),
     Part("skinL", _front_hand),
+    Part("bookL", _book_front),          # 내려치는 책은 맨 앞(앞팔에 가리지 않게)
 )
 
 LOOK = Look(PAL, PARTS, FACE)

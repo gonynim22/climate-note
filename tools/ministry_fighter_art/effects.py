@@ -6,6 +6,8 @@
 - hit_star: 맞았을 때의 별. block_puff: 막았을 때의 바람 고리. 기준점은 한가운데.
 - dust: 착지·넘어질 때 발밑 먼지. 기준점은 땅에 닿는 가운데.
 - coin: 재정경제부 「티끌 모아 태산」의 도는 금빛 동전. coin_ex: 강화판의 동전 셋. 기준점은 한가운데(4단계).
+- drone: 과학기술정보통신부 「신호 양호」의 옆에서 본 작은 드론(은색 몸통·주황 띠, 날개가 돈다). drone_ex: 강화판의
+  금빛 드론(조금 크다). 기준점은 한가운데(4단계 2묶음).
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from types import SimpleNamespace
 from typing import Callable
 
 from tools.ministry_fighter_art import raster
-from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
 
 TAU = math.pi * 2
 BOUNDS = (56, 56, 112, 112)              # 기준점이 칸 한가운데에 온다
@@ -25,8 +27,10 @@ PAL = {
     "sky": "#6fc3f0", "skyS": "#3f8fc4",
     "dust": "#e4dccd", "dustS": "#aea392",
     "gold": "#ffcc33", "goldS": "#d99a1e", "goldL": "#8a5a10",
+    "drone": "#e3e8ef", "droneS": "#9aa4b4", "droneL": "#454d5c", "orange": "#ff8a3d", "led": "#4fdc8a",
 }
 COIN_WIDTH = (6.5, 4, 1.6, 4)            # 동전이 도는 모습: 장마다 가로 반지름
+ROTOR_WIDTH = (7, 4.5, 1.5, 4.5)               # 드론 날개가 도는 모습: 장마다 가로 반지름(두 날개는 반 바퀴 어긋난다)
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,32 @@ def _coin_ex(c, index: int) -> None:
         _coin_at(c, x, y, COIN_WIDTH[(index + number) % 4], 5.2)
 
 
+def _drone_at(c, index: int, body: str, shade: str, stripe: str, light: str, scale: float) -> None:
+    """옆에서 본 작은 드론: 둥근 몸통·띠·앞 불빛, 두 팔 끝에서 도는 날개, 아래 발판. 장마다 위아래로 살짝 뜬다."""
+    def at(x: float, y: float) -> tuple:
+        return x * scale, y * scale + (0, -0.8, 0, 0.8)[index]
+
+    for side in (-1, 1):
+        c.fill(lambda p, side=side: caps(p, *at(side * 6, -2.5), *at(side * 13, -7), 2.8 * scale), shade)     # 팔
+        c.fill(lambda p, side=side: caps(p, *at(side * 13, -7), *at(side * 13, -10), 2 * scale), shade)      # 날개 축
+        width = ROTOR_WIDTH[(index + (2 if side > 0 else 0)) % 4] * scale
+        c.fill(lambda p, side=side, width=width: ell(p, *at(side * 13, -10.5), width, 2 * scale), "white")
+    for side in (-1, 1):                                                                                     # 발판 다리
+        c.fill(lambda p, side=side: caps(p, *at(side * 4, 5), *at(side * 6.5, 9), 2 * scale), shade)
+    c.fill(lambda p: caps(p, *at(-8, 9), *at(8, 9), 2 * scale), shade)                                      # 발판
+    c.fill(lambda p: p.addRoundedRect(*at(-9, -5), 18 * scale, 11 * scale, 4.5 * scale, 4.5 * scale), body)
+    c.fill(lambda p: p.addRect(*at(-9, 1.5), 18 * scale, 2.6 * scale), stripe)                              # 띠
+    c.fill(lambda p: ell(p, *at(6, -1.6), 2.2 * scale, 2.2 * scale), light if index < 2 else "white")       # 앞 불빛
+
+
+def _drone(c, index: int) -> None:
+    _drone_at(c, index, "drone", "droneS", "orange", "led", 1.0)
+
+
+def _drone_ex(c, index: int) -> None:
+    _drone_at(c, index, "yel", "yelS", "white", "sky", 1.25)
+
+
 EFFECTS = {
     "breeze": Effect(4, "tealS", _breeze),
     "breeze_ex": Effect(4, "yelS", _breeze_ex),
@@ -112,6 +142,8 @@ EFFECTS = {
     "dust": Effect(3, "dustS", _dust),
     "coin": Effect(4, "goldL", _coin),
     "coin_ex": Effect(4, "goldL", _coin_ex),
+    "drone": Effect(4, "droneL", _drone),
+    "drone_ex": Effect(4, "goldL", _drone_ex),
 }
 
 
