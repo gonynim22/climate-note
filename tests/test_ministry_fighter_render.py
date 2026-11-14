@@ -292,3 +292,203 @@ def test_a_tall_fighter_at_the_wall_stays_on_screen(edition, anim):
             columns = np.flatnonzero(_alpha(atlas, anim, index, facing).any(axis=0))
             screen = x - camera - origin_x + columns
             assert screen.min() >= 0 and screen.max() < VIEW_W, (anim, index, facing, screen.min(), screen.max())
+
+
+
+# ── 무대 그리기(무대 설계 8절) ──
+
+def _column_png(path: Path, tint: int = 0) -> Path:
+    """열마다 색이 다른 320×126 그림: 빨강 = x % 256, 초록 = x // 256 × 100 + tint."""
+    from PIL import Image
+    image = Image.new("RGBA", (320, 126))
+    image.putdata([(x % 256, x // 256 * 100 + tint, 40, 255) for _y in range(126) for x in range(320)])
+    image.save(path)
+    return path
+
+
+def _flat_png(path: Path, rgb: tuple, alpha_rows: range | None = None) -> Path:
+    """한 색 320×126 그림. alpha_rows가 있으면 그 줄만 불투명이다."""
+    from PIL import Image
+    image = Image.new("RGBA", (320, 126), (*rgb, 0 if alpha_rows is not None else 255))
+    for y in alpha_rows or ():
+        for x in range(320):
+            image.putpixel((x, y), (*rgb, 255))
+    image.save(path)
+    return path
+
+
+def _arena(ident: str, *layers, wade=None):
+    from ministry_fighter.content import Arena
+    return Arena(ident, ident, tuple(layers), wade)
+
+
+def _layer(*frames, speed=1000, every=0, drift=0):
+    from ministry_fighter.content import ArenaLayer
+    return ArenaLayer(tuple(frames), speed, every, drift)
+
+
+def _paint_backdrop(arena, camera: int, tick: int = 0, motion: bool = True) -> np.ndarray:
+    from PySide6.QtGui import QPainter
+    backdrop = render.Backdrop(arena)
+    image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+    image.fill(0)
+    painter = QPainter(image)
+    try:
+        backdrop.paint(painter, camera, tick, motion)
+    finally:
+        painter.end()
+    return rgb(image)
+
+
+def _column_at(pixels: np.ndarray, screen_x: int, row: int = 60) -> int:
+    red, green, _blue = pixels[row, screen_x]
+    return int(red) + int(green) // 100 * 256
+
+
+@pytest.mark.parametrize("speed, lefts", [(0, (48, 48, 48)), (500, (24, 48, 72)), (1000, (0, 48, 96))])
+def test_layers_follow_the_camera_at_their_speed(qapp, tmp_path, speed, lefts):
+    """층 왼쪽 끝 = 48 + (카메라 − 48) × speed // 1000(카메라 0·48·96). 가운데(48)에서는 모든 층이 맞물린다."""
+    arena = _arena("cols", _layer(_column_png(tmp_path / "c.png"), speed=speed))
+    assert tuple(_column_at(_paint_backdrop(arena, camera), 0) for camera in (0, 48, 96)) == lefts
+
+
+def test_frames_change_every_n_ticks_and_stop_without_motion(qapp, tmp_path):
+    red, blue = _flat_png(tmp_path / "r.png", (200, 0, 0)), _flat_png(tmp_path / "b.png", (0, 0, 200))
+    arena = _arena("blink", _layer(red, blue, every=24))
+    seen = [tuple(_paint_backdrop(arena, 48, tick)[60, 10]) for tick in (0, 23, 24, 47, 48)]
+    assert seen == [(200, 0, 0), (200, 0, 0), (0, 0, 200), (0, 0, 200), (200, 0, 0)]
+    assert tuple(_paint_backdrop(arena, 48, 24, motion=False)[60, 10]) == (200, 0, 0)
+
+
+def test_a_drifting_layer_wraps_around(qapp, tmp_path):
+    """every 10틱마다 1도트 왼쪽으로 흐르고 320에서 이어진다. 움직임을 끄면 흐르지 않는다."""
+    arena = _arena("drift", _layer(_column_png(tmp_path / "c.png"), speed=0, every=10, drift=1))
+    assert _column_at(_paint_backdrop(arena, 48, 30), 0) == 51
+    wrapped = _paint_backdrop(arena, 48, 2520)                       # 흐름 252: 왼쪽 끝 300, 화면 20에서 이어진다
+    assert [_column_at(wrapped, x) for x in (0, 19, 20, 223)] == [300, 319, 0, 203]
+    assert _column_at(_paint_backdrop(arena, 48, 3000, motion=False), 0) == 48
+
+
+def test_an_unreadable_arena_falls_back_to_the_plain_backdrop(qapp, edition, tmp_path):
+    """검토 초점 2: 자료 검사(머리·크기)는 지났지만 Qt가 못 읽는 그림이면 그 무대만 임시 배경이다."""
+    import dataclasses
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16) + bytes(40))
+    arena = _arena("broken", _layer(broken))
+    assert not render.Backdrop(arena).usable
+    scene = render.ScenePainter(dataclasses.replace(edition, arenas={"broken": arena}))
+    game = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+    assert tuple(rgb(scene.paint(game, arena="broken"))[HUD_ROWS + 2, 0]) == color(render.SKY_MID)
+
+
+GROUND = (90, 90, 90)
+WATER = "#0000ff"
+RIPPLE = "#ff00ff"                                   # 캐릭터 그림에 없는 색(흰색은 운동화에 있다)
+
+
+@pytest.fixture
+def wet_and_dry(edition, tmp_path):
+    """같은 한 색 바닥의 물 무대(water·dry) 둘을 가진 연도판."""
+    import dataclasses
+    from ministry_fighter.content import Wade
+    flat = _flat_png(tmp_path / "flat.png", GROUND)
+    wet = _arena("wet", _layer(flat), wade=Wade(4, WATER, 255, RIPPLE))
+    dry = _arena("dry", _layer(flat))
+    return dataclasses.replace(edition, arenas={"wet": wet, "dry": dry})
+
+
+def _pair(wet_and_dry, **placement):
+    climate, defense = wet_and_dry.characters["climate"], wet_and_dry.characters["defense"]
+    game = Match(climate, defense, intro=False)
+    for key, value in placement.items():
+        side, attribute = key.split("_", 1)
+        setattr(game.fighters[int(side)], attribute, value)
+    scene = render.ScenePainter(wet_and_dry)
+    return game, rgb(scene.paint(game, arena="wet")), rgb(scene.paint(game, arena="dry"))
+
+
+def test_wading_tints_only_what_is_below_the_surface(qapp, wet_and_dry):
+    surface = GROUND_Y - 4
+    _game, wet, dry = _pair(wet_and_dry)
+    assert np.array_equal(wet[HUD_ROWS:surface], dry[HUD_ROWS:surface])          # 수면 위는 그대로
+    body = np.any(dry[surface + 1:GROUND_Y + 1] != GROUND, axis=2)              # 마른 무대에서 몸이 있는 칸
+    under = wet[surface + 1:GROUND_Y + 1][body]
+    assert len(under) > 0 and np.all(under == color(WATER))                     # 수면 아래 몸은 물 색
+    assert np.any(np.all(wet[surface] == color(RIPPLE), axis=1))                # 수면 줄에 물결선
+    assert np.all(wet[GROUND_Y + 1:GROUND_Y + 6] == GROUND)                     # 물 무대는 그림자가 없다
+
+
+def test_a_jumping_fighter_is_not_tinted_and_has_no_ripple(qapp, wet_and_dry):
+    game, wet, _dry = _pair(wet_and_dry, **{"0_y": 30 * SUB})
+    x = render.screen_x(game, game.fighters[0].x)
+    near = wet[HUD_ROWS:GROUND_Y + 1, x - 14:x + 15]
+    assert not np.any(np.all(near == color(WATER), axis=2)) and not np.any(np.all(near == color(RIPPLE), axis=2))
+
+
+def test_wading_tints_a_lying_body_only_below_the_surface(qapp):
+    """누운 몸(넓고 낮은 그림): 수면 아래 줄만 덮이고 위 줄은 그대로다(검토 초점 4)."""
+    from PySide6.QtGui import QColor, QPainter
+    from ministry_fighter.content import Wade
+    frame = QImage(30, 8, QImage.Format_ARGB32_Premultiplied)
+    frame.fill(QColor(200, 100, 50))
+    canvas = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+    canvas.fill(QColor(*GROUND))
+    painter = QPainter(canvas)
+    try:
+        render.wade_fighter(painter, frame, 100, GROUND_Y - 7, Wade(4, WATER, 255, RIPPLE), tick=0, motion=True)
+    finally:
+        painter.end()
+    pixels = rgb(canvas)
+    surface = GROUND_Y - 4
+    assert np.all(pixels[GROUND_Y - 7:surface, 100:130] == (200, 100, 50))
+    assert np.all(pixels[surface + 1:GROUND_Y + 1, 100:130] == color(WATER))
+
+
+def test_ripples_widen_and_stop_without_motion(qapp):
+    from PySide6.QtGui import QColor, QPainter
+    from ministry_fighter.content import Wade
+
+    def ripple_width(tick, motion):
+        frame = QImage(10, 20, QImage.Format_ARGB32_Premultiplied)
+        frame.fill(QColor(200, 100, 50))
+        canvas = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+        canvas.fill(QColor(*GROUND))
+        painter = QPainter(canvas)
+        try:
+            render.wade_fighter(painter, frame, 100, GROUND_Y - 19, Wade(4, WATER, 255, RIPPLE), tick=tick, motion=motion)
+        finally:
+            painter.end()
+        return int(np.all(rgb(canvas)[GROUND_Y - 4] == color(RIPPLE), axis=1).sum())
+
+    widths = [ripple_width(tick, True) for tick in (0, 10, 20, 30)]
+    assert widths[0] == 10 + 4 and widths[1] == widths[0] + 2 and widths[3] == widths[0]
+    assert ripple_width(10, False) == widths[0]
+
+
+def test_projectiles_and_hit_effects_are_not_tinted(qapp, wet_and_dry):
+    game = Match(wet_and_dry.characters["climate"], wet_and_dry.characters["defense"], intro=False)
+    scene = render.ScenePainter(wet_and_dry)
+    plain = rgb(scene.paint(game, arena="wet"))
+    game.effects.append(Effect("dust", render.camera_x(*(f.x for f in game.fighters)) + 112, 0, age=0))
+    dusty = rgb(scene.paint(game, arena="wet"))
+    changed = np.any(dusty != plain, axis=2)
+    changed[:GROUND_Y - 3] = False
+    assert changed.any() and not np.any(np.all(dusty[changed] == color(WATER), axis=1))
+
+
+def test_shadows_are_translucent_on_dry_arenas(qapp, wet_and_dry):
+    """그림자는 바닥 그림을 비춰 보이며 바닥보다 20% 이상 어둡다(옛 그림자 색 #a89e90은 밝은 바닥에서 보이지 않았다)."""
+    game, _wet, dry = _pair(wet_and_dry)
+    x = render.screen_x(game, game.fighters[0].x)
+    under = dry[GROUND_Y + 3, x].astype(int)
+    assert under.sum() <= 0.8 * sum(GROUND) and tuple(under) != color("#a89e90")
+
+
+def test_menu_screens_paint_the_menu_arena_or_the_plain_backdrop(qapp, wet_and_dry):
+    import dataclasses
+    from ministry_fighter.flow import Game
+    with_menu = dataclasses.replace(wet_and_dry, menu_arena="dry")
+    title = render.GamePainter(with_menu).frame(Game(with_menu), 1)
+    assert tuple(rgb(title)[60, 0]) == GROUND
+    plain = render.GamePainter(wet_and_dry).frame(Game(wet_and_dry), 1)
+    assert tuple(rgb(plain)[40, 0]) == color(render.SKY_MID)
