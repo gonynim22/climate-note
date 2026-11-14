@@ -40,6 +40,7 @@ class Shot:
     hits_left: int
     cooldown: int = 0
     age: int = 0
+    vy: int = 0                          # 올라가는 속도(포물선 탄, 1/16 도트/틱)
 
     def box(self) -> tuple:
         x1, y1, x2, y2 = (value * SUB for value in self.spec.box)
@@ -146,7 +147,7 @@ class Match:
             shot = fighter.take_projectile()
             if shot is not None:
                 self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
-                                             shot.y * SUB, fighter.facing, shot.hits))
+                                             shot.y * SUB, fighter.facing, shot.hits, vy=shot.rise))
             spark = fighter.take_spark()
             if spark is not None:
                 self.effects.append(Effect(spark, fighter.x // SUB, SPARK_HEIGHT))
@@ -300,6 +301,12 @@ class Match:
                 shot.cooldown -= 1
             else:
                 shot.x += shot.direction * shot.spec.speed
+                if shot.spec.drop:                                # 포물선 탄: 올랐다가 떨어지고, 땅에 닿으면 사라진다
+                    shot.y += shot.vy
+                    shot.vy -= shot.spec.drop
+                    if shot.y < 0 and shot.hits_left > 0:
+                        shot.hits_left = 0
+                        self.effects.append(Effect("dust", shot.x // SUB, 0))
             shot.age += 1
         for index, shot in enumerate(self.projectiles):          # 서로 만난 탄은 한 번씩 깎인다
             for other in self.projectiles[index + 1:]:

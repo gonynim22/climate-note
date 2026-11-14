@@ -87,6 +87,8 @@ class Projectile:
     push: int
     knockdown: bool                      # 마지막 타격이 넘어뜨린다
     life: int
+    rise: int = 0                        # 포물선: 처음 올라가는 속도(1/16 도트/틱). 0이면 곧게 난다
+    drop: int = 0                        # 포물선: 틱마다 줄어드는 올라가는 속도. 땅(높이 0 아래)에 닿으면 사라진다
 
 
 @dataclass(frozen=True)
@@ -268,10 +270,13 @@ def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: li
     if not isinstance(raw, dict):
         problems.append(f"{where}: 탄 형식이 맞지 않습니다")
         return None
-    good = _amounts(raw, ("gap", "chip", "hitstun", "blockstun", "push"), where, problems,
+    good = _amounts(raw, ("gap", "chip", "hitstun", "blockstun", "push", "rise", "drop"), where, problems,
                     required=("at", "speed", "hits", "damage", "life"))
     if good and not (raw["at"] < total and raw["speed"] > 0 and raw["hits"] > 0 and raw["life"] > 0):
         problems.append(f"{where}: 탄의 틱·속도·횟수·수명이 맞지 않습니다")
+        good = False
+    if good and raw.get("rise", 0) > 0 and not raw.get("drop", 0):
+        problems.append(f"{where}: 포물선 탄은 drop이 있어야 합니다")
         good = False
     if not _is_int(raw.get("x")) or not _is_int(raw.get("y")) or not _box(raw.get("box")):
         problems.append(f"{where}: 탄의 자리·범위가 맞지 않습니다")
@@ -286,7 +291,8 @@ def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: li
         return None
     return Projectile(raw["at"], raw["effect"], raw["x"], raw["y"], raw["speed"], tuple(raw["box"]), raw["hits"],
                       raw.get("gap", 0), raw["damage"], raw.get("chip", 0), raw["guard"], raw.get("hitstun", 0),
-                      raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)), raw["life"])
+                      raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)), raw["life"],
+                      raw.get("rise", 0), raw.get("drop", 0))
 
 
 def _counter(raw, total: int, where: str, problems: list[str]) -> Counter | None:

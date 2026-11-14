@@ -479,3 +479,32 @@ def test_counter_needs_a_window_damage_and_toss(copy, change, problem):
 def test_counter_stance_has_no_hits(copy, extra):
     _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update(extra)))
     assert "동작 special_spin_light: 받는 동작은 치지 않습니다" in _problems(copy)
+
+
+# ── 4단계: 포물선 탄 자료(rise·drop) ──
+
+def test_a_projectile_may_lob(copy):
+    def change(data):
+        data["moves"]["special_breeze_light"]["projectile"].update({"rise": 56, "drop": 4})
+    _edit(copy, "characters/climate.json", change)
+    shot = content.load_edition(copy).characters["climate"].moves["special_breeze_light"].projectile
+    assert (shot.rise, shot.drop) == (56, 4)
+
+
+def test_projectiles_fly_straight_by_default(edition):
+    shot = edition.characters["climate"].moves["special_breeze_light"].projectile
+    assert (shot.rise, shot.drop) == (0, 0)
+
+
+def test_lob_needs_drop(copy):
+    def change(data):
+        data["moves"]["special_breeze_light"]["projectile"].update({"rise": 56})
+    _edit(copy, "characters/climate.json", change)
+    assert "동작 special_breeze_light: 포물선 탄은 drop이 있어야 합니다" in _problems(copy)
+
+
+def test_rise_and_drop_are_whole_numbers(copy):
+    def change(data):
+        data["moves"]["special_breeze_light"]["projectile"].update({"rise": -1, "drop": 4})
+    _edit(copy, "characters/climate.json", change)
+    assert "동작 special_breeze_light: 0 이상의 정수여야 합니다(rise)" in _problems(copy)

@@ -1145,3 +1145,64 @@ def test_swapping_sides_with_a_counter_gives_the_mirror_result(climate, seed):
         assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
         seen.add(one.fighters[1].state)
     assert "held" in seen                                             # 실제로 받았다
+
+
+# ── 4단계: 포물선 탄(재정경제부 동전) ──
+
+def _lob_game(climate, gap: int) -> Match:
+    game = Match(variants.lobber(climate), climate, intro=False)
+    place(game, gap, at=40)
+    _both(game, QCF_LIGHT, ())
+    until(game, lambda: game.projectiles, limit=30)
+    return game
+
+
+def _flight(game: Match, right: InputFrame = NEUTRAL) -> list:
+    """탄이 사라질 때까지 틱마다 (x, y) 도트를 모은다."""
+    shot, path = game.projectiles[0], []
+    while shot in game.projectiles:
+        path.append((shot.x // SUB, shot.y // SUB))
+        game.step(NEUTRAL, right)
+    return path
+
+
+def test_lobbed_shot_rises_then_falls_and_vanishes_on_the_ground(climate):
+    game = _lob_game(climate, gap=170)
+    shot = game.projectiles[0]
+    heights = [y for _x, y in _flight(game)]
+    peak = heights.index(max(heights))
+    assert 0 < peak < len(heights) - 1
+    assert heights[:peak + 1] == sorted(heights[:peak + 1]) and heights[peak:] == sorted(heights[peak:], reverse=True)
+    assert shot.y < 0 and shot.age < shot.spec.life                   # 수명이나 화면 끝이 아니라 땅에 닿아 사라졌다
+    assert any(effect.name == "dust" and effect.y == 0 and abs(effect.x - shot.x // SUB) <= 2
+               for effect in game.effects)
+    assert game.fighters[1].health == FULL
+
+
+def test_lobbed_shot_hits_an_opponent_where_it_comes_down(climate):
+    game = _lob_game(climate, gap=82)
+    _flight(game)
+    assert game.fighters[1].health < FULL
+
+
+def test_lobbed_shot_flies_over_an_opponent_under_its_peak(climate):
+    """꼭대기 밑에 선 상대는 머리 위로 넘어간다(동전은 몸 높이로 내려오는 거리에서만 맞는다)."""
+    game = _lob_game(climate, gap=54)
+    path = _flight(game)
+    right = game.fighters[1]
+    assert right.health == FULL and path[-1][0] > right.x // SUB           # 머리 위로 넘어가 뒤에 떨어졌다
+
+
+def test_straight_shots_are_unchanged(climate):
+    """기후부 바람 탄은 곧게 난다: 높이가 그대로이고 틱마다 속도만큼 나아간다."""
+    game = Match(climate, climate, intro=False)
+    place(game, 170, at=20)
+    _both(game, QCF_LIGHT, ())
+    until(game, lambda: game.projectiles, limit=30)
+    shot = game.projectiles[0]
+    start_y, start_x, ticks = shot.y, shot.x, 0
+    while shot in game.projectiles and ticks < 40:
+        assert (shot.y, shot.x) == (start_y, start_x + ticks * shot.spec.speed)
+        game.step(NEUTRAL, NEUTRAL)
+        ticks += 1
+    assert ticks == 40
