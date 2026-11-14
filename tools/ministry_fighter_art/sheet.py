@@ -12,7 +12,8 @@ import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
 from tools.ministry_fighter_art import effects, poses, raster, rig
-from tools.ministry_fighter_art.looks import budget, climate, culture, defense, finance, foreign
+from tools.ministry_fighter_art.looks import (budget, climate, culture, defense, education, finance, foreign, labor,
+                                              science, veterans)
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,11 @@ CHARACTERS = {
     "finance": Source(finance.LOOK, ("equipped", "finance"), "equipped", "재경부"),
     "foreign": Source(foreign.LOOK, ("bare", "foreign"), "bare", "외교부"),
     "culture": Source(culture.LOOK, ("bare", "culture"), "bare", "문체부"),
+    # 4단계 2묶음: 겉모습 승인 전에는 자세 벌만 쓴다(고유 동작은 승인 뒤, 설계 13절)
+    "veterans": Source(veterans.LOOK, ("bare",), "bare", "보훈부"),
+    "science": Source(science.LOOK, ("equipped",), "equipped", "과기정통부"),
+    "labor": Source(labor.LOOK, ("bare",), "bare", "노동부"),
+    "education": Source(education.LOOK, ("equipped",), "equipped", "교육부"),
 }
 
 

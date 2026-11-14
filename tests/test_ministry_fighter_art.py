@@ -187,9 +187,12 @@ def test_two_hands_on_the_same_spot_do_not_break_the_staff_line():
 
 DEFENSE_UNIQUE = ("special_rush", "special_axe", "special_knee", "super", "intro")
 NEW_LOOKS = ("budget", "finance", "foreign", "culture")      # 4단계 첫 묶음
-ALL_LOOKS = ("climate", "defense") + NEW_LOOKS
+SECOND_LOOKS = {"veterans": ("bare", "보훈부"), "science": ("equipped", "과기정통부"),        # 4단계 2묶음:
+                "labor": ("bare", "노동부"), "education": ("equipped", "교육부")}          # (자세 벌, 약칭)
+ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS)
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
-                   + [(character, name) for character in NEW_LOOKS for name in sorted(sheet.animations(character))])
+                   + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS)
+                      for name in sorted(sheet.animations(character))])
 
 
 FOREIGN_UNIQUE = ("special_handshake", "special_handshake_toss", "special_palm", "special_twirl", "super", "intro")
@@ -216,6 +219,21 @@ def test_first_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(ch
     assert set(own) == set(unique) and not set(own) & set(content.REQUIRED_COMMON)
     assert sheet.CHARACTERS[character].pose_files == ("equipped", character)
     assert not any(own[name].loop for name in unique)
+
+
+@pytest.mark.parametrize("character", SECOND_LOOKS)
+def test_second_batch_looks_use_only_their_stance_poses(character):
+    """설계 13절: 겉모습 승인 전에는 고유 동작 없이 자세 벌 하나로 공통 동작만 굽는다."""
+    stance, _label = SECOND_LOOKS[character]
+    source = sheet.CHARACTERS[character]
+    assert (source.pose_files, source.stance) == ((stance,), stance)
+    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+
+
+def test_second_batch_labels_follow_the_official_short_names():
+    """설계 5절 약칭 표: 보훈부·과기정통부·노동부·교육부."""
+    assert {character: sheet.CHARACTERS[character].label for character in SECOND_LOOKS} == {
+        "veterans": "보훈부", "science": "과기정통부", "labor": "노동부", "education": "교육부"}
 
 
 def test_labels_match_the_roster():
