@@ -615,3 +615,44 @@ def test_arena_tool_reports_missing_sources(tmp_path, capsys):
     (source / "sky.png").unlink()
     assert arena_tool.main([str(source), "--out", str(tmp_path / "out")]) == 2
     assert "sky.png" in capsys.readouterr().out
+
+
+
+# ── 무대 미리보기·녹화(무대 설계 9절) ──
+
+def test_preview_refuses_an_unknown_arena():
+    before = set((ROOT / "output" / "harness").glob("*")) if (ROOT / "output" / "harness").is_dir() else set()
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--arena", "moon", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 2 and "moon" in done.stdout
+    assert set((ROOT / "output" / "harness").glob("*")) <= before
+
+
+def test_preview_reports_the_arena():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--arena", "river", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert report["arena"] == "river"
+    finally:
+        shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)
+
+
+def test_arena_reel_pages_cover_every_arena():
+    """무대마다 끝에서 끝까지 걷기 4초 + 컴퓨터끼리 6초(초당 MATCH_FPS장), 준 차례대로."""
+    pages = reel.arena_pages(("river", "gym"))
+    per = 4 * reel.MATCH_FPS + 6 * reel.MATCH_FPS
+    assert len(pages) == 2 * per
+    assert pages[0] == ("river", "walk", 0) and pages[per - 1] == ("river", "match", 6 * reel.MATCH_FPS - 1)
+    assert pages[per] == ("gym", "walk", 0)
+    assert [kind for _arena, kind, _index in pages[:per]].count("walk") == 4 * reel.MATCH_FPS
+
+
+def test_arena_reel_refuses_an_unknown_arena(tmp_path, capsys):
+    assert reel.main(["--arenas", "river,moon", "--out", str(tmp_path)]) == 2
+    assert "moon" in capsys.readouterr().out

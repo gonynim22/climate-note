@@ -11,6 +11,7 @@
 - `--opponent cpu --level easy|normal|hard`: 컴퓨터 상대와 난이도(멈춤 메뉴의 '난이도' 줄로도 바꾼다).
 - `--opponent`: 연습 상대. stand 가만히(기본), crouch 앉기, block 막기, jump 점프, attack 번갈아 치기.
 - `--show-input`: 아래 띠에 최근 입력과 인식된 기술 이름을 보인다(커맨드가 잘 나가는지 볼 때).
+- `--arena ID`: `--start match`의 무대(river 등, 연도판 arenas). 없으면 메뉴 무대나 첫 무대다.
 - 데이터 폴더는 `output/harness/<run-id>/appdata`(합성)다. 실제 AppData·일정 DB·salt를 건드리지 않는다.
   게임 저장은 그 안의 `ministry_fighter/` 폴더에만 쓴다(실행마다 새 폴더라 대회는 이어지지 않는다).
 - 배포 EXE에는 진행 상태를 바꾸는 옵션이나 환경 변수를 두지 않는다. 이 도구는 `build.spec`·`build_app.py`에
@@ -44,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--opponent", choices=OPPONENTS, default="stand", help="연습 상대가 하는 일(cpu는 컴퓨터 상대).")
     parser.add_argument("--level", choices=LEVELS, default="normal", help="컴퓨터 상대의 난이도(쉬움·보통·어려움).")
     parser.add_argument("--show-input", action="store_true", help="최근 입력과 인식된 기술을 아래 띠에 보인다.")
+    parser.add_argument("--arena", help="--start match의 무대 식별자(연도판 arenas).")
     parser.add_argument("--check-only", action="store_true", help="창을 띄우지 않고 격리 경로만 JSON으로 출력한다.")
     return parser
 
@@ -56,11 +58,16 @@ def main(argv=None) -> int:
         sys.path.insert(0, str(ROOT / "src"))
     from ministry_fighter import content                   # 판 자료만 읽는다(앱 데이터 폴더를 열지 않는다)
 
-    roster = content.load_edition(content.data_folder()).characters
+    edition = content.load_edition(content.data_folder())
+    roster = edition.characters
     unknown = [name for name in (args.player, args.rival) if name not in roster]
     if unknown:
         print(f"명단에 없는 캐릭터: {', '.join(unknown)} (명단: {', '.join(roster)})")
         shutil.rmtree(run_dir, ignore_errors=True)       # 쓰지 않을 합성 폴더를 남기지 않는다
+        return 2
+    if args.arena is not None and args.arena not in edition.arenas:
+        print(f"없는 무대: {args.arena} (무대: {', '.join(edition.arenas)})")
+        shutil.rmtree(run_dir, ignore_errors=True)
         return 2
     import security
 
@@ -72,7 +79,7 @@ def main(argv=None) -> int:
     print(json.dumps({"run_dir": str(run_dir), "app_dir": str(security.APP_DIR), "save_folder": str(save_folder),
                       "start": args.start, "player": args.player,
                       "rival": args.rival, "opponent": args.opponent, "level": args.level,
-                      "show_input": args.show_input}, ensure_ascii=False), flush=True)
+                      "show_input": args.show_input, "arena": args.arena}, ensure_ascii=False), flush=True)
     if args.check_only:
         return 0
 
@@ -88,7 +95,7 @@ def main(argv=None) -> int:
     app.setFont(font)
     win = game_window.MinistryFighterWindow(save_folder=save_folder, start=args.start, player=args.player,
                                             rival=args.rival, opponent=args.opponent, level=args.level,
-                                            show_input=args.show_input)
+                                            show_input=args.show_input, arena=args.arena)
 
     class _QuitOnClose(QObject):
         def eventFilter(self, watched, event):

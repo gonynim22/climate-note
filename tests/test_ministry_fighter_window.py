@@ -816,3 +816,32 @@ def test_cpu_opponent_fights_in_the_window(make):
         win.advance(10)
         seen.add(win.match.fighters[1].state)
     assert "attack" in seen
+
+
+
+# ── 무대: Windows '애니메이션 효과' 설정(무대 설계 8절) ──
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_window_passes_the_motion_setting_to_the_painter(make, monkeypatch, allowed):
+    """검토 초점 3: 애니메이션 효과를 끈 PC면 그리기에 motion=False를 넘긴다(창을 다시 보일 때 다시 읽는다)."""
+    monkeypatch.setattr(w, "motion_allowed", lambda: allowed)
+    win = shown(make())
+    seen = []
+    original = win._painter.frame
+
+    def spy(game, k, **options):
+        seen.append(options.get("motion"))
+        return original(game, k, **options)
+
+    monkeypatch.setattr(win._painter, "frame", spy)
+    win.frame_image()
+    assert seen == [allowed]
+
+
+def test_motion_allowed_reads_windows_or_says_yes():
+    assert w.motion_allowed() in (True, False)
+
+
+def test_the_window_starts_a_free_match_on_the_given_arena(make):
+    win = make(arena="river")
+    assert win.game.arena == "river"

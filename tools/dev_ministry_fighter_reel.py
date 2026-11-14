@@ -66,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--left", default="climate", help="--cpu: 왼쪽 캐릭터.")
     parser.add_argument("--right", default="climate", help="--cpu: 오른쪽 캐릭터.")
     parser.add_argument("--seed", type=int, default=0, help="--cpu: 주사위 씨앗.")
+    parser.add_argument("--arena", help="--match: 무대 식별자(연도판 arenas).")
+    parser.add_argument("--arenas", metavar="IDS",
+                        help="무대마다 끝에서 끝까지 걷기 4초 + 보통 컴퓨터끼리 6초를 이어 녹화한다(쉼표로 구분).")
     parser.add_argument("--out", required=True, metavar="DIR", help="결과 폴더.")
     parser.add_argument("--ffmpeg", metavar="EXE", help="ffmpeg 실행 파일. 주면 MP4까지 만든다.")
     return parser
@@ -340,7 +343,7 @@ def play_script(match, opponent: list, step) -> None:
 
 
 def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, left: str = "climate",
-                right: str = "climate", seed: int = 0) -> Path:
+                right: str = "climate", seed: int = 0, arena: str | None = None) -> Path:
     """한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다. cpu가 없으면 정해 둔 입력(play_script), 있으면 컴퓨터끼리."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
@@ -382,7 +385,7 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
             match.step(frame, (players[1] if players is not None else opponent[0]).frame(match, 1))
             if match.tick % MATCH_EVERY:
                 continue
-            image = render.upscale(painter.paint(match), MATCH_ZOOM)
+            image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
             brush = QPainter(image)
             try:
                 for text in painter.texts(match):
@@ -403,6 +406,72 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
             step(ticks=3 * TICKS_PER_SECOND)                 # 이긴 쪽이 기뻐하고 진 쪽이 주저앉는 모습까지
     except Done:
         pass
+    return folder
+
+
+ARENA_WALK_SECONDS, ARENA_MATCH_SECONDS = 4, 6
+ARENA_PAIRS = (("climate", "labor"), ("defense", "culture"), ("budget", "veterans"), ("science", "education"),
+               ("foreign", "finance"), ("labor", "budget"))
+
+
+def arena_pages(ids: tuple) -> list:
+    """무대 영상의 장 차례: 무대마다 ("무대", "walk", 0..) 걷기 4초 다음 ("무대", "match", 0..) 컴퓨터끼리 6초."""
+    pages = []
+    for ident in ids:
+        pages += [(ident, "walk", index) for index in range(ARENA_WALK_SECONDS * MATCH_FPS)]
+        pages += [(ident, "match", index) for index in range(ARENA_MATCH_SECONDS * MATCH_FPS)]
+    return pages
+
+
+def write_arenas(ids: tuple, out: Path) -> Path:
+    """무대마다 두 사람이 무대 왼쪽 끝에서 오른쪽 끝까지 걸어가는 4초(층이 서로 다른 속도로 움직인다)와 보통 컴퓨터끼리
+    대전 6초를 이어 장 폴더에 쓰고 그 폴더를 돌려준다(무대 설계 6절 5)."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from PySide6.QtGui import QPainter
+
+    from ministry_fighter import content, render
+    from ministry_fighter.cpu import Cpu
+    from ministry_fighter.match import Match
+    from ministry_fighter.view_math import STAGE_W, SUB
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.ScenePainter(edition)
+    folder = out / "arena_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    walk = ARENA_WALK_SECONDS * MATCH_FPS
+    count = 0
+
+    def save(match, arena) -> None:
+        nonlocal count
+        image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
+        brush = QPainter(image)
+        try:
+            for text in painter.texts(match):
+                render.draw_text(brush, text, MATCH_ZOOM)
+        finally:
+            brush.end()
+        image.save(str(folder / f"{count:04d}.png"))
+        count += 1
+
+    for number, ident in enumerate(ids):
+        left, right = (name if name in edition.characters else "climate" for name in ARENA_PAIRS[number % len(ARENA_PAIRS)])
+        match = Match(edition.characters[left], edition.characters[right], intro=False)
+        for index in range(walk):                            # 왼쪽 끝 → 오른쪽 끝(오른쪽 사람은 무대 끝 30 안)
+            lead = 30 + index * (STAGE_W - 100) // (walk - 1)
+            match.fighters[0].x, match.fighters[1].x = lead * SUB, (lead + 40) * SUB
+            match.tick = index * MATCH_EVERY
+            save(match, ident)
+        match = Match(edition.characters[left], edition.characters[right], intro=False)
+        players = (Cpu("normal", SeededDice(number)), Cpu("normal", SeededDice(number + 500)))
+        for _index in range(ARENA_MATCH_SECONDS * MATCH_FPS):
+            for _tick in range(MATCH_EVERY):
+                if match.phase != "over":
+                    match.step(players[0].frame(match, 0), players[1].frame(match, 1))
+            save(match, ident)
     return folder
 
 
@@ -488,9 +557,25 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not args.sheet and not args.match and not args.tour and not args.lineup:
-        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화) 또는 --lineup(겉모습 줄 세우기)")
+    if not args.sheet and not args.match and not args.tour and not args.lineup and not args.arenas:
+        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기)"
+              " 또는 --arenas(무대 영상)")
         return 2
+    wanted = [name for name in (args.arenas or "").split(",") if name] + ([args.arena] if args.arena else [])
+    if wanted:
+        if str(ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(ROOT / "src"))
+        from ministry_fighter import content
+        known = content.load_edition(content.data_folder()).arenas
+        unknown = [name for name in wanted if name not in known]
+        if unknown:
+            print(f"없는 무대: {', '.join(unknown)} (무대: {', '.join(known)})")
+            return 2
+    if args.arenas:
+        frames = write_arenas(tuple(name for name in args.arenas.split(",") if name), out)
+        print(f"무대 영상: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "arenas.mp4", MATCH_FPS):
+            return 1
     if args.lineup:
         frames = write_lineup(tuple(name for name in args.lineup.split(",") if name), out)
         print(f"겉모습 줄 세우기: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
@@ -507,7 +592,7 @@ def main(argv=None) -> int:
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "moves.mp4"):
             return 1
     if args.match:
-        frames = write_match(out, args.seconds, args.cpu, args.left, args.right, args.seed)
+        frames = write_match(out, args.seconds, args.cpu, args.left, args.right, args.seed, args.arena)
         print(f"대전 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", MATCH_FPS):
             return 1

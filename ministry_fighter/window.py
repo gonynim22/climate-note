@@ -11,9 +11,11 @@
   일정 DB·설정에 손대지 않는다.
 - 배포 창은 늘 제목에서 시작한다. start="match"(1대1)는 개발 미리보기 전용이다.
 """
+import ctypes
 import logging
 import math
 from pathlib import Path
+import sys
 import time
 
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer
@@ -73,6 +75,22 @@ def key_action(event: QKeyEvent) -> str | None:
     return action
 
 
+def motion_allowed() -> bool:
+    """Windows '애니메이션 효과'(SystemParametersInfoW 0x1042)가 켜져 있으면 True. 읽지 못하거나 Windows가 아니면 True.
+
+    무대의 꾸밈 움직임(물결·흐르는 구름·숫자)을 멈출지 정한다(무대 설계 8절). 기후노트 ui_holiday_decor.motion_allowed와
+    같은 방식이지만 게임 폴더는 앱 모듈을 import하지 않으므로 따로 둔다.
+    """
+    if sys.platform != "win32":
+        return True
+    try:
+        flag = ctypes.c_int(1)
+        ok = ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(flag), 0)
+    except (AttributeError, OSError):
+        return True
+    return bool(flag.value) if ok else True
+
+
 class _View(QWidget):
     """게임 화면. 키 입력은 무시해 창으로 넘긴다."""
 
@@ -100,7 +118,7 @@ class _View(QWidget):
 class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
                  start: str = "title", player: str = "climate", rival: str = "climate", opponent: str = "stand",
-                 level: str = "normal", show_input: bool = False):
+                 level: str = "normal", show_input: bool = False, arena: str | None = None):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -132,7 +150,8 @@ class MinistryFighterWindow(QWidget):
         self.timer.setInterval(FRAME_MS)
         self.timer.timeout.connect(self._on_timer)
         self._build()
-        self._load(start, player, rival, opponent, level)
+        self._motion = motion_allowed()            # Windows '애니메이션 효과'(무대의 꾸밈 움직임). 다시 보일 때 다시 읽는다
+        self._load(start, player, rival, opponent, level, arena)
 
     # ── 화면 구성 ──
     def _build(self):
@@ -186,7 +205,7 @@ class MinistryFighterWindow(QWidget):
         self.layout().activate()
 
     # ── 자료·저장·흐름 ──
-    def _load(self, start: str, player: str, rival: str, opponent: str, level: str):
+    def _load(self, start: str, player: str, rival: str, opponent: str, level: str, arena: str | None = None):
         try:
             edition = game_content.load_edition(self.content_folder)
         except ContentError as error:
@@ -196,7 +215,7 @@ class MinistryFighterWindow(QWidget):
         self._painter = render.GamePainter(edition)
         self.game = self._open_save(edition)
         if start == "match":
-            self.game.free_match(player, rival, opponent, level)
+            self.game.free_match(player, rival, opponent, level, arena=arena)
 
     def _open_save(self, edition) -> Game:
         """저장을 한 번 읽는다. 더 새로운 판이면 안내만(아무것도 쓰지 않는다), 읽지 못하면 안내 + 새로 시작."""
@@ -483,6 +502,7 @@ class MinistryFighterWindow(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._motion = motion_allowed()
         handle = self.windowHandle()
         if handle is not None and self._screen_signal is not handle:
             handle.screenChanged.connect(lambda screen: self.schedule_refit())
@@ -497,4 +517,4 @@ class MinistryFighterWindow(QWidget):
     # ── 그리기 ──
     def frame_image(self) -> QImage:
         """지금 화면을 기기 픽셀 그림으로(도트는 dot_scale배, 글자는 그 위에 시스템 글꼴로)."""
-        return self._painter.frame(self.game, self.dot_scale)
+        return self._painter.frame(self.game, self.dot_scale, motion=self._motion)
