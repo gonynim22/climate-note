@@ -447,3 +447,66 @@ def test_the_lineup_stands_different_heights_on_one_ground_line():
         row_mates = [places[other][2] for index, other in enumerate(cells) if index // columns == seat // columns]
         assert len(set(row_mates)) == 1, character
     assert width % 2 == 0 and height % 2 == 0                         # MP4(yuv420p)는 짝수 폭·높이
+
+
+# ── 몸 다양화 과제 3: 판정 환산 도구(설계 5.1) ──
+
+def _small_character() -> dict:
+    """환산할 값과 그대로 둘 값을 모두 가진 작은 합성 자료."""
+    return {
+        "id": "probe", "stance": "bare",
+        "stats": {"health": 300, "walk_forward": 20, "jump_height": 34, "width": 14, "throw_range": 18,
+                  "run_speed": 42, "hurt_stand": [-7, 0, 7, 34], "hurt_crouch": [-8, 0, 8, 28], "hurt_air": [-7, 4, 7, 34]},
+        "moves": {
+            "jab": {"anim": "jab", "ticks": [2, 3], "advance": [[1, 2, 18]],
+                    "hits": [{"active": [2, 3], "box": [6, 14, 21, 22], "damage": 5, "guard": "any", "push": 6}]},
+            "shot": {"anim": "shot", "ticks": [4, 4], "projectile": {"at": 4, "effect": "breeze", "x": 26, "y": 18,
+                                                                     "speed": 32, "box": [-5, -5, 5, 5], "hits": 1,
+                                                                     "damage": 8, "life": 150}},
+            "stance": {"anim": "stance", "ticks": [2, 14], "counter": {"window": [2, 15], "damage": 6, "toss": "x",
+                                                                       "hold": 14}},
+        },
+    }
+
+
+def test_scaling_changes_only_body_sizes():
+    from tools import dev_ministry_fighter_scale as scale
+    original = _small_character()
+    grown = scale.scale_character(original, 36, 40)
+    assert grown["stats"]["hurt_stand"] == [-8, 0, 8, 38] and grown["stats"]["hurt_crouch"] == [-9, 0, 9, 31]
+    assert grown["stats"]["hurt_air"] == [-8, 4, 8, 38]
+    assert (grown["stats"]["width"], grown["stats"]["throw_range"]) == (16, 20)
+    assert grown["moves"]["jab"]["hits"][0]["box"] == [7, 16, 23, 24] and grown["moves"]["jab"]["advance"] == [[1, 2, 20]]
+    shot = grown["moves"]["shot"]["projectile"]
+    assert (shot["x"], shot["y"], shot["box"]) == (29, 20, [-6, -6, 6, 6])
+    assert (shot["speed"], shot["life"], shot["damage"]) == (32, 150, 8)              # 빠르기·수명·피해는 그대로
+    assert grown["moves"]["stance"]["counter"] == original["moves"]["stance"]["counter"]   # 받는 창도 그대로
+    for key in ("health", "walk_forward", "jump_height", "run_speed"):
+        assert grown["stats"][key] == original["stats"][key], key
+    assert original["stats"]["hurt_stand"] == [-7, 0, 7, 34]                        # 받은 자료는 바꾸지 않는다
+    shrunk = scale.scale_character(original, 36, 33)
+    assert shrunk["stats"]["hurt_stand"] == [-6, 0, 6, 31] and shrunk["stats"]["width"] == 13
+
+
+def test_scaling_to_the_same_height_changes_nothing():
+    from tools import dev_ministry_fighter_scale as scale
+    data = json.loads((ROOT / "ministry_fighter" / "data" / "2026" / "characters" / "climate.json").read_text(
+        encoding="utf-8"))
+    assert scale.scale_character(data, 36, 36) == data
+
+
+def test_written_file_reads_back_as_the_scaled_data(tmp_path):
+    from tools import dev_ministry_fighter_scale as scale
+    grown = scale.scale_character(_small_character(), 36, 40)
+    path = tmp_path / "probe.json"
+    scale.write(path, grown)
+    first = path.read_bytes()
+    assert json.loads(first.decode("utf-8")) == grown
+    scale.write(path, json.loads(first.decode("utf-8")))
+    assert path.read_bytes() == first                                                 # 같은 자료면 같은 파일
+
+
+def test_scale_tool_refuses_an_unknown_character(capsys):
+    from tools import dev_ministry_fighter_scale as scale
+    assert scale.main(["--character", "nobody", "--from", "36", "--to", "40"]) == 2
+    assert "nobody" in capsys.readouterr().out
