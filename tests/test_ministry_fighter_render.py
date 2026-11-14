@@ -193,3 +193,33 @@ def test_texts_show_the_result_when_the_round_is_over(painter, game):
     game.result, game.reason = "draw", "time"
     words = [text.text for text in painter.texts(game)]
     assert render.TEXT_DRAW in words and render.TEXT_TIME in words
+
+
+# ── 4단계 2묶음 과제 4: 키운 그림은 지금 판·한 배율만 기억한다(3단계 검토가 미룬 지적) ──
+
+def test_scaled_frames_keep_only_the_last_zoom(edition):
+    atlas = render.Atlas(edition.characters["climate"].sheet)
+    three = QImage(atlas.scaled("idle", 0, 1, 3))
+    atlas.scaled("idle", 0, 1, 4)
+    atlas.scaled("idle", 1, -1, 4)
+    assert {key[3] for key in atlas._scaled} == {4} and len(atlas._scaled) == 2
+    again = atlas.scaled("idle", 0, 1, 3)
+    assert {key[3] for key in atlas._scaled} == {3}
+    assert np.array_equal(rgb(again), rgb(three))                       # 다시 만든 장도 도트가 같다
+
+
+def test_a_new_match_drops_the_zoomed_frames_of_absent_characters(edition):
+    """메뉴 화면이 키운 장(대진 소개·팀 짜기의 몸 그림)은 새 판이 시작되면 그 판에 없는 캐릭터 몫을 버린다."""
+    scene = render.ScenePainter(edition)
+    for identity in ("climate", "defense", "budget", "foreign"):
+        scene.atlases[identity].scaled("idle", 0, 1, 3)
+    first = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+    scene.paint(first)
+    assert not scene.atlases["budget"]._scaled and not scene.atlases["foreign"]._scaled
+    assert scene.atlases["climate"]._scaled and scene.atlases["defense"]._scaled     # 지금 판의 두 사람은 그대로
+    scene.atlases["budget"].scaled("idle", 0, 1, 3)
+    scene.paint(first)                                                  # 같은 판을 다시 그리면 버리지 않는다
+    assert scene.atlases["budget"]._scaled
+    scene.paint(Match(edition.characters["budget"], edition.characters["foreign"], intro=False))
+    assert not scene.atlases["climate"]._scaled and not scene.atlases["defense"]._scaled
+    assert scene.atlases["budget"]._scaled

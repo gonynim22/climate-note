@@ -128,13 +128,19 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict) -> None:
 
 
 class Atlas:
-    """구운 시트에서 장을 꺼낸다. 왼쪽을 보는 장은 뒤집어 만들어 둔다."""
+    """구운 시트에서 장을 꺼낸다. 왼쪽을 보는 장은 뒤집어 만들어 둔다.
+
+    키운 장(scaled)은 마지막 배율 하나만 기억한다: 배율이 바뀌면(창 크기를 바꾸면) 앞 배율의 장을 버린다. 판을 그리는
+    쪽(ScenePainter)이 새 판에서 그 판에 없는 캐릭터의 키운 장을 버린다(forget_scaled). 대회를 오래 치러도 쌓이지 않게
+    하려는 것이다(3단계 검토가 미룬 지적, 4단계 2묶음 과제 4).
+    """
 
     def __init__(self, sheet: Sheet):
         self.sheet = sheet
         self._image = QImage(str(sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
         self._frames: dict = {}
         self._scaled: dict = {}
+        self._zoom: int | None = None            # 키운 장의 배율
 
     def origin(self, facing: int = 1) -> tuple:
         x, y = self.sheet.origin
@@ -155,7 +161,10 @@ class Atlas:
         return found
 
     def scaled(self, anim: str, index: int, facing: int, k: int, shade: str | None = None) -> QImage:
-        """k배로 키운 장(보간 없음). shade면 그 한 색의 그림자."""
+        """k배로 키운 장(보간 없음). shade면 그 한 색의 그림자. 배율이 바뀌면 앞 배율의 장을 버린다."""
+        if k != self._zoom:
+            self._scaled.clear()
+            self._zoom = k
         key = (anim, index, facing >= 0, k, shade)
         found = self._scaled.get(key)
         if found is None:
@@ -164,6 +173,10 @@ class Atlas:
             self._scaled[key] = found
         return found
 
+    def forget_scaled(self) -> None:
+        """키운 장을 모두 버린다(다시 그릴 때 만든다)."""
+        self._scaled.clear()
+
 
 class ScenePainter:
     def __init__(self, edition: Edition):
@@ -171,10 +184,20 @@ class ScenePainter:
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.characters.items()}
         self.effects = Atlas(edition.effects)
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
+        self._match = None                       # 지난번에 그린 판
 
     # ── 그림 ──
     def paint(self, match, *, marks: tuple | None = None, again: bool = True) -> QImage:
-        """marks·again은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기')."""
+        """marks·again은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기').
+
+        새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장(메뉴 화면이 만든 것)을 버린다.
+        """
+        if match is not self._match:
+            self._match = match
+            playing = {fighter.character.id for fighter in match.fighters}
+            for identity, atlas in self.atlases.items():
+                if identity not in playing:
+                    atlas.forget_scaled()
         image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
         a, b = match.fighters
         camera = camera_x(a.x, b.x)
