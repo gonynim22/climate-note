@@ -952,7 +952,7 @@ def test_two_counter_fighters_do_not_stall():
     """2묶음 검토 초점 5: 받아넘기기형 둘(기획처·보훈부)의 보통 컴퓨터끼리 12판(자리 반씩)에서 서로 받는 자세로 기다리기만
     하지 않는다: 판마다 두 사람이 준 피해의 합이 한 사람 체력 이상이다(컴퓨터는 받는 자세의 상대를 치지 않고 기다리므로 둘 다
     기다리면 피해가 거의 없다). KO 판 수로는 보지 않는다: 보통 컴퓨터끼리는 열 명 전체 판의 80% 남짓이 시간 끝이고(기획처가 낀
-    짝은 97%, 몸 다양화 과제 8에서 잼) 이 짝도 판마다 둘이 합쳐 388~534를 깎았다."""
+    짝은 97%, 몸 다양화 과제 8에서 잼) 이 짝도 판마다 둘이 합쳐 383~530를 깎았다."""
     for index in range(12):
         first, second = ("budget", "veterans") if index % 2 == 0 else ("veterans", "budget")
         match = balance.play_match(Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)),
@@ -976,3 +976,31 @@ def test_reaches_within_a_few_dots_count_as_the_same_length(edition):
     assert not player._outranged(fighters["climate"], fighters["education"])
     assert player._outranged(fighters["defense"], fighters["climate"])        # 맨몸 대 긴 봉
     assert not player._outranged(fighters["climate"], fighters["defense"])
+
+
+class Always:
+    """늘 같은 값을 내는 주사위(확률 문턱 하나만 보려는 시험용)."""
+
+    def __init__(self, value: int):
+        self.value = value
+
+    def randbelow(self, n: int) -> int:
+        return min(self.value, n - 1)
+
+
+@pytest.mark.parametrize("level, value, grabs", [("easy", 20, False), ("normal", 45, True)])
+def test_a_calm_blocker_is_grabbed_more_often_only_from_normal_up(defense, level, value, grabs):
+    """최종 검토(몸 다양화): 한동안 치지 않는 상대에게 붙잡기를 치기 확률로 내는 규칙은 보통·어려움에만 건다. 쉬움에도 걸려
+    막기만 하는 초보가 쉬움에서 더 자주 잡혔다(10% → 30%). 주사위 20은 쉬움의 special(10)과 attack(30) 사이, 45는 보통의
+    special(30)과 attack(60) 사이다."""
+    from ministry_fighter.cpu import CALM_TICKS, LEVELS, _Seen
+    assert LEVELS["easy"].special < 20 < LEVELS["easy"].attack
+    assert LEVELS["normal"].special < 45 < LEVELS["normal"].attack
+    grabber = variants.grabber(defense)
+    game = Match(grabber, defense, intro=False)
+    me = game.fighters[0]
+    player = Cpu(level, Always(value))
+    player._calm = CALM_TICKS
+    seen = _Seen(x=me.x + 20 * SUB, y=0, state="idle", move=None, move_tick=0, shots=())
+    plan = player._grab_input(me, player._kit_for(grabber), seen, 20)
+    assert (plan is not None) == grabs

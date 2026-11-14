@@ -542,8 +542,10 @@ class Cpu:
                    if me.character.moves[versions[version]].throw
                    and gap <= max(hit.box[2] for hit in me.character.moves[versions[version]].hits) + HALF_BODY]
         # 한동안 치지 않고 막기만 하는 상대에게는 치기 확률로 잡는다(붙잡기는 막기를 이기는 수단이다. 몸 다양화 과제 8:
-        # 국방부 키가 줄자 막는 상대를 잡는 판이 10번 중 7번으로 줄었다)
-        chance = self._level.attack if self._calm >= CALM_TICKS else self._level.special
+        # 국방부 키가 줄자 막는 상대를 잡는 판이 10번 중 7번으로 줄었다). 보통·어려움만이고 쉬움은 그대로 둔다(최종 검토:
+        # 쉬움에도 걸려 막기만 하는 초보가 쉬움에서 세 배 자주 잡혔다)
+        boosted = self._calm >= CALM_TICKS and self._level.reaction <= LEVELS["normal"].reaction
+        chance = self._level.attack if boosted else self._level.special
         if not reaches or not self._chance(chance):
             return None
         stand_up = max(0, STEP_GAP + 1 - self._since_down)    # 앉아 있었으면 일어선 뒤에 낸다
