@@ -8,8 +8,9 @@
 """
 import math
 
-from tools.ministry_fighter_art.looks.climate import face
-from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
+from tools.ministry_fighter_art import face as faces
+from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import caps as _caps
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff", "sky": "#6fc3f0",
@@ -22,7 +23,17 @@ PAL = {
     "stick": "#dcb57e", "stickS": "#a8814c", "stickL": "#5a4120", "chalk": "#f8f8f2",
     "book": "#b03c2c", "bookS": "#7e2a1f", "bookL": "#34100b", "page": "#f6eedc",
     "card": "#e8f0ff", "cord": "#3a6ea5",
+    "frame": "#5a3a22",
 }
+
+# 몸 다양화(설계 6절, 2026-11-14): 보통 몸, 반쯤 감은 눈·바깥이 올라간 눈썹·웃는 입·안경(명단에서 하나).
+GIRTH, LIMB = 1.0, 1.0          # 몸통 가로 배율, 굵은 막대(팔다리·신발) 배율
+FACE = faces.make(eye="sleepy", brow="arched", mouth="smile", eyewear="glasses")
+
+
+def caps(path, x1, y1, x2, y2, width):
+    """굵은 막대(폭 5 이상: 팔다리·신발)만 덩치만큼 굵게 그린다. 가는 줄·소품은 그대로."""
+    _caps(path, x1, y1, x2, y2, width * LIMB if width >= 5 else width)
 
 
 def _along(a, b, t: float) -> tuple:
@@ -80,7 +91,7 @@ def _torso(c, k):
         p.lineTo(-12.5, 50)
         p.quadTo(-12.5, 45, -10, 44)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.ux, k.uy), c.widened(0, GIRTH):
         c.shade(cardigan, "knit", "knitS", 3.5, -2)
         c.fill(lambda p: poly(p, [(-1.5, 44), (10, 44), (6.5, 62), (3.5, 62)]), "blouse")        # 블라우스 앞섶
         c.fill(lambda p: poly(p, [(1.5, 44), (7, 44), (4.2, 48.5)]), "skin")                    # 목
@@ -150,4 +161,4 @@ PARTS = (
     Part("skinL", _front_hand),
 )
 
-LOOK = Look(PAL, PARTS, face)
+LOOK = Look(PAL, PARTS, FACE)

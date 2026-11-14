@@ -35,17 +35,17 @@ class Source:
 STANCE_POSES = {"equipped": rig.Pose(), "bare": rig.BARE_STANCE}
 CHARACTERS = {
     "climate": Source(climate.LOOK, ("equipped", "climate"), "equipped", "기후부"),
-    "defense": Source(defense.LOOK, ("bare", "defense"), "bare", "국방부"),
+    "defense": Source(defense.LOOK, ("bare", "defense"), "bare", "국방부", dots=34),
     # 4단계 첫 묶음: 겉모습 승인(2026-11-14) 뒤 고유 동작을 더한다(설계 13절)
-    "budget": Source(budget.LOOK, ("equipped", "budget"), "equipped", "기획처"),
-    "finance": Source(finance.LOOK, ("equipped", "finance"), "equipped", "재경부"),
-    "foreign": Source(foreign.LOOK, ("bare", "foreign"), "bare", "외교부"),
-    "culture": Source(culture.LOOK, ("bare", "culture"), "bare", "문체부"),
-    # 4단계 2묶음: 겉모습 승인 전에는 자세 벌만 쓴다(고유 동작은 승인 뒤, 설계 13절)
-    "veterans": Source(veterans.LOOK, ("bare",), "bare", "보훈부"),
-    "science": Source(science.LOOK, ("equipped",), "equipped", "과기정통부"),
-    "labor": Source(labor.LOOK, ("bare",), "bare", "노동부"),
-    "education": Source(education.LOOK, ("equipped",), "equipped", "교육부"),
+    "budget": Source(budget.LOOK, ("equipped", "budget"), "equipped", "기획처", dots=36),
+    "finance": Source(finance.LOOK, ("equipped", "finance"), "equipped", "재경부", dots=34),
+    "foreign": Source(foreign.LOOK, ("bare", "foreign"), "bare", "외교부", dots=37),
+    "culture": Source(culture.LOOK, ("bare", "culture"), "bare", "문체부", dots=38),
+    # 4단계 2묶음: 고유 파일에는 아직 대기(idle)만. 고유 동작은 겉모습 승인 뒤(설계 13절)
+    "veterans": Source(veterans.LOOK, ("bare", "veterans"), "bare", "보훈부", dots=33),
+    "science": Source(science.LOOK, ("equipped", "science"), "equipped", "과기정통부", dots=35),
+    "labor": Source(labor.LOOK, ("bare", "labor"), "bare", "노동부", dots=40),
+    "education": Source(education.LOOK, ("equipped", "education"), "equipped", "교육부", dots=35),
 }
 
 

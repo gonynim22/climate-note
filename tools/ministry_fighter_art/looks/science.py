@@ -5,8 +5,9 @@
 드론은 탄 효과 그림이다(effects.py). 기관 로고·정부 상징은 그리지 않는다(설계 2절).
 얼굴은 기후부와 같은 칸 단위 얼굴을 쓴다. 부위는 뒤에서 앞 순서다. 좌표는 키 100 단위, 캐릭터는 오른쪽을 본다(rig.py).
 """
-from tools.ministry_fighter_art.looks.climate import face
-from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
+from tools.ministry_fighter_art import face as faces
+from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import caps as _caps
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff", "sky": "#6fc3f0",
@@ -19,6 +20,15 @@ PAL = {
     "rod": "#c9d1db", "rodS": "#8c95a3", "rodL": "#454c57",
     "card": "#e8f0ff", "cord": "#3a6ea5",
 }
+
+# 몸 다양화(설계 6절, 2026-11-14): 가는 몸, 큰 눈·가는 눈썹·작은 입.
+GIRTH, LIMB = 0.92, 0.9          # 몸통 가로 배율, 굵은 막대(팔다리·신발) 배율
+FACE = faces.make(eye="big", brow="thin", mouth="small")
+
+
+def caps(path, x1, y1, x2, y2, width):
+    """굵은 막대(폭 5 이상: 팔다리·신발)만 덩치만큼 굵게 그린다. 가는 줄·소품은 그대로."""
+    _caps(path, x1, y1, x2, y2, width * LIMB if width >= 5 else width)
 
 
 def _along(a, b, t: float) -> tuple:
@@ -59,7 +69,7 @@ def _torso(c, k):
         p.lineTo(-13.5, 50)
         p.quadTo(-13.5, 45, -10.5, 44)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.ux, k.uy), c.widened(0, GIRTH):
         c.shade(lambda p: ell(p, -9, 46, 7.5, 5), "hoodS", "hoodL", 1, -1)                      # 등에 넘긴 모자
         c.shade(jacket, "hood", "hoodS", 3.5, -2)
         c.fill(lambda p: poly(p, [(-11.6, 68.5), (12.8, 68.5), (12.5, 72), (-11.5, 72)]), "hoodS")   # 밑단
@@ -140,4 +150,4 @@ PARTS = (
     Part("skinL", _front_hand),
 )
 
-LOOK = Look(PAL, PARTS, face)
+LOOK = Look(PAL, PARTS, FACE)

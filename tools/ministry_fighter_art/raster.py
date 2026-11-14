@@ -98,6 +98,25 @@ class Canvas:
         """with canvas.moved(...): 안에서만 원점을 옮기고 돌린다(라디안, 화면에서 시계 방향)."""
         return _Moved(self.painter, dx, dy, rotation)
 
+    def widened(self, cx: float, factor: float):
+        """with canvas.widened(cx, f): 안에서만 x를 cx를 가운데로 f배 넓힌다(덩치, 몸 다양화 설계 5.2)."""
+        return _Widened(self.painter, cx, factor)
+
+
+class _Widened:
+    def __init__(self, painter, cx, factor):
+        self.painter, self.cx, self.factor = painter, cx, factor
+
+    def __enter__(self):
+        self.painter.save()
+        self.painter.translate(self.cx, 0)
+        self.painter.scale(self.factor, 1)
+        self.painter.translate(-self.cx, 0)
+
+    def __exit__(self, *exc):
+        self.painter.restore()
+        return False
+
 
 class _Moved:
     def __init__(self, painter, dx, dy, rotation):

@@ -1,4 +1,6 @@
 {
+ "idle": {"frames": 16, "loop": true, "keys": [[0, {}], [5, {"uy": -3, "hx": 2, "hy": -1, "face": "happy", "fh": [22, 51], "bh": [4, 54]}], [11, {"uy": -3, "hx": 2, "hy": -1, "face": "happy", "fh": [22, 51], "bh": [4, 54]}], [16, {}]]},
+
  "special_handshake": {"frames": 4, "base": {"bob": 0}, "keys": [
   [0, {"ux": 2, "bh": [4, 52], "fh": [26, 52]}],
   [1, {"ux": 6, "uy": 1, "bh": [6, 54], "fh": [32, 52], "ffx": 24, "face": "happy"}],

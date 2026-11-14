@@ -7,8 +7,9 @@
 """
 import math
 
-from tools.ministry_fighter_art.looks.climate import face
-from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
+from tools.ministry_fighter_art import face as faces
+from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import caps as _caps
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff", "sky": "#6fc3f0",
@@ -22,6 +23,15 @@ PAL = {
     "wood": "#9a6334", "woodS": "#6d4322", "woodL": "#3a2412", "bead": "#f08a3c", "beadS": "#c0642a",
     "card": "#e8f0ff", "cord": "#3a6ea5",
 }
+
+# 몸 다양화(설계 6절, 2026-11-14): 배가 나온 몸통, 동그란 눈·흰 가는 눈썹·웃는 입.
+GIRTH, LIMB = 1.15, 1.0          # 몸통 가로 배율, 굵은 막대(팔다리·신발) 배율
+FACE = faces.make(eye="round", brow="thin", brow_color="hair", mouth="smile")
+
+
+def caps(path, x1, y1, x2, y2, width):
+    """굵은 막대(폭 5 이상: 팔다리·신발)만 덩치만큼 굵게 그린다. 가는 줄·소품은 그대로."""
+    _caps(path, x1, y1, x2, y2, width * LIMB if width >= 5 else width)
 
 
 def _along(a, b, t: float) -> tuple:
@@ -62,7 +72,7 @@ def _torso(c, k):
         p.lineTo(-14, 51)
         p.quadTo(-14, 45, -11, 44)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.ux, k.uy), c.widened(0, GIRTH):
         c.shade(vest, "knit", "knitS", 3.5, -2)
         c.fill(lambda p: poly(p, [(-3, 44), (11, 44), (4, 58)]), "shirt")                       # 셔츠 깃
         c.fill(lambda p: poly(p, [(2.6, 46), (5.4, 46), (6.2, 56), (4, 59), (1.8, 56)]), "tie")  # 넥타이
@@ -133,4 +143,4 @@ PARTS = (
     Part("skinL", _front_hand),
 )
 
-LOOK = Look(PAL, PARTS, face)
+LOOK = Look(PAL, PARTS, FACE)

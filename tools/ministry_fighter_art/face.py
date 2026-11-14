@@ -30,7 +30,8 @@ def make(*, eye: str = "tall", brow: str | None = None, brow_color: str = "hairS
         ew, eh = max(1, js_round(4.2 * s)), max(2, js_round(7 * s))
         ey, e1, e2 = js_round(oy + EYE_Y * s), js_round(ox + 0.4 * s), js_round(ox + 11.6 * s)
         lid = max(1, eh // 3)
-        width = ew + 1 if eye == "big" else max(2, ew) if eye == "narrow" else ew
+        # 기본 눈(tall)은 기준 얼굴 그대로(33~35칸에서 1칸 폭). 다른 눈은 작은 칸 수에서도 2칸 폭을 지키고 큰 눈은 한 칸 더
+        width = ew if eye == "tall" else max(2, ew) + (1 if eye == "big" else 0)
         lefts = []
         for left, ex in ((True, e1), (False, e2)):
             x = ex - 1 if eye == "big" and left else ex          # 큰 눈은 바깥으로 한 칸 넓다
@@ -117,13 +118,12 @@ def _mouth(put, mouth: str, mood: str, mx: int, my: int, mw: int, mh: int) -> No
 
 def _eyewear(put, eyewear: str, s: float, ox: int, lefts: list, ey: int, width: int, eh: int) -> None:
     back, front = lefts                                           # 오른쪽을 볼 때 왼쪽 눈이 뒤, 오른쪽 눈이 앞
-    if eyewear == "glasses":                                      # 눈 둘레 한 칸 테와 다리(눈은 보인다)
-        for x in lefts:
+    if eyewear == "glasses":                                      # 윗테·옆테 한 칸과 다리(아래는 열려 눈이 보인다)
+        for x in lefts:                                           # 키 36칸 안팎에서 온테는 가면처럼 보였다(2026-11-14)
             put(x - 1, ey - 1, width + 2, 1, "frame")
-            put(x - 1, ey + eh, width + 2, 1, "frame")
             put(x - 1, ey, 1, eh, "frame")
             put(x + width, ey, 1, eh, "frame")
-        put(back + width + 1, ey, max(0, front - back - width - 2), 1, "frame")
+        put(back + width + 1, ey - 1, max(0, front - back - width - 2), 1, "frame")
     elif eyewear == "sunglasses":                                 # 눈 자리를 덮는 검은 알, 알마다 윤기 한 칸
         for x in lefts:
             put(x - 1, ey, width + 2, eh, "line")

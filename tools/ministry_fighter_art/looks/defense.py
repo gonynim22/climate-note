@@ -5,8 +5,9 @@
 계급장·부대 표지·위장무늬·무기는 그리지 않는다(설계 2절). 얼굴은 기후부와 같은 칸 단위 얼굴을 쓴다.
 부위는 뒤에서 앞 순서다. 좌표는 키 100 단위, 캐릭터는 오른쪽을 본다(rig.py).
 """
-from tools.ministry_fighter_art.looks.climate import face
-from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
+from tools.ministry_fighter_art import face as faces
+from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import caps as _caps
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff",
@@ -18,6 +19,15 @@ PAL = {
     "guard": "#f4f6f8", "guardS": "#c5ced6", "guardL": "#6a7682",
     "card": "#e8f0ff", "cord": "#3a6ea5", "pin": "#d0d6de", "sky": "#6fc3f0",
 }
+
+# 몸 다양화(설계 6절, 2026-11-14): 작고 단단한 몸(팔다리 굵게), 동그란 눈·진한 일자 눈썹.
+GIRTH, LIMB = 1.0, 1.08          # 몸통 가로 배율, 굵은 막대(팔다리·신발) 배율
+FACE = faces.make(eye="round", brow="thick")
+
+
+def caps(path, x1, y1, x2, y2, width):
+    """굵은 막대(폭 5 이상: 팔다리·신발)만 덩치만큼 굵게 그린다. 가는 줄·소품은 그대로."""
+    _caps(path, x1, y1, x2, y2, width * LIMB if width >= 5 else width)
 FIST = 4.6
 
 
@@ -66,7 +76,7 @@ def _torso(c, k):
         p.lineTo(-12.5, 50)
         p.quadTo(-12.5, 45, -10, 44)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.ux, k.uy), c.widened(0, GIRTH):
         c.shade(shirt, "olive", "oliveS", 3.5, -2)
         c.fill(lambda p: poly(p, [(-1, 44), (8, 44), (3.5, 49)]), "skin")                          # 둥근 목
         c.fill(lambda p: poly(p, [(-11.6, 66.5), (12.1, 66.5), (11.7, 72), (-10.6, 72)]), "khakiS")  # 허리띠
@@ -123,4 +133,4 @@ PARTS = (
     Part("skinL", _front_fist),
 )
 
-LOOK = Look(PAL, PARTS, face)
+LOOK = Look(PAL, PARTS, FACE)

@@ -228,7 +228,8 @@ def test_second_batch_looks_use_only_their_stance_poses(character):
     """설계 13절: 겉모습 승인 전에는 고유 동작 없이 자세 벌 하나로 공통 동작만 굽는다."""
     stance, _label = SECOND_LOOKS[character]
     source = sheet.CHARACTERS[character]
-    assert (source.pose_files, source.stance) == ((stance,), stance)
+    assert (source.pose_files, source.stance) == ((stance, character), stance)     # 고유 파일에는 아직 대기만
+    assert set(poses.load(character, sheet.STANCE_POSES[stance])) == {"idle"}
     assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
 
 
@@ -455,3 +456,87 @@ def test_character_pose_files_may_override_idle_only():
         for name in source.pose_files[1:]:
             own = poses.load(name, sheet.STANCE_POSES[source.stance])
             assert set(own) & set(content.REQUIRED_COMMON) <= {"idle"}, character
+
+
+# ── 몸 다양화 과제 5: 아홉 명의 키·덩치·얼굴·대기 동작(설계 6절) ──
+
+HEIGHTS = {"climate": 36, "defense": 34, "budget": 36, "finance": 34, "foreign": 37, "culture": 38,
+           "veterans": 33, "science": 35, "labor": 40, "education": 35}
+BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", "labor", "education"))
+
+
+def test_every_character_has_its_own_height():
+    assert {character: source.dots for character, source in sheet.CHARACTERS.items()} == HEIGHTS
+    assert all(33 <= dots <= 40 for dots in HEIGHTS.values())
+
+
+def test_faces_differ_within_a_batch_and_across_the_roster():
+    faces = {character: source.look.face for character, source in sheet.CHARACTERS.items()}
+    for batch in BATCHES:
+        eyes = [faces[character].eye for character in batch]
+        assert len(set(eyes)) == len(eyes), (batch, eyes)
+    combos = [(made.eye, made.brow, made.mouth) for made in faces.values()]
+    assert len(set(combos)) == len(combos), combos
+
+
+def _baked_atlas(character: str):
+    """구워 둔 시트(데이터 폴더)를 게임 그리기 쪽 Atlas로(명단에 아직 없는 캐릭터도)."""
+    import json as _json
+    from ministry_fighter import render
+    folder = content.data_folder() / "2026" / "sprites"
+    manifest = _json.loads((folder / f"{character}.json").read_text(encoding="utf-8"))
+    baked = content.Sheet(folder / f"{character}.png", tuple(manifest["cell"]), tuple(manifest["origin"]),
+                          manifest["columns"], {key: tuple(cells) for key, cells in manifest["animations"].items()},
+                          tuple(manifest["face"]))
+    return render.Atlas(baked)
+
+
+@pytest.mark.parametrize("size", [21, 18])
+def test_every_face_shows_both_eyes_in_its_face_cells(qapp, size):
+    """검토 초점 1: 상태 표시(21×21)·팀 짜기(18×18) 얼굴 칸에 눈이 다 든다(40칸 노동부·33칸 보훈부도)."""
+    from PySide6.QtGui import QPainter
+    from ministry_fighter import render
+    from ministry_fighter.hud import Portrait
+    for character, source in sheet.CHARACTERS.items():
+        atlas = _baked_atlas(character)
+        eye = _hex(source.look.palette["eye"])
+        for facing in (1, -1):
+            spot = Portrait(0, 0, size, size, character, facing)
+            x, y = render._portrait_at(spot, atlas)
+            canvas = QImage(size, size, QImage.Format_RGBA8888)
+            canvas.fill(0)
+            painter = QPainter(canvas)
+            painter.drawImage(x, y, atlas.frame("idle", 0, facing))
+            painter.end()
+            pixels = _rgba(canvas)
+            eyes = int(((pixels[:, :, 0] == eye[0]) & (pixels[:, :, 1] == eye[1]) & (pixels[:, :, 2] == eye[2])
+                        & (pixels[:, :, 3] > 0)).sum())
+            assert eyes >= 4, (character, size, facing, eyes)
+
+
+def _figure_box(built, anim: str, at_x: int, at_y: int, facing: int) -> tuple:
+    """그 동작 모든 장의 불투명 칸을 기준점이 (at_x, at_y)에 오게 놓았을 때의 (왼, 위, 오른, 아래)."""
+    cell_w = built.manifest["cell"][0]
+    origin_x, origin_y = built.manifest["origin"]
+    ys, xs = np.nonzero(np.any([_rgba(frame.image)[:, :, 3] > 0 for frame in built.frames[anim]], axis=0))
+    if facing < 0:
+        xs, origin_x = cell_w - 1 - xs, cell_w - 1 - origin_x
+    return at_x - origin_x + xs.min(), at_y - origin_y + ys.min(), at_x - origin_x + xs.max(), at_y - origin_y + ys.max()
+
+
+def test_tall_and_short_fighters_stay_inside_menu_panels(qapp):
+    """검토 초점 3: 노동부(40칸)·보훈부(33칸)가 팀 짜기 소개 판·대진 소개·우승 화면의 판·화면 안이다.
+
+    자리는 screens.py 그대로다: 소개 판 몸 그림 (127, 79), 판 113~221 × 19~83. 대진 소개 셋째 자리 (56 − 34, 97)·
+    (168 + 34, 97). 우승 화면 (80 + 자리 × 32, 땅 104).
+    """
+    for character in ("labor", "veterans"):
+        built = sheet.build(character)
+        left, top, right, bottom = _figure_box(built, "idle", 127, 79, 1)
+        assert 113 <= left and right <= 221 and 19 <= top and bottom <= 83, (character, left, top, right, bottom)
+        for at_x, facing in ((56 - 34, 1), (168 + 34, -1)):
+            left, top, right, bottom = _figure_box(built, "idle", at_x, 97, facing)
+            assert 0 <= left and right < 224 and 0 <= top and bottom < 126, (character, at_x)
+        for seat in range(3):
+            left, top, right, bottom = _figure_box(built, "win", 80 + seat * 32, 104, -1 if seat == 2 else 1)
+            assert 0 <= left and right < 224 and 0 <= top and bottom < 126, (character, seat)

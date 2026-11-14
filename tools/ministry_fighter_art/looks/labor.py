@@ -5,8 +5,9 @@
 안전모·조끼에 글자나 표시를 넣지 않는다. 기관 로고·정부 상징은 그리지 않는다(설계 2절).
 얼굴은 기후부와 같은 칸 단위 얼굴을 쓴다. 부위는 뒤에서 앞 순서다. 좌표는 키 100 단위, 캐릭터는 오른쪽을 본다(rig.py).
 """
-from tools.ministry_fighter_art.looks.climate import face
-from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
+from tools.ministry_fighter_art import face as faces
+from tools.ministry_fighter_art.raster import Look, Part, ell, poly
+from tools.ministry_fighter_art.raster import caps as _caps
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff", "sky": "#6fc3f0",
@@ -20,6 +21,15 @@ PAL = {
     "watch": "#22242a",
     "card": "#e8f0ff", "cord": "#3a6ea5",
 }
+
+# 몸 다양화(설계 6절, 2026-11-14): 큰 몸(몸통·팔다리 굵게), 매서운 눈·화난 눈썹·넓은 입·코.
+GIRTH, LIMB = 1.2, 1.2          # 몸통 가로 배율, 굵은 막대(팔다리·신발) 배율
+FACE = faces.make(eye="sharp", brow="angry", mouth="wide", nose=True, blush=False)
+
+
+def caps(path, x1, y1, x2, y2, width):
+    """굵은 막대(폭 5 이상: 팔다리·신발)만 덩치만큼 굵게 그린다. 가는 줄·소품은 그대로."""
+    _caps(path, x1, y1, x2, y2, width * LIMB if width >= 5 else width)
 FIST = 4.7
 
 
@@ -66,7 +76,7 @@ def _torso(c, k):
         p.lineTo(-13.5, 50)
         p.quadTo(-13.5, 45, -10.5, 44)
         p.closeSubpath()
-    with c.moved(k.ux, k.uy):
+    with c.moved(k.ux, k.uy), c.widened(0, GIRTH):
         c.shade(body, "vest", "vestS", 3.5, -2)
         c.fill(lambda p: poly(p, [(0.5, 44), (9.5, 44), (7.5, 72), (2.5, 72)]), "tee")          # 조끼 앞섶 사이 티셔츠
         c.fill(lambda p: poly(p, [(1.5, 44), (8.5, 44), (5, 48)]), "skin")                      # 목
@@ -119,4 +129,4 @@ PARTS = (
     Part("skinL", _front_fist),
 )
 
-LOOK = Look(PAL, PARTS, face)
+LOOK = Look(PAL, PARTS, FACE)
