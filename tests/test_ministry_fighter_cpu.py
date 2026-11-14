@@ -589,3 +589,132 @@ def test_cpu_forgets_the_last_round_when_a_new_match_begins(climate):
     fresh = Match(climate, climate, intro=False)
     player.frame(fresh, 0)
     assert player._down <= 1 and len(player._seen) == 1
+
+
+# ── 4단계: 붙잡기·받아넘기기·포물선 탄을 쓰고, 받는 자세를 피한다 ──
+
+import ministry_fighter_variants as variants  # noqa: E402  (시험용 합성 캐릭터)
+from ministry_fighter.fighter import Fighter  # noqa: E402
+
+
+def test_roles_read_grab_and_counter(climate, defense):
+    assert cpu.roles(variants.grabber(defense)) == {"qcf": "grab", "qcb": "strike", "charge_up": "rise"}
+    assert cpu.roles(variants.counterer(climate)) == {"qcf": "shot", "qcb": "counter", "charge_up": "rise"}
+
+
+def _grabs(defense, climate, level: str, seed: int) -> bool:
+    """왼쪽 붙잡기 컴퓨터가 20도트 앞에서 앉아 막는 상대를 붙잡기로 잡았는가(기본 잡기 12와 피해로 가른다)."""
+    game = Match(variants.grabber(defense), climate, intro=False)
+    place(game, 100, 20)
+    player, blocker = Cpu(level, SeededDice(seed)), Dummy("block")
+    target = game.fighters[1]
+    for _ in range(300):
+        before = target.health
+        step(game, player, blocker)
+        if target.state == "held" and before - target.health == variants.GRAB_DAMAGE:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("level", ["normal", "hard"])
+def test_cpu_grabs_an_opponent_holding_block(defense, climate, level):
+    """붙잡기 규칙이 없으면 0번(_special은 grab을 고르지 않는다), 있으면 10번 모두 잡았다."""
+    assert sum(_grabs(defense, climate, level, seed) for seed in range(10)) >= 8
+
+
+class Lucky:
+    """늘 0을 내는 주사위: 확률 판단은 모두 '예'이고 고르기는 늘 첫째다(판단 하나만 보려는 시험용)."""
+
+    def randbelow(self, n: int) -> int:
+        return 0
+
+
+def _counters(climate, attacker, frames, level: str) -> bool:
+    """쉬고 있는 받아넘기기 컴퓨터 앞에서 왼쪽이 frames를 한 번 낸다. 받아넘겼는가."""
+    game = Match(attacker, variants.counterer(climate), intro=False)
+    place(game, 100, 22)
+    player = Cpu(level, Lucky())
+    player._rest = 400                                        # 먼저 치지 않고 기다리게 한다(위협은 그래도 본다)
+    striker = Script([InputFrame()] * 40 + list(frames))
+    left = game.fighters[0]
+    for _ in range(160):
+        before = left.health
+        step(game, striker, player)
+        if left.state == "held" and before - left.health == variants.COUNTER_DAMAGE:
+            return True
+    return False
+
+
+AXE_HEAVY = (hold(2), hold(1), tap(4, "main_heavy"))          # 국방부 철통 경계(강): 시동이 길다
+QUICK_HEAVY = (tap(5, "main_heavy"),)                         # 기후부 서서 장비 강: 9틱에 닿는다
+
+
+def test_cpu_counters_a_slow_strike_it_sees_in_time(climate, defense):
+    """어려움(4틱 늦게 본다)은 시동이 긴 기술에 받는 창을 맞춘다. 쉬움(30틱)은 이미 늦다. 빠른 기본기는 어려움도
+    늦게 보는 만큼 받지 못하고 막는다(설계 4절: 컴퓨터도 사람처럼 늦게 본다)."""
+    assert _counters(climate, defense, AXE_HEAVY, "hard")
+    assert not _counters(climate, defense, AXE_HEAVY, "easy")
+    assert not _counters(climate, climate, QUICK_HEAVY, "hard")
+
+
+class CounterStance:
+    """받는 자세를 내고 끝날 때까지 기다리기를 되풀이하는 상대(↓↙← + 약)."""
+
+    def __init__(self):
+        self.frames = []
+
+    def frame(self, match, side):
+        if not self.frames:
+            self.frames = [hold(2), hold(1), tap(4, "main_light")] + [InputFrame()] * 26
+        return self.frames.pop(0)
+
+
+def _struck_into_stance(attacker, climate, seed: int) -> int:
+    """1,200틱 동안 어려움 컴퓨터가 받는 자세를 거듭하는 상대에게 받힌 횟수."""
+    game = Match(attacker, variants.counterer(climate), intro=False)
+    place(game, 100, 30)
+    player, stance = Cpu("hard", SeededDice(seed)), CounterStance()
+    me, caught = game.fighters[0], 0
+    for _ in range(1200):
+        was = me.state
+        step(game, player, stance)
+        caught += me.state == "held" and was != "held"
+    return caught
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_cpu_does_not_keep_striking_into_a_counter_stance(edition, climate, who):
+    """검토 초점 4: 받는 자세의 상대를 거듭 치다가 연달아 받히지 않는다(알아보기 전에는 씨앗마다 2~6번 받혔다)."""
+    caught = [_struck_into_stance(edition.characters[who], climate, seed) for seed in range(6)]
+    assert sum(caught) <= 9, caught                           # 알아보기 전 21·32번(처음 마주친 한 번은 피하기 어렵다)
+
+
+def test_cpu_lobs_only_from_where_the_coin_comes_down(climate):
+    """포물선 탄은 동전이 몸 높이로 떨어지는 거리에서만, 그 거리에 맞는 판(약·강)으로 던진다(본 자리가 늦어 4도트 여유)."""
+    lobber = variants.lobber(climate)
+    ranges = {name: cpu.shot_range(lobber.moves[name]) for name in ("special_breeze_light", "special_breeze_heavy")}
+    assert all(0 < near < far for near, far in ranges.values())
+    shots = []
+    for seed in range(5):
+        game = Match(lobber, climate, intro=False)
+        place(game, 30, 120)
+        player, dummy = Cpu("hard", SeededDice(seed)), Dummy("stand")
+        me, other = game.fighters
+        for _ in range(900):
+            was = me.move.name if me.move is not None else None
+            step(game, player, dummy)
+            name = me.move.name if me.move is not None else None
+            if name != was and name in ranges:
+                shots.append((name, abs(other.x - me.x) // SUB))
+    assert shots and all(ranges[name][0] - 4 <= gap <= ranges[name][1] + 4 for name, gap in shots), (ranges, shots)
+
+
+@pytest.mark.parametrize("make, motion, expected", [
+    (lambda c, d: variants.grabber(d), "qcf", "special_rush_light"),
+    (lambda c, d: variants.counterer(c), "qcb", "special_spin_light"),
+])
+def test_cpu_inputs_for_grab_and_counter_read_back_as_those_moves(climate, defense, make, motion, expected):
+    fighter = Fighter(make(climate, defense), 100 * SUB, 1)
+    for frame in cpu.motion_frames(motion, ("main_light",)):
+        fighter.step(frame)
+    assert fighter.move is not None and fighter.move.name == expected

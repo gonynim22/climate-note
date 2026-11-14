@@ -41,6 +41,9 @@ EX_CHANCE = 50          # 기력 절반 이상일 때 강화판을 고를 확률
 COMBO_DELAY = 2         # 기본기 뒤 커맨드를 시작하기 전 틱(누른 단추로 바로 특수기가 되지 않게)
 JUMPY_SPAN, JUMPY_SHARE = 90, 35     # 최근 이 틱 동안 상대가 떠 있던 비율(%)이 이 이상이면 '자꾸 뛰는 상대'로 본다
 QUICK_TICKS = 16        # 자꾸 뛰는 상대에게는 전체 틱이 이 이하인 기본기만 쓴다(긴 기술에 묶여 막지 못하지 않게)
+WARY_TICKS = 90         # 받는 자세를 본 뒤 이만큼(틱)은 치지 않고 다가가 잡는다(끝나자마자 다시 받는 상대가 있다)
+_DOWNED = ("held", "fall", "down", "getup")                     # 잡히거나 넘어진 상대(잡을 수 없다)
+_STUNNED_SEEN = ("hit_high", "hit_low", "block_stand", "block_crouch")
 
 _MOTIONS = {
     "qcf": (2, 2, 3, 3, 6),
@@ -99,13 +102,18 @@ def motion_frames(motion: str, buttons: tuple) -> list:
 
 
 def roles(character) -> dict:
-    """특수기 커맨드 → 쓰임: shot(약 판에 탄), rise(약 판이 0틱부터 무적), rush(전진하며 친다), strike(그 밖)."""
+    """특수기 커맨드 → 쓰임: grab(약 판이 붙잡기), counter(약 판이 받는 자세), shot(약 판에 탄), rise(약 판이 0틱부터
+    무적), rush(전진하며 친다), strike(그 밖). grab·counter는 정해진 자리에서만 쓴다(_special이 고르지 않는다)."""
     result = {}
     for motion, versions in character.commands.items():
         if motion == "super":
             continue
         move = character.moves[versions["light"]]
-        if move.projectile is not None:
+        if move.throw:
+            result[motion] = "grab"
+        elif move.counter is not None:
+            result[motion] = "counter"
+        elif move.projectile is not None:
             result[motion] = "shot"
         elif move.invulnerable is not None and move.invulnerable[0] == 0:
             result[motion] = "rise"
@@ -114,6 +122,31 @@ def roles(character) -> dict:
         else:
             result[motion] = "strike"
     return result
+
+
+BODY_TOP = 34           # 서 있는 몸 상자의 위 끝(도트). 포물선 탄이 이보다 낮게 내려온 곳에서만 맞는다
+
+
+def shot_range(move) -> tuple:
+    """탄을 쓰는 거리(도트)의 (가까운 끝, 먼 끝). 곧은 탄은 SHOT_GAP 밖 어디든.
+
+    포물선 탄은 자료(나오는 자리·속도·rise·drop)로 비행을 틱마다 따라가, 내려오는 동안 탄 아래 끝이 서 있는 몸 위
+    끝보다 낮은 거리만 잰다(설계: 동전이 몸 높이로 떨어지는 거리. 올라가는 동안 바로 앞 상대에게 맞는 것은 셈하지 않는다).
+    """
+    shot = move.projectile
+    if not shot.drop:
+        return SHOT_GAP + 1, 10_000
+    x, y, vy, near, far = shot.x * SUB, shot.y * SUB, shot.rise, None, None
+    for _ in range(shot.life):
+        x, y, vy = x + shot.speed, y + vy, vy - shot.drop
+        if y < 0:
+            break
+        if vy < 0 and y + shot.box[1] * SUB < BODY_TOP * SUB:
+            near = x if near is None else near
+            far = x
+    if near is None:
+        return 0, -1
+    return near // SUB - HALF_BODY, far // SUB + HALF_BODY
 
 
 @dataclass(frozen=True)
@@ -204,6 +237,7 @@ class Cpu:
         self._approaching = True             # 본 상대가 다가오는 중이다
         self._air_seen: deque = deque(maxlen=JUMPY_SPAN)     # 최근에 본 상대가 떠 있었는가
         self._since_down = STEP_GAP + 1      # 아래를 뗀 뒤 지난 틱(앉았다 바로 앞 + 단추면 ↓→ 커맨드로 읽힌다)
+        self._wary = 0                       # 받는 자세를 본 뒤 남은 조심하는 틱(보통·어려움만)
 
     @property
     def busy(self) -> bool:
@@ -233,6 +267,10 @@ class Cpu:
 
     def _next(self, me, other, seen: _Seen, own_shot: bool) -> InputFrame:
         level = self._level
+        if self._stance(seen) and level.reaction <= LEVELS["normal"].reaction:
+            self._wary = WARY_TICKS                   # 쉬움은 받는 자세를 알아보지 못한다
+        elif seen.state not in _DOWNED:               # 넘어져 있는 동안은 줄지 않는다(일어나자마자 다시 받는 상대)
+            self._wary = max(0, self._wary - 1)
         threat = self._threat_of(me, other, seen)
         self._calm = 0 if threat is not None else self._calm + 1
         if me.state in ("air", "prejump"):            # 공중에서는 막을 수 없다: 하던 것을 이어 가고 땅에서 다시 정한다
@@ -245,9 +283,12 @@ class Cpu:
         elif identity != self._threat:                # 새 위협: 맞받아칠지·막을지 한 번만 정한다
             self._threat, self._guard, self._anti_air = identity, None, False
             jump_in = seen.y > 0 or seen.state == "air"
+            counter = self._counter_input(me, seen)   # 주사위를 쓰지 않는다(받아넘기기형이 아니면 늘 None)
             if jump_in and self._rise(me) is not None and self._chance(level.anti_air):
                 self._anti_air = True
                 self._plan.clear()
+            elif counter is not None and self._chance(level.anti_air if jump_in else level.special):
+                self._plan = counter                  # 막는 대신 받는 창으로 받아넘긴다
             elif self._chance(level.block):
                 self._guard = threat
                 self._plan.clear()
@@ -267,6 +308,8 @@ class Cpu:
             return self._waiting(me)
         if self._guard is not None:
             return hold(self._guard)
+        if self._plan and self._wary and any(frame.pressed for frame in self._plan) and not self._throwing():
+            self._plan.clear()                        # 상대가 받는 자세를 쓴다: 치려던 계획을 버린다(받아넘겨진다)
         if self._plan:
             return self._plan.pop(0)
         if self._rest > 0:
@@ -319,8 +362,18 @@ class Cpu:
         can_jump = seen.state not in ("air", "prejump")       # 떠 있거나 뛰려는 상대에게 뛰어들면 공중에서 맞는다
         if airborne and gap <= CLOSE_AIR:             # 가까이 떠 있는 상대 앞에서는 기다렸다 막거나 내려앉을 때 반격한다
             return [self._waiting(me)] * self._between(3, 8)
+        if self._wary:                                # 받는 자세를 쓰는 상대: 치지 않고 다가가 잡는다
+            if seen.state in _DOWNED or seen.state in _STUNNED_SEEN:
+                return [self._waiting(me)] * self._between(4, 10)     # 잡을 수 없는 상대에게 누르면 치기가 나간다
+            if gap <= me.stats.throw_range:
+                stand_up = max(0, STEP_GAP + 1 - self._since_down)
+                return [hold(5)] * stand_up + [tap(6, "main_heavy")]
+            return [hold(6)] * self._between(4, 10)
         if level.meter != "none" and me.meter >= 100 and (kit.shot_super or gap <= RUSH_GAP + 10):
             return motion_frames("super", (self._strength(),))
+        grab = self._grab_input(me, kit, seen, gap)
+        if grab is not None:
+            return grab
         if not airborne and gap <= me.stats.throw_range and self._chance(THROW_CHANCE):
             stand_up = max(0, STEP_GAP + 1 - self._since_down)      # 앉아 있었으면 일어선 뒤에 잡는다
             return [hold(5)] * stand_up + [tap(6, "main_heavy")]
@@ -398,13 +451,17 @@ class Cpu:
         for motion, role in kit.roles.items():
             if role not in roles_wanted or (motion == "charge_up" and not self._charged()):
                 continue
-            if ((role == "shot" and not own_shot and (gap == 0 or gap > SHOT_GAP))
+            lobbed = role == "shot" and me.character.moves[me.character.commands[motion]["light"]].projectile.drop
+            if ((role == "shot" and not own_shot
+                 and ((gap == 0 and not lobbed) or self._shot_button(me, motion, gap) is not None))
                     or (role == "rush" and gap <= RUSH_GAP) or (role == "strike" and gap <= STRIKE_GAP)):
                 options.append(motion)
         if not options:
             return None
         motion = options[self._dice.randbelow(len(options))]
-        return self._command(me, motion)
+        lobbed = (kit.roles[motion] == "shot"
+                  and me.character.moves[me.character.commands[motion]["light"]].projectile.drop)
+        return self._command(me, motion, self._shot_button(me, motion, gap) if lobbed else None)
 
     def _command(self, me, motion: str, strength: str | None = None) -> list:
         """커맨드 입력. strength를 주면 그 단추(약·강), 없으면 주사위로 고른다. 강화판은 기력이 될 때 가끔."""
@@ -416,6 +473,66 @@ class Cpu:
         if motion == "charge_up" and self._charged():
             return [tap(8, *buttons)]                 # 이미 모았다
         return motion_frames(motion, buttons)
+
+    @staticmethod
+    def _shot_button(me, motion: str, gap: int) -> str | None:
+        """이 거리에서 서 있는 상대에게 맞는 탄 판의 단추(약 판 먼저, 아니면 강 판). 곧은 탄은 SHOT_GAP 밖이면 약."""
+        versions = me.character.commands[motion]
+        for version, button in (("light", "main_light"), ("heavy", "main_heavy")):
+            move = me.character.moves[versions[version]]
+            if move.projectile is not None:
+                near, far = shot_range(move)
+                if near <= gap <= far:
+                    return button
+        return None
+
+    def _grab_input(self, me, kit: _Kit, seen: _Seen, gap: int) -> list | None:
+        """땅에 선 상대가 붙잡기 손이 닿는 거리면 special 확률로 그 커맨드(닿는 판: 약이 닿으면 약, 아니면 강)."""
+        motion = next((name for name, role in kit.roles.items() if role == "grab"), None)
+        if motion is None or seen.y > 0 or seen.state in ("air", "prejump"):
+            return None
+        versions = me.character.commands[motion]
+        reaches = [button for version, button in (("light", "main_light"), ("heavy", "main_heavy"))
+                   if me.character.moves[versions[version]].throw
+                   and gap <= max(hit.box[2] for hit in me.character.moves[versions[version]].hits) + HALF_BODY]
+        if not reaches or not self._chance(self._level.special):
+            return None
+        stand_up = max(0, STEP_GAP + 1 - self._since_down)    # 앉아 있었으면 일어선 뒤에 낸다
+        return [hold(5)] * stand_up + self._command(me, motion, reaches[0])
+
+    def _counter_input(self, me, seen: _Seen) -> list | None:
+        """보이는 타격이 받는 창 안에 닿을 판(약·강)의 받아넘기기 입력. 맞는 판이 없으면 None(주사위를 쓰지 않는다).
+
+        상대의 지금 동작 틱은 본 틱 + 보는 늦음으로 어림한다. 창이 열리기까지는 커맨드 입력 장 수 − 1 + 창 첫 틱이다.
+        타격은 닿는 첫 틱에 맞으므로 그 첫 틱이 창 안이어야 한다(빠른 기본기는 늦게 보는 만큼 받지 못한다).
+        """
+        motion = next((name for name, role in self._kit_for(me.character).roles.items() if role == "counter"), None)
+        move = seen.move
+        if motion is None or move is None or not move.hits or move.throw or not me.actionable():
+            return None
+        now = seen.move_tick + self._level.reaction
+        for version, button in (("light", "main_light"), ("heavy", "main_heavy")):
+            counter = me.character.moves[me.character.commands[motion][version]].counter
+            if counter is None:
+                continue
+            opens = len(motion_frames(motion, (button,))) - 1 + counter.window[0]
+            closes = opens + counter.window[1] - counter.window[0]
+            first = min(hit.active[0] for hit in move.hits)
+            if opens <= first - now <= closes:
+                return motion_frames(motion, (button,))
+        return None
+
+    def _throwing(self) -> bool:
+        """남은 계획이 잡기(앞 + 손 강)뿐인가(받는 자세는 잡기를 받지 못하므로 버리지 않는다)."""
+        pressed = [frame for frame in self._plan if frame.pressed]
+        return bool(pressed) and all(frame.pressed == {"main_heavy"} and frame.direction == 6 for frame in pressed)
+
+    @staticmethod
+    def _stance(seen: _Seen) -> bool:
+        """본 상대가 받는 자세의 창 안(또는 창이 열리기 전)인가."""
+        move = seen.move
+        return (seen.state == "attack" and move is not None and move.counter is not None
+                and seen.move_tick <= move.counter.window[1])
 
     @staticmethod
     def _rise_gap(me, motion: str, version: str = "light") -> int:

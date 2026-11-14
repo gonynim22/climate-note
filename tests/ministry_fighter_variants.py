@@ -37,6 +37,9 @@ LOB_RISE, LOB_DROP = 56, 4
 
 
 def lobber(base: Character) -> Character:
-    """기후부 바람도 출근한다(↓↘→) 약 판의 탄을 포물선으로 던지는 사본(재정경제부 동전의 시험용)."""
-    move = base.moves["special_breeze_light"]
-    return with_move(base, replace(move, projectile=replace(move.projectile, rise=LOB_RISE, drop=LOB_DROP)))
+    """기후부 바람도 출근한다(↓↘→)의 탄을 약·강·강화판 모두 포물선으로 던지는 사본(재정경제부 동전의 시험용)."""
+    moves = dict(base.moves)
+    for name in ("special_breeze_light", "special_breeze_heavy", "special_breeze_ex"):
+        move = moves[name]
+        moves[name] = replace(move, projectile=replace(move.projectile, rise=LOB_RISE, drop=LOB_DROP))
+    return replace(base, id=f"{base.id}_variant", moves=moves)
