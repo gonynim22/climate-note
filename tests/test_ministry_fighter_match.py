@@ -1604,3 +1604,131 @@ def test_education_homework_must_be_blocked_standing(climate, education, guard, 
     assert right.health == FULL - (hit.chip if blocked else hit.damage)
     assert ("block_stand" in seen) == blocked
     assert education.moves["special_homework_heavy"].hits[-1].knockdown
+
+
+# ── 4단계 2묶음: 국가보훈부(받아넘기기형)·고용노동부(돌진형) ──
+
+@pytest.fixture(scope="module")
+def veterans():
+    return content.load_edition(DATA).characters["veterans"]
+
+
+@pytest.fixture(scope="module")
+def labor():
+    return content.load_edition(DATA).characters["labor"]
+
+
+def test_veterans_courtesy_catches_a_strike_and_throws(climate, veterans):
+    """받들어 모십니다(↓↙← + 약): 손바닥을 펴 서서 장비 강을 받고, 손목을 잡아 업어 메친다."""
+    game = Match(climate, veterans, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    assert right.move.name == "special_courtesy_light"
+    until(game, lambda: left.state == "held", limit=20)
+    counter = veterans.moves["special_courtesy_light"].counter
+    assert (left.health, right.health, right.move.name) == (FULL - counter.damage, FULL, "special_courtesy_toss")
+    until(game, lambda: left.state == "fall", limit=counter.hold + 10)
+    assert right.health == FULL
+
+
+@pytest.mark.parametrize("guard, blocked", [(4, False), (1, True)])
+def test_veterans_still_active_must_be_blocked_crouching_and_knocks_down(climate, veterans, guard, blocked):
+    """아직 현역(↓ 모았다 ↑): 웅크렸다가 앞으로 미끄러지며 낮게 쓴다(앉아서만 막힘, 넘어뜨림, 무적 없음)."""
+    move = veterans.moves["special_active_light"]
+    assert move.invulnerable is None and move.advance and move.hits[-1].guard == "low" and move.hits[-1].knockdown
+    game = Match(veterans, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다
+    left.x = right.x - 30 * SUB
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
+    game.step(tap(8, "main_light"), hold(guard))
+    assert left.move.name == "special_active_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = move.hits[-1]
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
+    assert ("block_crouch" in seen) == blocked and ("fall" in seen) != blocked
+
+
+def _stride(move) -> int:
+    """동작이 전진(advance)으로 가는 거리(대전 좌표)."""
+    return sum((last - first + 1) * speed for first, last, speed in move.advance)
+
+
+def test_veterans_heavy_jab_steps_farther_and_knocks_down(climate, veterans):
+    """국가유공자 예우(↓↘→): 한 걸음 내딛으며 곧게 지르는 정권 1타. 강은 더 멀리 내딛고 넘어뜨린다."""
+    light, heavy = veterans.moves["special_jab_light"], veterans.moves["special_jab_heavy"]
+    assert len(light.hits) == len(heavy.hits) == 1
+    assert _stride(heavy) > _stride(light) > 0
+    assert heavy.hits[0].knockdown and not light.hits[0].knockdown
+    game = Match(veterans, climate, intro=False)
+    left, right = game.fighters
+    place(game, 28)
+    _both(game, (hold(2), hold(3), tap(6, "main_heavy")), ())
+    assert left.move.name == "special_jab_heavy"
+    until(game, lambda: right.state == "fall", limit=60)
+    assert right.health == FULL - heavy.hits[0].damage
+
+
+def test_labor_heavy_clockout_rushes_farther_than_light(climate, labor):
+    """정시 퇴근(↓↘→): 어깨로 들이받으며 길게 달려 나간다(돌진 1타). 강은 더 멀리 간다."""
+    assert all(len(labor.moves[f"special_clockout_{version}"].hits) == 1 for version in ("light", "heavy"))
+    reached = {}
+    for button in ("main_light", "main_heavy"):
+        game = Match(labor, climate, intro=False)
+        left, _right = game.fighters
+        place(game, 170, at=20)                                     # 닿지 않는 거리에서 달린 거리만 잰다
+        start = left.x
+        _both(game, (hold(2), hold(3), tap(6, button)), ())
+        assert left.move.name.startswith("special_clockout")
+        while left.state == "attack":
+            game.step(NEUTRAL, NEUTRAL)
+        reached[button] = left.x - start
+    assert reached["main_heavy"] > reached["main_light"] > 0, reached
+
+
+@pytest.mark.parametrize("button", ["main_light", "main_heavy"])
+def test_labor_elbows_leave_the_attacker_free_first_when_blocked(climate, labor, button):
+    """안전 제일(↓↙←): 짧게 내딛는 팔꿈치 2타. 막혀도 공격자가 막은 쪽보다 늦게 풀리지 않는다(막은 둘째 타 뒤로 잰다)."""
+    game = Match(labor, climate, intro=False)
+    place(game, 20, at=120)
+    _command(game, (hold(2), hold(1), tap(4, button)), hold(4))
+    attacker, blocker = game.fighters
+    assert attacker.move.name.startswith("special_elbows") and len(attacker.move.hits) == 2
+    landed, attacker_free, blocker_free = None, None, None
+    for tick in range(90):
+        game.step(NEUTRAL, hold(4))
+        if landed is None and attacker.move is not None and len(attacker.connected) == 2:
+            landed = tick
+        if landed is not None:
+            if attacker_free is None and attacker.actionable():
+                attacker_free = tick
+            if blocker_free is None and blocker.actionable():
+                blocker_free = tick
+    assert landed is not None and blocker.health >= FULL - 2, (landed, blocker.health)
+    assert attacker_free is not None and blocker_free is not None and attacker_free <= blocker_free, (
+        attacker_free, blocker_free)
+
+
+@pytest.mark.parametrize("guard, blocked", [(1, False), (4, True)])
+def test_labor_stamp_must_be_blocked_standing(climate, labor, guard, blocked):
+    """출근 도장(↓ 모았다 ↑): 앞으로 뛰어올라 주먹으로 내려찍는다(서서만 막힘, 무적 없음)."""
+    move = labor.moves["special_stamp_light"]
+    assert move.invulnerable is None and move.advance and move.hits[-1].guard == "high"
+    game = Match(labor, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB
+    left.x = right.x - 30 * SUB
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
+    game.step(tap(8, "main_light"), hold(guard))
+    assert left.move.name == "special_stamp_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = move.hits[-1]
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
+    assert ("block_stand" in seen) == blocked

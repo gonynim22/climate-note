@@ -238,14 +238,18 @@ def test_second_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(c
     assert not any(own[name].loop for name in unique)
 
 
-@pytest.mark.parametrize("character", ("veterans", "labor"))     # 고유 동작은 몸 다양화 계획 과제 7에서 더한다
-def test_second_batch_looks_use_only_their_stance_poses(character):
-    """설계 13절: 겉모습 승인 전에는 고유 동작 없이 자세 벌 하나로 공통 동작만 굽는다."""
-    stance, _label = SECOND_LOOKS[character]
-    source = sheet.CHARACTERS[character]
-    assert (source.pose_files, source.stance) == ((stance, character), stance)     # 고유 파일에는 아직 대기만
-    assert set(poses.load(character, sheet.STANCE_POSES[stance])) == {"idle"}
-    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+VETERANS_UNIQUE = ("special_jab", "special_courtesy", "special_courtesy_toss", "special_active", "super", "intro")
+LABOR_UNIQUE = ("special_clockout", "special_elbows", "special_stamp", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("veterans", VETERANS_UNIQUE), ("labor", LABOR_UNIQUE)])
+def test_second_batch_bare_two_use_the_bare_stance_and_their_own_moves(character, unique):
+    """설계 8절: 맨몸 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(받아넘기기형은 메치는 동작 하나를 더 가진다)."""
+    own = poses.load(character, rig.BARE_STANCE)
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == ("bare", character)
+    assert not any(own[name].loop for name in unique)
 
 
 def test_second_batch_labels_follow_the_official_short_names():

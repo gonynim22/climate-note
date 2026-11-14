@@ -10,6 +10,8 @@
   {"id": "foreign", "name": "외교부", "short_name": "외교부", "gear": "악수 메치기", "lineage": []},
   {"id": "culture", "name": "문화체육관광부", "short_name": "문체부", "gear": "태권도", "lineage": []},
   {"id": "science", "name": "과학기술정보통신부", "short_name": "과기정통부", "gear": "안테나 봉·드론", "lineage": []},
-  {"id": "education", "name": "교육부", "short_name": "교육부", "gear": "지시봉·큰 책", "lineage": []}
+  {"id": "education", "name": "교육부", "short_name": "교육부", "gear": "지시봉·큰 책", "lineage": []},
+  {"id": "veterans", "name": "국가보훈부", "short_name": "보훈부", "gear": "정권·손바닥", "lineage": []},
+  {"id": "labor", "name": "고용노동부", "short_name": "노동부", "gear": "어깨 들이받기", "lineage": []}
  ]
 }

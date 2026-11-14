@@ -619,3 +619,20 @@ def test_no_one_but_climate_has_all_four_of_its_pattern(edition):
     patterns = {ident: _climate_pattern(character) for ident, character in edition.characters.items()}
     assert all(patterns["climate"].values()), patterns["climate"]
     assert [ident for ident, found in patterns.items() if all(found.values())] == ["climate"], patterns
+
+
+# ── 4단계 2묶음: 국가보훈부·고용노동부 ──
+
+def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
+    veterans, labor = edition.characters["veterans"], edition.characters["labor"]
+    assert (veterans.name, veterans.short_name, veterans.stance, veterans.gear) == ("국가보훈부", "보훈부", "bare", "정권·손바닥")
+    assert (labor.name, labor.short_name, labor.stance, labor.gear) == ("고용노동부", "노동부", "bare", "어깨 들이받기")
+    assert veterans.command_names == {"qcf": "국가유공자 예우", "qcb": "받들어 모십니다", "charge_up": "아직 현역",
+                                      "super": "호국 보훈"}
+    assert labor.command_names == {"qcf": "정시 퇴근", "qcb": "안전 제일", "charge_up": "출근 도장", "super": "노사 상생"}
+    assert all(veterans.moves[f"special_courtesy_{version}"].counter.toss == "special_courtesy_toss"
+               for version in ("light", "heavy", "ex"))
+    assert (len(veterans.moves["super"].hits), len(labor.moves["super"].hits)) == (5, 6)
+    assert veterans.moves["super"].invulnerable[0] == 0 and labor.moves["super"].invulnerable[0] == 0
+    assert list(edition.characters)[8:] == ["veterans", "labor"]                  # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}

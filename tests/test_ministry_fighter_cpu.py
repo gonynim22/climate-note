@@ -927,3 +927,23 @@ def test_cpu_inputs_for_grab_and_counter_read_back_as_those_moves(climate, defen
     for frame in cpu.motion_frames(motion, ("main_light",)):
         fighter.step(frame)
     assert fighter.move is not None and fighter.move.name == expected
+
+
+# ── 4단계 2묶음: 국가보훈부(둘째 받아넘기기형) ──
+
+def test_a_normal_veterans_computer_counters_in_real_matches(edition):
+    """2묶음 계획 과제 6: 보통 보훈부 컴퓨터가 다른 캐릭터의 보통 컴퓨터와 겨룬 실제 20판에서 받아넘기기를 한 번 이상
+    성공한다(첫 묶음 기획예산처는 한 번도 쓰지 않은 적이 있다, 최종 검토 C1)."""
+    others = [identity for identity in edition.characters if identity != "veterans"]
+    caught = 0
+    for index in range(20):
+        game = Match(edition.characters["veterans"], edition.characters[others[index % len(others)]], intro=False)
+        player, rival, previous = Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)), None
+        while game.phase != "over":
+            step(game, player, rival)
+            move = game.fighters[0].move
+            name = move.name if move is not None else None
+            if name == "special_courtesy_toss" and name != previous:
+                caught += 1
+            previous = name
+    assert caught >= 1, caught
