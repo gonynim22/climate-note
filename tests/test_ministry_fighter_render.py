@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage
 
 from ministry_fighter import content, hud, render
 from ministry_fighter import inputs
@@ -106,9 +106,8 @@ def test_portraits_show_each_fighter(edition, painter):
     assert olive and teal
 
 
-def test_the_plain_backdrop_has_its_ground_line_at_104():
-    """무대 그림이 없을 때의 임시 무대(무대 그림에는 제 바닥이 있어 땅 줄을 따로 긋지 않는다)."""
-    assert len(columns_of(_backdrop(0, None), render.LINE, GROUND_Y)) > 150
+def test_ground_line_is_at_104(painter, game):
+    assert len(columns_of(painter.paint(game), render.LINE, GROUND_Y)) > 150
 
 
 def test_fighters_stand_on_the_ground_at_their_places(painter, game):
@@ -293,61 +292,3 @@ def test_a_tall_fighter_at_the_wall_stays_on_screen(edition, anim):
             columns = np.flatnonzero(_alpha(atlas, anim, index, facing).any(axis=0))
             screen = x - camera - origin_x + columns
             assert screen.min() >= 0 and screen.max() < VIEW_W, (anim, index, facing, screen.min(), screen.max())
-
-
-
-# ── 무대 그림(사용자가 만든 배경, 2026-11-14) ──
-
-def _backdrop(camera: int, stage) -> QImage:
-    image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
-    painter = QPainter(image)
-    try:
-        render.paint_backdrop(painter, camera, stage)
-    finally:
-        painter.end()
-    return image
-
-
-def test_the_stage_scrolls_with_the_camera(qapp, edition):
-    """무대 그림은 무대 폭(320)이고 카메라만큼 왼쪽으로 밀려 그려진다(바닥이 발과 함께 움직인다)."""
-    stage = QImage(str(edition.stages[0]))
-    for camera in (0, 48, 96):
-        image = _backdrop(camera, stage)
-        expected = stage.copy(camera, 0, VIEW_W, VIEW_H).convertToFormat(QImage.Format_RGB32)
-        assert np.array_equal(rgb(image), rgb(expected)), camera
-
-
-def test_without_a_stage_the_plain_backdrop_is_drawn(qapp):
-    assert tuple(rgb(_backdrop(0, None))[0, 0]) == color(render.SKY)
-
-
-def test_the_scene_and_the_menus_paint_the_stage(qapp, edition, painter):
-    stage = rgb(QImage(str(edition.stages[0])))
-    game = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
-    scene = rgb(painter.paint(game))
-    camera = render.camera_x(*(fighter.x for fighter in game.fighters))
-    assert np.array_equal(scene[60, :8], stage[60, camera:camera + 8])        # 몸·상태 표시가 없는 왼쪽 끝
-    menu = _backdrop(render.MENU_CAMERA, painter.stage)
-    assert np.array_equal(rgb(menu)[60, :8], stage[60, render.MENU_CAMERA:render.MENU_CAMERA + 8])
-
-
-def test_an_unreadable_stage_falls_back_to_the_plain_backdrop(qapp, edition, tmp_path):
-    """그림 파일이 깨져 Qt가 읽지 못하면(머리만 PNG) 임시 무대를 그린다. 대전은 멈추지 않는다."""
-    import dataclasses
-    broken = tmp_path / "plaza.png"
-    broken.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(40))
-    scene = render.ScenePainter(dataclasses.replace(edition, stages=(broken,)))
-    assert scene.stage is None
-    game = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
-    assert tuple(rgb(scene.paint(game))[HUD_ROWS + 2, 0]) == color(render.SKY_MID)
-
-
-def test_shadows_show_on_the_stage_floor(qapp, edition, painter):
-    """그림자는 바닥 그림보다 눈에 띄게 어둡다(밝기 차이 24 이상)."""
-    game = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
-    camera = render.camera_x(*(fighter.x for fighter in game.fighters))
-    stage = rgb(QImage(str(edition.stages[0]))).astype(int)
-    scene = rgb(painter.paint(game)).astype(int)
-    x = game.fighters[0].x // SUB - camera
-    under, floor = scene[GROUND_Y + 3, x], stage[GROUND_Y + 3, x + camera]
-    assert floor.sum() / 3 - under.sum() / 3 >= 24, (under, floor)

@@ -4,7 +4,6 @@
     data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드·기술 이름
     data/<연도>/sprites/<id>.png·.json       구운 그림 시트와 목록(tools/dev_ministry_fighter_bake.py가 만든다)
     data/<연도>/sprites/effects.png·.json    효과 시트
-    data/<연도>/stages/<이름>.png             무대 그림(무대 크기 320×126 도트, tools/dev_ministry_fighter_stage.py가 만든다)
 
 새 연도판은 이 자료만 바꿔서 낸다(설계 6절). 자료가 맞지 않으면 문제를 모두 모아 ContentError로 알린다.
 
@@ -18,7 +17,6 @@ from pathlib import Path
 from app_paths import resource_root
 
 from ministry_fighter.inputs import BUTTONS
-from ministry_fighter.view_math import STAGE_W, VIEW_H
 
 POSTURES = ("stand", "crouch", "jump")
 NORMALS = tuple(f"{posture}_{button}" for posture in POSTURES for button in BUTTONS)       # 기본기 12개
@@ -176,7 +174,6 @@ class Edition:
     characters: dict
     effects: Sheet
     final_captains: tuple = ()           # 결승 '예산 심의' 주장 후보(차례대로). 명단에 아직 없어도 된다(4단계)
-    stages: tuple = ()                   # 무대 그림 파일(Path). 없으면 임시 무대를 그린다
 
 
 def data_folder() -> Path:
@@ -221,41 +218,6 @@ def _png_header(path: Path) -> bool:
             return handle.read(len(_PNG)) == _PNG
     except OSError:
         return False
-
-
-def _png_size(path: Path) -> tuple | None:
-    """PNG 머리(IHDR)의 (폭, 높이). PNG가 아니거나 읽지 못하면 None."""
-    try:
-        with open(path, "rb") as handle:
-            head = handle.read(24)
-    except OSError:
-        return None
-    if len(head) < 24 or head[:len(_PNG)] != _PNG or head[12:16] != b"IHDR":
-        return None
-    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
-
-
-def _stages(base: Path, raw, problems: list[str]) -> tuple:
-    """edition.json의 stages(무대 이름 목록) → 무대 그림 Path들. 그림은 무대 크기(STAGE_W×VIEW_H) PNG여야 한다."""
-    if raw is None:
-        return ()
-    if not (isinstance(raw, list) and all(isinstance(name, str) and name and name.replace("_", "").isalnum()
-                                          and name.isascii() for name in raw)):
-        problems.append("edition.json: 무대 목록(stages)이 맞지 않습니다")
-        return ()
-    paths = []
-    for name in raw:
-        path = base / "stages" / f"{name}.png"
-        size = _png_size(path) if path.is_file() else None
-        if not path.is_file():
-            problems.append(f"stages/{path.name}: 무대 그림이 없습니다")
-        elif size is None:
-            problems.append(f"stages/{path.name}: 무대 그림을 읽지 못했습니다")
-        elif size != (STAGE_W, VIEW_H):
-            problems.append(f"stages/{path.name}: 무대 그림은 {STAGE_W}×{VIEW_H}이어야 합니다({size[0]}×{size[1]})")
-        else:
-            paths.append(path)
-    return tuple(paths)
 
 
 def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False) -> Sheet | None:
@@ -509,7 +471,6 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             and len(set(captains)) == len(captains)):
         problems.append("edition.json: 결승 주장 후보(final_captains)가 맞지 않습니다")
         captains = []
-    stages = _stages(base, raw.get("stages"), problems)
     characters, seen = {}, set()
     for entry in roster:
         valid = (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key]
@@ -525,4 +486,4 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             characters[entry["id"]] = character
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
-    return Edition(year, raw["title"], characters, effects, tuple(captains), stages)
+    return Edition(year, raw["title"], characters, effects, tuple(captains))
