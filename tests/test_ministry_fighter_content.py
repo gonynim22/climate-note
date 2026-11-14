@@ -11,6 +11,14 @@ from ministry_fighter.content import ContentError
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "ministry_fighter" / "data"
+# 2026판 명단의 정식 이름 → 화면 약칭(설계 5절, 2026-11-14 확인. 출처는 작업 기록 '4단계 첫 묶음')
+OFFICIAL_2026 = {
+    "재정경제부": "재경부", "과학기술정보통신부": "과기정통부", "교육부": "교육부", "외교부": "외교부",
+    "통일부": "통일부", "법무부": "법무부", "국방부": "국방부", "행정안전부": "행안부", "국가보훈부": "보훈부",
+    "문화체육관광부": "문체부", "농림축산식품부": "농식품부", "산업통상부": "산업부", "보건복지부": "복지부",
+    "기후에너지환경부": "기후부", "고용노동부": "노동부", "성평등가족부": "성평등부", "국토교통부": "국토부",
+    "해양수산부": "해수부", "중소벤처기업부": "중기부", "기획예산처": "기획처",
+}
 
 
 @pytest.fixture(scope="module")
@@ -50,6 +58,13 @@ def test_edition_2026_loads_without_problems(edition):
     climate = edition.characters["climate"]
     assert (climate.name, climate.short_name, climate.lineage, climate.stance) == (
         "기후에너지환경부", "기후부", (), "equipped")
+
+
+def test_roster_names_are_official(edition):
+    """설계 5절: 명단의 정식 이름과 약칭은 정부조직법과 부처가 쓰는 약칭 그대로다(지어내지 않는다)."""
+    assert len(OFFICIAL_2026) == 20 and len(set(OFFICIAL_2026.values())) == 20
+    for character in edition.characters.values():
+        assert OFFICIAL_2026.get(character.name) == character.short_name, (character.name, character.short_name)
 
 
 def test_defense_is_the_second_character_and_fights_bare_handed(edition):
