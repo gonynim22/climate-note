@@ -4,9 +4,10 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_balance.py --matches 40 --seed 7
 
 - 표 ①: 난이도마다 '아무 단추나 누르는 사람'(Masher)이 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로(합계는 캐릭터 차이를 가린다). 설계 4절 '쉬움은 처음 하는 사람이
-  끝까지 갈 수 있어야 한다'를 사람 대신 이 대역으로 잰다. 두 캐릭터를 번갈아 맡는다.
+  끝까지 갈 수 있어야 한다'를 사람 대신 이 대역으로 잰다. 캐릭터를 돌아가며 맡는다(컴퓨터 캐릭터마다 판 수 / 캐릭터 수).
   '쉬움 결승'은 결승 팀의 컴퓨터(cpu.boosted)다.
-- 표 ②: 보통 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). 한쪽으로 크게 기운 캐릭터가 없는지 본다(설계 12절).
+- 표 ②: 보통 컴퓨터끼리 명단 전체의 승수표(짝마다 판 수, 자리를 반씩 바꾼다)와 줄마다 다른 모두에 대한 승률. 한쪽으로 크게 기운
+  캐릭터가 없는지 본다(설계 12절). `--only ID,ID`로 일부만 잰다.
 - 표 ③: 보통 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수(3단계: 체력 300, 약 50초).
 - `--tournament N`(④): 보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 N번의 시간 어림.
 - `--finals N`(⑤): 3대3 겨루기 N번씩, 보통 컴퓨터 대역과 아무 단추 대역이 보통 상대·결승 팀(cpu.boosted)을 이긴 수.
@@ -25,7 +26,6 @@ for _path in (ROOT, ROOT / "src"):                   # `python tools/...` 직접
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-CHARACTER_IDS = ("climate", "defense")
 LEVEL_NAMES = ("easy", "normal", "hard")
 _edition = None
 
@@ -72,6 +72,21 @@ def edition():
     return _edition
 
 
+def roster(only=None) -> tuple:
+    """판 명단의 캐릭터 식별자(명단 순서). only를 주면 그 가운데 명단에 있는 것만(준 순서대로)."""
+    names = tuple(edition().characters)
+    if only is None:
+        return names
+    missing = [name for name in only if name not in names]
+    if missing:
+        raise ValueError(f"명단에 없는 캐릭터: {', '.join(missing)}")
+    return tuple(only)
+
+
+def _pairs(ids: tuple) -> list:
+    return [(a, b) for index, a in enumerate(ids) for b in ids[index + 1:]]
+
+
 def play_match(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600):
     """두 조종기(frame(match, side))로 한 판을 끝까지 돌린 Match(등장 없이)."""
     from ministry_fighter.match import Match
@@ -88,14 +103,15 @@ def play(left, right, left_id: str, right_id: str, *, round_ticks: int = 3600) -
     return play_match(left, right, left_id, right_id, round_ticks=round_ticks).result
 
 
-def round_lengths(level: str, matches: int, seed: int = 0) -> tuple:
-    """같은 난이도 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수. 캐릭터 자리를 반씩 바꾼다."""
+def round_lengths(level: str, matches: int, seed: int = 0, ids=None) -> tuple:
+    """같은 난이도 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수. 짝을 돌아가며, 자리를 반씩 바꾼다."""
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.match import TICKS_PER_SECOND
 
-    first, second = CHARACTER_IDS
+    pairs = _pairs(roster(ids))
     clocks, timeouts = [], 0
     for index in range(matches):
+        first, second = pairs[index // 2 % len(pairs)]
         left_id, right_id = (first, second) if index % 2 == 0 else (second, first)
         match = play_match(Cpu(level, SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500)),
                            left_id, right_id)
@@ -104,16 +120,16 @@ def round_lengths(level: str, matches: int, seed: int = 0) -> tuple:
     return sum(clocks) / len(clocks) / TICKS_PER_SECOND, timeouts
 
 
-def bout_ticks(level: str, bouts: int, seed: int = 0) -> list:
+def bout_ticks(level: str, bouts: int, seed: int = 0, ids=None) -> list:
     """같은 난이도 컴퓨터끼리 3대3 한 겨루기의 길이(틱, 첫 등장부터 끝까지·판 사이 포함). 팀은 씨앗으로 섞는다."""
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.team import TEAM_SIZE, TeamBout
 
+    names = roster(ids)
     lengths = []
     for index in range(bouts):
         dice = SeededDice(seed * 1000 + index + 900)
-        teams = tuple(tuple(CHARACTER_IDS[dice.randbelow(len(CHARACTER_IDS))] for _ in range(TEAM_SIZE))
-                      for _ in range(2))
+        teams = tuple(tuple(names[dice.randbelow(len(names))] for _ in range(TEAM_SIZE)) for _ in range(2))
         left, right = Cpu(level, SeededDice(seed * 1000 + index)), Cpu(level, SeededDice(seed * 1000 + index + 500))
         bout, ticks = TeamBout(edition().characters, teams), 0
         while not bout.finished:
@@ -123,16 +139,18 @@ def bout_ticks(level: str, bouts: int, seed: int = 0) -> list:
     return lengths
 
 
-def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool = False) -> dict:
-    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 번갈아 바꾼다.
+def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool = False, ids=None) -> dict:
+    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 돌아가며 바꾼다
+    (컴퓨터 캐릭터마다 판 수 / 캐릭터 수). Masher는 명단의 다음 캐릭터를 맡는다.
 
     final이면 결승 팀의 컴퓨터(cpu.boosted)다.
     """
     from ministry_fighter.cpu import Cpu
 
-    wins = {character: 0 for character in CHARACTER_IDS}
+    names = roster(ids)
+    wins = {character: 0 for character in names}
     for index in range(matches):
-        me, them = CHARACTER_IDS[index % 2], CHARACTER_IDS[(index + 1) % 2]
+        me, them = names[index % len(names)], names[(index + 1) % len(names)]
         masher = Masher(SeededDice(seed * 1000 + index))
         computer = Cpu(level, SeededDice(seed * 1000 + index + 500), final=final)
         if index % 4 < 2:
@@ -142,16 +160,17 @@ def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool =
     return wins
 
 
-def masher_wins(level: str, matches: int, seed: int = 0) -> int:
-    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수(두 컴퓨터 캐릭터 합)."""
-    return sum(masher_wins_by_cpu(level, matches, seed).values())
+def masher_wins(level: str, matches: int, seed: int = 0, ids=None) -> int:
+    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수(컴퓨터 캐릭터 합)."""
+    return sum(masher_wins_by_cpu(level, matches, seed, ids=ids).values())
 
 
-def character_wins(level: str, matches: int, seed: int = 0) -> dict:
-    """같은 난이도 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). {"climate": 승, "defense": 승, "draw": 무}"""
+def character_wins(level: str, matches: int, seed: int = 0, ids=None) -> dict:
+    """같은 난이도 컴퓨터끼리 두 캐릭터의 승수(자리를 반씩 바꾼다). ids는 두 캐릭터(없으면 명단의 앞 둘).
+    {"climate": 승, "defense": 승, "draw": 무}"""
     from ministry_fighter.cpu import Cpu
 
-    first, second = CHARACTER_IDS
+    first, second = roster(ids)[:2]
     tally = {first: 0, second: 0, "draw": 0}
     for index in range(matches):
         left_id, right_id = (first, second) if index % 2 == 0 else (second, first)
@@ -160,6 +179,24 @@ def character_wins(level: str, matches: int, seed: int = 0) -> dict:
         result = play(left, right, left_id, right_id)
         tally[{"left": left_id, "right": right_id}.get(result, "draw")] += 1
     return tally
+
+
+def win_table(level: str, matches: int, seed: int = 0, ids=None) -> dict:
+    """같은 난이도 컴퓨터끼리 짝마다 matches판(자리 반씩)의 승수표: {(가, 나): 가가 나를 이긴 판}. 무승부는 세지 않는다."""
+    from ministry_fighter.cpu import Cpu
+
+    names = roster(ids)
+    table = {(a, b): 0 for a in names for b in names if a != b}
+    for pair_index, (first, second) in enumerate(_pairs(names)):
+        for index in range(matches):
+            left_id, right_id = (first, second) if index % 2 == 0 else (second, first)
+            base = seed * 100000 + pair_index * 1000 + index
+            result = play(Cpu(level, SeededDice(base)), Cpu(level, SeededDice(base + 500)), left_id, right_id)
+            if result == "left":
+                table[(left_id, right_id)] += 1
+            elif result == "right":
+                table[(right_id, left_id)] += 1
+    return table
 
 
 MY_TEAM, RIVAL_TEAM = ("climate", "defense", "climate"), ("defense", "climate", "defense")
@@ -242,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tournament", type=int, metavar="N", help="대회 N번을 보통 컴퓨터로 치른 시간 어림만 찍는다.")
     parser.add_argument("--finals", type=int, metavar="N",
                         help="3대3 겨루기 N번씩 보통 상대·결승 팀을 이긴 수만 찍는다(결승 보정의 세기).")
+    parser.add_argument("--only", metavar="IDS", help="쉼표로 적은 캐릭터만 잰다(없으면 명단 전체).")
     return parser
 
 
@@ -270,17 +308,27 @@ def main(argv=None) -> int:
         print("   단계별 겨루기 평균: " + " · ".join(
             f"{name} {sum(run.by_stage[index] for run in runs) / len(runs):.1f}" for index, name in enumerate(stages)))
         return 0
-    short ={key: character.short_name for key, character in edition().characters.items()}
-    half = args.matches // 2 + args.matches % 2
-    print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {half}판)")
+    try:
+        ids = roster(tuple(name for name in args.only.split(",") if name) if args.only else None)
+    except ValueError as error:
+        print(error)
+        return 2
+    short = {key: character.short_name for key, character in edition().characters.items()}
+    each = -(-args.matches // len(ids))
+    print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {each}판)")
     for label, level, final in (("쉬움", "easy", False), ("쉬움 결승", "easy", True), ("보통", "normal", False),
                                 ("어려움", "hard", False)):
-        wins = masher_wins_by_cpu(level, args.matches, args.seed, final=final)
-        print(f"   {label}: " + " · ".join(f"{short[key]} 컴퓨터 {wins[key]}" for key in CHARACTER_IDS))
-    tally = character_wins("normal", args.matches, args.seed)
-    print(f"② 보통 컴퓨터끼리({args.matches}판, 자리 반씩)")
-    print("   " + " · ".join(f"{short[key]} {tally[key]}승" for key in CHARACTER_IDS) + f" · 무승부 {tally['draw']}")
-    seconds, timeouts = round_lengths("normal", args.matches, args.seed)
+        wins = masher_wins_by_cpu(level, args.matches, args.seed, final=final, ids=ids)
+        print(f"   {label}: " + " · ".join(f"{short[key]} 컴퓨터 {wins[key]}" for key in ids))
+    table = win_table("normal", args.matches, args.seed, ids)
+    print(f"② 보통 컴퓨터끼리 승수표(짝마다 {args.matches}판, 자리 반씩, 줄이 이긴 판 · 끝은 다른 모두에 대한 승률)")
+    print("   " + " " * 8 + "".join(f"{short[key]:>7}" for key in ids))
+    for a in ids:
+        played = args.matches * (len(ids) - 1)
+        won = sum(table[(a, b)] for b in ids if b != a)
+        cells = "".join(f"{'-' if a == b else table[(a, b)]:>7}" for b in ids)
+        print(f"   {short[a]:<8}{cells}   {won * 100 // max(1, played)}%")
+    seconds, timeouts = round_lengths("normal", args.matches, args.seed, ids)
     print(f"③ 보통 컴퓨터끼리 한 판 길이({args.matches}판): 평균 {seconds:.1f}초 · 시간 끝 {timeouts}판")
     return 0
 

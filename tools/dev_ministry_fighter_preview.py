@@ -22,6 +22,7 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,14 +34,13 @@ from tools import dev_holiday_theme_preview as theme_preview  # noqa: E402  (합
 OPPONENTS = ("stand", "crouch", "block", "jump", "attack", "cpu")
 STARTS = ("title", "match")
 LEVELS = ("easy", "normal", "hard")
-CHARACTER_IDS = ("climate", "defense")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--start", choices=STARTS, default="title", help="title 제목에서(기본), match 1대1로 바로.")
-    parser.add_argument("--player", choices=CHARACTER_IDS, default="climate", help="내 캐릭터(왼쪽).")
-    parser.add_argument("--rival", choices=CHARACTER_IDS, default="climate", help="상대 캐릭터(오른쪽).")
+    parser.add_argument("--player", default="climate", help="내 캐릭터(왼쪽, 명단의 식별자).")
+    parser.add_argument("--rival", default="climate", help="상대 캐릭터(오른쪽, 명단의 식별자).")
     parser.add_argument("--opponent", choices=OPPONENTS, default="stand", help="연습 상대가 하는 일(cpu는 컴퓨터 상대).")
     parser.add_argument("--level", choices=LEVELS, default="normal", help="컴퓨터 상대의 난이도(쉬움·보통·어려움).")
     parser.add_argument("--show-input", action="store_true", help="최근 입력과 인식된 기술을 아래 띠에 보인다.")
@@ -54,6 +54,14 @@ def main(argv=None) -> int:
     appdata = run_dir / "appdata"
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content                   # 판 자료만 읽는다(앱 데이터 폴더를 열지 않는다)
+
+    roster = content.load_edition(content.data_folder()).characters
+    unknown = [name for name in (args.player, args.rival) if name not in roster]
+    if unknown:
+        print(f"명단에 없는 캐릭터: {', '.join(unknown)} (명단: {', '.join(roster)})")
+        shutil.rmtree(run_dir, ignore_errors=True)       # 쓰지 않을 합성 폴더를 남기지 않는다
+        return 2
     import security
 
     if Path(security.APP_DIR).resolve().parent != appdata.resolve():

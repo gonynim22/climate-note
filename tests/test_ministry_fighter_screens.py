@@ -192,6 +192,15 @@ def test_title_shows_the_name_year_and_menu(states):
     assert [(figure.character_id, figure.facing) for figure in figures(layers)] == [("climate", 1), ("defense", -1)]
 
 
+@pytest.mark.parametrize("roster, expected", [
+    (("climate", "defense"), ("climate", "defense")),
+    (("budget", "climate", "finance", "defense", "culture"), ("climate", "defense")),      # 명단이 늘어도 그대로
+    (("budget", "finance"), ("budget", "finance")),                                         # 기준 둘이 없으면 첫·끝
+])
+def test_title_shows_climate_and_defense_whatever_the_roster_order(roster, expected):
+    assert screens.title_pair(roster) == expected
+
+
 def test_pick_numbers_follow_the_slots(edition):
     game = game_at(edition)
     press(game, "main_light", "main_light", "main_light")       # 팀 짜기 → 기후부를 두 번(지금 명단은 겹쳐도 된다)

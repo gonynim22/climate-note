@@ -19,6 +19,7 @@ DIM = "#141c38"                                   # 아래를 가라앉히는 �
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
 LOCKED, LOCKED_SHAPE, LOCKED_FACE = "#2f3552", "#4a5275", "#5b6489"   # 아직 없는 자리(4단계에 채운다)
 GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 7, 21, 18, 3, 20                # 팀 짜기 선택판: 20칸, PICK_COLUMNS열
+TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
 TEAM_SLOT_X, TEAM_SLOT_Y = (121, 154, 187), 89                          # 팀 세 자리
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
@@ -116,10 +117,16 @@ def _sentences(words: str) -> list:
 
 
 # ── 제목 ──
+def title_pair(roster: tuple) -> tuple:
+    """제목 화면 양옆의 두 캐릭터: 기준 둘(TITLE_PAIR)이 명단에 있으면 그 둘, 아니면 명단의 첫·끝(명단이 늘어도 그대로)."""
+    if all(ident in roster for ident in TITLE_PAIR):
+        return TITLE_PAIR
+    return roster[0], roster[-1]
+
+
 def _title(game) -> tuple:
-    roster = tuple(game.edition.characters)
     layer = _Layer()
-    left, right = roster[0], roster[-1]
+    left, right = title_pair(tuple(game.edition.characters))
     layer.figure(34, GROUND_Y, left, "idle", _looped(game, left, "idle", IDLE_TICKS), 1)
     layer.figure(190, GROUND_Y, right, "idle", _looped(game, right, "idle", IDLE_TICKS), -1)
     layer.panel(40, 6, 144, 38)

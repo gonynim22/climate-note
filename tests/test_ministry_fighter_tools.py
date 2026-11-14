@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from tools import dev_ministry_fighter_bake as bake
+from tools import dev_ministry_fighter_balance as balance
 from tools import dev_ministry_fighter_reel as reel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,10 +205,48 @@ def test_preview_tool_reports_the_chosen_characters():
 
 
 def test_preview_tool_rejects_an_unknown_character():
+    before = set((ROOT / "output" / "harness").glob("*")) if (ROOT / "output" / "harness").is_dir() else set()
     done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
                            "--player", "nobody", "--check-only"],
-                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
-    assert done.returncode == 2
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 2 and "명단에 없는 캐릭터: nobody" in done.stdout
+    assert set((ROOT / "output" / "harness").glob("*")) <= before          # 합성 폴더를 남기지 않는다
+
+
+# ── 4단계: 늘어난 명단 ──
+
+def _with_copy(monkeypatch):
+    """명단에 국방부 사본(copy)을 셋째로 더한 판을 균형 도구에 넣는다."""
+    from dataclasses import replace
+    real = balance.edition()
+    copy = replace(real.characters["defense"], id="copy", short_name="사본")
+    monkeypatch.setattr(balance, "_edition", replace(real, characters={**real.characters, "copy": copy}))
+    return ("climate", "defense", "copy")
+
+
+def test_balance_win_table_covers_every_pair_of_the_roster(monkeypatch):
+    ids = _with_copy(monkeypatch)
+    table = balance.win_table("normal", 2, 0, ids)
+    assert set(table) == {(a, b) for a in ids for b in ids if a != b}
+    assert all(table[(a, b)] + table[(b, a)] <= 2 for a, b in balance._pairs(ids))
+    assert balance.roster() == ids and balance.roster(("copy", "climate")) == ("copy", "climate")
+    with pytest.raises(ValueError):
+        balance.roster(("nobody",))
+
+
+def test_balance_prints_one_row_per_character_with_a_win_rate(monkeypatch, capsys):
+    ids = _with_copy(monkeypatch)
+    monkeypatch.setattr(balance, "masher_wins_by_cpu", lambda level, matches, seed, final=False, ids=None:
+                        {name: 1 for name in ids})
+    monkeypatch.setattr(balance, "win_table", lambda level, matches, seed, ids:
+                        {(a, b): (2 if (a, b) == ("climate", "copy") else 1) for a in ids for b in ids if a != b})
+    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0))
+    assert balance.main(["--only", "climate,defense,copy", "--matches", "2"]) == 0
+    out = capsys.readouterr().out
+    rows = [line for line in out.splitlines() if line.strip().endswith("%")]
+    assert len(rows) == 3 and rows[0].split()[0] == "기후부" and rows[0].endswith("75%")    # (2+1) / 4
+    assert balance.main(["--only", "nobody"]) == 2
 
 
 def test_reel_tour_records_the_menus_and_the_fight(qapp, tmp_path):
@@ -295,7 +334,7 @@ def test_balance_tool_prints_three_tables(capsys):
     assert balance.main(["--matches", "2"]) == 0
     out = capsys.readouterr().out
     assert "① 아무 단추나 누르는 사람 대 컴퓨터(2판" in out and "쉬움 결승" in out and "어려움" in out
-    assert "② 보통 컴퓨터끼리(2판" in out and "기후부" in out and "국방부" in out
+    assert "② 보통 컴퓨터끼리 승수표(짝마다 2판" in out and "기후부" in out and "국방부" in out
     assert "③ 보통 컴퓨터끼리 한 판 길이(2판" in out and "초" in out
 
 

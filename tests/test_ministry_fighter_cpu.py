@@ -346,16 +346,17 @@ from tools import dev_ministry_fighter_balance as balance  # noqa: E402
 
 
 SEEDS = range(4)
+TUNED = ("climate", "defense")               # 균형을 맞춘 캐릭터(4단계 묶음마다 맞춘 뒤 넓힌다)
 
 
 @pytest.fixture(scope="module")
 def masher_wins():
-    """난이도 → 컴퓨터 캐릭터 → Masher가 이긴 판(씨앗 4개 × 20판, 컴퓨터 캐릭터마다 40판). easy_final은 쉬움 결승."""
+    """난이도 → 컴퓨터 캐릭터 → Masher가 이긴 판(씨앗 4개, 컴퓨터 캐릭터마다 40판). easy_final은 쉬움 결승."""
     result = {}
     for key, level, final in (("easy", "easy", False), ("easy_final", "easy", True),
                               ("normal", "normal", False), ("hard", "hard", False)):
-        rows = [balance.masher_wins_by_cpu(level, 20, seed, final=final) for seed in SEEDS]
-        result[key] = {character: sum(row[character] for row in rows) for character in balance.CHARACTER_IDS}
+        rows = [balance.masher_wins_by_cpu(level, 10 * len(TUNED), seed, final=final, ids=TUNED) for seed in SEEDS]
+        result[key] = {character: sum(row[character] for row in rows) for character in TUNED}
     return result
 
 
@@ -365,7 +366,7 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
     아무 단추나 누르는 사람(처음 하는 사람의 대역)이 이기는 판: 쉬움 85% 이상, 쉬움 결승 60% 이상,
     보통 25~55%, 어려움 10% 이하(40판 기준 34·24·10~22·4).
     """
-    for character in balance.CHARACTER_IDS:
+    for character in TUNED:
         assert masher_wins["easy"][character] >= 34, masher_wins
         assert masher_wins["easy_final"][character] >= 24, masher_wins
         assert 10 <= masher_wins["normal"][character] <= 22, masher_wins
@@ -373,7 +374,7 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
 
 
 def test_masher_wins_fall_as_the_level_rises(masher_wins):
-    for character in balance.CHARACTER_IDS:
+    for character in TUNED:
         wins = masher_wins
         assert (wins["easy"][character] >= wins["easy_final"][character] >= wins["normal"][character]
                 >= wins["hard"][character]), wins
@@ -381,7 +382,7 @@ def test_masher_wins_fall_as_the_level_rises(masher_wins):
 
 def test_two_characters_are_even_at_normal():
     """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 씨앗 8개 × 12판, 자리 반씩, 40~60%)."""
-    defense = sum(balance.character_wins("normal", 12, seed)["defense"] for seed in range(8))
+    defense = sum(balance.character_wins("normal", 12, seed, ids=TUNED)["defense"] for seed in range(8))
     assert 38 <= defense <= 58, defense                       # 96판의 40~60%
 
 
