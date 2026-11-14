@@ -8,6 +8,8 @@
 - 겨루기를 끝내는 판이면 그 판이 끝난 틱에 decided가 정해진다(끝난 화면으로 가는 finished·result는 ROUND_GAP 뒤).
   그 2초 사이에 창을 닫아도 결과를 저장할 수 있게 하려는 것이다.
 - 팀 안의 사람은 자리 번호로 가른다(같은 캐릭터가 둘 든 팀이 있다).
+- start로 양쪽 첫 자리를 정한다: 진 겨루기를 다시 할 때 상대 팀은 이미 이긴 사람 다음부터 나온다(2026-11-14 사용자 결정
+  '진 겨루기 이어 하기'). 앞 자리는 처음부터 나간 사람으로 센다(팀 표가 꺼져 있다).
 """
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
@@ -18,12 +20,15 @@ RECOVER_SHARE = 8       # 이긴 사람은 최대 체력의 1/8을 되찾는다(
 
 
 class TeamBout:
-    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int = 3600):
+    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int = 3600, start: tuple = (0, 0)):
+        """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError."""
         self.characters = characters
         self.teams = (tuple(teams[0]), tuple(teams[1]))
+        if not all(0 <= slot < len(team) for slot, team in zip(start, self.teams)):
+            raise ValueError(f"첫 자리가 맞지 않습니다: {start}")
         self.round_ticks = round_ticks
         self.round = 0
-        self.slots = (0, 0)                      # 양쪽 지금 사람의 자리 번호
+        self.slots = tuple(start)                # 양쪽 지금 사람의 자리 번호
         self.finished = False
         self.result: str | None = None           # "left"·"right"·"draw"(끝났을 때만)
         self.decided: str | None = None          # 겨루기를 끝내는 판이 끝난 틱부터의 결과(판 사이 2초 동안에도)
@@ -76,6 +81,11 @@ class TeamBout:
         meter = tuple(fighter.meter for fighter in self.match.fighters)
         self.slots, self.round, self._over = slots, self.round + 1, 0
         self.match = self._new_match(intro=out, health=tuple(health), meter=meter)
+
+    def knocked_out(self, side: int) -> int:
+        """그 팀에서 나간 사람 수(start로 건너뛴 앞 자리 포함). 지금 판이 끝났으면 그 판에 진 사람까지 센다."""
+        lost_now = self.match.phase == "over" and self._losers()[side]
+        return self.slots[side] + (1 if lost_now else 0)
 
     def marks(self, side: int) -> tuple:
         """자리마다 아직 나갈 수 있는가(지금 싸우는 사람 포함). 겨루기가 끝났으면 진 쪽은 모두 거짓."""

@@ -105,6 +105,22 @@ def test_reordering_keeps_the_members():
             t.reordered(order)
 
 
+def test_a_loss_keeps_the_rivals_already_beaten():
+    """진 겨루기 이어 하기(2026-11-14 사용자 결정): 다시 겨룰 때는 상대 팀의 남은 사람부터 나온다."""
+    team, rivals = ("climate", "defense", "climate"), (("m00", "m01", "m02"),) * STAGES
+    t = Tournament(team, rivals)
+    assert (t.beaten, t.remaining) == (0, ("m00", "m01", "m02"))
+    once = t.lost(1)
+    assert (once.stage, once.beaten, once.remaining) == (0, 1, ("m01", "m02"))
+    assert once.lost(2).remaining == ("m02",)                    # 쓰러뜨린 수는 겨루기마다 쌓인다
+    assert once.lost(3).beaten == 2                              # 다 쓰러뜨린 무승부여도 마지막 사람은 남는다
+    assert once.lost(0).beaten == 1                              # 진 겨루기가 이긴 사람을 되살리지 않는다
+    assert t.lost(0) == t
+    assert once.reordered((2, 0, 1)).beaten == 1                 # 순서를 바꿔도 그대로
+    advanced = once.lost(2).won()
+    assert (advanced.stage, advanced.beaten, advanced.remaining) == (1, 0, ("m00", "m01", "m02"))
+
+
 def test_stage_names():
     assert [labels.stage_name(stage, False) for stage in range(STAGES)] == ["1회전", "2회전", "3회전", "4회전", "결승"]
     assert labels.stage_name(4, True) == "결승 · 예산 심의"
@@ -114,10 +130,19 @@ def test_stage_names():
 
 def test_progress_round_trip():
     t = new_tournament(NOW, CAPTAINS, ("climate", "defense", "climate"), SeededDice(5)).won()
-    for saved in (Progress(), Progress(level="hard", tournament=t)):
+    for saved in (Progress(), Progress(level="hard", tournament=t), Progress(tournament=t.lost(2))):
         data = json.loads(json.dumps(progress.to_dict(saved, 2026)))       # 파일에 쓰는 모양 그대로
         assert data["edition"] == 2026 and data["home"] is None and data["endings"] == []
         assert progress.from_dict(data, NOW, 2026) == (saved, False)
+    assert progress.to_dict(Progress(tournament=t.lost(2)), 2026)["tournament"]["beaten"] == 2
+
+
+def test_a_save_without_beaten_rivals_starts_the_rival_team_in_full():
+    """'beaten'이 없는 저장(3단계·4단계 첫 묶음)은 상대 팀 첫 사람부터다."""
+    data = _good()
+    data["tournament"].pop("beaten", None)
+    loaded, dropped = progress.from_dict(data, NOW, 2026)
+    assert not dropped and loaded.tournament.beaten == 0
 
 
 def _good() -> dict:
@@ -130,6 +155,9 @@ def _good() -> dict:
     lambda d: d["tournament"].update(stage=5), lambda d: d["tournament"].update(stage="1"),
     lambda d: d["tournament"]["opponents"].pop(), lambda d: d["tournament"].update(team=["climate", "defense"]),
     lambda d: d.update(tournament=[1, 2]), lambda d: d.update(edition="2026"),
+    lambda d: d["tournament"].update(beaten=3), lambda d: d["tournament"].update(beaten=-1),
+    lambda d: d["tournament"].update(beaten="1"), lambda d: d["tournament"].update(beaten=True),
+    lambda d: d["tournament"].update(beaten=1.0),
 ])
 def test_progress_rejects_bad_shapes(change):
     data = _good()

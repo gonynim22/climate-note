@@ -161,6 +161,48 @@ def test_marks_follow_the_slots_even_with_repeated_characters(characters):
     assert bout.match.fighters[0].character.id == "climate"
 
 
+# ── 진 겨루기 이어 하기(2026-11-14 사용자 결정): 다시 겨룰 때 상대 팀은 이미 이긴 사람 다음부터 나온다 ──
+def test_a_retried_bout_starts_past_the_rivals_already_beaten(characters):
+    bout = TeamBout(characters, (MINE, ("climate", "climate", "defense")), start=(0, 2))
+    assert bout.slots == (0, 2) and bout.teams[1] == ("climate", "climate", "defense")
+    assert [f.character.id for f in bout.match.fighters] == ["climate", "defense"]
+    assert bout.marks(0) == (True, True, True) and bout.marks(1) == (False, False, True)
+    finish_round(bout, right=True)                              # 남은 한 사람만 이기면 끝난다
+    assert (bout.finished, bout.result) == (True, "left")
+
+
+@pytest.mark.parametrize("start", [(0, 3), (3, 0), (0, -1)])
+def test_a_bout_cannot_start_with_nobody_left(characters, start):
+    with pytest.raises(ValueError):
+        TeamBout(characters, (MINE, THEIRS), start=start)
+
+
+def test_knocked_out_counts_the_rivals_down_including_the_deciding_round(characters):
+    bout = TeamBout(characters, (MINE, THEIRS), start=(0, 1))
+    assert bout.knocked_out(1) == 1                             # 앞서 이긴 사람
+    finish_round(bout, right=True)
+    assert bout.knocked_out(1) == 2 and bout.knocked_out(0) == 0
+    for _ in range(2):
+        finish_round(bout, left=True)
+    fighting(bout)
+    bout.match.fighters[0].health = 0
+    tick(bout)                                                  # 겨루기를 끝내는 판이 끝난 틱(아직 판 사이 2초)
+    assert bout.decided == "right" and not bout.finished
+    assert (bout.knocked_out(0), bout.knocked_out(1)) == (3, 2)
+    tick(bout, ROUND_GAP)
+    assert bout.finished and (bout.knocked_out(0), bout.knocked_out(1)) == (3, 2)
+
+
+def test_knocked_out_counts_both_on_a_drawn_last_round(characters):
+    bout = TeamBout(characters, (MINE, THEIRS), start=(0, 2))
+    finish_round(bout, left=True)
+    finish_round(bout, left=True)
+    fighting(bout)
+    bout.match.fighters[0].health = bout.match.fighters[1].health = 0
+    tick(bout)
+    assert bout.decided == "draw" and (bout.knocked_out(0), bout.knocked_out(1)) == (3, 3)
+
+
 def test_a_normal_bout_takes_two_and_a_half_to_four_minutes():
     """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2.5~4분(설계 3절: 다섯 번이면 20분 남짓).
 

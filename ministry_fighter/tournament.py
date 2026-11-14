@@ -6,6 +6,9 @@
 - 5번째(결승 '예산 심의'): 결승 주장 후보(edition.json final_captains) 가운데 내 팀에 없는 첫 캐릭터가 주장,
   남은 후보가 둘째, 나머지는 같은 뽑기로. 후보가 명단에 없으면 결승도 같은 뽑기다.
 - 이기면 다음 상대, 지면 같은 상대와 다시 겨룬다. 다시 겨루기 전에 순서를 바꿀 수 있다(자리 번호로).
+- 진 겨루기 이어 하기(2026-11-14 사용자 결정): 진(비긴) 겨루기에서 쓰러뜨린 상대는 다시 나오지 않는다(beaten, 상대 팀
+  앞에서부터 센 수). 다시 겨룰 때 상대 팀의 남은 사람(remaining)이 체력·기력 가득으로 나오고 내 팀은 세 명 모두 나온다.
+  마지막 사람은 늘 남는다(다 쓰러뜨린 무승부여도). 끝나지 않은 겨루기(그만두기·창 닫기)는 세지 않는다.
 """
 from dataclasses import dataclass, replace
 
@@ -23,10 +26,16 @@ class Tournament:
     team: tuple                          # 내 팀(첫째가 주장)
     opponents: tuple                     # 상대 다섯 팀
     stage: int = 0                       # 지금 겨루는 상대(0부터)
+    beaten: int = 0                      # 지금 상대 팀에서 진 겨루기들로 이미 쓰러뜨린 사람 수(앞에서부터)
 
     @property
     def opponent(self) -> tuple:
         return self.opponents[self.stage]
+
+    @property
+    def remaining(self) -> tuple:
+        """다음 겨루기에 나올 상대 팀 사람들."""
+        return self.opponent[self.beaten:]
 
     @property
     def is_final(self) -> bool:
@@ -37,7 +46,11 @@ class Tournament:
         return self.stage >= STAGES
 
     def won(self) -> "Tournament":
-        return replace(self, stage=self.stage + 1)
+        return replace(self, stage=self.stage + 1, beaten=0)
+
+    def lost(self, knocked_out: int) -> "Tournament":
+        """진(비긴) 겨루기를 넣는다. knocked_out은 그 겨루기를 마쳤을 때 상대 팀에서 나간 사람 수(앞서 이긴 사람 포함)다."""
+        return replace(self, beaten=min(TEAM_SIZE - 1, max(self.beaten, knocked_out)))
 
     def reordered(self, order: tuple) -> "Tournament":
         """order는 자리 번호의 순열이다(같은 캐릭터가 둘이어도 자리로 가른다)."""
@@ -101,7 +114,8 @@ def new_tournament(roster: tuple, final_captains: tuple, team: tuple, dice) -> T
 
 
 def to_dict(t: Tournament) -> dict:
-    return {"team": list(t.team), "opponents": [list(team) for team in t.opponents], "stage": t.stage}
+    return {"team": list(t.team), "opponents": [list(team) for team in t.opponents], "stage": t.stage,
+            "beaten": t.beaten}
 
 
 def _names(value, size: int) -> bool:
@@ -109,16 +123,25 @@ def _names(value, size: int) -> bool:
             and all(isinstance(item, str) and item for item in value))
 
 
+def _count(value, below: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < below
+
+
 def from_dict(raw) -> Tournament:
-    """모양만 본다(캐릭터가 명단에 있는지는 progress가 본다). 맞지 않으면 TournamentError."""
+    """모양만 본다(캐릭터가 명단에 있는지는 progress가 본다). 맞지 않으면 TournamentError.
+
+    beaten이 없으면 0이다(이어 하기 전의 저장).
+    """
     if not isinstance(raw, dict):
         raise TournamentError("대회 형식이 맞지 않습니다")
-    team, opponents, stage = raw.get("team"), raw.get("opponents"), raw.get("stage")
+    team, opponents, stage, beaten = raw.get("team"), raw.get("opponents"), raw.get("stage"), raw.get("beaten", 0)
     if not _names(team, TEAM_SIZE):
         raise TournamentError("내 팀이 맞지 않습니다")
     if not (isinstance(opponents, list) and len(opponents) == STAGES
             and all(_names(item, TEAM_SIZE) for item in opponents)):
         raise TournamentError("상대 팀이 맞지 않습니다")
-    if not (isinstance(stage, int) and not isinstance(stage, bool) and 0 <= stage < STAGES):
+    if not _count(stage, STAGES):
         raise TournamentError("몇 번째 상대인지가 맞지 않습니다")
-    return Tournament(tuple(team), tuple(tuple(item) for item in opponents), stage)
+    if not _count(beaten, TEAM_SIZE):
+        raise TournamentError("이미 이긴 상대 수가 맞지 않습니다")
+    return Tournament(tuple(team), tuple(tuple(item) for item in opponents), stage, beaten)

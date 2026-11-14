@@ -57,6 +57,7 @@ OUR_TEAM, THEIR_TEAM = "우리 팀", "상대 팀"
 CLEARED = "통과"                             # 이긴 결과: '1회전 통과'
 NEXT_OPPONENT = "다음 상대"
 LOST_TO, DREW_WITH = "팀에게", "팀과"         # 진·비긴 결과: '1회전 · 국방부 팀에게'
+RIVALS_LEFT = "남은 상대"                    # 진 겨루기 이어 하기: 대진 소개의 상대 판 제목, 진 결과의 '남은 상대: …'
 
 
 def stage_name(stage: int, themed: bool) -> str:

@@ -254,7 +254,7 @@ class Game:
         elif line.startswith(labels.MENU_DUMMY):
             self.opponent = Dummy(KINDS[(KINDS.index(self.opponent.kind) + 1) % len(KINDS)])
         elif line in (labels.MENU_QUIT, labels.MENU_TO_TITLE):
-            self._title()                        # 대회는 그대로 남는다(다음에 그 상대의 첫 판부터)
+            self._title()                        # 대회는 그대로 남는다(다음에 그 상대 팀의 남은 사람부터)
         elif line == labels.MENU_RESTART:
             self.restart()
 
@@ -399,13 +399,16 @@ class Game:
 
     def _fight(self) -> None:
         saved = self.progress.tournament
-        self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent))
+        self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent), start=(0, saved.beaten))
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_final)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")
 
     def _settle(self, outcome: str) -> None:
-        """정해진 겨루기를 대회에 넣고 저장한다. 화면은 판 사이 2초 뒤(bout.finished)에 바꾼다."""
+        """정해진 겨루기를 대회에 넣고 저장한다. 화면은 판 사이 2초 뒤(bout.finished)에 바꾼다.
+
+        지거나 비기면 쓰러뜨린 상대를 남긴다(다시 겨룰 때 남은 사람부터, 진 겨루기 이어 하기).
+        """
         self.result = {"left": "win", "right": "loss"}.get(outcome, "draw")
         self._after_bout = "result"
         if self.result == "win":
@@ -413,7 +416,9 @@ class Game:
             if advanced.finished:
                 self.champion_team = advanced.team
                 advanced, self._after_bout = None, "champion"
-            self.progress = replace(self.progress, tournament=advanced)
+        else:
+            advanced = self.progress.tournament.lost(self.bout.knocked_out(1))
+        self.progress = replace(self.progress, tournament=advanced)
         self.save_now()
 
     def _next_level(self) -> None:

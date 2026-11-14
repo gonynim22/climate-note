@@ -214,18 +214,23 @@ def _slots(layer: _Layer, pick) -> None:
 
 # ── 대진 소개 ──
 def _versus(game) -> tuple:
+    """진 겨루기를 다시 하면(진 겨루기 이어 하기) 이미 이긴 상대는 지쳐 앉아 있고 상대 판에는 남은 사람만 적는다."""
     saved = game.progress.tournament
     stage, plates = _Layer(), _Layer()
     stage.dim(VERSUS_ALPHA)
     for index in (2, 1, 0):                                      # 뒤에서 앞으로(맨 앞이 첫째)
         mine, theirs = saved.team[index], saved.opponent[index]
         stage.figure(56 - index * 17, 97, mine, "idle", _looped(game, mine, "idle", IDLE_TICKS, index * 3), 1)
-        stage.figure(168 + index * 17, 97, theirs, "idle", _looped(game, theirs, "idle", IDLE_TICKS, index * 3), -1)
+        if index < saved.beaten:
+            stage.figure(168 + index * 17, 97, theirs, "exhausted", _resting(game, theirs), -1)
+        else:
+            stage.figure(168 + index * 17, 97, theirs, "idle", _looped(game, theirs, "idle", IDLE_TICKS, index * 3), -1)
     name = game.stage_name(saved)
     plates.centered_panel(3, max(76, text_width(name, 9) + 16), 18)
     plates.text(MIDDLE, 6, name, 9, color=GOLD)
     plates.text(MIDDLE, 44, labels.VERSUS, 18, color=GOLD)
-    for x, team, caption in ((4, saved.team, labels.OUR_TEAM), (122, saved.opponent, labels.THEIR_TEAM)):
+    rivals = labels.RIVALS_LEFT if saved.beaten else labels.THEIR_TEAM
+    for x, team, caption in ((4, saved.team, labels.OUR_TEAM), (122, saved.remaining, rivals)):
         plates.panel(x, 104, 98, 19)
         plates.text(x + 49, 106, caption, 4, color=GOLD)
         plates.text(x + 49, 113, _names(game, team), 5)
@@ -250,13 +255,17 @@ def _result(game) -> tuple:
         panel.text(MIDDLE, 47, labels.RESULT_NEXT, 6, color=GOLD)
         return scene.done(), panel.done()
     rival = game.edition.characters[saved.opponent[0]].short_name
-    panel.panel(56, 3, 112, 64)
+    left = [f"{labels.RIVALS_LEFT}: {_names(game, saved.remaining)}"] if saved.beaten else []   # 다시 겨룰 상대
+    panel.panel(56, 3, 112, 64 + 8 * len(left))
     panel.text(MIDDLE, 6, TEXT_DRAW if drawn else TEXT_LOSE, 14)
     panel.text(MIDDLE, 25, f"{game.stage_name(saved)} · {rival} {labels.DREW_WITH if drawn else labels.LOST_TO}",
                5, bold=False)
+    for line in left:
+        panel.text(MIDDLE, 33, line, 5, bold=False, color=GOLD)
     for index, line in enumerate(game.menu_labels()):
         here = index == game.menu_index
-        panel.text(MIDDLE, 35 + index * 9, f"▶ {line}" if here else line, 6, color=GOLD if here else WHITE)
+        panel.text(MIDDLE, 35 + 8 * len(left) + index * 9, f"▶ {line}" if here else line, 6,
+                   color=GOLD if here else WHITE)
     panel.text(MIDDLE, 114, labels.HINT_MENU, 5)
     return scene.done(), panel.done()
 

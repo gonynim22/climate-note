@@ -295,6 +295,85 @@ def test_a_drawn_bout_is_retried_like_a_loss(edition):
     assert game.progress.tournament.stage == 0
 
 
+# ── 진 겨루기 이어 하기(2026-11-14 사용자 결정): 다시 겨룰 때 상대 팀은 남은 사람부터 ──
+def finish_round(game: Game, loser: int) -> None:
+    """지금 판을 끝내고(loser 쪽 체력을 0으로) 다음 판이 시작될 때까지(겨루기가 끝나면 거기서) 돌린다."""
+    start = game.bout.round
+    for _ in range(3000):
+        if game.mode != "fight" or game.bout.round != start:
+            return
+        if game.match.phase == "fight":
+            game.match.fighters[loser].health = 0
+        game.tick()
+    raise AssertionError("판이 끝나지 않았다")
+
+
+def after_loss(beaten: int) -> Progress:
+    """1회전 상대 팀의 앞 beaten명을 이미 이기고 진 대회."""
+    return Progress(tournament=Tournament(MINE, THEIRS, 0, beaten))
+
+
+def test_a_lost_bout_is_retried_from_the_rivals_left(edition):
+    game, saves = make(edition, saved())
+    to_fight(game)
+    finish_round(game, 1)                                     # 상대 첫 사람을 이겼다
+    end_bout(game, loser=(0,))                                # 그 뒤 내 세 사람이 모두 졌다
+    assert (game.mode, game.result) == ("result", "loss")
+    assert game.progress.tournament.beaten == 1 and saves.last["tournament"]["beaten"] == 1
+    run(game, RESULT_DELAY)
+    press(game, "main_light")                                 # 첫 줄 '다시 겨루기'
+    run(game, VERSUS_TICKS)
+    assert game.bout.teams == (MINE, THEIRS[0]) and game.bout.slots == (0, 1)
+    assert [f.character.id for f in game.match.fighters] == [MINE[0], THEIRS[0][1]]
+    assert game.hud_marks() == ((True, True, True), (False, True, True))
+
+
+def test_rivals_beaten_add_up_across_retries(edition):
+    game, saves = make(edition, after_loss(1))
+    to_fight(game)
+    assert game.bout.slots == (0, 1)
+    finish_round(game, 1)                                     # 이번에는 둘째를 이겼다
+    end_bout(game, loser=(0,))
+    assert game.result == "loss" and game.progress.tournament.beaten == 2
+    assert saves.last["tournament"]["beaten"] == 2
+
+
+def test_a_drawn_last_round_leaves_the_last_rival(edition):
+    game, _ = make(edition, after_loss(2))
+    to_fight(game)
+    finish_round(game, 0)
+    finish_round(game, 0)                                     # 내 두 사람이 셋째에게 졌다
+    end_bout(game, loser=(0, 1))                              # 마지막끼리 비김: 겨루기도 무승부
+    assert game.result == "draw" and game.progress.tournament.beaten == 2
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    run(game, VERSUS_TICKS)
+    assert game.bout.slots == (0, 2)                          # 마지막 사람과 다시 겨룬다
+
+
+def test_winning_a_retried_bout_meets_the_next_team_in_full(edition):
+    game, saves = make(edition, after_loss(2))
+    to_fight(game)
+    end_bout(game)                                            # 남은 한 사람을 이겼다
+    assert game.result == "win" and game.progress.tournament.stage == 1
+    assert game.progress.tournament.beaten == 0 and saves.last["tournament"]["beaten"] == 0
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    run(game, VERSUS_TICKS)
+    assert game.bout.teams == (MINE, THEIRS[1]) and game.bout.slots == (0, 0)
+
+
+def test_quitting_a_bout_keeps_only_the_rivals_beaten_in_finished_bouts(edition):
+    game, saves = make(edition, after_loss(1))
+    to_fight(game)
+    finish_round(game, 1)                                     # 둘째를 이겼지만 겨루기는 정해지지 않았다
+    press(game, "menu")
+    choose(game, labels.MENU_QUIT)
+    assert game.mode == "title" and game.progress.tournament.beaten == 1 and not saves.calls
+    to_fight(game)
+    assert game.bout.slots == (0, 1)
+
+
 def test_reordering_a_team_with_a_repeated_character_goes_by_slot(edition):
     mine = ("climate", "climate", "defense")
     game, saves = make(edition, saved(mine=mine))

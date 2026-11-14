@@ -139,6 +139,12 @@ def states(edition) -> dict:
     found["result_win"] = end_bout(to_fight(game_at(edition, saved())))
     found["result_loss"] = end_bout(to_fight(game_at(edition, saved())), (0,))
     found["result_draw"] = end_bout(to_fight(game_at(edition, saved())), (0, 1))
+    retry = game_at(edition, Progress(tournament=Tournament(MINE, THEIRS, 0, 2)))
+    choose(retry, labels.TITLE_CONTINUE)
+    found["versus_retry"] = retry                                # 진 겨루기 이어 하기: 상대 팀 마지막 사람만 남음
+    left = to_fight(game_at(edition, saved()))
+    finish_round(left, 1)
+    found["result_loss_left"] = end_bout(left, (0,))              # 상대 첫 사람을 이기고 진 결과
     order = end_bout(to_fight(game_at(edition, saved())), (0,))
     run(order, RESULT_DELAY)
     choose(order, labels.RESULT_REORDER)
@@ -153,7 +159,8 @@ def states(edition) -> dict:
                 "pick_full": "pick", "pick_practice": "pick", "pick_order": "pick", "versus": "versus",
                 "versus_final": "versus", "fight": "fight", "paused": "paused", "movelist": "movelist",
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
-                "result_loss": "result", "result_draw": "result", "champion": "champion"}
+                "result_loss": "result", "result_draw": "result", "champion": "champion",
+                "versus_retry": "versus", "result_loss_left": "result"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
     return found
@@ -273,6 +280,22 @@ def test_result_shows_the_outcome_and_the_menu(states):
     drawn = screens.layers(states["result_draw"])
     assert hud.TEXT_DRAW in words(drawn) and "1회전 · 국방부 팀과" in words(drawn)
     assert [figure.anim for figure in figures(drawn)] == ["exhausted", "exhausted"]
+
+
+def test_versus_after_a_loss_shows_only_the_rivals_left(states):
+    """진 겨루기 이어 하기: 이미 이긴 상대는 지쳐 앉아 있고, 판에는 남은 사람만 적는다."""
+    layers = screens.layers(states["versus_retry"])
+    found = words(layers)
+    assert labels.RIVALS_LEFT in found and labels.THEIR_TEAM not in found
+    assert "국방부" in found and "국방부 · 기후부 · 국방부" not in found      # 남은 셋째(국방부)만
+    theirs = sorted((figure.character_id, figure.anim) for figure in figures(layers) if figure.facing == -1)
+    assert theirs == [("climate", "exhausted"), ("defense", "exhausted"), ("defense", "idle")]
+    assert labels.OUR_TEAM in found and "기후부 · 국방부 · 기후부" in found   # 내 팀은 세 명 그대로
+
+
+def test_result_after_a_loss_names_the_rivals_left(states):
+    assert f"{labels.RIVALS_LEFT}: 기후부 · 국방부" in words(screens.layers(states["result_loss_left"]))
+    assert not [word for word in words(screens.layers(states["result_loss"])) if word.startswith(labels.RIVALS_LEFT)]
 
 
 def test_champion_shows_the_winning_team(states):
