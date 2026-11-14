@@ -223,3 +223,14 @@ def test_a_new_match_drops_the_zoomed_frames_of_absent_characters(edition):
     scene.paint(Match(edition.characters["budget"], edition.characters["foreign"], intro=False))
     assert not scene.atlases["climate"]._scaled and not scene.atlases["defense"]._scaled
     assert scene.atlases["budget"]._scaled
+
+
+# ── 몸 다양화 과제 2: 얼굴 칸은 시트 목록의 얼굴 기준점으로 자른다(설계 5.1) ──
+
+@pytest.mark.parametrize("face, expected", [
+    (hud.Portrait(4, 4, 21, 21, "climate", 1), (-16, -6)), (hud.Portrait(199, 4, 21, 21, "climate", -1), (163, -6)),
+    (hud.Portrait(7, 21, 18, 18, "climate", 1), (-14, 11)), (hud.Portrait(28, 42, 18, 18, "climate", -1), (-9, 32)),
+])
+def test_climate_portrait_lands_where_it_did(edition, face, expected):
+    """고치기 전 식(발 기준 37칸 위)과 같은 자리(2026-11-14에 뽑은 값)."""
+    assert render._portrait_at(face, render.Atlas(edition.characters["climate"].sheet)) == expected

@@ -54,6 +54,7 @@ class Sheet:
     origin: tuple
     columns: int
     animations: dict                     # 이름 → (칸 번호, ...)
+    face: tuple | None = None            # 얼굴 기준점(서 있기 첫 장의 기준 x + 2, 눈 윗줄). 캐릭터 시트에만 있다
 
 
 @dataclass(frozen=True)
@@ -219,7 +220,8 @@ def _png_header(path: Path) -> bool:
         return False
 
 
-def _sheet(folder: Path, name: str, required: tuple, problems: list[str]) -> Sheet | None:
+def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False) -> Sheet | None:
+    """face면 얼굴 기준점(목록의 face: 칸 안의 정수 둘)이 있어야 한다(캐릭터 시트, 몸 다양화 설계 5.1)."""
     listing, image = folder / f"{name}.json", folder / f"{name}.png"
     raw = _read(listing, problems)
     if not image.is_file():
@@ -243,7 +245,13 @@ def _sheet(folder: Path, name: str, required: tuple, problems: list[str]) -> She
     for item, frames in STATE_FRAMES.items():
         if item in required and item in animations and len(animations[item]) != frames:
             problems.append(f"{listing.name}: {item}은 {frames}장이어야 합니다({len(animations[item])}장)")
-    return Sheet(image, tuple(cell), tuple(origin), columns, {key: tuple(cells) for key, cells in animations.items()})
+    point = raw.get("face")
+    if face and not (isinstance(point, list) and len(point) == 2 and all(_is_int(v) for v in point)
+                     and 0 <= point[0] < cell[0] and 0 <= point[1] < cell[1]):
+        problems.append(f"{listing.name}: 얼굴 기준점(face)이 맞지 않습니다")
+        point = None
+    return Sheet(image, tuple(cell), tuple(origin), columns, {key: tuple(cells) for key, cells in animations.items()},
+                 tuple(point) if face and point is not None else None)
 
 
 def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
@@ -391,7 +399,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     identity = entry["id"]
     before = len(problems)
     raw = _read(folder / "characters" / f"{identity}.json", problems)
-    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems)
+    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems, face=True)
     if not isinstance(raw, dict):
         if raw is not None:
             problems.append(f"{identity}.json: 형식이 맞지 않습니다")

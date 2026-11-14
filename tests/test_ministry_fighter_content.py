@@ -562,3 +562,21 @@ def test_foreign_and_culture_join_the_roster_with_their_moves(edition):
                                      "super": "문화가 있는 날"}
     assert foreign.moves["special_handshake_light"].toss == "special_handshake_toss"
     assert (len(foreign.moves["super"].hits), len(culture.moves["super"].hits)) == (6, 7)
+
+
+# ── 몸 다양화 과제 2: 시트 목록의 얼굴 기준점(설계 5.1) ──
+
+def test_character_sheets_carry_a_face_point(edition):
+    assert edition.characters["climate"].sheet.face == (30, 22)
+    assert edition.effects.face is None                                  # 효과 시트에는 없다
+
+
+@pytest.mark.parametrize("value", [[-1, 22], [30, 50], [30], ["30", 22], None])
+def test_a_face_point_must_sit_inside_the_cell(copy, value):
+    def change(data):
+        if value is None:
+            data.pop("face")
+        else:
+            data["face"] = value
+    _edit(copy, "sprites/climate.json", change)
+    assert "climate.json: 얼굴 기준점(face)이 맞지 않습니다" in _problems(copy)

@@ -142,6 +142,26 @@ def lineup_pages(frame_counts: dict) -> list:
     return pages
 
 
+def lineup_places(cells: dict) -> tuple:
+    """캐릭터마다 (칸 폭, 칸 높이, 발 줄)인 줄 세운 장의 (폭, 높이, {캐릭터: (왼쪽, 위, 땅 줄)}). LINEUP_ZOOM배다.
+
+    키(칸 수)가 달라 칸 크기·발 줄이 달라도 줄마다 땅 줄이 하나라 발이 같은 땅에 닿는다(몸 다양화 설계 5.1).
+    자리 폭은 가장 넓은 칸이고 그림은 자리 가운데에 놓는다.
+    """
+    zoom = LINEUP_ZOOM
+    seat_w = max(w for w, _h, _feet in cells.values()) * zoom
+    above = max(feet for _w, _h, feet in cells.values()) * zoom
+    row_h = above + max(h - feet for _w, h, feet in cells.values()) * zoom
+    places = {}
+    for seat, (character, (w, _h, feet)) in enumerate(cells.items()):
+        ground = LABEL_H + seat // LINEUP_COLUMNS * (row_h + LINEUP_NAME_H) + above
+        left = seat % LINEUP_COLUMNS * seat_w + (seat_w - w * zoom) // 2
+        places[character] = (left, ground - feet * zoom, ground)
+    rows = -(-len(cells) // LINEUP_COLUMNS)
+    width, height = seat_w * LINEUP_COLUMNS, LABEL_H + rows * (row_h + LINEUP_NAME_H)
+    return width + width % 2, height + height % 2, places        # MP4(yuv420p)는 폭·높이가 짝수여야 한다
+
+
 def write_lineup(ids: tuple, out: Path) -> Path:
     """새 캐릭터 겉모습을 기준 캐릭터 옆에 줄 세워 공통 동작을 함께 하는 영상용 장을 쓰고 장 폴더를 돌려준다."""
     from PySide6.QtCore import QRect, Qt
@@ -151,12 +171,12 @@ def write_lineup(ids: tuple, out: Path) -> Path:
 
     cast = tuple(dict.fromkeys(LINEUP_REFERENCE + tuple(ids)))
     built = {character: sheet.build(character) for character in cast}
-    first = built[cast[0]]
-    cell_w, cell_h = (value * LINEUP_ZOOM for value in first.manifest["cell"])
-    feet_y = first.manifest["origin"][1] * LINEUP_ZOOM
-    rows = -(-len(cast) // LINEUP_COLUMNS)
-    width, height = cell_w * LINEUP_COLUMNS, LABEL_H + rows * (cell_h + LINEUP_NAME_H)
-    width, height = width + width % 2, height + height % 2            # MP4(yuv420p)는 폭·높이가 짝수여야 한다
+    cells = {character: (*built[character].manifest["cell"], built[character].manifest["origin"][1])
+             for character in cast}
+    width, height, places = lineup_places(cells)
+    seat_w = max(w for w, _h, _feet in cells.values()) * LINEUP_ZOOM
+    above = max(feet for _w, _h, feet in cells.values()) * LINEUP_ZOOM
+    row_h = above + max(h - feet for _w, h, feet in cells.values()) * LINEUP_ZOOM
     folder = out / "lineup_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):
@@ -177,16 +197,18 @@ def write_lineup(ids: tuple, out: Path) -> Path:
             painter.setFont(title_font)
             painter.drawText(14, 34, label)
             for seat, character in enumerate(cast):
-                left = seat % LINEUP_COLUMNS * cell_w
-                top = LABEL_H + seat // LINEUP_COLUMNS * (cell_h + LINEUP_NAME_H)
-                painter.fillRect(left, top, cell_w, cell_h, QColor(SKY))
-                painter.fillRect(left, top + cell_h * 45 // 100, cell_w, cell_h - cell_h * 45 // 100, QColor(SKY_LOW))
-                painter.fillRect(left, top + feet_y, cell_w, cell_h - feet_y, QColor(GROUND))
-                painter.fillRect(left, top + feet_y, cell_w, LINEUP_ZOOM, QColor(INK))
+                left, top, ground = places[character]
+                seat_left, row_top = seat % LINEUP_COLUMNS * seat_w, ground - above
+                painter.fillRect(seat_left, row_top, seat_w, row_h, QColor(SKY))
+                painter.fillRect(seat_left, row_top + row_h * 45 // 100, seat_w, row_h - row_h * 45 // 100,
+                                 QColor(SKY_LOW))
+                painter.fillRect(seat_left, ground, seat_w, row_top + row_h - ground, QColor(GROUND))
+                painter.fillRect(seat_left, ground, seat_w, LINEUP_ZOOM, QColor(INK))
                 image = built[character].frames[name][pick[character]].image
-                painter.drawImage(left, top, image.scaled(cell_w, cell_h))        # 보간 없이 키운다
+                painter.drawImage(left, top, image.scaled(image.width() * LINEUP_ZOOM,
+                                                          image.height() * LINEUP_ZOOM))   # 보간 없이 키운다
                 painter.setFont(name_font)
-                painter.drawText(QRect(left, top + cell_h, cell_w, LINEUP_NAME_H), Qt.AlignCenter,
+                painter.drawText(QRect(seat_left, row_top + row_h, seat_w, LINEUP_NAME_H), Qt.AlignCenter,
                                  sheet.CHARACTERS[character].label)
         finally:
             painter.end()

@@ -378,3 +378,33 @@ def test_effect_dots_are_opaque_palette_colors(effects_sheet):
     art = _rgba(effects_sheet.image)
     assert set(np.unique(art[:, :, 3])) <= {0, 255}
     assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
+
+
+# ── 몸 다양화 과제 2: 캐릭터마다 그리는 칸 수와 얼굴 기준점(설계 5.1) ──
+
+def _stand_height(built) -> int:
+    """서 있기 첫 장의 그림 키: 발 줄 − 맨 위 불투명 줄."""
+    alpha = _rgba(built.frames["idle"][0].image)[:, :, 3]
+    return built.manifest["origin"][1] - int(np.argmax(alpha.any(axis=1)))
+
+
+def test_a_character_is_baked_at_its_own_height(monkeypatch, qapp):
+    from dataclasses import replace as copied
+    monkeypatch.setitem(sheet.CHARACTERS, "tall_climate", copied(sheet.CHARACTERS["climate"], dots=40))
+    tall, base = sheet.build("tall_climate"), sheet.build("climate")
+    assert tall.manifest["cell"][0] > base.manifest["cell"][0] and tall.manifest["cell"][1] > base.manifest["cell"][1]
+    assert _stand_height(tall) > _stand_height(base)
+    for name, frames in tall.frames.items():
+        for index, frame in enumerate(frames):
+            alpha = _rgba(frame.image)[:, :, 3]
+            assert alpha.any(), f"{name} {index}번 장이 비었다"
+            edge = np.concatenate([alpha[0], alpha[-1], alpha[:, 0], alpha[:, -1]])
+            assert not edge.any(), f"{name} {index}번 장이 칸 밖으로 잘렸다"
+    assert sheet.CHARACTERS["climate"].dots == 36
+
+
+def test_the_sheet_listing_names_the_face_point(qapp):
+    """얼굴 기준점: 서 있기 첫 장에서 (기준 x + 2, 눈 윗줄). 기후부는 (30, 22)다(칸 77×50, 기준 (28, 49))."""
+    built = sheet.build("climate")
+    assert built.manifest["face"] == [30, 22]
+    assert built.frames["idle"][0].face_y == 22

@@ -95,10 +95,17 @@ def silhouette(frame: QImage, color: str) -> QImage:
     return out
 
 
-def _portrait_at(face, origin: tuple) -> tuple:
-    """얼굴 칸에 넣을 서 있는 첫 장의 왼쪽 위(도트): 머리가 칸 가운데 위쪽에 오게."""
-    origin_x, origin_y = origin
-    return face.x + face.w // 2 - origin_x - 2 * face.facing, face.y + 2 - (origin_y - 37)
+EYE_ROW = 10        # 얼굴 칸 위 끝 + 2에서 눈 윗줄까지(기후부에서 예전 식 '발 기준 37칸 위'와 같은 자리가 나오는 값)
+
+
+def _portrait_at(face, atlas) -> tuple:
+    """얼굴 칸에 넣을 서 있는 첫 장의 왼쪽 위(도트). 시트 목록의 얼굴 기준점(기준 x + 2, 눈 윗줄)을 칸 가운데·
+    위 끝 + 2 + EYE_ROW에 맞춘다. 키가 달라도 눈이 같은 줄에 온다(큰 캐릭터는 머리 꼭대기가 잘릴 수 있다,
+    몸 다양화 설계 5.1)."""
+    face_x, face_y = atlas.sheet.face
+    if face.facing < 0:
+        face_x = atlas.sheet.cell[0] - 1 - face_x
+    return face.x + face.w // 2 - face_x, face.y + 2 + EYE_ROW - face_y
 
 
 def paint_layers(painter: QPainter, layers, k: int, atlases: dict) -> None:
@@ -118,7 +125,7 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict) -> None:
                               atlas.scaled(figure.anim, figure.frame, figure.facing, k))
         for face in layout.portraits:
             atlas = atlases[face.character_id]
-            x, y = _portrait_at(face, atlas.origin(face.facing))
+            x, y = _portrait_at(face, atlas)
             painter.save()
             painter.setClipRect(QRect(face.x * k, face.y * k, face.w * k, face.h * k))
             painter.drawImage(x * k, y * k, atlas.scaled("idle", 0, face.facing, k, face.shade))
@@ -246,7 +253,7 @@ class ScenePainter:
             painter.fillRect(box.x, box.y, box.w, box.h, QColor(box.color))
         for face in layout.portraits:
             atlas = self.atlases[face.character_id]
-            x, y = _portrait_at(face, atlas.origin(face.facing))
+            x, y = _portrait_at(face, atlas)
             painter.save()
             painter.setClipRect(QRect(face.x, face.y, face.w, face.h))
             painter.drawImage(x, y, atlas.frame("idle", 0, face.facing))

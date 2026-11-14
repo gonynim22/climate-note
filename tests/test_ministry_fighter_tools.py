@@ -432,3 +432,18 @@ def test_seed_sets_reach_the_printed_tables(capsys, monkeypatch):
     assert asked == [("m", (4, 5), 3)] * 4 + [("w", (4, 5), 3)]
     out = capsys.readouterr().out
     assert "씨앗 4-5" in out and "25%" in out and "50%" not in out   # 1승 / (짝마다 2판 × 씨앗 2)
+
+
+# ── 몸 다양화 과제 2: 키가 다른 캐릭터를 한 땅 줄에 세운다 ──
+
+def test_the_lineup_stands_different_heights_on_one_ground_line():
+    """칸 크기·발 줄이 다른 캐릭터들도 같은 줄의 땅에 발이 닿는다(줄마다 땅 줄이 하나)."""
+    cells = {"climate": (77, 50, 49), "tall": (85, 55, 54), "small": (71, 46, 45), "next": (77, 50, 49)}
+    width, height, places = reel.lineup_places(cells)
+    zoom, columns = reel.LINEUP_ZOOM, reel.LINEUP_COLUMNS
+    for seat, (character, (cell_w, cell_h, feet)) in enumerate(cells.items()):
+        left, top, ground = places[character]
+        assert top + feet * zoom == ground and left + cell_w * zoom <= width and top + cell_h * zoom <= height
+        row_mates = [places[other][2] for index, other in enumerate(cells) if index // columns == seat // columns]
+        assert len(set(row_mates)) == 1, character
+    assert width % 2 == 0 and height % 2 == 0                         # MP4(yuv420p)는 짝수 폭·높이

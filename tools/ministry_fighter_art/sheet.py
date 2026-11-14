@@ -29,6 +29,7 @@ class Source:
     pose_files: tuple                    # 앞 파일의 동작을 뒤 파일이 덮어쓸 수 있다
     stance: str                          # 자세 벌: equipped(장비)·bare(맨몸). 동작이 출발하는 서 있는 모습을 정한다
     label: str                           # 도구에서 쓰는 약칭(설계 5절 표, 명단에 오르면 short_name과 같아야 한다)
+    dots: int = DOTS                     # 그리는 칸 수(키). 33~40, 기후부 36이 기준(몸 다양화 설계 5.1)
 
 
 STANCE_POSES = {"equipped": rig.Pose(), "bare": rig.BARE_STANCE}
@@ -86,12 +87,26 @@ def _pack(frames: dict, origin: tuple) -> Sheet:
     return Sheet(image, manifest, frames)
 
 
+def bounds(dots: int) -> tuple:
+    """그림 칸(키 100 단위). 기준 칸 수(36)는 BOUNDS 그대로(기후부 시트를 바꾸지 않는다). 다른 칸 수는 반올림으로
+    끝 칸에 닿지 않게 사방 4 단위씩 넓힌다(40칸 넘어지기가 왼쪽 끝에 닿았다)."""
+    if dots == DOTS:
+        return BOUNDS
+    left, top, width, height = BOUNDS
+    return left + 4, top + 4, width + 8, height + 8
+
+
 def build(character_id: str) -> Sheet:
-    look = CHARACTERS[character_id].look
-    frames = {name: [raster.render(look, skeleton, DOTS, BOUNDS) for skeleton in poses.skeletons(animation)]
+    """그 캐릭터의 칸 수로 모든 동작을 굽는다. 목록의 face는 서 있기 첫 장의 (기준 x + 2, 눈 윗줄)이다."""
+    source = CHARACTERS[character_id]
+    frames = {name: [raster.render(source.look, skeleton, source.dots, bounds(source.dots))
+                     for skeleton in poses.skeletons(animation, source.dots)]
               for name, animation in animations(character_id).items()}
     first = next(iter(frames.values()))[0]
-    return _pack(frames, (first.origin_x, first.feet_y))
+    built = _pack(frames, (first.origin_x, first.feet_y))
+    stand = frames["idle"][0]
+    built.manifest["face"] = [stand.origin_x + 2, stand.face_y]
+    return built
 
 
 def build_effects() -> Sheet:
