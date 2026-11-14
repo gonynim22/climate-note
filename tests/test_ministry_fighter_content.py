@@ -636,3 +636,73 @@ def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
     assert veterans.moves["super"].invulnerable[0] == 0 and labor.moves["super"].invulnerable[0] == 0
     assert list(edition.characters)[8:] == ["veterans", "labor"]                  # 만든 순서대로 뒤에 붙인다
     assert {character.stats.health for character in edition.characters.values()} == {300}
+
+
+
+# ── 무대(무대 설계 7절) ──
+
+def test_river_arena_is_listed_with_its_layers_and_wade(edition):
+    from ministry_fighter.content import Wade
+    assert edition.regular_arenas == ("river",)
+    river = edition.arenas["river"]
+    assert (river.id, river.name) == ("river", "얕은 강물")
+    assert [layer.speed for layer in river.layers] == [150, 350, 650, 1000]
+    assert [len(layer.frames) for layer in river.layers] == [1, 1, 1, 2] and river.layers[3].every == 24
+    assert river.wade == Wade(4, "#6dc3c9", 175, "#f6f5eb")
+    assert all(path.is_file() for layer in river.layers for path in layer.frames)
+
+
+def test_an_edition_without_arenas_keeps_the_plain_backdrop(copy):
+    _edit(copy, "edition.json", lambda data: data.pop("arenas"))
+    edition = content.load_edition(copy)
+    assert (edition.arenas, edition.regular_arenas, edition.final_arena, edition.menu_arena) == ({}, (), None, None)
+
+
+def _arena_png(path: Path, size=(320, 126)) -> None:
+    from PIL import Image
+    Image.new("RGBA", size, (120, 160, 200, 255)).save(path)
+
+
+def _spoil_river(copy: Path, change) -> None:
+    _edit(copy, "arenas/river/arena.json", change)
+
+
+@pytest.mark.parametrize("spoil, words", [
+    (lambda copy: _edit(copy, "edition.json", lambda d: d["arenas"].update(regular=["nowhere"])), "nowhere"),
+    (lambda copy: _arena_png(copy / "2026" / "arenas" / "river" / _first_frame(copy), (300, 126)), "320×126"),
+    (lambda copy: (copy / "2026" / "arenas" / "river" / _first_frame(copy)).write_bytes(b"no png"), "읽지 못했습니다"),
+    (lambda copy: _edit(copy, "edition.json", lambda d: d["arenas"].update(regular=["river", "river"])), "겹"),
+    (lambda copy: _edit(copy, "edition.json", lambda d: d["arenas"].update(regular=[])), "regular"),
+    (lambda copy: _edit(copy, "edition.json", lambda d: d["arenas"].update(menu="river")), "menu"),
+    (lambda copy: _spoil_river(copy, lambda d: d["layers"][0].update(speed=1001)), "speed"),
+    (lambda copy: _spoil_river(copy, lambda d: d["layers"][3].pop("every")), "every"),
+    (lambda copy: _spoil_river(copy, lambda d: d["wade"].update(water="blue")), "wade"),
+    (lambda copy: _spoil_river(copy, lambda d: d.update(layers=[])), "layers"),
+])
+def test_bad_arena_data_is_reported(copy, spoil, words):
+    spoil(copy)
+    assert words in _problems(copy)
+
+
+def _first_frame(copy: Path) -> str:
+    raw = json.loads((copy / "2026" / "arenas" / "river" / "arena.json").read_text(encoding="utf-8"))
+    return raw["layers"][0]["frames"][0]
+
+
+def test_real_arena_pngs_are_binary_alpha_and_the_first_layer_is_full(edition):
+    """게임은 PNG 머리·크기만 본다. 알파 0·255, 첫 층 빈칸 없음, 무대마다 64색 이하는 실제 자료로 여기서 지킨다."""
+    import numpy as np
+    from PIL import Image
+    for ident, arena in edition.arenas.items():
+        colors = set()
+        for index, layer in enumerate(arena.layers):
+            for path in layer.frames:
+                image = Image.open(path).convert("RGBA")
+                assert image.size == (320, 126), (ident, path.name)
+                pixels = np.asarray(image)
+                alphas = set(np.unique(pixels[:, :, 3]).tolist())
+                assert alphas <= {0, 255}, (ident, path.name, alphas)
+                if index == 0:
+                    assert alphas == {255}, (ident, path.name)
+                colors |= set(map(tuple, pixels[pixels[:, :, 3] == 255][:, :3].tolist()))
+        assert len(colors) <= 64, (ident, len(colors))

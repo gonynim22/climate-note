@@ -1,0 +1,37 @@
+{
+ "name": "얕은 강물",
+ "layers": [
+  {
+   "frames": [
+    "layer0_0.png"
+   ],
+   "speed": 150
+  },
+  {
+   "frames": [
+    "layer1_0.png"
+   ],
+   "speed": 350
+  },
+  {
+   "frames": [
+    "layer2_0.png"
+   ],
+   "speed": 650
+  },
+  {
+   "frames": [
+    "layer3_0.png",
+    "layer3_1.png"
+   ],
+   "speed": 1000,
+   "every": 24
+  }
+ ],
+ "wade": {
+  "depth": 4,
+  "water": "#6dc3c9",
+  "alpha": 175,
+  "ripple": "#f6f5eb"
+ }
+}

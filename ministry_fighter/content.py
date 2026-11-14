@@ -4,19 +4,21 @@
     data/<연도>/characters/<id>.json         수치·동작·타격 범위·커맨드·기술 이름
     data/<연도>/sprites/<id>.png·.json       구운 그림 시트와 목록(tools/dev_ministry_fighter_bake.py가 만든다)
     data/<연도>/sprites/effects.png·.json    효과 시트
+    data/<연도>/arenas/<id>/arena.json·*.png 무대(층 그림 320×126, tools/dev_ministry_fighter_arena.py가 만든다)
 
 새 연도판은 이 자료만 바꿔서 낸다(설계 6절). 자료가 맞지 않으면 문제를 모두 모아 ContentError로 알린다.
 
 단위: 타격 범위·몸 상자는 발 기준 도트 [x1, y1, x2, y2](오른쪽을 볼 때, y는 위로). 속도는 1/16 도트/틱.
 막는 법(guard): any 서서·앉아서, low 앉아서만, high 서서만, none 막을 수 없음(잡기).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 
 from app_paths import resource_root
 
 from ministry_fighter.inputs import BUTTONS
+from ministry_fighter.view_math import STAGE_W, VIEW_H
 
 POSTURES = ("stand", "crouch", "jump")
 NORMALS = tuple(f"{posture}_{button}" for posture in POSTURES for button in BUTTONS)       # 기본기 12개
@@ -39,6 +41,8 @@ GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
 VERSIONS = ("light", "heavy", "ex")        # 커맨드에 붙는 판(약·강·강화판). 강화판은 기력을 쓴다
 MIN_AIR_TICKS = 6                        # 점프 그림을 세 구간으로 나눠 보인다
+MAX_ARENA_LAYERS, MAX_ARENA_FRAMES = 6, 4  # 무대 층 수, 층마다 번갈아 보이는 장 수(무대 설계 7절)
+MAX_WADE_DEPTH = 12                      # 발이 잠기는 깊이(도트)의 상한
 
 
 class ContentError(Exception):
@@ -168,12 +172,41 @@ class Character:
 
 
 @dataclass(frozen=True)
+class ArenaLayer:
+    frames: tuple                        # 층 그림 Path들(번갈아 보인다)
+    speed: int                           # 화면이 따라가는 몫의 천분율(0~1000, 1000이면 바닥처럼 발과 함께)
+    every: int = 0                       # 장을 바꾸고 흐르는 틱 수
+    drift: int = 0                       # every 틱마다 왼쪽으로 흐르는 도트 수
+
+
+@dataclass(frozen=True)
+class Wade:
+    """발목까지 잠기는 물 무대: 수면 = GROUND_Y − depth. 수면 아래 몸 그림을 water(알파 alpha)로 덮고 수면에 ripple 물결선."""
+    depth: int
+    water: str
+    alpha: int
+    ripple: str
+
+
+@dataclass(frozen=True)
+class Arena:
+    id: str
+    name: str
+    layers: tuple                        # ArenaLayer, 뒤에서 앞으로
+    wade: Wade | None = None
+
+
+@dataclass(frozen=True)
 class Edition:
     year: int
     title: str
     characters: dict
     effects: Sheet
     final_captains: tuple = ()           # 결승 '예산 심의' 주장 후보(차례대로). 명단에 아직 없어도 된다(4단계)
+    arenas: dict = field(default_factory=dict)   # 무대 식별자 → Arena(무대 설계 7절). 없으면 임시 배경
+    regular_arenas: tuple = ()           # 대회 1~4회전 무대
+    final_arena: str | None = None       # 결승 무대(없으면 regular에서)
+    menu_arena: str | None = None        # 메뉴 화면 무대(없으면 임시 배경)
 
 
 def data_folder() -> Path:
@@ -218,6 +251,117 @@ def _png_header(path: Path) -> bool:
             return handle.read(len(_PNG)) == _PNG
     except OSError:
         return False
+
+
+def _png_size(path: Path) -> tuple | None:
+    """PNG 머리(IHDR)의 (폭, 높이). PNG가 아니거나 읽지 못하면 None(그림을 풀지 않는다)."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:len(_PNG)] != _PNG or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def _is_color(value) -> bool:
+    return (isinstance(value, str) and len(value) == 7 and value[0] == "#"
+            and all(letter in "0123456789abcdefABCDEF" for letter in value[1:]))
+
+
+def _is_name(value) -> bool:
+    """무대 식별자·그림 파일 이름: 영문 소문자·숫자·밑줄(파일 이름은 .png까지)."""
+    return (isinstance(value, str) and value != "" and not value.startswith(".")
+            and all(letter in "abcdefghijklmnopqrstuvwxyz0123456789_." for letter in value))
+
+
+def _wade(raw, where: str, problems: list[str]) -> Wade | None:
+    if raw is None:
+        return None
+    ok = (isinstance(raw, dict) and _is_int(raw.get("depth")) and 1 <= raw["depth"] <= MAX_WADE_DEPTH
+          and _is_color(raw.get("water")) and _is_color(raw.get("ripple"))
+          and _is_int(raw.get("alpha")) and 0 <= raw["alpha"] <= 255)
+    if not ok:
+        problems.append(f"{where}: 물(wade)이 맞지 않습니다")
+        return None
+    return Wade(raw["depth"], raw["water"], raw["alpha"], raw["ripple"])
+
+
+def _arena_layer(raw, folder: Path, where: str, problems: list[str]) -> ArenaLayer | None:
+    frames = raw.get("frames") if isinstance(raw, dict) else None
+    if not (isinstance(frames, list) and 1 <= len(frames) <= MAX_ARENA_FRAMES
+            and all(_is_name(name) and name.endswith(".png") for name in frames)):
+        problems.append(f"{where}: 층 그림(frames)이 맞지 않습니다")
+        return None
+    speed, every, drift = raw.get("speed"), raw.get("every", 0), raw.get("drift", 0)
+    if not (_is_int(speed) and 0 <= speed <= 1000):
+        problems.append(f"{where}: 층 속도(speed)는 0~1000 정수여야 합니다")
+        return None
+    if not (_is_int(every) and every >= 0 and _is_int(drift) and drift >= 0):
+        problems.append(f"{where}: every·drift는 0 이상의 정수여야 합니다")
+        return None
+    if (len(frames) > 1 or drift) and every < 1:
+        problems.append(f"{where}: 장이 둘 이상이거나 흐르는 층은 every가 1 이상이어야 합니다")
+        return None
+    paths = []
+    for name in frames:
+        path = folder / name
+        size = _png_size(path) if path.is_file() else None
+        if not path.is_file():
+            problems.append(f"{where}: {name}이 없습니다")
+        elif size is None:
+            problems.append(f"{where}: {name}을 읽지 못했습니다")
+        elif size != (STAGE_W, VIEW_H):
+            problems.append(f"{where}: {name}은 {STAGE_W}×{VIEW_H}이어야 합니다({size[0]}×{size[1]})")
+        else:
+            paths.append(path)
+    if len(paths) != len(frames):
+        return None
+    return ArenaLayer(tuple(paths), speed, every, drift)
+
+
+def _arena(base: Path, ident: str, problems: list[str]) -> Arena | None:
+    folder, where = base / "arenas" / ident, f"arenas/{ident}/arena.json"
+    if not (folder / "arena.json").is_file():
+        problems.append(f"{where}: 무대 자료가 없습니다({ident})")
+        return None
+    raw = _read(folder / "arena.json", problems)
+    layers = raw.get("layers") if isinstance(raw, dict) else None
+    if not (isinstance(raw, dict) and isinstance(raw.get("name"), str) and raw["name"]
+            and isinstance(layers, list) and 1 <= len(layers) <= MAX_ARENA_LAYERS):
+        problems.append(f"{where}: 이름(name)과 층 목록(layers, 1~{MAX_ARENA_LAYERS}개)이 맞지 않습니다")
+        return None
+    built = [_arena_layer(layer, folder, f"{where} {index}번 층", problems) for index, layer in enumerate(layers)]
+    wade = _wade(raw.get("wade"), where, problems)
+    if any(layer is None for layer in built) or ("wade" in raw and wade is None):
+        return None
+    return Arena(ident, raw["name"], tuple(built), wade)
+
+
+def _arenas(base: Path, raw, problems: list[str]) -> tuple:
+    """edition.json의 arenas → (식별자 → Arena, regular, final, menu). 없으면 모두 비어 있다(임시 배경)."""
+    if raw is None:
+        return {}, (), None, None
+    regular = raw.get("regular") if isinstance(raw, dict) else None
+    final, menu = (raw.get("final"), raw.get("menu")) if isinstance(raw, dict) else (None, None)
+    if not (isinstance(regular, list) and regular and all(_is_name(ident) for ident in regular)):
+        problems.append("edition.json: 무대 목록(arenas.regular)이 맞지 않습니다(1개 이상)")
+        return {}, (), None, None
+    if len(set(regular)) != len(regular):
+        problems.append("edition.json: 무대 목록(arenas.regular)에 같은 무대가 겹칩니다")
+        return {}, (), None, None
+    if any(value is not None and not _is_name(value) for value in (final, menu)):
+        problems.append("edition.json: 결승·메뉴 무대(arenas.final·menu)가 맞지 않습니다")
+        return {}, (), None, None
+    arenas = {}
+    for ident in dict.fromkeys([*regular, *(value for value in (final, menu) if value is not None)]):
+        arena = _arena(base, ident, problems)
+        if arena is not None:
+            arenas[ident] = arena
+    if menu is not None and menu in arenas and arenas[menu].wade is not None:
+        problems.append(f"edition.json: 메뉴 무대(arenas.menu)는 물 무대(wade)일 수 없습니다({menu})")
+    return arenas, tuple(regular), final, menu
 
 
 def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False) -> Sheet | None:
@@ -471,6 +615,7 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             and len(set(captains)) == len(captains)):
         problems.append("edition.json: 결승 주장 후보(final_captains)가 맞지 않습니다")
         captains = []
+    arenas, regular_arenas, final_arena, menu_arena = _arenas(base, raw.get("arenas"), problems)
     characters, seen = {}, set()
     for entry in roster:
         valid = (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key]
@@ -486,4 +631,5 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             characters[entry["id"]] = character
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
-    return Edition(year, raw["title"], characters, effects, tuple(captains))
+    return Edition(year, raw["title"], characters, effects, tuple(captains), arenas, regular_arenas, final_arena,
+                   menu_arena)

@@ -528,3 +528,90 @@ def test_the_lineup_shows_idle_and_a_cut_from_the_biggest_gesture():
     assert a[-1] == b[-1] == ("stand_main_heavy", 3)                  # 먼저 끝난 쪽은 마지막 장에서 선다
     labels = [label for label, _pick in pages]
     assert labels.index(reel.LINEUP_CUT_LABEL) == len(standing)       # 서기 바로 뒤
+
+
+
+# ── 무대 정리 도구(무대 설계 6절) ──
+
+def _gradient(size: tuple):
+    """색이 칸마다 조금씩 다른 그림(팔레트 줄이기를 시험한다)."""
+    from PIL import Image
+    image = Image.new("RGB", size)
+    image.putdata([(x * 255 // size[0], y * 255 // size[1], 128) for y in range(size[1]) for x in range(size[0])])
+    return image
+
+
+def _arena_source(folder: Path, layers: dict, wade=None) -> Path:
+    """layers: 파일 이름 → (PIL 그림, speed). 첫 항목이 첫 층."""
+    folder.mkdir(parents=True, exist_ok=True)
+    spec = {"name": "시험 무대", "layers": []}
+    for name, (image, speed) in layers.items():
+        image.save(folder / name)
+        spec["layers"].append({"files": [name], "speed": speed})
+    if wade is not None:
+        spec["wade"] = wade
+    (folder / "arena_source.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    return folder
+
+
+def _keyed_rectangle(size=(640, 252), box=(60, 120, 180, 200), color=(40, 160, 90)):
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", size, (255, 0, 255))
+    ImageDraw.Draw(image).rectangle(box, fill=color)
+    return image
+
+
+def test_arena_tool_keys_out_magenta_and_keeps_a_shared_palette(tmp_path):
+    """분홍 바탕은 투명, 사각형 칸만 불투명이다. 두 층의 색을 합쳐도 64색 이하다."""
+    from PIL import Image
+    from tools import dev_ministry_fighter_arena as arena_tool
+    source = _arena_source(tmp_path / "src" / "test", {"sky.png": (_gradient((640, 252)), 100),
+                                                      "near.png": (_keyed_rectangle(), 600)})
+    folder = arena_tool.build_arena(source, tmp_path / "out")
+    assert folder == tmp_path / "out" / "test"
+    spec = json.loads((folder / "arena.json").read_text(encoding="utf-8"))
+    assert [layer["speed"] for layer in spec["layers"]] == [100, 600]
+    sky, near = (Image.open(folder / layer["frames"][0]) for layer in spec["layers"])
+    assert sky.size == near.size == (320, 126)
+    assert {sky.getpixel((x, y))[3] for x in range(0, 320, 7) for y in range(0, 126, 5)} == {255}
+    assert near.getpixel((10, 10))[3] == 0 and near.getpixel((40, 80))[3] == 255     # 사각형 = 원본 (60~180, 120~200)/2
+    import numpy as np
+    colors = set()
+    for image in (sky, near):
+        pixels = np.asarray(image)
+        colors |= set(map(tuple, pixels[pixels[:, :, 3] == 255][:, :3].tolist()))
+    assert len(colors) <= 64
+
+
+def test_arena_tool_crops_to_the_stage_ratio_keeping_the_bottom(tmp_path):
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_arena as arena_tool
+    tall = _gradient((640, 400))
+    draw = ImageDraw.Draw(tall)
+    draw.rectangle((0, 0, 639, 20), fill=(0, 0, 255))
+    draw.rectangle((0, 370, 639, 399), fill=(255, 0, 0))
+    folder = arena_tool.build_arena(_arena_source(tmp_path / "src" / "tall", {"sky.png": (tall, 100)}), tmp_path / "out")
+    image = Image.open(folder / json.loads((folder / "arena.json").read_text(encoding="utf-8"))["layers"][0]["frames"][0])
+    assert image.getpixel((160, 125))[:3] == (255, 0, 0)
+    assert all(image.getpixel((x, 0))[:3] != (0, 0, 255) for x in range(0, 320, 40))
+
+
+def test_arena_tool_is_repeatable(tmp_path):
+    from tools import dev_ministry_fighter_arena as arena_tool
+    source = _arena_source(tmp_path / "src" / "again", {"sky.png": (_gradient((640, 252)), 100),
+                                                       "near.png": (_keyed_rectangle(), 600)})
+    first = arena_tool.build_arena(source, tmp_path / "one")
+    second = arena_tool.build_arena(source, tmp_path / "two")
+    names = sorted(path.name for path in first.iterdir())
+    assert names == sorted(path.name for path in second.iterdir())
+    assert all((first / name).read_bytes() == (second / name).read_bytes() for name in names)
+
+
+def test_arena_tool_reports_missing_sources(tmp_path, capsys):
+    from tools import dev_ministry_fighter_arena as arena_tool
+    assert arena_tool.main([str(tmp_path / "nowhere")]) == 2
+    assert "nowhere" in capsys.readouterr().out
+    source = _arena_source(tmp_path / "src" / "gap", {"sky.png": (_gradient((640, 252)), 100)})
+    (source / "sky.png").unlink()
+    assert arena_tool.main([str(source), "--out", str(tmp_path / "out")]) == 2
+    assert "sky.png" in capsys.readouterr().out
