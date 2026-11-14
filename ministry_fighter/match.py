@@ -320,6 +320,8 @@ class Match:
             body = defender.hurtbox()
             if shot.hits_left <= 0 or shot.cooldown or body is None or not _overlap(shot.box(), body):
                 continue
+            if shot.spec.drop and shot.vy >= 0:                   # 포물선 탄은 내려오는 동안만 몸에 맞는다(바로 앞 상대는 넘는다)
+                continue
             last = shot.hits_left == 1
             blow = shot.spec if last else replace(shot.spec, knockdown=False)
             blocked = _guarded(defender.blocking(), blow.guard)

@@ -343,6 +343,7 @@ class Fighter:
         self.move, self.move_tick = self.character.moves[name], 0
         self.state, self.state_tick = "attack", 0
         self.connected = set()
+        self._upgrade, self._cancel_left = None, 0   # 잡은 특수기의 강화판 바꾸기·이어 넣기가 넘기는 동작에 옮지 않게
 
     # ── 판정에 쓰는 것 ──
     def actionable(self) -> bool:

@@ -477,9 +477,9 @@ def test_boosted_blocks_and_attacks_a_little_more_often(name):
 
 def test_the_final_is_a_little_stronger_not_a_wall():
     """설계 4절 '조금 더 세다'(사용자 결정 2026-11-14): 보통 컴퓨터가 대신 치면 3대3 결승을 보통 상대보다 덜 이기되 25% 이상
-    이긴다(씨앗 20개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번)."""
-    plain, final = balance.bout_wins("normal", 20), balance.bout_wins("normal", 20, final=True)
-    assert 5 <= final < plain, (plain, final)
+    이긴다(씨앗 40개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번)."""
+    plain, final = balance.bout_wins("normal", 40), balance.bout_wins("normal", 40, final=True)
+    assert 10 <= final < plain, (plain, final)                # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
 
 
 def test_a_final_computer_keeps_its_boost_when_the_level_changes():
@@ -707,6 +707,162 @@ def test_cpu_counters_a_slow_strike_it_sees_in_time(climate, defense):
     assert _counters(climate, defense, AXE_HEAVY, "hard")
     assert not _counters(climate, defense, AXE_HEAVY, "easy")
     assert not _counters(climate, climate, QUICK_HEAVY, "hard")
+
+
+class LastPick:
+    """확률 판단은 모두 '예'(100에서 0)이고 고르기는 늘 마지막을 내는 주사위(돌진과 다른 특수기가 함께 닿을 때 보려고)."""
+
+    def randbelow(self, n: int) -> int:
+        return 0 if n == 100 else n - 1
+
+
+def test_a_whiff_is_punished_with_the_rush_when_one_reaches(defense, climate, monkeypatch):
+    """돌진 기술이 닿으면 헛친 틈은 돌진으로 친다(시동 18틱인 철통 경계 같은 느린 기술을 섞지 않는다). 최종 검토 뒤
+    균형 진단: 돌진·다른 특수기를 주사위로 고르자 국방부가 틈마다 철통 경계를 섞어 아무 단추 대역에게 더 졌다."""
+    monkeypatch.setitem(cpu.LEVELS, "normal", replace(cpu.LEVELS["normal"], attack=0, special=0, block=0))
+    game = Match(climate, defense, intro=False)
+    place(game, 120, 24)
+    player = Cpu("normal", LastPick())
+    player._rest = 60
+    whiff = Script([hold(5)] * 20 + [tap(2, "sub_heavy")] + [hold(5)] * 60)
+    started = []
+    for _ in range(90):
+        step(game, whiff, player)
+        move = game.fighters[1].move
+        if move is not None and move.name.startswith("special_") and (not started or started[-1] != move.name):
+            started.append(move.name)
+    assert started and started[0].startswith("special_rush"), started
+
+
+def test_a_wary_computer_guards_unless_the_opponent_is_in_its_stance(edition, climate):
+    """받는 자세를 본 뒤 조심하는 동안: 상대가 받는 자세면(치기가 없다) 다가가 잡고, 아니면 막으며 기다린다.
+    최종 검토 M5·C1: 막지 않고 늘 걸어 들어가서, 받는 자세를 섞는 기획처에게 다른 컴퓨터가 거의 다 졌다."""
+    budget = edition.characters["budget"]
+    game = Match(climate, budget, intro=False)
+    place(game, 100, 40)
+    me, other = game.fighters
+    player = Cpu("normal", Lucky())
+    player._wary = 30
+    idle = cpu._Seen(other.x, 0, "idle", None, 0, ())
+    stance = cpu._Seen(other.x, 0, "attack", budget.moves["special_review_light"], 3, ())
+    assert {frame.direction for frame in player._decide(me, other, stance, False)} == {6}
+    assert 6 not in {frame.direction for frame in player._decide(me, other, idle, False)}
+
+
+def _budget_usage(edition, level: str, seeds=range(4)) -> dict:
+    """기획처 컴퓨터(level)가 다른 다섯 명의 보통 컴퓨터와 겨룬 판에서 시작한 받는 자세·받음·재정 운용의 수."""
+    counts = {"stance": 0, "caught": 0, "leap": 0}
+    for other in [identity for identity in edition.characters if identity != "budget"]:
+        for seed in seeds:
+            game = Match(edition.characters["budget"], edition.characters[other], intro=False)
+            player, rival, previous = Cpu(level, SeededDice(seed)), Cpu("normal", SeededDice(seed + 500)), None
+            while game.phase != "over":
+                step(game, player, rival)
+                move = game.fighters[0].move
+                name = move.name if move is not None else None
+                if name is not None and name != previous:
+                    if name == "special_review_hit":
+                        counts["caught"] += 1
+                    elif name.startswith("special_review_"):
+                        counts["stance"] += 1
+                    elif name.startswith("special_leap_"):
+                        counts["leap"] += 1
+                previous = name
+    return counts
+
+
+def test_a_normal_budget_computer_counters_and_leaps_in_real_matches(edition):
+    """최종 검토 C1: 보통 기획처 컴퓨터는 받아넘기기를 한 번도 쓰지 않았다(보는 늦음 16틱 + 커맨드 5장 + 첫 타격 틱으로는
+    제때 받을 기술이 명단에 없다). 최근 친 상대가 손 닿는 거리에 있으면 미리 받는 자세를 낸다. 모으는 돌진인 재정 운용도
+    모아서 쓴다(모으기가 솟구치기 캐릭터에만 열려 있었다)."""
+    counts = _budget_usage(edition, "normal")
+    assert counts["caught"] >= 5 and counts["stance"] > counts["caught"] and counts["leap"] >= 3, counts
+
+
+class JumpInOnce:
+    """wait틱 뒤 앞으로 한 번 뛰어들고, 내려오는 길에 강 공격을 내는 사람."""
+
+    def __init__(self, wait: int = 20):
+        self.wait, self.jumped = wait, False
+
+    def frame(self, match, side):
+        me = match.fighters[side]
+        if self.wait > 0:
+            self.wait -= 1
+            return InputFrame()
+        if not self.jumped:
+            self.jumped = me.state == "prejump" or me.state == "air"
+            return hold(9)
+        if me.state == "air" and me._air_tick > me.stats.air_ticks // 2 and me.move is None:
+            return tap(5, "main_heavy")
+        return InputFrame()
+
+
+@pytest.mark.parametrize("level", ["normal", "hard"])
+def test_a_budget_computer_counters_a_jump_in(edition, climate, level, monkeypatch):
+    """설계 초안: 받아넘기기형 기획예산처는 솟구치기 대신 받아넘기기로 뛰어드는 상대를 받는다(최종 검토 C1: 어느 난이도도
+    받지 않았다). 내려오며 치는 때가 받는 창 안에 들게 낸다. 받으려는 확률(맞받아치기 확률의 1/2)은 균형 값이라
+    100으로 두고 때 맞추기만 본다(보통은 16틱, 어려움은 4틱 늦게 본다)."""
+    monkeypatch.setitem(cpu.LEVELS, level, replace(cpu.LEVELS[level], anti_air=100 * cpu.AIR_COUNTER_SHARE))
+    caught = hit = 0                                          # 받음 / 뛰어든 공격에 맞음(머리 위로 넘어가 닿지 않은 판은 뺀다)
+    for seed in range(10):
+        game = Match(climate, edition.characters["budget"], intro=False)
+        place(game, 100, 60)
+        player, jumper = Cpu(level, SeededDice(seed)), JumpInOnce()
+        budget = game.fighters[1]
+        for _ in range(160):
+            step(game, jumper, player)
+            if budget.move is not None and budget.move.name == "special_review_hit":
+                caught += 1
+                break
+            if budget.state in ("hit_high", "hit_low"):
+                hit += 1
+                break
+    assert caught >= 6 and hit <= 2, (caught, hit)
+
+
+@pytest.mark.parametrize("state", ["fall", "down", "getup", "held", "hit_high", "hit_low", "block_stand", "block_crouch"])
+def test_a_grabber_does_not_reach_for_an_opponent_who_cannot_be_grabbed(edition, defense, state):
+    """넘어졌거나 일어서는 중이거나 경직인 상대에게는 붙잡기를 시작하지 않는다(판정이 잡지 않는다). 최종 검토 M1:
+    악수를 시작한 순간 상대가 그런 상태였던 것이 보통 351번 중 41번이었고 대부분 헛잡기였다."""
+    foreign = edition.characters["foreign"]
+    game = Match(foreign, defense, intro=False)
+    place(game, 100, 18)
+    me, other = game.fighters
+    player = Cpu("normal", Lucky())
+    kit = player._kit_for(foreign)
+    standing = cpu._Seen(other.x, 0, "idle", None, 0, ())
+    assert player._grab_input(me, kit, standing, 18) is not None             # 서 있으면 잡는다(주사위는 늘 '예')
+    assert player._grab_input(me, kit, replace(standing, state=state), 18) is None
+
+
+def test_a_planned_counter_catches_the_strike_it_was_planned_for(edition, climate):
+    """받아넘기기를 내기로 한 판단과 실제 판정이 맞는다(최종 검토 I2: 창 계산이 한 틱 일러, 첫 타격이 창 바로 앞에
+    오는 때도 받는 자세를 내고 맞았다). 기후부 서서 장비 강의 동작 틱마다, 판단이 내기로 하면 실제로 받아야 한다."""
+    budget = edition.characters["budget"]
+    first = min(hit.active[0] for hit in climate.moves["stand_main_heavy"].hits)
+    player = Cpu("hard", Lucky())
+    planned = 0
+    for now in range(first + 1):                              # 판단하는 틱의 상대 동작 틱
+        game = Match(climate, budget, intro=False)
+        place(game, 100, 24)
+        left, right = game.fighters
+        game.step(tap(5, "main_heavy"), InputFrame())          # 왼쪽 동작 0틱
+        for _ in range(now):
+            game.step(InputFrame(), InputFrame())
+        seen = cpu._Seen(left.x, left.y, "attack", left.move, now - player._level.reaction, ())
+        plan = player._counter_input(right, seen)
+        if plan is None:
+            continue
+        planned += 1
+        for frame in plan:
+            game.step(InputFrame(), frame)
+        for _ in range(40):
+            if left.state == "held" or right.health < right.stats.health:
+                break
+            game.step(InputFrame(), InputFrame())
+        assert (left.state, right.health) == ("held", right.stats.health), now
+    assert planned >= 3, planned
 
 
 class CounterStance:

@@ -364,3 +364,26 @@ def test_preview_tool_reports_a_cpu_opponent_and_its_level():
         assert (report["opponent"], report["level"]) == ("cpu", "hard")
     finally:
         shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)
+
+
+def test_masher_faces_each_computer_with_every_other_character(monkeypatch):
+    """대역은 컴퓨터 캐릭터마다 다른 캐릭터를 모두 돌아가며 맡고, 짝마다 자리도 반씩이다(최종 검토 I4: 늘 명단의 바로 앞
+    캐릭터를 맡아 그 짝과 씨앗 넷에만 맞춘 균형이 됐다. 대역을 돌리면 기획처 63%·외교부 22%였다)."""
+    from tools import dev_ministry_fighter_balance as balance
+    seen = []
+
+    def fake_play(left, right, left_id, right_id, **_):
+        if isinstance(left, balance.Masher):
+            seen.append((right_id, left_id, "left"))              # (컴퓨터, 대역이 맡은 캐릭터, 대역 자리)
+        else:
+            seen.append((left_id, right_id, "right"))
+        return "draw"
+
+    monkeypatch.setattr(balance, "play", fake_play)
+    ids = ("climate", "defense", "budget", "finance", "foreign", "culture")
+    balance.masher_wins_by_cpu("normal", 10 * len(ids), 0, ids=ids)
+    for computer in ids:
+        faced = [(masher, side) for who, masher, side in seen if who == computer]
+        assert len(faced) == 10 and {masher for masher, _ in faced} == set(ids) - {computer}, (computer, faced)
+        for masher in set(ids) - {computer}:
+            assert sorted(side for name, side in faced if name == masher) == ["left", "right"], (computer, masher)

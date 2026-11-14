@@ -1369,3 +1369,48 @@ def test_culture_back_kick_knocks_down(climate, culture):
 def test_bare_first_batch_rises_invulnerable_at_the_start(who, motion):
     move = content.load_edition(DATA).characters[who].moves[motion]
     assert move.invulnerable is not None and move.invulnerable[0] == 0
+
+
+# ── 최종 검토 I1: 잡은 직후 약·강을 함께 눌러도 넘기는 동작은 그대로 ──
+
+def test_light_and_heavy_together_after_a_grab_keep_the_toss(climate, foreign):
+    """특수기가 남긴 강화판 바꾸기가 넘기는 동작에 옮아 붙어, 약·강을 함께 누르면 강화판으로 바뀌고 기력 50을 잃었다."""
+    game = Match(foreign, climate, intro=False)
+    left, right = game.fighters
+    place(game, 16)
+    left.meter = 100
+    _command(game, QCF_LIGHT, hold(4))
+    until(game, lambda: right.state == "held", limit=10, right=hold(4))
+    assert left.move.name == "special_handshake_toss"
+    game.step(tap(5, "main_light", "main_heavy"), NEUTRAL)
+    run(game, 6)
+    assert (left.move.name, left.meter) == ("special_handshake_toss", 100)
+
+
+def test_light_and_heavy_together_after_a_counter_keep_the_follow_up(climate, budget):
+    game = Match(climate, budget, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    right.meter = 100
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    until(game, lambda: left.state == "held", limit=20)
+    assert right.move.name == "special_review_hit"
+    game.step(NEUTRAL, tap(5, "main_light", "main_heavy"))
+    run(game, 6)
+    assert (right.move.name, right.meter) == ("special_review_hit", 100)
+
+
+# ── 최종 검토 I3: 실제 동전도 바로 앞 상대 위로 넘어간다 ──
+
+@pytest.mark.parametrize("gap", [16, 24, 32])
+def test_finance_coin_flies_over_a_close_opponent(climate, finance, gap):
+    """계획 과제 4 '바로 앞 상대 위로는 넘어간다'를 실제 동전으로 본다. 동전은 가슴 높이에서 나와 올라가는 동안
+    14~36도트 안의 상대를 맞혔다. 포물선 탄은 내려오는 동안만 몸에 맞는다(컴퓨터의 shot_range와 같은 모형)."""
+    game = Match(finance, climate, intro=False)
+    place(game, gap)
+    _both(game, QCF_LIGHT, ())
+    thrown = False
+    for _ in range(120):                                  # 던져서 땅에 떨어질 때까지(나온 틱에 맞아 사라지면 목록에 안 남는다)
+        game.step(NEUTRAL, NEUTRAL)
+        thrown = thrown or bool(game.projectiles) or game.fighters[1].health < FULL
+    assert thrown and game.fighters[1].health == FULL

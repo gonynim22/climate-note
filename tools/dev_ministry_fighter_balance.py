@@ -140,20 +140,23 @@ def bout_ticks(level: str, bouts: int, seed: int = 0, ids=None) -> list:
 
 
 def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool = False, ids=None) -> dict:
-    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로. 판마다 캐릭터와 자리를 돌아가며 바꾼다
-    (컴퓨터 캐릭터마다 판 수 / 캐릭터 수). Masher는 명단의 다음 캐릭터를 맡는다.
+    """Masher가 그 난이도의 컴퓨터에게 이긴 판 수를 컴퓨터 캐릭터별로(컴퓨터 캐릭터마다 판 수 / 캐릭터 수).
 
-    final이면 결승 팀의 컴퓨터(cpu.boosted)다.
+    컴퓨터 캐릭터마다 Masher가 다른 캐릭터를 모두 돌아가며 맡고, 짝마다 자리를 반씩 바꾼다(최종 검토 I4: 명단의 바로 앞
+    캐릭터만 맡으면 그 짝에만 맞춘 균형이 된다). final이면 결승 팀의 컴퓨터(cpu.boosted)다.
     """
     from ministry_fighter.cpu import Cpu
 
     names = roster(ids)
     wins = {character: 0 for character in names}
     for index in range(matches):
-        me, them = names[index % len(names)], names[(index + 1) % len(names)]
+        them = names[index % len(names)]
+        others = [name for name in names if name != them] or [them]
+        turn = index // len(names)                           # 이 컴퓨터 캐릭터의 몇 번째 판
+        me = others[turn % len(others)]
         masher = Masher(SeededDice(seed * 1000 + index))
         computer = Cpu(level, SeededDice(seed * 1000 + index + 500), final=final)
-        if index % 4 < 2:
+        if turn // len(others) % 2 == 0:
             wins[them] += play(masher, computer, me, them) == "left"
         else:
             wins[them] += play(computer, masher, them, me) == "right"
