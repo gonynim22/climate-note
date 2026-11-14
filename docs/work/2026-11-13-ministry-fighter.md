@@ -540,6 +540,7 @@
 | 확인판(다시 묶음)을 로컬 서버(`127.0.0.1:8765`)로 내장 브라우저에서 | 통과 | `output/design/ministry-fighter-20261113/web/ministry-fighter-web.html` | 제목 → 팀 짜기(열 명) → 대진 소개 → 대전(드론)까지 화면 확인, 콘솔 오류 없음 |
 | 최종 검토 고침 뒤 정부대전 시험 전부(`eb2b8e9`, pytest 직접) | 통과 | (pytest 직접) | 컴퓨터·대전·자료·대회·그리기·그림 1,248, 나머지 12개 파일 431. 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음) |
 | `tools/verify.py full`(커밋 `023ceac`, 몸 다양화 최종 검토 고침 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261114-215752-65017e86d3` / `output/harness/20261114-215752-65017e86d3/summary.md` | 6,260개 중 통과 6,253·건너뜀 7·실패 0(961초). 몸 다양화·2묶음 끝의 근거는 이 실행이다(그 뒤 커밋은 문서뿐). 3묶음부터는 아래 '개발 중 검증 가볍게' |
+| `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(무대 작업 끝, 커밋 `70d0a1b`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-065240-871464dada` / `output/harness/20261115-065240-871464dada/summary.md` | 1,995개 통과·실패 0(287초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 무대 작업 끝의 근거는 이 실행이다 |
 
 ## 미해결과 인계
 
