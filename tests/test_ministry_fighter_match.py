@@ -1147,6 +1147,59 @@ def test_swapping_sides_with_a_counter_gives_the_mirror_result(climate, seed):
     assert "held" in seen                                             # 실제로 받았다
 
 
+# ── 4단계 2묶음 과제 1: 등 뒤에서 받은 타격(4단계 최종 검토 M2) ──
+
+def _from_behind(climate, defense, mirrored: bool = False):
+    """받는 쪽이 공격자를 등지고 받는 창 안에 있을 때 공격자가 서서 손 강을 낸 판(뛰어넘어 내린 자리와 같다).
+
+    받는 쪽은 받는 자세 중에는 돌아서지 않는다. mirrored면 좌우를 바꾼다. (판, 받는 쪽, 공격자)를 돌려준다.
+    """
+    stance = variants.counterer(climate)
+    game = Match(defense, stance, intro=False) if mirrored else Match(stance, defense, intro=False)
+    keeper, striker = (game.fighters[1], game.fighters[0]) if mirrored else game.fighters
+
+    def where(dots: int) -> int:
+        return STAGE_W * SUB - dots * SUB if mirrored else dots * SUB
+
+    def step(keeper_frame: InputFrame, striker_frame: InputFrame) -> None:
+        game.step(*((striker_frame, keeper_frame) if mirrored else (keeper_frame, striker_frame)))
+
+    keeper.x, striker.x = where(150), where(174)             # 처음에는 서로 마주 본다
+    step(NEUTRAL, NEUTRAL)
+    for frame in QCB_LIGHT:                                   # 받는 쪽이 공격자를 보며 받는 자세를 낸다
+        step(frame, NEUTRAL)
+    striker.x = where(150 - 16)                               # 공격자가 받는 쪽 등 뒤 16도트로 넘어갔다
+    step(NEUTRAL, tap(5, "main_heavy"))
+    return game, keeper, striker
+
+
+def test_a_counter_caught_from_behind_turns_and_throws_away_from_the_body(climate, defense):
+    game, keeper, striker = _from_behind(climate, defense)
+    start = striker.x
+    until(game, lambda: striker.state == "held", limit=20)
+    assert keeper.facing == -1 and keeper.move.name == "throw_toss"          # 공격자 쪽으로 돌아서서 되받아친다
+    for _ in range(300):
+        assert striker.x < keeper.x                                          # 받는 쪽 몸을 뚫고 넘어가지 않는다
+        if striker.state not in ("held", "fall"):
+            break
+        game.step(NEUTRAL, NEUTRAL)
+    else:
+        raise AssertionError("넘어진 공격자가 땅에 닿지 않았다")
+    assert striker.x < start                                                 # 제 쪽(뒤)으로 넘어졌다
+
+
+def test_swapping_sides_on_a_counter_from_behind_gives_the_mirror_result(climate, defense):
+    one, other = _from_behind(climate, defense), _from_behind(climate, defense, mirrored=True)
+    seen = set()
+    for tick in range(150):
+        assert _seen(one[1], False) == _seen(other[1], True), tick
+        assert _seen(one[2], False) == _seen(other[2], True), tick
+        seen.add(one[2].state)
+        one[0].step(NEUTRAL, NEUTRAL)
+        other[0].step(NEUTRAL, NEUTRAL)
+    assert "held" in seen                                                    # 실제로 받았다
+
+
 # ── 4단계: 포물선 탄(재정경제부 동전) ──
 
 def _lob_game(climate, gap: int) -> Match:

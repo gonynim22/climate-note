@@ -273,8 +273,11 @@ class Match:
 
         공격자의 그 동작은 끝난다(남은 타격은 받은 쪽을 때리지 않는다). 피해는 받은 순간 한 번이고, 기력은 받은 쪽이
         맞힌 것처럼 번다. 받힌 공격자는 땅이든 공중이든 그 자리에서 붙들렸다가 받은 쪽이 보는 쪽으로 넘어진다.
+        등 뒤의 타격(뛰어넘어 친 상대)을 받으면 받은 쪽이 먼저 공격자 쪽으로 돌아선다(몸을 뚫고 넘기지 않게, 4단계 M2).
         """
         counter = defender.move.counter
+        if (attacker.x - defender.x) * defender.facing < 0:
+            defender.facing = -defender.facing
         attacker.connected.add(index)
         attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
         defender.begin_toss(counter.toss)
