@@ -235,22 +235,29 @@ class TournamentRun:
     by_stage: tuple                      # 회전마다 치른 겨루기(1회전 … 결승)
 
 
-def tournament_minutes(count: int, seed: int = 0) -> list:
+def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
     """보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 count번(TournamentRun). 상대도 보통이다.
 
-    시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 기후부·국방부·기후부.
+    시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 명단의 앞 셋(명단이 셋보다 적으면
+    기후부·국방부·기후부). ids를 주면 그 캐릭터만 든 명단으로 치른다.
     """
+    from dataclasses import replace
+
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import RESULT_DELAY, Game
     from ministry_fighter.match import TICKS_PER_SECOND
-    from ministry_fighter.tournament import STAGES
+    from ministry_fighter.tournament import STAGES, TEAM_SIZE
 
+    names = roster(ids)
+    board = replace(edition(), characters={name: edition().characters[name] for name in names})
+    picks = ("main_light", "right", "main_light", "left", "main_light") if len(names) < TEAM_SIZE else (
+        "main_light", "right", "main_light", "right", "main_light")
     runs = []
     for index in range(count):
-        game = Game(edition(), dice=SeededDice(seed * 1000 + index),
+        game = Game(board, dice=SeededDice(seed * 1000 + index),
                     autoplay=Cpu("normal", SeededDice(seed * 1000 + index + 500)))
-        for action in ("main_light", "main_light", "right", "main_light", "left", "main_light", "main_light"):
-            game.key_down(action)                  # 새 대회 → 기후부 · 국방부 · 기후부 → 확정
+        for action in ("main_light",) + picks + ("main_light",):
+            game.key_down(action)                  # 새 대회 → 팀 셋 → 확정
             game.key_up(action)
         ticks, by_stage, seen, bout_stage = 0, [0] * STAGES, None, 0
         while game.mode != "champion" and sum(by_stage) < TOURNAMENT_BOUT_LIMIT:
@@ -285,6 +292,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        ids = roster(tuple(name for name in args.only.split(",") if name) if args.only else None)
+    except ValueError as error:
+        print(error)
+        return 2
     if args.finals:
         short = {key: character.short_name for key, character in edition().characters.items()}
         print(f"⑤ 3대3 겨루기 {args.finals}번에서 이긴 수(내 팀 {'·'.join(short[key] for key in MY_TEAM)} 대 "
@@ -295,7 +307,7 @@ def main(argv=None) -> int:
             print(f"   {label}: 보통 상대 {plain} · 결승 {final}")
         return 0
     if args.tournament:
-        runs = tournament_minutes(args.tournament, args.seed)
+        runs = tournament_minutes(args.tournament, args.seed, ids)
         done = [run for run in runs if run.finished]
         print(f"④ 대회 {args.tournament}번(보통 컴퓨터가 대신 치름, 상대도 보통, 겨루기·대진 소개·결과 3초)")
         if done:
@@ -308,11 +320,6 @@ def main(argv=None) -> int:
         print("   단계별 겨루기 평균: " + " · ".join(
             f"{name} {sum(run.by_stage[index] for run in runs) / len(runs):.1f}" for index, name in enumerate(stages)))
         return 0
-    try:
-        ids = roster(tuple(name for name in args.only.split(",") if name) if args.only else None)
-    except ValueError as error:
-        print(error)
-        return 2
     short = {key: character.short_name for key, character in edition().characters.items()}
     each = -(-args.matches // len(ids))
     print(f"① 아무 단추나 누르는 사람 대 컴퓨터({args.matches}판, 사람이 이긴 판, 컴퓨터 캐릭터별 약 {each}판)")

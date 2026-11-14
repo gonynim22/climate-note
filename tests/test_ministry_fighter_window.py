@@ -388,10 +388,10 @@ def tap(win, *actions):
 
 
 def start_tournament(win):
-    """제목에서 새 대회: 기후부 셋으로 팀을 짜고(지금 명단은 겹쳐도 된다) 첫 겨루기까지."""
+    """제목에서 새 대회: 명단 앞의 셋으로 팀을 짜고(명단이 셋 이상이면 겹치지 않는다) 첫 겨루기까지."""
     assert win.mode == "title"
     tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄)
-    tap(win, "main_light", "main_light", "main_light", "main_light")
+    tap(win, "main_light", "right", "main_light", "right", "main_light", "main_light")
     assert win.mode == "versus"
     win.advance(flow.VERSUS_TICKS)
     assert win.mode == "fight"
@@ -740,17 +740,17 @@ def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):
 
 # ── 기술표가 화면 폭 안에 든다 ──
 
-@pytest.mark.parametrize("character", ["climate", "defense"])
-def test_every_move_list_line_fits_the_screen(qapp, character):
-    """가장 긴 기술 이름(마지막 구호는 생략)도 기술표 한 줄에 다 들어간다(왼쪽 여백 14도트, 배율 3)."""
+def test_every_move_list_line_fits_the_screen(qapp):
+    """검토 초점 5: 명단 모든 캐릭터의 기술표 줄이 한 줄에 다 들어간다(왼쪽 여백 14도트, 배율 3, 꼬리표 포함)."""
     from PySide6.QtGui import QFontMetrics
     from ministry_fighter import content, labels, render, view_math
     from ministry_fighter.render import Text
     edition = content.load_edition(content.data_folder())
     k = 3
-    for line in labels.move_list_lines(edition.characters[character]):
-        width = QFontMetrics(render.text_font(Text(14, 0, line, 7, "left", "#ffffff", bold=False), k)).horizontalAdvance(line)
-        assert 14 * k + width <= view_math.VIEW_W * k, line
+    for character in edition.characters.values():
+        for line in labels.move_list_lines(character):
+            font = render.text_font(Text(14, 0, line, 7, "left", "#ffffff", bold=False), k)
+            assert 14 * k + QFontMetrics(font).horizontalAdvance(line) <= view_math.VIEW_W * k, (character.id, line)
 
 
 # ── 캐릭터 고르기 ──

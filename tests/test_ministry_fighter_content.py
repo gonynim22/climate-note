@@ -68,7 +68,7 @@ def test_roster_names_are_official(edition):
 
 
 def test_defense_is_the_second_character_and_fights_bare_handed(edition):
-    assert list(edition.characters) == ["climate", "defense"]
+    assert list(edition.characters)[:2] == ["climate", "defense"]
     defense = edition.characters["defense"]
     assert (defense.name, defense.short_name, defense.lineage, defense.stance) == ("국방부", "국방부", (), "bare")
     assert defense.command_names == {"qcf": "5분 대기", "qcb": "철통 경계", "charge_up": "기상 나팔",
@@ -508,3 +508,18 @@ def test_rise_and_drop_are_whole_numbers(copy):
         data["moves"]["special_breeze_light"]["projectile"].update({"rise": -1, "drop": 4})
     _edit(copy, "characters/climate.json", change)
     assert "동작 special_breeze_light: 0 이상의 정수여야 합니다(rise)" in _problems(copy)
+
+
+# ── 4단계 첫 묶음: 기획예산처·재정경제부 ──
+
+def test_budget_and_finance_join_the_roster_with_their_moves(edition):
+    budget, finance = edition.characters["budget"], edition.characters["finance"]
+    assert (budget.name, budget.stance, budget.gear) == ("기획예산처", "equipped", "빨간 펜·계산기 방패")
+    assert (finance.name, finance.stance, finance.gear) == ("재정경제부", "equipped", "주판·동전")
+    assert budget.command_names == {"qcf": "빨간 펜 첨삭", "qcb": "한 번 더 검토", "charge_up": "재정 운용",
+                                    "super": "예산 편성"}
+    assert finance.command_names == {"qcf": "티끌 모아 태산", "qcb": "물가 안정", "charge_up": "경기 반등",
+                                     "super": "민생 경제"}
+    assert budget.moves["special_review_light"].counter.toss == "special_review_hit"
+    assert all(finance.moves[f"special_coin_{version}"].projectile.drop for version in ("light", "heavy", "ex"))
+    assert {character.stats.health for character in edition.characters.values()} == {300}

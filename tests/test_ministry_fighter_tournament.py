@@ -167,3 +167,14 @@ def test_final_captains_are_checked(tmp_path, value):
     with pytest.raises(content.ContentError) as caught:
         content.load_edition(copy)
     assert any("final_captains" in problem for problem in caught.value.problems)
+
+
+def test_final_is_led_by_budget_now_that_it_exists():
+    """4단계: 기획예산처가 명단에 오르면 결승 '예산 심의'의 주장이고, 내 팀에 있으면 재정경제부가 주장이다."""
+    from ministry_fighter import content
+    edition = content.load_edition(content.data_folder())
+    roster = tuple(edition.characters)
+    t = new_tournament(roster, edition.final_captains, ("climate", "defense", "finance"), SeededDice(3))
+    assert t.opponents[-1][0] == "budget" and tournament.themed_final(t, edition.final_captains)
+    mine = new_tournament(roster, edition.final_captains, ("budget", "climate", "defense"), SeededDice(3))
+    assert mine.opponents[-1][0] == "finance"

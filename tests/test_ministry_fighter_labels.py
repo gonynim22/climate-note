@@ -56,6 +56,19 @@ def test_move_list_has_eleven_lines_with_the_names_from_the_data(climate):
     ]
 
 
+def test_counter_and_grab_moves_are_marked_in_the_move_list():
+    """받아넘기기·붙잡기 기술은 기술표 줄 끝에 쓰임을 붙인다(4단계 새 규칙)."""
+    from dataclasses import replace
+    edition = content.load_edition(DATA)
+    lines = labels.move_list_lines(edition.characters["budget"])
+    assert "한 번 더 검토 — ↓↙← + 약·강 (받아넘기기)" in lines
+    assert "빨간 펜 첨삭 — ↓↘→ + 약·강" in lines
+    defense = edition.characters["defense"]
+    grabbing = replace(defense, moves={**defense.moves, "special_rush_light": replace(
+        defense.moves["special_rush_light"], throw=True)})
+    assert "5분 대기 — ↓↘→ + 약·강 (붙잡기)" in labels.move_list_lines(grabbing)
+
+
 def test_keys_hint_names_the_one_layout():
     assert labels.KEYS_HINT == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 

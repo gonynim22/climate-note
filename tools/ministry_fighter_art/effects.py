@@ -5,6 +5,7 @@
 - breeze_ex: 강화판 「바람도 출근한다」의 금빛 회오리. ex_spark: 강화판을 낼 때 몸에 붙는 금빛 고리. 기준점은 한가운데.
 - hit_star: 맞았을 때의 별. block_puff: 막았을 때의 바람 고리. 기준점은 한가운데.
 - dust: 착지·넘어질 때 발밑 먼지. 기준점은 땅에 닿는 가운데.
+- coin: 재정경제부 「티끌 모아 태산」의 도는 금빛 동전. coin_ex: 강화판의 동전 셋. 기준점은 한가운데(4단계).
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -23,7 +24,9 @@ PAL = {
     "yel": "#ffd84a", "yelS": "#e3a52c",
     "sky": "#6fc3f0", "skyS": "#3f8fc4",
     "dust": "#e4dccd", "dustS": "#aea392",
+    "gold": "#ffcc33", "goldS": "#d99a1e", "goldL": "#8a5a10",
 }
+COIN_WIDTH = (6.5, 4, 1.6, 4)            # 동전이 도는 모습: 장마다 가로 반지름
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,22 @@ def _dust(c, index: int) -> None:
         c.fill(lambda p: ell(p, side * (spread + 4), -lift + 2, size * 0.6, size * 0.5), "dustS")
 
 
+def _coin_at(c, x: float, y: float, width: float, radius: float = 6.5) -> None:
+    c.fill(lambda p: ell(p, x, y, width, radius), "gold")
+    if width > 3:                        # 앞면이 보일 때만 안쪽 테와 빛
+        c.fill(lambda p: ell(p, x - width * 0.2, y - radius * 0.25, width * 0.35, radius * 0.3), "white")
+        c.fill(lambda p: ell(p, x + width * 0.25, y + radius * 0.3, width * 0.3, radius * 0.25), "goldS")
+
+
+def _coin(c, index: int) -> None:
+    _coin_at(c, 0, 0, COIN_WIDTH[index])
+
+
+def _coin_ex(c, index: int) -> None:
+    for number, (x, y) in enumerate(((-7, 4), (7, 4), (0, -7))):
+        _coin_at(c, x, y, COIN_WIDTH[(index + number) % 4], 5.2)
+
+
 EFFECTS = {
     "breeze": Effect(4, "tealS", _breeze),
     "breeze_ex": Effect(4, "yelS", _breeze_ex),
@@ -91,6 +110,8 @@ EFFECTS = {
     "hit_star": Effect(3, "yelS", _hit_star),
     "block_puff": Effect(3, "skyS", _block_puff),
     "dust": Effect(3, "dustS", _dust),
+    "coin": Effect(4, "goldL", _coin),
+    "coin_ex": Effect(4, "goldL", _coin_ex),
 }
 
 

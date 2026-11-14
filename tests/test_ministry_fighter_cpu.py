@@ -468,7 +468,7 @@ def test_a_final_computer_keeps_its_boost_when_the_level_changes():
 # ── 판 길이(3단계: 체력 300, 한 판 약 50초) ──
 
 def test_rounds_last_about_fifty_seconds_at_normal():
-    seconds, timeouts = balance.round_lengths("normal", 12, 0)
+    seconds, timeouts = balance.round_lengths("normal", 12, 0, ids=TUNED)
     assert 40 <= seconds <= 55 and timeouts <= 3, (seconds, timeouts)
 
 

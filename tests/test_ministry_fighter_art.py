@@ -120,7 +120,7 @@ COMMON = ("idle", "walk_f", "walk_b", "run", "backstep", "jump", "crouch", "bloc
 STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.png"
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
-EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark")
+EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -192,12 +192,25 @@ CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for 
                    + [(character, name) for character in NEW_LOOKS for name in sorted(sheet.animations(character))])
 
 
-@pytest.mark.parametrize("character", NEW_LOOKS)
+@pytest.mark.parametrize("character", ("foreign", "culture"))
 def test_new_looks_draw_the_common_moves_of_their_stance(character):
     """설계 13절: 새 캐릭터는 자세 벌의 공통 동작만으로 겉모습 영상을 낸다(고유 동작은 겉모습 승인 뒤)."""
     source = sheet.CHARACTERS[character]
     assert source.pose_files == (source.stance,)
     assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+
+
+BUDGET_UNIQUE = ("special_pen", "special_review", "special_review_hit", "special_leap", "super", "intro")
+FINANCE_UNIQUE = ("special_coin", "special_sweep", "special_rebound", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("budget", BUDGET_UNIQUE), ("finance", FINANCE_UNIQUE)])
+def test_first_batch_equipped_two_use_the_equipped_stance_and_their_own_moves(character, unique):
+    """설계 8절: 장비 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(받아넘기기형은 받은 뒤의 동작 하나를 더 가진다)."""
+    own = poses.load(character, rig.Pose())
+    assert set(own) == set(unique) and not set(own) & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == ("equipped", character)
+    assert not any(own[name].loop for name in unique)
 
 
 def test_labels_match_the_roster():
@@ -226,6 +239,17 @@ def test_hands_and_feet_stay_within_reach_of_the_bones(character, name):
         for label, (root, end, reach) in limbs.items():
             distance = float(np.hypot(end[0] - root[0], end[1] - root[1]))
             assert distance <= reach * 1.06, f"{name} {index}번 장 {label}: {distance:.1f} > {reach}"
+
+
+@pytest.mark.parametrize("character, name", CHARACTER_MOVES)
+def test_elbows_and_knees_keep_their_bone_lengths_in_every_move(character, name):
+    """손을 어깨에 너무 붙이면 팔꿈치 계산이 터져 팔이 멀리 뻗어 그려진다(4단계 기획예산처 되받아치기에서 찾았다)."""
+    bones = (("sh_b", "el_b", rig.UPPER_ARM), ("sh_f", "el_f", rig.UPPER_ARM),
+             ("hip_b", "kn_b", rig.THIGH), ("hip_f", "kn_f", rig.THIGH))
+    for index, k in enumerate(poses.skeletons(sheet.animations(character)[name])):
+        for root, joint, length in bones:
+            start, end = getattr(k, root), getattr(k, joint)
+            assert float(np.hypot(end[0] - start[0], end[1] - start[1])) <= length + 0.5, f"{name} {index}번 장 {joint}"
 
 
 @pytest.mark.parametrize("character", ALL_LOOKS)

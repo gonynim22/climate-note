@@ -4,6 +4,8 @@
  "final_captains": ["budget", "finance"],
  "characters": [
   {"id": "climate", "name": "기후에너지환경부", "short_name": "기후부", "gear": "바람개비 봉", "lineage": []},
-  {"id": "defense", "name": "국방부", "short_name": "국방부", "gear": "특공무술", "lineage": []}
+  {"id": "defense", "name": "국방부", "short_name": "국방부", "gear": "특공무술", "lineage": []},
+  {"id": "budget", "name": "기획예산처", "short_name": "기획처", "gear": "빨간 펜·계산기 방패", "lineage": []},
+  {"id": "finance", "name": "재정경제부", "short_name": "재경부", "gear": "주판·동전", "lineage": []}
  ]
 }

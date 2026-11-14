@@ -1206,3 +1206,92 @@ def test_straight_shots_are_unchanged(climate):
         game.step(NEUTRAL, NEUTRAL)
         ticks += 1
     assert ticks == 40
+
+
+# ── 4단계 첫 묶음: 기획예산처(받아넘기기형)·재정경제부(원거리형) ──
+
+@pytest.fixture(scope="module")
+def budget():
+    return content.load_edition(DATA).characters["budget"]
+
+
+@pytest.fixture(scope="module")
+def finance():
+    return content.load_edition(DATA).characters["finance"]
+
+
+def test_budget_review_catches_a_strike_and_marks_it(climate, budget):
+    """한 번 더 검토(↓↙← + 약): 계산기 방패로 서서 장비 강을 받아넘기고 빨간 펜으로 체크한다."""
+    game = Match(climate, budget, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    assert right.move.name == "special_review_light"
+    until(game, lambda: left.state == "held", limit=20)
+    damage = budget.moves["special_review_light"].counter.damage
+    assert (left.health, right.health, right.move.name) == (FULL - damage, FULL, "special_review_hit")
+
+
+def test_budget_pen_moves_forward_and_hits_twice(climate, budget):
+    game = Match(budget, climate, intro=False)
+    left, right = game.fighters
+    place(game, 26)
+    start = left.x
+    _both(game, QCF_LIGHT, ())
+    assert left.move.name == "special_pen_light"
+    until(game, lambda: left.state != "attack", limit=60)
+    hits = budget.moves["special_pen_light"].hits
+    assert right.health == FULL - sum(hit.damage for hit in hits) and left.x > start
+
+
+@pytest.mark.parametrize("guard, blocked", [(1, False), (4, True)])
+def test_budget_leap_must_be_blocked_standing(climate, budget, guard, blocked):
+    """재정 운용(↓ 모았다 ↑): 뛰어올라 내려찍어 앉아 막기를 깬다(서서만 막힌다)."""
+    game = Match(budget, climate, intro=False)
+    left, right = game.fighters
+    place(game, 26, at=match_module.WALL + 4)
+    right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다
+    left.x = right.x - 30 * SUB
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
+    game.step(tap(8, "main_light"), hold(guard))
+    assert left.move.name == "special_leap_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = budget.moves["special_leap_light"].hits[0]
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
+    assert ("block_stand" in seen) == blocked
+
+
+def test_finance_coin_comes_down_in_an_arc_and_ex_throws_three(climate, finance):
+    game = Match(finance, climate, intro=False)
+    place(game, 150, at=30)
+    _both(game, QCF_LIGHT, ())
+    until(game, lambda: game.projectiles, limit=30)
+    heights = [y for _x, y in _flight(game)]
+    assert max(heights) > heights[0] and heights[-1] < max(heights)            # 올랐다가 내려온다
+    ex = finance.moves["special_coin_ex"].projectile
+    assert (ex.hits, ex.effect) == (3, "coin_ex")
+
+
+@pytest.mark.parametrize("guard, blocked", [(4, False), (1, True)])
+def test_finance_sweep_must_be_blocked_crouching_and_knocks_down(climate, finance, guard, blocked):
+    game = Match(finance, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다(뒤로 걸어 빠지지 않게)
+    left.x = right.x - 24 * SUB
+    _both(game, QCB_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_sweep_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = finance.moves["special_sweep_light"].hits[0]
+    assert right.health == FULL - (hit.chip if blocked else hit.damage)
+    assert ("block_crouch" in seen) == blocked and ("fall" in seen) != blocked
+
+
+def test_finance_rebound_is_invulnerable_at_the_start(finance):
+    move = finance.moves["special_rebound_light"]
+    assert move.invulnerable is not None and move.invulnerable[0] == 0

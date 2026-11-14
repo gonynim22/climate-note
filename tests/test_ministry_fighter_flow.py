@@ -134,16 +134,16 @@ def test_new_tournament_picks_three_and_saves_before_the_first_versus(edition):
     press(game, "main_light")
     pick = game.pick
     assert (game.mode, pick.purpose, pick.entries, pick.count) == ("pick", "team", tuple(edition.characters), 3)
-    assert not pick.consume                                   # 명단이 2명인 동안은 한 팀에 같은 캐릭터를 넣는다
-    for ident in ("defense", "climate", "climate"):
+    assert pick.consume                                       # 명단이 셋 이상이면 한 팀에 같은 캐릭터를 넣지 않는다
+    for ident in ("defense", "climate", "budget"):
         point_at(game, pick.entries.index(ident))
         press(game, "main_light")
     assert game.mode == "pick" and not saves.calls           # 다 찼어도 Z를 한 번 더 눌러야 확정한다
     press(game, "main_light")
     assert game.mode == "versus" and len(saves.calls) == 1
-    assert saves.last["tournament"]["team"] == ["defense", "climate", "climate"]
+    assert saves.last["tournament"]["team"] == ["defense", "climate", "budget"]
     assert saves.last["tournament"]["stage"] == 0
-    assert game.progress.tournament.team == ("defense", "climate", "climate")
+    assert game.progress.tournament.team == ("defense", "climate", "budget")
 
 
 def test_x_takes_back_the_last_pick_then_leaves(edition):
@@ -332,9 +332,9 @@ def test_new_tournament_over_a_saved_one_asks_first(edition):
     assert game.mode == "title" and game.progress.tournament.stage == 2 and not saves.calls
     choose(game, labels.TITLE_NEW)
     press(game, "down", "main_light")
-    pick_team(game, "defense", "defense", "climate")
+    pick_team(game, "defense", "budget", "climate")
     assert game.mode == "versus"
-    assert saves.last["tournament"]["team"] == ["defense", "defense", "climate"]
+    assert saves.last["tournament"]["team"] == ["defense", "budget", "climate"]
     assert saves.last["tournament"]["stage"] == 0
 
 
@@ -373,24 +373,24 @@ def test_a_failed_save_is_tried_again_at_the_next_save_point(edition):
     saves = Saves(False)
     game, _ = make(edition, saves=saves)
     press(game, "main_light")
-    pick_team(game, "climate", "defense", "climate")
+    pick_team(game, "climate", "defense", "budget")
     assert game.mode == "versus" and len(saves.calls) == 1   # 쓰지 못해도 게임은 이어진다
     assert game.save_now() is True and len(saves.calls) == 2    # 앞 저장이 실패했으니 다시 쓴다(이번엔 성공)
     assert game.save_now() is True and len(saves.calls) == 2    # 바뀐 것이 없으면 부르지 않는다
     failing = Saves(False, False)
     again, _ = make(edition, saves=failing)
     press(again, "main_light")
-    pick_team(again, "climate", "defense", "climate")
+    pick_team(again, "climate", "defense", "budget")
     assert again.save_now() is False and len(failing.calls) == 2
     run(again, VERSUS_TICKS)
     end_bout(again, loser=(0,))                               # 진 겨루기는 바뀐 것이 없지만 실패한 저장을 다시 쓴다
-    assert len(failing.calls) == 3 and failing.last["tournament"]["team"] == ["climate", "defense", "climate"]
+    assert len(failing.calls) == 3 and failing.last["tournament"]["team"] == ["climate", "defense", "budget"]
 
 
 def test_without_a_save_function_nothing_is_saved(edition):
     game = Game(edition, dice=SeededDice(1))
     press(game, "main_light")
-    pick_team(game, "climate", "defense", "climate")
+    pick_team(game, "climate", "defense", "budget")
     run(game, VERSUS_TICKS)
     end_bout(game)
     assert game.mode == "result" and game.progress.tournament.stage == 1
@@ -425,11 +425,11 @@ def test_notice_starts_fresh_only_when_moving_the_old_save_worked(edition):
 
 @pytest.mark.parametrize("captain", ["climate", "defense"])
 def test_an_autoplayed_tournament_reaches_the_champion_with_each_captain(edition, captain):
-    other = next(ident for ident in edition.characters if ident != captain)
+    others = [ident for ident in edition.characters if ident != captain][:2]    # 명단이 셋 이상이면 겹치지 않는다
     saves = Saves()
     game = Game(edition, Progress("easy"), dice=SeededDice(7), save=saves, autoplay=Cpu("hard", SeededDice(11)))
     press(game, "main_light")
-    pick_team(game, captain, other, captain)
+    pick_team(game, captain, *others)
     bouts = 0
     for _ in range(2_000_000):
         if game.mode == "champion":

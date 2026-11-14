@@ -12,6 +12,8 @@ from tools import dev_ministry_fighter_bake as bake
 from tools import dev_ministry_fighter_balance as balance
 from tools import dev_ministry_fighter_reel as reel
 
+TUNED = ("climate", "defense")               # 균형을 맞춘 캐릭터(4단계 과제 10에서 명단 전체로 넓힌다)
+
 ROOT = Path(__file__).resolve().parent.parent
 SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
 
@@ -216,12 +218,27 @@ def test_preview_tool_rejects_an_unknown_character():
 
 # ── 4단계: 늘어난 명단 ──
 
+def test_preview_tool_accepts_any_character_of_the_roster():
+    """미리보기는 명단에 오른 캐릭터면 무엇이든 받는다(첫 묶음의 기획예산처·재정경제부)."""
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--player", "budget", "--rival", "finance", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert (report["player"], report["rival"]) == ("budget", "finance")
+    finally:
+        shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)
+
+
 def _with_copy(monkeypatch):
-    """명단에 국방부 사본(copy)을 셋째로 더한 판을 균형 도구에 넣는다."""
+    """기후부·국방부와 국방부 사본(copy) 셋만 든 판을 균형 도구에 넣는다."""
     from dataclasses import replace
     real = balance.edition()
     copy = replace(real.characters["defense"], id="copy", short_name="사본")
-    monkeypatch.setattr(balance, "_edition", replace(real, characters={**real.characters, "copy": copy}))
+    characters = {"climate": real.characters["climate"], "defense": real.characters["defense"], "copy": copy}
+    monkeypatch.setattr(balance, "_edition", replace(real, characters=characters))
     return ("climate", "defense", "copy")
 
 
@@ -270,10 +287,10 @@ def test_reel_tour_clip_keeps_the_start_and_end_of_each_round(mode, phase, fough
 
 def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
-    run = balance.tournament_minutes(1)[0]                   # 실제로 한 번 치른다(약 20초)
+    run = balance.tournament_minutes(1, ids=TUNED)[0]        # 실제로 한 번 치른다(약 20초, 균형을 맞춘 캐릭터만)
     assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
     assert len(run.by_stage) == 5 and sum(run.by_stage) == run.bouts and all(run.by_stage)
-    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [run] * count)
+    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0, ids=None: [run] * count)
     assert balance.main(["--tournament", "1"]) == 0
     out = capsys.readouterr().out
     assert "④ 대회 1번" in out and f"평균 {run.minutes:.1f}분" in out and f"겨루기 평균 {run.bouts:.1f}번" in out
@@ -288,7 +305,7 @@ def test_the_tournament_estimate_reports_runs_that_did_not_finish(capsys, monkey
     capped = balance.tournament_minutes(1)[0]
     assert (capped.finished, capped.bouts, sum(capped.by_stage)) == (False, 1, 1)
     done = balance.TournamentRun(30.0, 6, True, (2, 1, 1, 1, 1))
-    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0: [done, capped])
+    monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0, ids=None: [done, capped])
     assert balance.main(["--tournament", "2"]) == 0
     out = capsys.readouterr().out
     assert "끝내지 못함 1번" in out and "평균 30.0분" in out                # 끝낸 대회만으로 시간을 낸다

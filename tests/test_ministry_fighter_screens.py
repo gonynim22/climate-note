@@ -203,12 +203,12 @@ def test_title_shows_climate_and_defense_whatever_the_roster_order(roster, expec
 
 def test_pick_numbers_follow_the_slots(edition):
     game = game_at(edition)
-    press(game, "main_light", "main_light", "main_light")       # 팀 짜기 → 기후부를 두 번(지금 명단은 겹쳐도 된다)
+    press(game, "main_light", "main_light", "right", "main_light")   # 팀 짜기 → 기후부, 국방부(명단이 셋 이상이면 겹치지 않는다)
     layers = screens.layers(game)
     texts = [text for layout in layers for text in layout.texts]
     slots = [face for layout in layers for face in layout.portraits if face.y == screens.TEAM_SLOT_Y]
     assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], "climate"),
-                                                               (screens.TEAM_SLOT_X[1], "climate")]
+                                                               (screens.TEAM_SLOT_X[1], "defense")]
     numbers = {text.text: text.x for text in texts if text.y == screens.TEAM_SLOT_Y + 3 and text.text.isdigit()}
     assert numbers == {str(slot + 1): screens.TEAM_SLOT_X[slot] + 23 for slot in range(3)}
     captain = [text for text in texts if text.text == labels.CAPTAIN]
@@ -218,7 +218,7 @@ def test_pick_numbers_follow_the_slots(edition):
     assert [number for _x, number in badges] == ["1", "2"] and badges[0][0] != badges[1][0]   # 한 칸에 따로 붙는다
     assert f"{labels.PICK_HEADINGS['team']} · {labels.PICK_TEAM}" in words(layers)
     assert labels.PICK_HINT in words(layers)
-    press(game, "main_light")
+    press(game, "right", "main_light")                          # 셋째(기획예산처)
     assert labels.PICK_HINT_FULL in words(screens.layers(game))  # 다 차면 Z로 확정
 
 
@@ -226,8 +226,9 @@ def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(stat
     layers = screens.layers(states["pick_empty"])
     seats = [face for layout in layers for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 4]
     assert len(seats) == screens.GRID_CELLS == 20
-    assert [face.character_id for face in seats[:2]] == ["climate", "defense"] and seats[0].shade is None
-    assert all(face.shade == screens.LOCKED_FACE for face in seats[2:])          # 4단계에 채울 빈 자리
+    roster = list(edition.characters)
+    assert [face.character_id for face in seats[:len(roster)]] == roster and seats[0].shade is None
+    assert all(face.shade == screens.LOCKED_FACE for face in seats[len(roster):])  # 4단계에 채울 빈 자리
     found = words(layers)
     assert "기후에너지환경부" in found and "장비형 · 바람개비 봉" in found
     assert ["바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050"] == [word for word in found if word in (
@@ -405,3 +406,27 @@ def test_fight_frame_is_unchanged_by_the_new_painter(painter, edition):
         render.draw_text(canvas, text, k)
     canvas.end()
     assert np.array_equal(rgb(render.GamePainter(edition).frame(game, k)), rgb(expected))
+
+
+# ── 4단계: 명단이 늘어도 글자가 판 안에 든다(검토 초점 5) ──
+
+def _width(text: str, px: int, bold: bool = True, k: int = 3) -> float:
+    """기본 배율 k에서 그린 글자 폭을 도트로(배율 1은 최소 글꼴 크기 8px에 걸려 실제보다 넓다)."""
+    font = render.text_font(render.Text(0, 0, text, px, "left", "#ffffff", bold=bold), k)
+    return QFontMetrics(font).horizontalAdvance(text) / k
+
+
+def test_every_profile_fits_the_pick_panel(qapp, edition):
+    """팀 짜기 소개 판(113~221도트): 정식 이름·형과 무기(가운데 170)와 기술 넷(158부터)이 판 안에 든다."""
+    for character in edition.characters.values():
+        style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
+        for text, px in ((character.name, 6), (style, 5)):
+            assert _width(text, px) <= 2 * (221 - 170), (character.id, text)
+        for name in character.command_names.values():
+            assert 158 + _width(name, 5, bold=False) <= 221, (character.id, name)
+
+
+def test_every_short_name_fits_the_health_plate(qapp, edition):
+    """상태 표시 이름판(폭 34도트, 글자 6px·테두리 1도트): 약칭이 판 안에 든다."""
+    for character in edition.characters.values():
+        assert _width(character.short_name, 6) + 2 <= 34, character.short_name

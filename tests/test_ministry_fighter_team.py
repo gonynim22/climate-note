@@ -164,5 +164,8 @@ def test_marks_follow_the_slots_even_with_repeated_characters(characters):
 def test_a_normal_bout_takes_two_and_a_half_to_four_minutes():
     """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2.5~4분(설계 3절: 다섯 번이면 20분 남짓)."""
     from tools import dev_ministry_fighter_balance as balance
-    ticks = balance.bout_ticks("normal", 8, 0)
+    ticks = balance.bout_ticks("normal", 8, 0, ids=TUNED)
     assert 9000 <= sum(ticks) / len(ticks) <= 14400, ticks
+
+
+TUNED = ("climate", "defense")               # 균형을 맞춘 캐릭터(4단계 과제 10에서 명단 전체로 넓힌다)

@@ -92,6 +92,14 @@ def display_name(character: Character, move_name: str) -> str:
     return move_name
 
 
+def _use(character: Character, motion: str) -> str:
+    """기술표 줄 끝의 쓰임 꼬리표: 받아넘기기·붙잡기(4단계 새 규칙)는 약 판의 자료로 가른다."""
+    move = character.moves[character.commands[motion]["light"]]
+    if move.counter is not None:
+        return " (받아넘기기)"
+    return " (붙잡기)" if move.throw else ""
+
+
 def move_list_lines(character: Character) -> list[str]:
     """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
     stance = character.stance
@@ -106,7 +114,7 @@ def move_list_lines(character: Character) -> list[str]:
         "달리기 → →   뒤로 빠지기 ← ←",
         f"잡기 붙어서 → + {button_label(stance, 'main_heavy')}   막기 ← 또는 ↙",
     ]
-    lines += [f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 약·강"
+    lines += [f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 약·강{_use(character, motion)}"
               for motion in ("qcf", "qcb", "charge_up") if motion in character.commands]
     lines += ["강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)", "이어 넣기 — 기본기가 닿은 순간 커맨드"]
     if "super" in character.commands:
