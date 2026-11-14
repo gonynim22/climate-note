@@ -1,6 +1,7 @@
 """「정부대전」 컴퓨터 상대: 사람처럼 키를 눌러 싸우고, 난이도에 따라 늦게 보고 덜 막는다."""
 import ast
 from dataclasses import replace
+import os
 from pathlib import Path
 
 import pytest
@@ -346,19 +347,20 @@ from tools import dev_ministry_fighter_balance as balance  # noqa: E402
 
 
 SEEDS = range(4)
-# 균형을 맞춘 캐릭터: 4단계 첫 묶음까지의 여섯(2묶음 넷은 몸 다양화 계획 과제 8에서 맞추고 명단 전체로 넓힌다)
-TUNED = ("climate", "defense", "budget", "finance", "foreign", "culture")
+# 균형을 맞춘 캐릭터: 2묶음까지의 열 명(몸 다양화 계획 과제 8). 승률 맞추기는 20명이 다 들어온 뒤 한 번만 하므로
+# (사용자 결정 2026-11-14) 그때까지 3~5묶음 캐릭터는 넣지 않는다
+TUNED = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education", "veterans", "labor")
+# 씨앗을 나눠 돌린다(결과는 한 프로세스와 같다, test_ministry_fighter_tools가 지킨다). 열 명이면 한 프로세스로 대역 고정물이
+# 약 2.5분이라 하네스의 시험당 120초를 넘었다(몸 다양화 과제 8)
+JOBS = max(1, min(len(SEEDS), os.cpu_count() or 1))
 
 
 @pytest.fixture(scope="module")
 def masher_wins():
     """난이도 → 컴퓨터 캐릭터 → Masher가 이긴 판(씨앗 4개, 컴퓨터 캐릭터마다 40판). easy_final은 쉬움 결승."""
-    result = {}
-    for key, level, final in (("easy", "easy", False), ("easy_final", "easy", True),
-                              ("normal", "normal", False), ("hard", "hard", False)):
-        rows = [balance.masher_wins_by_cpu(level, 10 * len(TUNED), seed, final=final, ids=TUNED) for seed in SEEDS]
-        result[key] = {character: sum(row[character] for row in rows) for character in TUNED}
-    return result
+    return {key: balance.masher_table(level, 10 * len(TUNED), tuple(SEEDS), final=final, ids=TUNED, jobs=JOBS)
+            for key, level, final in (("easy", "easy", False), ("easy_final", "easy", True),
+                                      ("normal", "normal", False), ("hard", "hard", False))}
 
 
 def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
@@ -381,15 +383,12 @@ def test_masher_wins_fall_as_the_level_rises(masher_wins):
                 >= wins["hard"][character]), wins
 
 
-def test_six_characters_are_even_at_normal():
+def test_every_character_is_even_at_normal():
     """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 4개 × 6판, 자리 반씩).
 
-    캐릭터마다 다른 다섯 명에 대한 합계가 40~60%(120판 중 48~72승), 어느 짝도 25~75%(24판 중 6~18승)다.
+    캐릭터마다 다른 모두에 대한 합계가 40~60%(열 명이면 216판 중 87~129승), 어느 짝도 25~75%(24판 중 6~18승)다.
     """
-    table = {}
-    for seed in SEEDS:
-        for pair, wins in balance.win_table("normal", 6, seed, ids=TUNED).items():
-            table[pair] = table.get(pair, 0) + wins
+    table = balance.win_tables("normal", 6, tuple(SEEDS), ids=TUNED, jobs=JOBS)
     games = 24 * (len(TUNED) - 1)
     for character in TUNED:
         total = sum(table[(character, other)] for other in TUNED if other != character)
@@ -947,3 +946,33 @@ def test_a_normal_veterans_computer_counters_in_real_matches(edition):
                 caught += 1
             previous = name
     assert caught >= 1, caught
+
+
+def test_two_counter_fighters_do_not_stall():
+    """2묶음 검토 초점 5: 받아넘기기형 둘(기획처·보훈부)의 보통 컴퓨터끼리 12판(자리 반씩)에서 서로 받는 자세로 기다리기만
+    하지 않는다: 판마다 두 사람이 준 피해의 합이 한 사람 체력 이상이다(컴퓨터는 받는 자세의 상대를 치지 않고 기다리므로 둘 다
+    기다리면 피해가 거의 없다). KO 판 수로는 보지 않는다: 보통 컴퓨터끼리는 열 명 전체 판의 80% 남짓이 시간 끝이고(기획처가 낀
+    짝은 97%, 몸 다양화 과제 8에서 잼) 이 짝도 판마다 둘이 합쳐 388~534를 깎았다."""
+    for index in range(12):
+        first, second = ("budget", "veterans") if index % 2 == 0 else ("veterans", "budget")
+        match = balance.play_match(Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)),
+                                   first, second)
+        dealt = sum(fighter.stats.health - fighter.health for fighter in match.fighters)
+        assert dealt >= match.fighters[0].stats.health, (index, dealt)
+
+
+def test_reaches_within_a_few_dots_count_as_the_same_length(edition):
+    """몸 다양화 과제 8: 키 차이로 같은 기본기의 범위가 1~3도트(SAME_REACH) 달라도 같은 길이다. 짧은 손발끼리는 짧은 쪽
+    규칙(막으며 기다리다 헛친 틈에 파고듦), 긴 봉끼리는 긴 쪽 규칙이다. 그보다 많이 다르면 짧은 쪽만 짧은 쪽 규칙을 탄다.
+    (지금 땅 기본기 범위: 노동부 18·문체부 17·국방부 15, 기후부 29·교육부 28)"""
+    from types import SimpleNamespace
+    player = Cpu("normal", SeededDice(1))
+    fighters = {ident: SimpleNamespace(character=character) for ident, character in edition.characters.items()}
+    assert cpu.SAME_REACH == 3
+    assert player._outranged(fighters["labor"], fighters["culture"])          # 짧은 손발끼리 1도트 차이
+    assert player._outranged(fighters["culture"], fighters["labor"])
+    assert player._outranged(fighters["labor"], fighters["defense"])          # 3도트 차이도 같은 길이
+    assert not player._outranged(fighters["education"], fighters["climate"])  # 긴 봉끼리 1도트 차이
+    assert not player._outranged(fighters["climate"], fighters["education"])
+    assert player._outranged(fighters["defense"], fighters["climate"])        # 맨몸 대 긴 봉
+    assert not player._outranged(fighters["climate"], fighters["defense"])

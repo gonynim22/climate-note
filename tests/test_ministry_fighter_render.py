@@ -234,3 +234,61 @@ def test_a_new_match_drops_the_zoomed_frames_of_absent_characters(edition):
 def test_climate_portrait_lands_where_it_did(edition, face, expected):
     """고치기 전 식(발 기준 37칸 위)과 같은 자리(2026-11-14에 뽑은 값)."""
     assert render._portrait_at(face, render.Atlas(edition.characters["climate"].sheet)) == expected
+
+
+# ── 몸 다양화 과제 8: 판정이 그린 몸에 맞는다(검토 초점 3·4) ──
+
+from tools.ministry_fighter_art import sheet as art_sheet  # noqa: E402
+from tools.ministry_fighter_art.rig import js_round  # noqa: E402
+
+BIG_BUILDS = ("defense", "finance", "culture", "veterans", "labor")    # 설계 6절의 작고 단단·배가 나온·운동선수·단단·크게
+
+
+def _alpha(atlas, anim: str, index: int, facing: int = 1) -> np.ndarray:
+    image = atlas.frame(anim, index, facing).convertToFormat(QImage.Format_RGBA8888)
+    rows = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, 3].copy() > 0
+
+
+def test_body_boxes_fit_the_drawn_height(edition):
+    """검토 초점 4: 몸 상자 높이는 기후부(36칸) 몸 상자를 그 캐릭터의 칸 수 비율로 다시 적은 값이고(설계 5.1),
+    서 있기 첫 장에서 몸 상자 폭 안의 그림 키의 80~100%다(기후부는 머리 위 새싹까지 그려 83%. 기후부는 바꾸지 않는다)."""
+    base = edition.characters["climate"].stats
+    for ident, character in edition.characters.items():
+        dots = art_sheet.CHARACTERS[ident].dots
+        for name in ("hurt_stand", "hurt_crouch", "hurt_air"):
+            ours, theirs = getattr(character.stats, name), getattr(base, name)
+            assert (ours[1], ours[3]) == (js_round(theirs[1] * dots / 36), js_round(theirs[3] * dots / 36)), (ident, name)
+        atlas = render.Atlas(character.sheet)
+        origin_x, feet = character.sheet.origin
+        left, _bottom, right, top = character.stats.hurt_stand
+        band = _alpha(atlas, "idle", 0)[:, origin_x + left:origin_x + right + 1]
+        drawn = feet - int(np.argmax(band.any(axis=1)))
+        assert 0.8 <= top / drawn <= 1.0, (ident, top, drawn)
+
+
+def test_big_builds_have_wider_bodies_than_their_height_alone_gives(edition):
+    """설계 5.2: 덩치가 큰 캐릭터는 칸 수 비율로 다시 적은 몸 상자 폭보다 1~2도트 넓다. 나머지는 비율 그대로다."""
+    base = edition.characters["climate"].stats.hurt_stand
+    for ident, character in edition.characters.items():
+        dots = art_sheet.CHARACTERS[ident].dots
+        scaled = js_round(base[2] * dots / 36) - js_round(base[0] * dots / 36)
+        left, _bottom, right, _top = character.stats.hurt_stand
+        extra = (right - left) - scaled
+        assert (1 <= extra <= 2) if ident in BIG_BUILDS else extra == 0, (ident, extra)
+
+
+@pytest.mark.parametrize("anim", ["idle", "stand_main_heavy"])
+def test_a_tall_fighter_at_the_wall_stays_on_screen(edition, anim):
+    """검토 초점 3: 가장 큰 노동부(40칸)가 양쪽 벽에 붙어 서거나 서서 X를 해도 몸 그림의 불투명 칸이 화면(224칸) 안이다."""
+    from ministry_fighter.match import WALL
+    from ministry_fighter.view_math import STAGE_W, camera_x
+    labor = edition.characters["labor"]
+    atlas = render.Atlas(labor.sheet)
+    for x, other, facing in ((WALL, WALL + 70, 1), (STAGE_W - WALL, STAGE_W - WALL - 70, -1)):
+        camera = camera_x(x * SUB, other * SUB)
+        origin_x, _origin_y = atlas.origin(facing)
+        for index in range(len(labor.sheet.animations[anim])):
+            columns = np.flatnonzero(_alpha(atlas, anim, index, facing).any(axis=0))
+            screen = x - camera - origin_x + columns
+            assert screen.min() >= 0 and screen.max() < VIEW_W, (anim, index, facing, screen.min(), screen.max())

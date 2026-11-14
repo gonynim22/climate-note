@@ -27,6 +27,7 @@ REACH_MARGIN = 8        # 상대 동작의 타격 범위 끝에서 이만큼 더
 DANGER_MARGIN = 2       # 손발이 짧은 쪽: 상대 땅 기본기 범위 끝 + 몸 반 폭 + 이만큼 안이 위험한 거리
 CALM_TICKS = 30         # 위협이 이만큼(틱) 보이지 않으면 손발이 짧은 쪽도 위험한 거리로 다가간다(멈춰 서지 않게)
 SHORT_REACH = 20        # 땅 기본기 범위가 이보다 짧으면 손발이 짧다(국방부형 16, 기후부형 29)
+SAME_REACH = 3          # 땅 기본기 범위 차이가 이 안이면 같은 길이로 본다(키 차이로 같은 기본기가 1~3도트 다르다)
 JUMP_THREAT = 60        # 이만큼 안에서 다가오며 뛰어든 상대는 위협이다
 CLOSE_AIR = 30          # 가까이 떠 있는 상대 앞에서는 땅 공격을 시작하지 않는다(기다렸다 막거나 반격)
 AIR_MARGIN = 2          # 다가오지 않는 공중 상대는 그 점프 기본기가 닿는 거리 + 몸 반 폭 + 이만큼 안일 때만 막는다
@@ -458,8 +459,14 @@ class Cpu:
                     return [hold(4)] * self._between(4, 10)        # 상대 사거리 밖으로 물러난다
                 if roll < 40 and gap > 30 and can_jump:
                     return self._jump_in(me, kit)
-                return [self._waiting(me)] * self._between(3, 8)   # 막으며 기다린다(다가오는 상대, 헛친 틈)
+                # 막으며 기다린다(다가오는 상대, 헛친 틈). 모아 쓰는 난이도(보통·어려움)는 이때 늘 앉아 막는다: 반쯤만 막으면
+                # 아무 단추 대역의 기본기에 그대로 맞아 손발이 짧은 캐릭터 컴퓨터가 크게 졌다(몸 다양화 과제 8, 국방부 69%)
+                return [hold(1) if self._charges(me) else self._waiting(me)] * self._between(3, 8)
             if gap <= self._danger(other):                         # 한동안 위협이 없다: 다가가 붙는다
+                if jumpy and self._charges(me) and kit.roles.get("charge_up") == "rise":
+                    # 자꾸 뛰는 상대에게는 걸어 들어가지 않고 앉아 모은다(걸으면 모은 것이 풀려 솟구치기로 맞받지 못하고
+                    # 제자리 점프 공격에 맞았다. 몸 다양화 과제 8)
+                    return [self._waiting(me)] * self._between(3, 8)
                 if roll < 35 and quick:
                     return [hold(6), hold(5)] + [hold(6)] * self._between(4, 10)
                 if roll < 50 and gap > 30 and can_jump:
@@ -534,7 +541,10 @@ class Cpu:
         reaches = [button for version, button in (("light", "main_light"), ("heavy", "main_heavy"))
                    if me.character.moves[versions[version]].throw
                    and gap <= max(hit.box[2] for hit in me.character.moves[versions[version]].hits) + HALF_BODY]
-        if not reaches or not self._chance(self._level.special):
+        # 한동안 치지 않고 막기만 하는 상대에게는 치기 확률로 잡는다(붙잡기는 막기를 이기는 수단이다. 몸 다양화 과제 8:
+        # 국방부 키가 줄자 막는 상대를 잡는 판이 10번 중 7번으로 줄었다)
+        chance = self._level.attack if self._calm >= CALM_TICKS else self._level.special
+        if not reaches or not self._chance(chance):
             return None
         stand_up = max(0, STEP_GAP + 1 - self._since_down)    # 앉아 있었으면 일어선 뒤에 낸다
         return [hold(5)] * stand_up + self._command(me, motion, reaches[0])
@@ -655,12 +665,16 @@ class Cpu:
         같은 짧은 손발을 '내가 길다'로 보면 물러나며 재는 규칙을 타서, 같은 기본기를 쓰는 상대(국방부·외교부·문체부)를
         맡은 아무 단추 대역에게 거의 다 졌다(4단계 첫 묶음 진단). 그래서 막으며 기다리다 헛친 틈에 파고든다.
         긴 손발끼리(기후부 거울판)는 원래 잘 싸웠고, 같다고 조심하게 하면 제자리에서 뛰는 상대에게 묶여 시간 끝으로 갔다.
+        키 차이(몸 다양화, 2026-11-14)로 같은 기본기의 범위가 1~3도트씩 달라졌으므로 SAME_REACH 안의 차이는 같은 길이로 본다
+        (1도트 짧은 교육부가 기후부를 막으며 받아쳐 21:3으로 이겼고, 1도트 긴 노동부는 맨몸 대역에게 물러나다 거의 다 졌다).
         """
         def reach(character):
             return max(normal.reach for normal in self._kit_for(character).normals if normal.posture != "jump")
 
         mine, theirs = reach(me.character), reach(other.character)
-        return mine < theirs or (mine == theirs and mine < SHORT_REACH)
+        if abs(mine - theirs) <= SAME_REACH:
+            return mine < SHORT_REACH
+        return mine < theirs
 
     def _danger(self, other) -> int:
         """상대 땅 기본기가 닿는 거리(도트): 그 범위 끝 + 몸 반 폭 + 여유."""
