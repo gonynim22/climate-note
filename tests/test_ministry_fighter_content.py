@@ -439,14 +439,15 @@ def test_hold_must_be_a_whole_number(copy):
 
 # ── 4단계: 받아넘기기 자료(counter) ──
 
-def _counter_stance(change):
-    """기후부 자원 순환 약 판을 받는 자세로 바꾸고 change로 더 고친다."""
+def _counter_stance(change, versions=("light", "heavy")):
+    """기후부 자원 순환의 versions 판을 받는 자세로 바꾸고 change로 약 판을 더 고친다."""
     def edit(data):
-        move = data["moves"]["special_spin_light"]
-        move.pop("hits", None)
-        move.pop("advance", None)
-        move["counter"] = {"window": [2, 15], "damage": 16, "toss": "throw_toss", "hold": 14}
-        change(move)
+        for version in versions:
+            move = data["moves"][f"special_spin_{version}"]
+            move.pop("hits", None)
+            move.pop("advance", None)
+            move["counter"] = {"window": [2, 15], "damage": 16, "toss": "throw_toss", "hold": 14}
+        change(data["moves"]["special_spin_light"])
     return edit
 
 
@@ -479,6 +480,32 @@ def test_counter_needs_a_window_damage_and_toss(copy, change, problem):
 def test_counter_stance_has_no_hits(copy, extra):
     _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update(extra)))
     assert "동작 special_spin_light: 받는 동작은 치지 않습니다" in _problems(copy)
+
+
+# ── 4단계 최종 검토 M4: 컴퓨터·판정이 기대는 자료 모양(2묶음 전에 막는다) ──
+
+def test_the_counter_window_is_not_invulnerable(copy):
+    """무적 틱에는 몸 상자가 없어 닿는 타격이 없으므로 받는 창과 겹치면 받지 못한다."""
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update({"invulnerable": [0, 4]})))
+    assert "동작 special_spin_light: 받는 창(window)에 무적 틱(invulnerable)이 겹칩니다" in _problems(copy)
+
+
+def test_invulnerability_before_the_counter_window_is_allowed(copy):
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update({"invulnerable": [0, 1]})))
+    assert content.load_edition(copy).characters["climate"].moves["special_spin_light"].invulnerable == (0, 1)
+
+
+def test_a_throw_move_needs_a_grab_box(copy):
+    """잡는 상자(hits)가 없는 잡기는 잡지 못하고, 컴퓨터가 붙잡기 손이 닿는 거리를 재다 멈춘다."""
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["throw"].pop("hits"))
+    assert "동작 throw: 잡기 동작에는 잡는 타격(hits)이 있어야 합니다" in _problems(copy)
+
+
+@pytest.mark.parametrize("versions", [("light",), ("heavy",)])
+def test_a_counter_command_counters_in_both_versions(copy, versions):
+    """컴퓨터는 약 판으로 받아넘기기 커맨드를 가르고 강 판의 받는 창으로 뛰어든 상대를 받는다(한쪽만이면 멈춘다)."""
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: None, versions))   # 한 판만 받는 자세
+    assert "커맨드 qcb: 받아넘기기 커맨드는 약·강 판이 모두 받는 자세여야 합니다" in _problems(copy)
 
 
 # ── 4단계: 포물선 탄 자료(rise·drop) ──

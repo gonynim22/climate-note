@@ -354,12 +354,17 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
         problems.append(f"{where}: toss·hold는 잡기 동작에만 씁니다")
     elif not (isinstance(toss, str) and toss):
         problems.append(f"{where}: 넘기는 동작(toss)이 맞지 않습니다")
+    if raw.get("throw") and not raw_hits:                 # 잡는 상자가 없으면 잡지 못하고 컴퓨터가 닿는 거리를 재지 못한다
+        problems.append(f"{where}: 잡기 동작에는 잡는 타격(hits)이 있어야 합니다")
     _amounts(raw, ("hold",), where, problems)
     counter = None
     if raw.get("counter") is not None:
         counter = _counter(raw["counter"], total, where, problems)
         if raw_hits or raw.get("projectile") is not None or raw.get("throw"):
             problems.append(f"{where}: 받는 동작은 치지 않습니다")
+        if (counter is not None and invulnerable is not None and _window(invulnerable, total)
+                and invulnerable[0] <= counter.window[1] and counter.window[0] <= invulnerable[1]):
+            problems.append(f"{where}: 받는 창(window)에 무적 틱(invulnerable)이 겹칩니다")   # 무적이면 몸 상자가 없다
     if len(problems) > before:
         return None
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
@@ -424,6 +429,11 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
                 local.append(f"커맨드 {motion}: 없는 동작을 가리킵니다({target})")
             elif button == "ex" and not (isinstance(raw_moves[target], dict) and raw_moves[target].get("cost")):
                 local.append(f"커맨드 {motion}: 강화판(ex)은 기력(cost)을 쓰는 동작이어야 합니다({target})")
+        pair = [moves.get(buttons[version]) if isinstance(buttons[version], str) else None
+                for version in ("light", "heavy")]
+        if all(move is not None for move in pair) and (pair[0].counter is None) != (pair[1].counter is None):
+            # 컴퓨터는 약 판으로 받아넘기기 커맨드를 가르고 강 판의 받는 창으로 뛰어든 상대를 받는다
+            local.append(f"커맨드 {motion}: 받아넘기기 커맨드는 약·강 판이 모두 받는 자세여야 합니다")
     names = raw.get("names") if isinstance(raw.get("names"), dict) else {}
     unnamed = [motion for motion in commands if not (isinstance(names.get(motion), str) and names[motion])]
     if unnamed:
