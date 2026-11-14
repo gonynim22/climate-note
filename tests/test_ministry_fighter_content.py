@@ -404,3 +404,34 @@ def test_content_module_does_not_use_qt_or_random():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert "PySide6" not in names and "random" not in names
+
+
+# ── 4단계: 붙잡기 특수기 자료(toss·hold) ──
+
+def test_a_throw_move_may_set_its_toss_and_hold(copy):
+    def change(data):
+        data["moves"]["throw"].update({"toss": "throw_toss", "hold": 12})
+    _edit(copy, "characters/climate.json", change)
+    throw = content.load_edition(copy).characters["climate"].moves["throw"]
+    assert (throw.toss, throw.hold) == ("throw_toss", 12)
+
+
+def test_moves_toss_to_the_normal_throw_by_default(edition):
+    throw = edition.characters["climate"].moves["throw"]
+    assert (throw.toss, throw.hold) == ("throw_toss", 0)
+
+
+@pytest.mark.parametrize("extra", [{"toss": "throw_toss"}, {"hold": 10}])
+def test_toss_and_hold_only_on_throw_moves(copy, extra):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["stand_main_light"].update(extra))
+    assert "동작 stand_main_light: toss·hold는 잡기 동작에만 씁니다" in _problems(copy)
+
+
+def test_toss_must_name_a_move_of_the_character(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["throw"].update({"toss": "nothing"}))
+    assert "동작 throw: 넘기는 동작 nothing가 없습니다" in _problems(copy)
+
+
+def test_hold_must_be_a_whole_number(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["throw"].update({"hold": -1}))
+    assert "동작 throw: 0 이상의 정수여야 합니다(hold)" in _problems(copy)

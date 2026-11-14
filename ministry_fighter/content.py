@@ -103,6 +103,8 @@ class Move:
     projectile: Projectile | None = None
     cancel: int = 0                      # 닿은 뒤 특수기·필살기로 이어 넣기를 받는 틱(0이면 못 잇는다)
     spark: str | None = None             # 시작할 때 몸에 붙는 효과(강화판)
+    toss: str = "throw_toss"             # 잡기가 들어간 뒤 이어 가는 동작(붙잡기 특수기는 제 동작)
+    hold: int = 0                        # 잡힌 상대를 붙드는 틱(0이면 fighter.HELD_TICKS)
 
     @property
     def total(self) -> int:
@@ -315,11 +317,18 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     projectile = None
     if raw.get("projectile") is not None:
         projectile = _projectile(raw["projectile"], total, effects, where, problems)
+    toss = raw.get("toss", "throw_toss")
+    if ("toss" in raw or "hold" in raw) and not raw.get("throw"):
+        problems.append(f"{where}: toss·hold는 잡기 동작에만 씁니다")
+    elif not (isinstance(toss, str) and toss):
+        problems.append(f"{where}: 넘기는 동작(toss)이 맞지 않습니다")
+    _amounts(raw, ("hold",), where, problems)
     if len(problems) > before:
         return None
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
-                bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark)
+                bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark, toss=toss,
+                hold=raw.get("hold", 0))
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:
@@ -360,6 +369,9 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     missing = [name for name in REQUIRED_MOVES if name not in raw_moves]
     if missing:
         local.append(f"필수 동작이 없습니다({', '.join(missing)})")
+    for name, move in moves.items():
+        if move.throw and move.toss not in raw_moves:
+            local.append(f"동작 {name}: 넘기는 동작 {move.toss}가 없습니다")
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
     if "super" not in commands or len(commands) != 4:
         local.append("커맨드는 필살기 하나와 특수기 셋이어야 합니다")

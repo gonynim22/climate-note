@@ -12,7 +12,7 @@
 from dataclasses import dataclass, replace
 
 from ministry_fighter.content import Character
-from ministry_fighter.fighter import MAX_METER, Fighter
+from ministry_fighter.fighter import HELD_TICKS, MAX_METER, Fighter
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.view_math import STAGE_W, SUB
 
@@ -249,7 +249,7 @@ class Match:
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
             if grab:
-                defender.take_throw(hit, toward=attacker.facing)
+                defender.take_throw(hit.damage, toward=attacker.facing, hold=attacker.move.hold or HELD_TICKS)
                 attacker.begin_toss()
             else:
                 defender.take_hit(hit, blocked=blocked, toward=toward)

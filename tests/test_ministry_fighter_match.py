@@ -913,3 +913,103 @@ def test_practice_does_not_refill_while_someone_is_busy(climate):
 def test_a_normal_round_still_ends_and_counts_down(climate):
     game = Match(climate, climate, intro=False)
     assert game.seconds_left() == 60 and not game.practice
+
+
+# ── 4단계: 붙잡기 특수기(커맨드로 내는 잡기) ──
+
+import ministry_fighter_variants as variants  # noqa: E402  (시험용 합성 캐릭터)
+
+QCF_LIGHT = (hold(2), hold(3), tap(6, "main_light"))                # ↓↘→ + 손 약
+
+
+def _grab_game(defense, climate, gap: int = 20) -> Match:
+    game = Match(variants.grabber(defense), climate, intro=False)
+    place(game, gap)
+    return game
+
+
+def _steps_held(game: Match, fighter, right: InputFrame = NEUTRAL) -> int:
+    """fighter가 붙들려 있는 동안 진행한 틱 수(화면이 멈춘 틱은 세지 않는다)."""
+    ticks = 0
+    while fighter.state == "held":
+        frozen = game.freeze > 0
+        game.step(NEUTRAL, right)
+        ticks += not frozen
+    return ticks
+
+
+def test_command_grab_takes_an_opponent_holding_block(defense, climate):
+    """설계 4절: 붙잡기 특수기는 막을 수 없고, 막기 자세로 서 있기만 한 상대는 잡힌다."""
+    game = _grab_game(defense, climate)
+    left, right = game.fighters
+    _command(game, QCF_LIGHT, hold(4))
+    assert left.move.name == "special_rush_light"
+    until(game, lambda: right.state == "held", limit=6, right=hold(4))
+    assert (right.health, left.move.name) == (FULL - variants.GRAB_DAMAGE, "throw_toss")
+    assert _steps_held(game, right, hold(4)) == variants.GRAB_HOLD
+    assert right.state == "fall"
+
+
+@pytest.mark.parametrize("busy", ["jumping", "blockstun", "getting_up"])
+def test_command_grab_misses_an_opponent_it_may_not_take(defense, climate, busy):
+    """뛰고 있거나, 막은 직후의 경직 중이거나, 일어서는 상대는 잡지 못한다(헛잡으면 끝까지 빈틈)."""
+    game = _grab_game(defense, climate)
+    left, right = game.fighters
+    other = hold(8) if busy == "jumping" else NEUTRAL
+    if busy == "jumping":
+        run(game, climate.stats.prejump + 1, right=other)            # 이미 떠 있다
+    _command(game, QCF_LIGHT, other)
+    if busy == "blockstun":
+        blow = replace(climate.moves["stand_main_light"].hits[0], chip=0, blockstun=30, push=0)
+        right.take_hit(blow, blocked=True, toward=1)
+    elif busy == "getting_up":
+        right.state, right.state_tick = "getup", 0
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, other)
+        seen.add(right.state)
+    assert "held" not in seen and right.health == FULL
+    assert left.move is None                                          # 넘기기 없이 헛잡기가 끝까지 갔다
+
+
+def test_command_grab_loses_to_a_strike_on_the_same_tick(defense, climate):
+    game = _grab_game(defense, climate, gap=16)
+    left, right = game.fighters
+    _command(game, QCF_LIGHT[:2])
+    game.step(QCF_LIGHT[2], tap(5, "sub_light"))                      # 둘 다 3틱 뒤에 닿는다
+    assert left.move.name == "special_rush_light"
+    run(game, 3)
+    assert left.state == "hit_high" and right.state == "attack" and right.health == FULL
+
+
+def test_command_grab_that_finishes_the_round_leaves_the_loser_exhausted(defense, climate):
+    """검토 초점 3: 붙잡기로 판이 끝나면 진 쪽은 붙들렸다 넘어진 뒤 지쳐 주저앉는다."""
+    game = _grab_game(defense, climate)
+    left, right = game.fighters
+    right.health = 10
+    _command(game, QCF_LIGHT, hold(4))
+    until(game, lambda: game.phase == "over", limit=30, right=hold(4))
+    assert (game.result, game.reason, right.health) == ("left", "ko", 0)
+    until(game, lambda: right.state == "exhausted", limit=200)
+
+
+def _grab_script():
+    """다가가 ↓↘→ + 약으로 잡고 기다리기를 되풀이한다."""
+    while True:
+        yield from [hold(6)] * 12 + list(QCF_LIGHT) + [NEUTRAL] * 30
+
+
+@pytest.mark.parametrize("seed", [7, 3, 51])                         # 상대가 늘 피하는 씨앗(2026)은 잡기가 나오지 않는다
+def test_swapping_sides_with_a_command_grab_gives_the_mirror_result(defense, climate, seed):
+    grab = variants.grabber(defense)
+    one, other = Match(grab, climate, intro=False), Match(climate, grab, intro=False)
+    first, second = _grab_script(), _varied(seed)
+    seen = set()
+    for tick in range(600):
+        a, b = next(first), next(second)
+        one.step(a, b)
+        other.step(b, a)
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
+        seen.add(one.fighters[1].state)
+    assert "held" in seen                                             # 실제로 잡았다

@@ -337,9 +337,10 @@ class Fighter:
         if self.move is not None and self.move.cancel:
             self._cancel_left = self.move.cancel
 
-    def begin_toss(self) -> None:
-        """잡기가 들어갔다: 넘기는 동작으로 이어 간다."""
-        self.move, self.move_tick = self.character.moves["throw_toss"], 0
+    def begin_toss(self, name: str | None = None) -> None:
+        """잡기가 들어갔다: 넘기는 동작으로 이어 간다. name이 없으면 지금 잡기 동작의 toss(받아넘기기는 이름을 준다)."""
+        name = name or self.move.toss
+        self.move, self.move_tick = self.character.moves[name], 0
         self.state, self.state_tick = "attack", 0
         self.connected = set()
 
@@ -452,11 +453,12 @@ class Fighter:
         self.state_tick, self._stun = 0, hit.hitstun
         self.shove(hit.push * SUB, toward)
 
-    def take_throw(self, hit, *, toward: int) -> None:
-        self.health = max(0, self.health - hit.damage)
+    def take_throw(self, damage: int, *, toward: int, hold: int = HELD_TICKS) -> None:
+        """잡혔다(받아넘기기에 받힌 것도 같다): damage를 입고 hold틱 붙들렸다가 toward 쪽으로 넘어진다."""
+        self.health = max(0, self.health - damage)
         self.move, self._projectile = None, None
         self.state, self.state_tick = "held", 0
-        self._held_left, self._fall_dir = HELD_TICKS, toward
+        self._held_left, self._fall_dir = hold, toward
         self._push_ticks = 0
 
     def _launch(self, toward: int) -> None:

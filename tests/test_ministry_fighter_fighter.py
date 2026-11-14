@@ -410,13 +410,35 @@ def test_any_hit_in_the_air_knocks_down(me, climate):
 
 
 def test_being_thrown_holds_then_launches(me, climate):
-    me.take_throw(climate.moves["throw"].hits[0], toward=1)
+    me.take_throw(climate.moves["throw"].hits[0].damage, toward=1)
     assert (me.state, me.health) == ("held", FULL - 12)
     assert me.hurtbox() is None
     run(me, hold(5), fighter_module.HELD_TICKS)
     assert me.state == "fall"
     run(me, hold(5), 5)
     assert me.x > START                                   # 던진 쪽이 보는 방향으로 날아간다
+
+
+def test_a_longer_hold_keeps_the_thrown_fighter_longer(me):
+    """붙잡기 특수기·받아넘기기는 붙드는 틱(hold)을 따로 정한다(4단계)."""
+    me.take_throw(20, toward=1, hold=20)
+    run(me, hold(5), 19)
+    assert (me.state, me.health) == ("held", FULL - 20)
+    run(me, hold(5))
+    assert me.state == "fall"
+
+
+def test_begin_toss_follows_the_moves_toss_or_the_given_name(climate):
+    """잡기가 들어가면 그 동작의 toss로, 받아넘기기는 받은 뒤의 동작 이름을 넘겨 이어 간다(4단계)."""
+    import ministry_fighter_variants as variants
+    defense = content.load_edition(DATA).characters["defense"]
+    grabbing = Fighter(variants.grabber(defense), START, 1)
+    grabbing._begin("special_rush_light", "main_light")
+    grabbing.begin_toss()
+    assert (grabbing.move.name, grabbing.state, grabbing.move_tick) == ("throw_toss", "attack", 0)
+    countering = Fighter(climate, START, 1)
+    countering.begin_toss("intro")
+    assert (countering.move.name, countering.state) == ("intro", "attack")
 
 
 # ── 끝 ──
