@@ -5,9 +5,10 @@
 """
 from dataclasses import replace
 
-from ministry_fighter.content import Character, Hit, Move
+from ministry_fighter.content import Character, Counter, Hit, Move
 
 GRAB_DAMAGE, GRAB_HOLD = 22, 16
+COUNTER_WINDOW, COUNTER_DAMAGE, COUNTER_HOLD = (2, 15), 16, 14
 
 
 def with_move(base: Character, move: Move) -> Character:
@@ -23,3 +24,10 @@ def grabber(base: Character) -> Character:
                 hits=(Hit((3, 5), (0, 6, 22, 30), GRAB_DAMAGE, 0, "none", 0, 0, 0, True),),
                 throw=True, toss="throw_toss", hold=GRAB_HOLD)
     return with_move(base, grab)
+
+
+def counterer(base: Character) -> Character:
+    """기후부의 자원 순환(↓↙←) 약 판을 받는 자세로 바꾼 사본. 2~15틱에 닿는 타격을 받는다."""
+    stance = Move("special_spin_light", "special_spin", (2, 14, 12),
+                  counter=Counter(COUNTER_WINDOW, COUNTER_DAMAGE, "throw_toss", COUNTER_HOLD))
+    return with_move(base, stance)

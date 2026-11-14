@@ -90,6 +90,15 @@ class Projectile:
 
 
 @dataclass(frozen=True)
+class Counter:
+    """받아넘기기: 창 안에 상대 타격이 닿으면 공격자를 잡기처럼 붙들고 되받아친다(설계 4절)."""
+    window: tuple                        # (첫 틱, 마지막 틱) 받는 창
+    damage: int                          # 받은 순간 공격자가 입는 피해
+    toss: str                            # 받은 뒤 이어 가는 동작(되받아치기 그림)
+    hold: int                            # 공격자를 붙드는 틱(0이면 fighter.HELD_TICKS)
+
+
+@dataclass(frozen=True)
 class Move:
     name: str
     anim: str
@@ -105,6 +114,7 @@ class Move:
     spark: str | None = None             # 시작할 때 몸에 붙는 효과(강화판)
     toss: str = "throw_toss"             # 잡기가 들어간 뒤 이어 가는 동작(붙잡기 특수기는 제 동작)
     hold: int = 0                        # 잡힌 상대를 붙드는 틱(0이면 fighter.HELD_TICKS)
+    counter: Counter | None = None       # 받는 자세(받아넘기기)
 
     @property
     def total(self) -> int:
@@ -279,6 +289,22 @@ def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: li
                       raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)), raw["life"])
 
 
+def _counter(raw, total: int, where: str, problems: list[str]) -> Counter | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: 받는 자세(counter) 형식이 맞지 않습니다")
+        return None
+    good = _amounts(raw, ("hold",), where, problems, required=("damage",))
+    if not _window(raw.get("window"), total):
+        problems.append(f"{where}: 받는 창(window)이 동작 길이 밖입니다")
+        good = False
+    if not (isinstance(raw.get("toss"), str) and raw["toss"]):
+        problems.append(f"{where}: 되받아치는 동작(toss)이 맞지 않습니다")
+        good = False
+    if not good:
+        return None
+    return Counter(tuple(raw["window"]), raw["damage"], raw["toss"], raw.get("hold", 0))
+
+
 def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: list[str]) -> Move | None:
     where = f"동작 {name}"
     if not isinstance(raw, dict) or not isinstance(raw.get("anim"), str):
@@ -323,12 +349,17 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     elif not (isinstance(toss, str) and toss):
         problems.append(f"{where}: 넘기는 동작(toss)이 맞지 않습니다")
     _amounts(raw, ("hold",), where, problems)
+    counter = None
+    if raw.get("counter") is not None:
+        counter = _counter(raw["counter"], total, where, problems)
+        if raw_hits or raw.get("projectile") is not None or raw.get("throw"):
+            problems.append(f"{where}: 받는 동작은 치지 않습니다")
     if len(problems) > before:
         return None
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
                 bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark, toss=toss,
-                hold=raw.get("hold", 0))
+                hold=raw.get("hold", 0), counter=counter)
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:
@@ -372,6 +403,8 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     for name, move in moves.items():
         if move.throw and move.toss not in raw_moves:
             local.append(f"동작 {name}: 넘기는 동작 {move.toss}가 없습니다")
+        if move.counter is not None and move.counter.toss not in raw_moves:
+            local.append(f"동작 {name}: 되받아치는 동작 {move.counter.toss}가 없습니다")
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
     if "super" not in commands or len(commands) != 4:
         local.append("커맨드는 필살기 하나와 특수기 셋이어야 합니다")

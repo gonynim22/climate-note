@@ -435,3 +435,47 @@ def test_toss_must_name_a_move_of_the_character(copy):
 def test_hold_must_be_a_whole_number(copy):
     _edit(copy, "characters/climate.json", lambda data: data["moves"]["throw"].update({"hold": -1}))
     assert "동작 throw: 0 이상의 정수여야 합니다(hold)" in _problems(copy)
+
+
+# ── 4단계: 받아넘기기 자료(counter) ──
+
+def _counter_stance(change):
+    """기후부 자원 순환 약 판을 받는 자세로 바꾸고 change로 더 고친다."""
+    def edit(data):
+        move = data["moves"]["special_spin_light"]
+        move.pop("hits", None)
+        move.pop("advance", None)
+        move["counter"] = {"window": [2, 15], "damage": 16, "toss": "throw_toss", "hold": 14}
+        change(move)
+    return edit
+
+
+def test_a_move_may_counter_with_a_window_damage_and_toss(copy):
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: None))
+    stance = content.load_edition(copy).characters["climate"].moves["special_spin_light"]
+    assert stance.counter == content.Counter((2, 15), 16, "throw_toss", 14) and not stance.hits
+
+
+def test_moves_do_not_counter_by_default(edition):
+    assert all(move.counter is None for move in edition.characters["climate"].moves.values())
+
+
+@pytest.mark.parametrize("change, problem", [
+    (lambda move: move["counter"].update({"window": [2, 999]}), "받는 창(window)이 동작 길이 밖입니다"),
+    (lambda move: move["counter"].pop("damage"), "0 이상의 정수여야 합니다(damage)"),
+    (lambda move: move["counter"].pop("toss"), "되받아치는 동작(toss)이 맞지 않습니다"),
+    (lambda move: move["counter"].update({"toss": "nothing"}), "되받아치는 동작 nothing가 없습니다"),
+    (lambda move: move["counter"].update({"hold": -1}), "0 이상의 정수여야 합니다(hold)"),
+])
+def test_counter_needs_a_window_damage_and_toss(copy, change, problem):
+    _edit(copy, "characters/climate.json", _counter_stance(change))
+    assert f"동작 special_spin_light: {problem}" in _problems(copy)
+
+
+@pytest.mark.parametrize("extra", [
+    {"hits": [{"active": [3, 5], "box": [0, 0, 10, 10], "damage": 1, "guard": "any"}]},
+    {"throw": True},
+])
+def test_counter_stance_has_no_hits(copy, extra):
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update(extra)))
+    assert "동작 special_spin_light: 받는 동작은 치지 않습니다" in _problems(copy)

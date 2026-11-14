@@ -221,7 +221,7 @@ class Match:
     # ── 판정 ──
     def _resolve_hits(self) -> None:
         a, b = self.fighters
-        landed = []
+        landed, caught = [], []
         for attacker, defender in ((a, b), (b, a)):
             body = defender.hurtbox()
             if body is None:
@@ -230,10 +230,15 @@ class Match:
                 if not _overlap(box, body):
                     continue
                 grab = attacker.move.throw
+                if not grab and defender.catching():             # 받는 창에 닿은 타격: 받아넘긴다(잡기는 받지 못한다)
+                    caught.append((attacker, defender, index, box, body))
+                    break
                 if grab and not (defender.grounded() and defender.state not in _STUNNED):
                     continue
                 landed.append((attacker, defender, index, box, body, hit, grab))
                 break
+        for attacker, defender, index, box, body in caught:     # 받음은 그 틱의 다른 판정보다 먼저다
+            self._catch(attacker, defender, index, box, body)
         if len(landed) == 2 and landed[0][6] != landed[1][6]:        # 같은 틱의 잡기 대 타격: 타격이 이긴다
             landed = [item for item in landed if not item[6]]
         if len(landed) == 2 and all(item[6] for item in landed):     # 서로 잡으면 둘 다 풀린다
@@ -261,6 +266,22 @@ class Match:
             self._impact(x, y, blocked)
         for attacker, distance, toward in rebounds:
             attacker.add_shove(distance, toward)
+
+    def _catch(self, attacker: Fighter, defender: Fighter, index: int, box: tuple, body: tuple) -> None:
+        """defender가 받는 창에서 attacker의 타격을 받았다: 공격자를 잡기처럼 붙들고 되받아친다(설계 4절).
+
+        공격자의 그 동작은 끝난다(남은 타격은 받은 쪽을 때리지 않는다). 피해는 받은 순간 한 번이고, 기력은 받은 쪽이
+        맞힌 것처럼 번다. 받힌 공격자는 땅이든 공중이든 그 자리에서 붙들렸다가 받은 쪽이 보는 쪽으로 넘어진다.
+        """
+        counter = defender.move.counter
+        attacker.connected.add(index)
+        attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
+        defender.begin_toss(counter.toss)
+        self._reward(defender, attacker, counter.damage, False)
+        x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
+        y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
+        self.effects.append(Effect("block_puff", x, y))
+        self.freeze = max(self.freeze, HIT_PAUSE)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
         """기력은 맞은 쪽 최대 체력에 대한 피해의 비율로 번다: 맞히면 ×1.5, 막히면 ×0.5, 맞은 쪽은 ×1(체력 100이면 피해 그대로)."""

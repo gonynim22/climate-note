@@ -348,6 +348,13 @@ class Fighter:
     def actionable(self) -> bool:
         return self.state in NEUTRAL
 
+    def catching(self) -> bool:
+        """받는 자세의 창 안인가(받아넘기기). 이때 닿는 상대 타격은 받는다(match가 판정한다)."""
+        if self.state != "attack" or self.move is None or self.move.counter is None:
+            return False
+        first, last = self.move.counter.window
+        return first <= self.move_tick <= last
+
     def can_turn(self) -> bool:
         return self.state in NEUTRAL or self.state == "land"
 

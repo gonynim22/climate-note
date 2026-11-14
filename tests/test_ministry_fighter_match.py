@@ -1013,3 +1013,135 @@ def test_swapping_sides_with_a_command_grab_gives_the_mirror_result(defense, cli
         assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
         seen.add(one.fighters[1].state)
     assert "held" in seen                                             # 실제로 잡았다
+
+
+# ── 4단계: 받아넘기기(받는 창 안의 타격을 붙들고 되받아치기) ──
+
+QCB_LIGHT = (hold(2), hold(1), tap(4, "main_light"))                # ↓↙← + 약(자기가 보는 쪽 기준)
+
+
+def _both(game: Match, lefts, rights) -> None:
+    """두 사람의 입력 목록을 한 틱씩 나란히 넣는다(짧은 쪽은 손을 뗀다)."""
+    for index in range(max(len(lefts), len(rights))):
+        game.step(lefts[index] if index < len(lefts) else NEUTRAL, rights[index] if index < len(rights) else NEUTRAL)
+
+
+def _counter_game(attacker, climate, gap: int = 24) -> Match:
+    game = Match(attacker, variants.counterer(climate), intro=False)
+    place(game, gap)
+    return game
+
+
+def test_counter_catches_a_standing_strike_in_its_window(climate):
+    """설계 4절: 받는 창 안에 상대 타격이 닿으면 피해 없이 받고, 공격자는 잡힌 것처럼 붙들렸다 넘어진다."""
+    game = _counter_game(climate, climate)
+    left, right = game.fighters
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)   # 받는 자세와 서서 장비 강이 같은 틱에 시작
+    assert (left.move.name, right.move.name) == ("stand_main_heavy", "special_spin_light")
+    until(game, lambda: left.state == "held", limit=20)
+    assert (left.health, right.health, right.move.name) == (FULL - variants.COUNTER_DAMAGE, FULL, "throw_toss")
+    assert any(effect.name == "block_puff" for effect in game.effects) and game.freeze > 0
+    assert _steps_held(game, left) == variants.COUNTER_HOLD
+    assert left.state == "fall"
+
+
+def test_counter_outside_its_window_is_hit(climate):
+    game = _counter_game(climate, climate)
+    left, right = game.fighters
+    _both(game, (), QCB_LIGHT)
+    reach = climate.moves["stand_main_heavy"].hits[0].active[0]
+    until(game, lambda: right.move_tick >= variants.COUNTER_WINDOW[1] + 1 - reach, limit=30)
+    game.step(tap(5, "main_heavy"), NEUTRAL)                          # 창이 닫힌 뒤에 닿는다
+    until(game, lambda: right.health < FULL, limit=30)
+    assert right.state == "hit_high" and left.state != "held"
+
+
+@pytest.mark.parametrize("kind", ["shot", "throw", "grab"])
+def test_counter_does_not_catch_projectiles_or_throws(climate, defense, kind):
+    """검토 초점 1: 날아오는 기술·잡기·붙잡기는 받지 못한다(받는 자세는 잡힌다)."""
+    attacker = variants.grabber(defense) if kind == "grab" else climate
+    game = _counter_game(attacker, climate, gap=60 if kind == "shot" else 14)
+    left, right = game.fighters
+    if kind == "shot":
+        _both(game, (hold(2), hold(3), tap(6, "main_light")), ())     # 바람도 출근한다(약)
+        until(game, lambda: game.projectiles, limit=30)
+        shot = game.projectiles[0]
+        until(game, lambda: abs(shot.x - right.x) <= 12 * shot.spec.speed, limit=60)
+    _both(game, (), QCB_LIGHT)
+    until(game, right.catching, limit=10)
+    if kind == "throw":
+        game.step(tap(6, "main_heavy"), NEUTRAL)
+    elif kind == "grab":
+        _both(game, QCF_LIGHT, ())
+    caught_while_open = False
+    for _ in range(60):
+        was_open = right.catching()
+        game.step(NEUTRAL, NEUTRAL)
+        if right.health < FULL:
+            caught_while_open = was_open
+            break
+    assert caught_while_open                                          # 창이 열린 채 맞거나 잡혔다
+    assert left.state != "held"
+
+
+def test_counter_catches_a_jump_attack_and_drops_it_from_the_air(climate):
+    game = _counter_game(climate, climate, gap=56)
+    left, right = game.fighters
+    until(game, lambda: left.state == "air", limit=10, left=hold(9))
+    until(game, lambda: left._air_tick >= 10, limit=30, left=hold(5))
+    game.step(tap(5, "main_heavy"), NEUTRAL)                          # 내려오며 점프 장비 강
+    _both(game, (), QCB_LIGHT)
+    until(game, lambda: left.state == "held", limit=40)
+    assert left.y > 0 and left.health == FULL - variants.COUNTER_DAMAGE and right.health == FULL
+    until(game, lambda: left.state == "down", limit=120)
+    assert left.y == 0
+
+
+def test_catching_the_first_hit_of_a_super_stops_the_rest(climate, defense):
+    """검토 초점 2: 여러 번 치는 기술의 첫 타를 받으면 나머지 타격은 받은 쪽을 때리지 않는다."""
+    game = _counter_game(defense, climate, gap=30)
+    left, right = game.fighters
+    left.meter = 100
+    super_input = (hold(2), hold(3), hold(6), hold(2), hold(3), tap(6, "main_light"))
+    _both(game, super_input, ())
+    assert left.move.name == "super"
+    first = min(hit.active[0] for hit in left.move.hits)
+    # 커맨드 3틱 + 창이 열리기까지 2틱: 첫 타가 닿기 6틱 전에 넣기 시작해야 창이 첫 타를 덮는다
+    until(game, lambda: game.freeze == 0 and left.move_tick >= first - 6, limit=60)
+    _both(game, (), QCB_LIGHT)
+    until(game, lambda: left.state == "held", limit=30)
+    until(game, lambda: left.state == "down", limit=120)
+    assert right.health == FULL and left.health == FULL - variants.COUNTER_DAMAGE
+
+
+def test_counter_that_finishes_the_round_leaves_the_attacker_exhausted(climate):
+    """검토 초점 3: 받아넘기기로 판이 끝나면 공격자는 붙들렸다 넘어진 뒤 지쳐 주저앉는다."""
+    game = _counter_game(climate, climate)
+    left, right = game.fighters
+    left.health = 10
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    until(game, lambda: game.phase == "over", limit=30)
+    assert (game.result, game.reason, left.health) == ("right", "ko", 0)
+    until(game, lambda: left.state == "exhausted", limit=200)
+
+
+def _counter_script():
+    """받는 자세를 내고 끝날 때까지 기다리기를 되풀이한다."""
+    while True:
+        yield from list(QCB_LIGHT) + [NEUTRAL] * 26
+
+
+@pytest.mark.parametrize("seed", [7, 3, 51])
+def test_swapping_sides_with_a_counter_gives_the_mirror_result(climate, seed):
+    stance = variants.counterer(climate)
+    one, other = Match(stance, climate, intro=False), Match(climate, stance, intro=False)
+    first, second = _counter_script(), _varied(seed)
+    seen = set()
+    for tick in range(900):
+        a, b = next(first), next(second)
+        one.step(a, b)
+        other.step(b, a)
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert _seen(one.fighters[1], False) == _seen(other.fighters[0], True), tick
+        seen.add(one.fighters[1].state)
+    assert "held" in seen                                             # 실제로 받았다

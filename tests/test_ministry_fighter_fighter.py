@@ -828,3 +828,17 @@ def test_a_special_fills_the_same_share_of_meter_at_any_health(climate):
     for _ in range(3):
         fighter._begin("special_breeze_light", "main_light")
     assert fighter.meter == 4
+
+
+def test_catching_is_true_only_inside_the_counter_window(climate):
+    """받아넘기기(4단계): 받는 동작의 창 안에서만 받는다."""
+    import ministry_fighter_variants as variants
+    fighter = Fighter(variants.counterer(climate), START, 1)
+    fighter._begin("special_spin_light", "main_light")
+    first, last = variants.COUNTER_WINDOW
+    seen = {}
+    for tick in range(fighter.move.total):
+        fighter.move_tick = tick
+        seen[tick] = fighter.catching()
+    assert [tick for tick, catching in seen.items() if catching] == list(range(first, last + 1))
+    assert not Fighter(climate, START, 1).catching()
