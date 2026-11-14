@@ -6,8 +6,8 @@
 """
 import math
 
+from tools.ministry_fighter_art import face as faces
 from tools.ministry_fighter_art.raster import Look, Part, caps, ell, poly
-from tools.ministry_fighter_art.rig import js_round
 
 PAL = {
     "line": "#1a1c2c", "eye": "#22243a", "white": "#ffffff",
@@ -143,37 +143,9 @@ def _front_hand(c, k):
     c.fill(lambda p: ell(p, k.fh[0], k.fh[1], 4.4, 4.4), "skin")
 
 
-def face(put, s: float, ox: int, oy: int, mood: str = "open") -> None:
-    """눈·볼·입을 칸 수로 찍는다(두 눈의 폭이 달라지지 않게). (ox, oy)는 머리 기준점의 칸이다.
-
-    표정: open(뜬 눈), shut(질끈 감은 눈), happy(웃는 눈과 벌린 입), tired(처진 눈과 땀방울).
-    """
-    ew, eh = max(1, js_round(4.2 * s)), max(2, js_round(7 * s))
-    ey, e1, e2 = js_round(oy + 26.6 * s), js_round(ox + 0.4 * s), js_round(ox + 11.6 * s)
-    lid = max(1, eh // 3)
-    for ex in (e1, e2):
-        if mood == "open":
-            put(ex, ey, ew, eh, "eye")
-            if ew >= 2:
-                put(ex, ey, max(1, js_round(ew / 3)), max(1, js_round(eh / 4)), "white")
-        else:                            # 감은 눈은 가로 한 줄: 웃으면 위, 질끈 감으면 가운데, 지치면 아래
-            row = {"happy": 0, "shut": eh // 2, "tired": eh - lid}[mood]
-            put(ex, ey + row, ew, lid, "eye")
-        if s >= 0.48:
-            put(ex - 1, ey - max(2, js_round(3 * s)), ew + 1, max(1, js_round(1.2 * s)), "hairS")
-    bh, by = max(1, js_round(1.7 * s)), ey + eh + max(0, js_round(0.6 * s))
-    if mood != "tired":
-        put(e1 - max(1, js_round(1.6 * s)), by, ew, bh, "blush")
-        put(e2 + max(1, js_round(1.2 * s)), by, ew, bh, "blush")
-    mw, mh = max(2, js_round(3.6 * s)), max(1, js_round(1.8 * s))
-    mx, my = js_round((e1 + e2 + ew) / 2 - mw / 2) + 1, by + bh + max(0, js_round(0.7 * s))
-    if mood == "happy":
-        put(mx - 1, my - 1, mw + 1, mh + 1, "mouth")
-    else:
-        put(mx, my, mw, mh, "mouth")
-    if mood == "tired":                  # 관자놀이의 땀방울
-        put(e2 + ew + max(1, js_round(4 * s)), ey - 1, 1, max(2, js_round(5 * s)), "sky")
-
+# 얼굴은 공용 함수의 기본값이다(몸 다양화 설계 5.3: 기본값이 이 기준 얼굴과 도트까지 같다. 다른 겉모습도
+# `from tools.ministry_fighter_art.looks.climate import face`로 이 얼굴을 쓴다).
+face = faces.make()
 
 PARTS = (
     Part("hairL", _ponytail),
