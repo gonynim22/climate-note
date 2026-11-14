@@ -872,3 +872,17 @@ def test_free_matches_take_the_given_or_the_first_arena(edition):
     real, _ = make(edition)
     real.free_match("climate", "defense", "stand")
     assert real.arena == "sejong"
+
+
+@pytest.mark.parametrize("stage, arena", [(0, "a"), (4, "cyber")])
+def test_the_arena_stays_through_the_two_seconds_after_a_decided_bout(edition, stage, arena):
+    """최종 검토 #1(무대): 이긴 겨루기가 정해지면 대회는 바로 다음 회전(결승이면 없음)으로 저장되지만, 판 사이 2초 동안
+    화면은 그 겨루기의 무대 그대로다(다음 무대나 임시 배경으로 바뀌지 않는다)."""
+    staged = with_arenas(edition)
+    game, _ = make(staged, Progress(tournament=Tournament(MINE, THEIRS, stage, arenas=("a", "b", "a", "b", "cyber"))))
+    to_fight(game)
+    assert game.arena == arena
+    knock_out_until_decided(game)
+    assert game.mode == "fight" and game.arena == arena
+    run(game, 60)
+    assert game.mode == "fight" and game.arena == arena

@@ -99,6 +99,7 @@ class Game:
         self._after_bout: str | None = None      # 정해진 겨루기가 끝난 뒤 갈 화면(정해지기 전에는 None)
         self._practice_arena: str | None = None  # 연습 방 무대(멈춤 메뉴에서 바꾼다)
         self._free_arena: str | None = None      # 자유 대전 무대
+        self._bout_arena: str | None = None      # 지금 겨루기의 무대(겨루기가 정해진 뒤 2초 동안에도 그대로)
 
     # ── 보기 ──
     @property
@@ -110,8 +111,13 @@ class Game:
         """지금 판의 무대 식별자(무대 설계 9절): 대회는 회전의 무대, 연습 방·자유 대전은 고른 무대. 그 밖은 None."""
         if self.edition is None:
             return None
-        if self.kind == "tour" and self.progress.tournament is not None:
-            return tournament.arena_of(self.progress.tournament, self.edition.regular_arenas, self.edition.final_arena)
+        if self.kind == "tour":
+            if self._bout_arena is not None:             # 정해진 겨루기는 대회를 바로 다음 회전으로 저장한다
+                return self._bout_arena
+            if self.progress.tournament is not None:
+                return tournament.arena_of(self.progress.tournament, self.edition.regular_arenas,
+                                           self.edition.final_arena)
+            return None
         if self.kind == "practice":
             return self._practice_arena
         if self.kind == "free":
@@ -394,6 +400,7 @@ class Game:
 
     def _versus(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = "tour", None, None, None, None
+        self._bout_arena = None
         self._go("versus")
 
     def _practice(self, ident: str) -> None:
@@ -434,6 +441,7 @@ class Game:
 
     def _fight(self) -> None:
         saved = self.progress.tournament
+        self._bout_arena = tournament.arena_of(saved, self.edition.regular_arenas, self.edition.final_arena)
         self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent), start=(0, saved.beaten))
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_final)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
