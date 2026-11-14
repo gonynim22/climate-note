@@ -314,7 +314,7 @@
 - **수명**: 잠금·트레이·숨김·화면 변경·초기화·종료에서 멈춤·저장·숨김·폐기. 숨겨진 동안 타이머가 돌지 않는다.
 - **화면**: 100·125·150%에서 도트 정수배, 글자 잘림 없음, 낮은 화면 맞춤.
 - **걷어내기**: 폴더가 없는 구성에서 `build.spec`이 게임 자료를 묶지 않는다.
-- 하네스: 개발 중 `quick --tests <관련 파일>`, 마무리에 `full`과 PowerShell `release`. 4단계 3묶음부터 묶음 끝 검증은 `full` 대신 `quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`이고, `full`은 main에 합치기 전·5단계·공용 파일(`tests/conftest.py`·`tools/verify.py`·requirements·`build.spec`·`src/` 등)을 바꾼 묶음에서만 돌린다(16절, 2026-11-14). 빌드 구성이 바뀌므로 최종 EXE는 `tools/exe_handoff_check.py`로 이전 배포 EXE와 교대 실행해 일정 데이터가 그대로인지 본다. EXE 크기 증가와 시작 시간을 잰다.
+- 하네스: 개발 중 `quick --tests <관련 파일>`, 마무리에 `full`과 PowerShell `release`. 4단계 3묶음부터 main에 합치기 전까지는 검증을 가볍게 한다(16절, 2026-11-14). 과제마다 바꾼 파일의 시험만 돌리고, 묶음 끝에 `quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`를 한 번 돌린다. 다른 AI의 코드 검토는 묶음마다 한 번 한다. 승률 시험은 20명 뒤 균형(5단계) 때까지 끈다. `full`은 main에 합치기 전·5단계·공용 파일(`tests/conftest.py`·`tools/verify.py`·requirements·`build.spec`·`src/` 등)을 바꾼 묶음에서만 돌린다. 빌드 구성이 바뀌므로 최종 EXE는 `tools/exe_handoff_check.py`로 이전 배포 EXE와 교대 실행해 일정 데이터가 그대로인지 본다. EXE 크기 증가와 시작 시간을 잰다.
 - 수동 확인: 실제 EXE에서 대회 한 번 완주(20~30분인지), 조작감, 혼합 DPI.
 - 여러 단계 작업이므로 `docs/work/<날짜>-ministry-fighter.md` 작업 기록을 만든다.
 
@@ -398,6 +398,7 @@
 | 2026-11-14 | 2묶음 열 명 균형을 맞추던 중 **"승률 맞추기는 20명이 다 들어온 맨 마지막에 한 번만 하자"**. 묶음마다 균형을 맞추지 않는다. 이미 맞춘 열 명 값은 두고(시험 씨앗 모든 목표 안, 확인 씨앗의 작은 벗어남은 마지막에 함께 본다), 균형 시험은 그 열 명으로 묶는다. 14절 |
 | 2026-11-14 | 2묶음 동작 모음 영상 넷(과기정통부·교육부·보훈부·노동부)·보통 컴퓨터끼리 대전 둘·브라우저 확인판(열 명)을 보고 **"일단 지금은 좋아"**: 네 명의 기술, 초안에서 바꾼 등장 동작 셋(과기정통부 안테나 들기·교육부 책 들어 보이기·노동부 손목시계), 열 명 대회(어림 24.9분), 큰·작은 캐릭터 느낌. 13절 |
 | 2026-11-14 | "왜 전체 검증에서 기후노트까지 하는거야?"(갈래 세션)에서 설명을 듣고 **"다음부터 줄이기"**: 3묶음부터 묶음 끝 검증은 게임 시험 전부와 지킴 시험 셋(`test_source_layout`·`test_security_scan_rules`·`test_packaging`)의 `quick --tests`로 한다. `full`의 6,260개 가운데 4천 개 남짓이 기후노트 시험이고 게임 브랜치는 기후노트 앱 코드(`src/`·`screen_text/`·`main.py`·`build.spec`)를 바꾸지 않았다. `full`은 main에 합치기 전·5단계·공용 파일을 바꾼 묶음에서만. 몸 다양화 묶음 끝 `full`은 그대로 돌렸다. 12절 |
+| 2026-11-14 | 몸 다양화 마무리 뒤 **"정부대전 2026 개발할 때는 검증이 간소화 되면 좋겠어. 아직 다 만들어지지도 않았는데"** → 두 안 가운데 **가볍게**(추천안): 과제마다 바꾼 파일의 시험만 돌리고, 묶음 끝에 게임 시험 한 번(위 `quick --tests`)을 돌린다. 승률 시험은 20명 뒤 균형 때까지 끄고, 다른 AI의 코드 검토는 묶음마다 한 번 남긴다. 코드 검토까지 main에 합치기 전 한 번으로 줄이는 '아주 가볍게'는 고르지 않았다. 12절 |
 
 ## 17. 남은 질문
 
