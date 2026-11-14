@@ -304,9 +304,12 @@ def _paused(game) -> tuple:
     layer = _Layer()
     layer.dim(PAUSE_ALPHA)
     layer.text(MIDDLE, 26, labels.MENU_TITLE, 12, outline=None)
-    for index, line in enumerate(game.menu_labels()):
+    lines = game.menu_labels()
+    # 네 줄까지는 A안 자리(48부터 14 간격). 연습 방은 무대 줄이 더해져 다섯 줄이라 42부터 안내 줄(104) 위에 들게 좁힌다
+    top, step = (48, 14) if len(lines) <= 4 else (42, min(14, (104 - 11 - 42) // (len(lines) - 1)))
+    for index, line in enumerate(lines):
         here = index == game.menu_index
-        layer.text(MIDDLE, 48 + index * 14, f"▶ {line}" if here else line, 9, color=GOLD if here else WHITE,
+        layer.text(MIDDLE, top + index * step, f"▶ {line}" if here else line, 9, color=GOLD if here else WHITE,
                    outline=None)
     layer.text(MIDDLE, 104, labels.MENU_HINT, 6, bold=False, outline=None)
     return (layer.done(),)

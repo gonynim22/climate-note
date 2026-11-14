@@ -316,6 +316,19 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     assert moves[1:-1] == labels.move_list_lines(edition.characters["climate"])
 
 
+def test_every_pause_menu_ends_above_its_hint(states):
+    """연습 방 멈춤 메뉴는 무대 줄이 더해져 다섯 줄이다(무대 설계 9절): 마지막 줄이 아래 안내 줄과 겹치지 않는다.
+    네 줄 메뉴(대회)의 자리는 그대로다(A안)."""
+    for name in ("paused", "practice_paused"):
+        texts = [text for layout in screens.layers(states[name]) for text in layout.texts]
+        hint = next(text for text in texts if text.text == labels.MENU_HINT)
+        lines = [text for text in texts if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+        assert lines[-1].y + lines[-1].px + 2 <= hint.y, (name, [(line.text, line.y) for line in lines], hint.y)
+    four = [text.y for layout in screens.layers(states["paused"]) for text in layout.texts
+            if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+    assert four == [48, 62, 76, 90]
+
+
 def test_confirm_and_notice_screens(states):
     found = words(screens.layers(states["confirm_new"]))
     assert {labels.CONFIRM_NEW, "▶ 아니오", labels.ASK_YES} <= set(found)
