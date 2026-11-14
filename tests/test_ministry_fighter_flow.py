@@ -166,8 +166,10 @@ def test_the_pick_cursor_moves_in_rows_of_five(edition):
     assert game.pick.cursor == 0
     press(game, "left")
     assert game.pick.cursor == len(game.pick.entries) - 1     # 좌우는 끝에서 반대쪽 끝으로 돈다
-    press(game, "down", "up")                                 # 아래·위 칸이 없으면 그대로
-    assert game.pick.cursor == len(game.pick.entries) - 1
+    short = flow.Pick("team", ("c0", "c1", "c2"), 3, True, cursor=2)
+    short.move("down")
+    short.move("up")
+    assert short.cursor == 2                                  # 아래·위 칸이 없으면 그대로(명단 수와 무관한 판)
     entries = tuple(f"c{i}" for i in range(12))
     grid = flow.Pick("team", entries, 3, True)
     grid.move("down")

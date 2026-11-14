@@ -1295,3 +1295,77 @@ def test_finance_sweep_must_be_blocked_crouching_and_knocks_down(climate, financ
 def test_finance_rebound_is_invulnerable_at_the_start(finance):
     move = finance.moves["special_rebound_light"]
     assert move.invulnerable is not None and move.invulnerable[0] == 0
+
+
+# ── 4단계 첫 묶음: 외교부(잡기형)·문화체육관광부(빠른 연타형) ──
+
+@pytest.fixture(scope="module")
+def foreign():
+    return content.load_edition(DATA).characters["foreign"]
+
+
+@pytest.fixture(scope="module")
+def culture():
+    return content.load_edition(DATA).characters["culture"]
+
+
+def test_foreign_handshake_grabs_a_blocking_opponent(climate, foreign):
+    """반갑게 악수(↓↘→ + 약): 막기 자세로 선 상대를 악수하듯 잡아 돌려 메친다."""
+    game = Match(foreign, climate, intro=False)
+    left, right = game.fighters
+    place(game, 20)
+    _command(game, QCF_LIGHT, hold(4))
+    assert left.move.name == "special_handshake_light"
+    until(game, lambda: right.state == "held", limit=8, right=hold(4))
+    grab = foreign.moves["special_handshake_light"]
+    assert (right.health, left.move.name) == (FULL - grab.hits[0].damage, "special_handshake_toss")
+    assert _steps_held(game, right, hold(4)) == grab.hold
+
+
+def test_foreign_heavy_handshake_reaches_farther_and_is_slower(foreign):
+    light, heavy = foreign.moves["special_handshake_light"], foreign.moves["special_handshake_heavy"]
+    assert heavy.hits[0].box[2] > light.hits[0].box[2] and heavy.hits[0].active[0] > light.hits[0].active[0]
+    assert light.throw and heavy.throw and foreign.moves["special_handshake_ex"].throw
+
+
+def test_foreign_palm_pushes_far_even_when_blocked(climate, foreign):
+    """상호 존중(↓↙← + 약): 막혀도 두 번째 손바닥이 멀리 밀어낸다."""
+    game = Match(foreign, climate, intro=False)
+    left, right = game.fighters
+    place(game, 20)
+    _command(game, QCB_LIGHT, hold(4))
+    assert left.move.name == "special_palm_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(4))
+    run(game, 10, right=hold(4))
+    second = foreign.moves["special_palm_light"].hits[1]
+    assert second.push >= 18 and (right.x - left.x) // SUB > 30 and right.health >= FULL - 2
+
+
+def test_culture_kicks_move_forward_and_hit_three_times(climate, culture):
+    game = Match(culture, climate, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    start = left.x
+    _both(game, QCF_LIGHT, ())
+    assert left.move.name == "special_kicks_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    hits = culture.moves["special_kicks_light"].hits
+    assert len(hits) == 3 and right.health == FULL - sum(hit.damage for hit in hits) and left.x > start
+
+
+def test_culture_back_kick_knocks_down(climate, culture):
+    game = Match(culture, climate, intro=False)
+    left, right = game.fighters
+    place(game, 24)
+    _both(game, QCB_LIGHT, ())
+    assert left.move.name == "special_back_kick_light"
+    until(game, lambda: right.state == "fall", limit=40)
+    assert right.health == FULL - culture.moves["special_back_kick_light"].hits[0].damage
+
+
+@pytest.mark.parametrize("who, motion", [("foreign", "special_twirl_light"), ("culture", "special_whirl_light")])
+def test_bare_first_batch_rises_invulnerable_at_the_start(who, motion):
+    move = content.load_edition(DATA).characters[who].moves[motion]
+    assert move.invulnerable is not None and move.invulnerable[0] == 0

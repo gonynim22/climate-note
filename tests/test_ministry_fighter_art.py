@@ -186,18 +186,23 @@ def test_two_hands_on_the_same_spot_do_not_break_the_staff_line():
 
 
 DEFENSE_UNIQUE = ("special_rush", "special_axe", "special_knee", "super", "intro")
-NEW_LOOKS = ("budget", "finance", "foreign", "culture")      # 4단계 첫 묶음(겉모습 승인 전에는 공통 동작만)
+NEW_LOOKS = ("budget", "finance", "foreign", "culture")      # 4단계 첫 묶음
 ALL_LOOKS = ("climate", "defense") + NEW_LOOKS
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
                    + [(character, name) for character in NEW_LOOKS for name in sorted(sheet.animations(character))])
 
 
-@pytest.mark.parametrize("character", ("foreign", "culture"))
-def test_new_looks_draw_the_common_moves_of_their_stance(character):
-    """설계 13절: 새 캐릭터는 자세 벌의 공통 동작만으로 겉모습 영상을 낸다(고유 동작은 겉모습 승인 뒤)."""
-    source = sheet.CHARACTERS[character]
-    assert source.pose_files == (source.stance,)
-    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+FOREIGN_UNIQUE = ("special_handshake", "special_handshake_toss", "special_palm", "special_twirl", "super", "intro")
+CULTURE_UNIQUE = ("special_kicks", "special_back_kick", "special_whirl", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("foreign", FOREIGN_UNIQUE), ("culture", CULTURE_UNIQUE)])
+def test_first_batch_bare_two_use_the_bare_stance_and_their_own_moves(character, unique):
+    """설계 8절: 맨몸 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(잡기형은 메치는 동작 하나를 더 가진다)."""
+    own = poses.load(character, rig.BARE_STANCE)
+    assert set(own) == set(unique) and not set(own) & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == ("bare", character)
+    assert not any(own[name].loop for name in unique)
 
 
 BUDGET_UNIQUE = ("special_pen", "special_review", "special_review_hit", "special_leap", "super", "intro")

@@ -523,3 +523,15 @@ def test_budget_and_finance_join_the_roster_with_their_moves(edition):
     assert budget.moves["special_review_light"].counter.toss == "special_review_hit"
     assert all(finance.moves[f"special_coin_{version}"].projectile.drop for version in ("light", "heavy", "ex"))
     assert {character.stats.health for character in edition.characters.values()} == {300}
+
+
+def test_foreign_and_culture_join_the_roster_with_their_moves(edition):
+    foreign, culture = edition.characters["foreign"], edition.characters["culture"]
+    assert (foreign.name, foreign.short_name, foreign.stance, foreign.gear) == ("외교부", "외교부", "bare", "악수 메치기")
+    assert (culture.name, culture.short_name, culture.stance, culture.gear) == ("문화체육관광부", "문체부", "bare", "태권도")
+    assert foreign.command_names == {"qcf": "반갑게 악수", "qcb": "상호 존중", "charge_up": "의전은 완벽하게",
+                                     "super": "평화 외교"}
+    assert culture.command_names == {"qcf": "흥 돋우기", "qcb": "국민 체육 진흥", "charge_up": "한류 상승세",
+                                     "super": "문화가 있는 날"}
+    assert foreign.moves["special_handshake_light"].toss == "special_handshake_toss"
+    assert (len(foreign.moves["super"].hits), len(culture.moves["super"].hits)) == (6, 7)

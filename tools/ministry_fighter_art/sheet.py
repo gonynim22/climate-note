@@ -37,8 +37,8 @@ CHARACTERS = {
     # 4단계 첫 묶음: 겉모습 승인(2026-11-14) 뒤 고유 동작을 더한다(설계 13절)
     "budget": Source(budget.LOOK, ("equipped", "budget"), "equipped", "기획처"),
     "finance": Source(finance.LOOK, ("equipped", "finance"), "equipped", "재경부"),
-    "foreign": Source(foreign.LOOK, ("bare",), "bare", "외교부"),
-    "culture": Source(culture.LOOK, ("bare",), "bare", "문체부"),
+    "foreign": Source(foreign.LOOK, ("bare", "foreign"), "bare", "외교부"),
+    "culture": Source(culture.LOOK, ("bare", "culture"), "bare", "문체부"),
 }
 
 

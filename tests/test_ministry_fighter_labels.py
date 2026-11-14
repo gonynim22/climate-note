@@ -123,3 +123,9 @@ def test_menu_words_moved_from_the_window_keep_their_text():
     assert labels.DUMMY_NAMES == {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프",
                                   "attack": "번갈아 치기"}
     assert list(labels.DUMMY_NAMES) == list(controllers.KINDS)
+
+
+def test_foreign_handshake_is_marked_as_a_grab_in_the_move_list():
+    lines = labels.move_list_lines(content.load_edition(DATA).characters["foreign"])
+    assert "반갑게 악수 — ↓↘→ + 약·강 (붙잡기)" in lines
+    assert "상호 존중 — ↓↙← + 약·강" in lines
