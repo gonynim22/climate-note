@@ -444,6 +444,53 @@
 - 되돌리며 배운 것(다시 만들 때 참고): 원본 비율 2.5:1이 무대(320×128)와 맞으면 폭에 맞춰 줄이고 위 2줄만 자르면 된다. 바닥 윗변이 GROUND_Y(104) 바로 아래였다. 옛 그림자 색(`#a89e90`)은 그림 바닥과 같은 밝기라 보이지 않아 반투명이 필요했다. 원본처럼 고르지 않은 도트 그림은 줄이고 색을 64개로 줄이면 캐릭터 도트와 굵기가 맞았다.
 - 그 그림의 사본(`output/design/ministry-fighter-stages/`)은 지웠다. 다운로드 폴더의 원본은 사용자 파일이라 그대로 두었다.
 
+## 무대(배경) (2026-11-15, [계획](../superpowers/plans/2026-11-15-ministry-fighter-arenas.md))
+
+설계 [무대 설계](../superpowers/specs/2026-11-15-ministry-fighter-arenas-design.md). 3묶음 계획은 승인됐고 이 작업 뒤에 실행한다.
+
+- **사용자 결정 흐름**
+  - 임시 그림을 되돌린 뒤 요구 다섯: Codex CLI로 만들 것, 지금 색감과 어울리게, 배경이 움직이게(여러 층), 무대 다섯(국회의사당 앞·세종청사 앞·군대 연병장·아주 얕은 강물 바닥·체육관 안쪽) + 보스전(회계·재무 숫자가 보이는 사이버 공간), 일단 하나 만들어 보여 달라.
+  - 강물 시험작에 "강물 위에 사람이 떠 있는 것 같아, 적어도 발목까지는 물이 차야" → 수면 아래를 물빛으로 덮고 물결선, 그림자 없음 → "응".
+  - 국회의사당·세종청사는 **닮게만**(화면 결과별 선택지에서 추천안).
+  - 설계 승인과 함께 "무대는 한번에 구현해서 나한테 보여줘. 무대별로 승인 받지 말고".
+- **한 일**(커밋)
+  - 요청서 틀 `tools/ministry_fighter_art/arena_prompt.md`(`aecc5a2`). 다섯 무대 Codex 요청은 백그라운드로 돌림(세 개, 두 개씩).
+  - 정리 도구 `tools/dev_ministry_fighter_arena.py`와 자료 읽기 `content.Arena`·`ArenaLayer`·`Wade`·`Edition.arenas`·`regular_arenas`·`final_arena`·`menu_arena`, 강물(`a9042bb`).
+  - 그리기 `render.Backdrop`·`wade_fighter`, 반투명 그림자 `QColor(40, 32, 40, 110)`, `ScenePainter.paint(..., arena, motion)`, `GamePainter.frame(..., motion)`(`29092a3`).
+  - 회전마다 무대 `Tournament.arenas`·`arena_of`, 저장, `Game.arena`, 연습 방 `무대` 줄(`5b14038`).
+  - `window.motion_allowed`(SPI 0x1042), 미리보기 `--arena`, 녹화 `--arena`·`--arenas`(`b26e876`).
+  - 무대 다섯 자료와 `edition.json`(`ce7d025`): `regular` 국회의사당 앞·세종청사 앞·군대 연병장·얕은 강물·체육관 안쪽, `final` 사이버 공간, `menu` 세종청사 앞.
+  - 연습 방 멈춤 메뉴가 다섯 줄이 되며 마지막 줄이 안내 줄과 겹치던 것을 확인판에서 찾아 고침(`46aa403`).
+  - 무대 자료 크기: 여섯 합 약 210KB(강물 49·세종 46·사이버 37·국회 31·연병장 29·체육관 17KB).
+- **Codex 원본**(추적하지 않는 `output/design/ministry-fighter-arenas/<id>/`, 요청서 `codex_prompt.md`·`arena_source.json`과 함께, SHA-256 앞 16자). 다섯 무대 모두 첫 결과를 그대로 썼다(다시 만든 무대 없음). Codex는 무대마다 '격자·48색·분홍이 정확하지 않은 초안'이라고 했고 정리 도구가 메웠다. 크기는 1920×756·1997×787·2001×786 등 제각각이었다.
+
+  | 무대 | 원본 |
+  |---|---|
+  | assembly | full 917473c1378e89b8, layer0_sky 48443719021bac8b, layer1_clouds b40dc9c5f736bd76, layer2_far 305b3fafd459e1e4, layer3_mid bd5b6a059c48c456, layer4_floor 4cd49a12aef8bd62 |
+  | sejong | full 936d7a52be8ce886, layer0_sky 9d3a0ac77e61a99f, layer1_clouds ed4e36b42556c6a4, layer2_far 86919e83100b018d, layer3_mid da4de07f3cd0a839, layer4_floor 93542ce25d35ba30 |
+  | parade | full 6f3f336c55a0969a, layer0_sky 6777893507c587cc, layer1_clouds d746d2500bfa789d, layer2_far 8b421505365139e5, layer3_mid a3df64c166fc708e, layer4_floor b2ec520880c5f064 |
+  | river | full a462969c94a76b8c, layer0_sky 52f4afb3a169514e, layer1_far cf6a90acf7cd6dfb, layer2_mid afd1b329174d3ba0, layer3_floor 87e76d921cedbcf0, layer3_floor_b 2ce1f4c3cd1437c9 |
+  | gym | full 39d355bab3a5c0ee, layer0_wall 18ae9aae20b294d5, layer1_stands fa6a4f987c66fe2f, layer2_near 900e85d480d422fe, layer3_floor 678a5cd755efe69d |
+  | cyber | full f7e30addedee46dd, layer0_back f874eba5bef996f9, layer1_graphs d3a95478a32198fb, layer2_numbers 464e76f59e4abea5, layer3_floor e2be83cf039c2551 |
+
+- **계획과 달라진 판단**(실행 장부의 `Ruling:` 줄)
+  - 과제 3은 과제 4보다 먼저라 `GamePainter`가 `getattr(game, "arena", None)`으로 읽는다.
+  - 그림자 시험 문턱을 '밝기 24 이상'에서 '바닥 밝기의 80% 이하'로(시험 바닥이 어두운 회색이라 같은 그림자도 23이었다).
+  - 저장 왕복 시험은 savefile 대신 tournament 시험에(progress가 tournament.to_dict·from_dict를 그대로 쓴다).
+  - 연습 방 무대 차례에 menu 무대도 넣는다(regular·final에 없을 때).
+  - 다섯 무대 모두 첫 Codex 결과를 그대로 썼다.
+  - 확인판에서 찾은 멈춤 메뉴 겹침을 계획 밖에서 고쳤다(무대 줄이 만든 회귀).
+- **사용자 확인 목록**(영상 `output/design/ministry-fighter-arenas/video/arenas.mp4`, 확인판)
+  1. 무대마다 그림·색감·움직임(층 속도, 흐르는 구름·숫자, 강물 물결)이 괜찮은가.
+  2. 국회의사당 앞·세종청사 앞이 '닮게만'으로 괜찮은가.
+  3. 사이버 공간의 `₩`가 320도트에서 가로줄이 빠져 `W`처럼 보인다. 그대로 둘지, 빼거나 다시 만들지.
+  4. 연습 방 멈춤 메뉴가 다섯 줄일 때 줄 간격이 좁아졌다(대회 멈춤 메뉴 네 줄은 그대로).
+- **최종 검토**(새 문맥, Fable 한도로 멈춰 Opus로, `af04cae..46aa403`): 치명 0·중요 1·사소 9, '고친 뒤 병합 가능'.
+  - 중요 1을 고쳤다(`4ab8bdd`, 재현 시험 `test_the_arena_stays_through_the_two_seconds_after_a_decided_bout`을 먼저 넣고 실패를 본 뒤): 이긴 겨루기는 대회를 바로 다음 회전(결승이면 없음)으로 저장해서, 판 사이 2초 동안 배경이 다음 무대나 임시 배경으로 바뀌었다. 겨루기를 시작할 때 무대를 정해 두고 다음 대진 소개에서 지운다. 확인판도 같은 흐름 코드라 함께 고쳐졌다.
+  - 물결선이 0→1→2→0으로 톱니처럼 커지는 것(사소 3)은 사용자가 "응" 한 시험작과 같은 움직임이라 코드는 두고 설계·계획 문구를 맞췄다.
+  - 미룬 사소: `"wade": null`이면 무대가 문제 없이 빠짐(지금 자료에는 없음), 물결선 폭을 수면 아래 전체에서 재고 장마다 화소를 하나씩 읽음(강물 0.86ms/장), `GamePainter`의 `getattr(game, "arena", None)`, 정리 도구의 오류 처리(일부만 쓴 채 멈춤·옛 층 파일이 남음), 화면이 바뀌면 흐르는 구름이 처음 자리로, motion=False에서 카메라 따라 층이 움직이는지·`showEvent`에서 다시 읽는지 시험 없음, 그림을 못 읽어 임시 배경일 때 로그 없음, `progress.py` 머리 주석에 `arenas` 없음, 분홍이 정확히 절반인 칸도 투명.
+  - 검토자가 판단하지 않은 것(모두 그대로): 무대 그림 승인(사용자 확인 목록), PNG 머리가 깨진 무대 하나로 게임 전체가 안내 화면(설계 7절), 개발 중 강물뿐인 저장(배포 전 브랜치에만), 창을 연 채 Windows 설정을 바꾸면 다시 보일 때 반영(설계 8절).
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
