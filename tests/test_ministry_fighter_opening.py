@@ -260,3 +260,44 @@ def test_texts_stay_on_screen(edition, shipped):
                 left = text.x - {"left": 0, "center": width // 2, "right": width}[text.align]
                 assert 0 <= left and left + width <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, \
                     (tick, text.text)
+
+
+# ── 진화 보스 그림자(진화 보스 설계 10절, 계획 과제 9) ──
+
+def _boss_shadow():
+    import numpy as np
+    from PIL import Image
+    with Image.open(DATA / "2026" / "opening" / "bosses.png") as made:
+        pixels = np.asarray(made.convert("RGBA")).astype(int)
+    r, g, b, a = (pixels[..., channel] for channel in range(4))
+    solid = a > 128
+    gold = solid & (r > 170) & (g > 120) & (b < 110) & (r - b > 90)
+    red = solid & (r > 140) & (g < 90) & (b < 90) & (r - g > 80)
+    return solid, gold, red, 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def test_boss_shadow_eyes_sit_inside_the_new_silhouettes():
+    """눈빛 두 점은 실루엣 안의 눈빛 자리(왼쪽 재경부 금빛, 오른쪽 기획처 붉은빛). 옷 무늬·얼굴을 읽을 밝은 칸이 없고
+    (금빛·붉은빛을 뺀 칸의 1% 미만이 밝다), 기획처가 더 크며, 기획처만 윤곽 둘레에 옅은 붉은 기운이 돈다."""
+    import numpy as np
+    from ministry_fighter.opening_scenes import BOSS_EYES
+    solid, gold, red, lum = _boss_shadow()
+    height, width = solid.shape
+    (left_x, left_y), (right_x, right_y) = BOSS_EYES
+    assert left_x < 0.5 < right_x
+    reach = max(6, width // 60)
+    for (spot_x, spot_y), glow in (((left_x, left_y), gold), ((right_x, right_y), red)):
+        x, y = round(spot_x * width), round(spot_y * height)
+        window = (slice(max(0, y - reach), y + reach + 1), slice(max(0, x - reach), x + reach + 1))
+        assert solid[window].mean() > 0.5 and glow[window].any(), (spot_x, spot_y)
+    plain = solid & ~gold & ~red
+    assert (lum[plain] > 70).mean() < 0.01
+    half = width // 2
+    tops = [np.nonzero(solid[:, cols].any(axis=1))[0].min() for cols in (slice(0, half), slice(half, width))]
+    assert tops[1] < tops[0]                                               # 오른쪽(최종 보스)이 더 크다
+    padded = np.pad(solid, 3)
+    near_edge = solid & ~np.logical_and.reduce([padded[3 + dy:3 + dy + height, 3 + dx:3 + dx + width]
+                                                for dy in range(-3, 4) for dx in range(-3, 4)])
+    rims = [(red & near_edge)[:, cols].sum() / max(1, near_edge[:, cols].sum())
+            for cols in (slice(0, half), slice(half, width))]
+    assert rims[1] >= 0.25 and rims[0] <= 0.05, rims
