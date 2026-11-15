@@ -624,6 +624,7 @@
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(무대 작업 끝, 커밋 `70d0a1b`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-065240-871464dada` / `output/harness/20261115-065240-871464dada/summary.md` | 1,995개 통과·실패 0(287초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 무대 작업 끝의 근거는 이 실행이다 |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(무대 다시 그리기 뒤, 커밋 `b06146c`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-091226-36ed21bcf7` / `output/harness/20261115-091226-36ed21bcf7/summary.md` | 1,997개 통과·실패 0(293초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 무대 다시 그리기의 근거는 이 실행이다 |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(팀 짜기 소개 판 일러스트, 커밋 전 작업 폴더, Git Bash) | 통과 | `20261115-095857-490906908e` / `output/harness/20261115-095857-490906908e/summary.md` | 2,005개 통과·실패 0(300초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 일러스트 작업의 근거는 이 실행이다(그 뒤 바뀐 것은 이 기록 줄뿐) |
+| `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(캐릭터 선택 화면 다시 짜기·최종 검토 고침 뒤, 커밋 `ad6ca79` 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-124235-abf3cb8fd1` / `output/harness/20261115-124235-abf3cb8fd1/summary.md` | 2,029개 통과·실패 0(293초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 선택 화면 작업의 근거는 이 실행이다 |
 
 ## 미해결과 인계
 
