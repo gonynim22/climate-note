@@ -8,7 +8,8 @@ scene(오프닝 자료, 연도판, 틱)이 그 틱에 칠할 장면(무대·층�
 3. 출전 선수: 스무 명이 같은 시간·같은 배율로 한 명씩(대표색 판·빛줄기·속도선·약칭과 정식 이름).
 4. 맞대결: 눈매 띠 둘 → 사선 분할과 VS → 대전 도트 둘이 달려듦 → 충돌 그림과 흔들림.
 5. 보스 그림자 예고: 결승 무대 위 정체를 알 수 없는 그림자 둘, 눈빛·???·붉은 잉크 띠(이름·일러스트 없음).
-6. 제목: 스무 명이 같은 배율로 두 줄 엇갈려 서고(특별한 자리 없음) 로고가 박힌 뒤, 로고가 제목 화면 자리로 간다.
+6. 제목: 스무 명이 한 장면에 어울린 단체 그림(Codex 한 장, 사용자 2026-11-15)이 올라오고 로고가 박힌 뒤, 그림이
+   옅어지며 메뉴 무대가 드러나고 로고가 제목 화면 자리로 간다.
 
 흰 번쩍은 네 번(장면 2·4·6, 1초 넘게 떨어짐)이고 4틱 동안 옅어진다. 서열이 생기지 않게 스무 명은 시간·배율이 같다.
 """
@@ -22,14 +23,13 @@ from ministry_fighter.view_math import GROUND_Y, STAGE_W, VIEW_H, VIEW_W
 MENU_CAMERA = (STAGE_W - VIEW_W) // 2           # render.MENU_CAMERA와 같다(무대 가운데)
 ROLL_SCALE = 0.135                               # 출전 선수 일러스트: 그림 화소당 도트(스무 명 같다)
 FACE_OFF_SCALE = 0.13                            # 맞대결 사선 분할의 두 일러스트
-GROUP_SCALE = 0.075                              # 단체 그림(스무 명 같다)
 FLASH_ALPHA = (200, 150, 100, 50)                # 흰 번쩍 4틱
 SHAKE = ((2, 0), (-2, 1), (1, -1), (-1, 2), (2, -1), (-2, 0))     # 흔들림(도트), 12틱 동안 차례로
 SHAKE_TICKS = 12
 FADE_IN = 42                                     # 장면 1: 검은 화면에서 밝아지는 틱
 NIGHT = "#141c38"                                # 장면 2 바탕
 BLACK = "#000000"
-LOGO_BIG, YEAR_BIG = (22, 4, 180, 46), (87, 50, 50, 14)          # 장면 6의 큰 로고·연도 상자
+LOGO_BIG, YEAR_BIG = (34, 2, 128, 32), (166, 10, 44, 14)          # 장면 6의 큰 로고·연도(단체 그림 뒷줄 머리 위, 연도는 옆)
 GRID_X, GRID_Y, CELL, GAP = 63, 24, 18, 2                        # 장면 2 얼굴 격자(5×4)
 STREAKS = ((150, 6), (176, 3), (214, 10))                        # 출전 선수 빛줄기(맨 위 줄 왼쪽 x, 폭)
 BOSS_EYES = ((0.254, 0.149), (0.778, 0.085))     # 보스 그림자 그림 안 눈빛 자리(폭·높이 비율, 2026-11-15 그림에서 잼)
@@ -266,14 +266,11 @@ def _title(opening, edition, local: int, length: int) -> Scene:
     move = _ease((local - leave) / (length - 1 - leave)) if local >= leave else 0.0
     dim = round(120 * (1 - (local - leave) / (length - 1 - leave))) if local >= leave else 120
     group, logo = _Layer(), _Layer()
-    rise = 140 * (1 - _ease((local - 6) / 84)) if local < leave else 140 * _ease_in((local - leave) / 59)
-    rows = [[], []]
-    for index, entry in enumerate(opening.roll_call):
-        rows[index % 2].append(entry)
-    for row, feet, first in ((1, 112, 27.5), (0, 130, 17)):           # 뒷줄 먼저(뒤에 그린다)
-        for slot, entry in enumerate(rows[row]):
-            box = _art_box(entry, GROUP_SCALE, first + 21 * slot, feet + rise)
-            group.picture(box, f"art:{entry.id}")
+    if local >= 6:                                     # 단체 그림: 아래에서 올라와 화면을 채우고, 끝에 옅어진다
+        rise = VIEW_H * (1 - _ease((local - 6) / 84))   # (키우면 뒷줄 머리가 올라와 로고에 가린다)
+        fade = round(255 * (1 - (local - leave) / (length - 1 - leave))) if local >= leave else 255
+        if fade > 0:
+            group.picture((0, rise, VIEW_W, VIEW_H), "group", alpha=fade)
     if local >= 60:
         pop = 1 + 0.6 * (1 - _ease((local - 60) / 6))
         big = _fitted(opening, "logo_title", LOGO_BIG)

@@ -14,7 +14,7 @@ from pathlib import Path
 from ministry_fighter.content import ContentError, Edition, _is_color, _png_size, _read
 
 PICTURES = ("logo_title", "logo_year", "hall", "eyes_climate", "eyes_defense", "clash", "bosses", "burst", "speed",
-            "wind", "spirit", "versus", "ink", "sparkle")
+            "wind", "spirit", "versus", "ink", "sparkle", "group")
 TEXT_KEYS = ("dawn_1", "dawn_2", "festival", "boss", "press")
 ARENA_KEYS = ("clash", "boss", "menu")
 SCENE_COUNT = 6

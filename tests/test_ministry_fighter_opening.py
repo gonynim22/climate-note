@@ -197,11 +197,21 @@ def test_the_boss_scene_hides_who_they_are(edition, shipped):
     assert "???" not in words(scene(shipped, edition, 1370)) and "ink" in names(scene(shipped, edition, 1470))
 
 
-def test_group_shot_is_twenty_at_one_scale_and_the_logo_lands_on_the_title_boxes(edition, shipped):
-    group = [p for layout in scene(shipped, edition, 1620).layers for p in layout.pictures if p.name.startswith("art:")]
-    assert sorted(p.name[4:] for p in group) == sorted(entry.id for entry in shipped.roll_call)
-    assert len({round(p.h / _art_h(shipped, p), 6) for p in group}) == 1
-    assert {"logo_title", "logo_year"} <= set(names(scene(shipped, edition, 1620)))
+def _group(shot):
+    return [p for layout in shot.layers for p in layout.pictures if p.name == "group"]
+
+
+def test_the_group_key_art_is_one_picture_that_rises_then_fades_to_the_menu_stage(edition, shipped):
+    """장면 6의 스무 명은 Codex 단체 그림 한 장이다(사용자 2026-11-15 "따로따로 느낌, 한 장으로"): 아래에서 올라와
+    화면을 채우고, 끝 1초 동안 옅어져 메뉴 무대가 드러난다. 따로 배치한 일러스트는 없다."""
+    rising, full, fading = scene(shipped, edition, 1520), scene(shipped, edition, 1620), scene(shipped, edition, 1770)
+    assert not any(p.name.startswith("art:") for p in _group(full) + [q for l in full.layers for q in l.pictures])
+    assert _group(rising)[0].y > _group(full)[0].y >= -1 and _group(full)[0].alpha == 255
+    picture = _group(full)[0]
+    assert picture.x <= 0 and picture.y <= 0 and picture.x + picture.w >= VIEW_W and picture.y + picture.h >= VIEW_H
+    assert 0 < _group(fading)[0].alpha < 255
+    assert not _group(scene(shipped, edition, 1799)) or _group(scene(shipped, edition, 1799))[0].alpha <= 10
+    assert {"logo_title", "logo_year"} <= set(names(full))
     assert "아무 키나 누르세요" in words(scene(shipped, edition, 1660))
     last = scene(shipped, edition, 1799)
     logo = {p.name: (p.x, p.y, p.w, p.h) for layout in last.layers for p in layout.pictures}

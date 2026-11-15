@@ -693,9 +693,9 @@ def test_picture_cache_does_not_grow_with_scale_changes(edition, shipped):      
 
 def test_leaving_the_opening_forgets_its_pictures(edition, shipped):
     painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
-    game.clock = 1620                                                           # 단체 그림 스무 장과 로고
+    game.clock = 1620                                                           # 단체 그림·로고 둘·반짝이
     painter.frame(game, 2)
-    assert painter.picture_cache_size() > 20
+    assert painter.picture_cache_size() > 2
     game.click()
     assert game.mode == "title"
     painter.frame(game, 2)

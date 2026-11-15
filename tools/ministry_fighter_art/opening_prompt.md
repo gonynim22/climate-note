@@ -33,6 +33,7 @@ This picture is part of the 30-second opening of an original 2D pixel-art fighti
 - **spirit** (오려 냄, 1:1): `A rising fighting-spirit aura: angular, crisp olive-green and white energy flames shooting upward from the bottom edge, like a hard-edged pixel fire, empty in the centre.`
 - **versus** (오려 냄, 약 1.6:1): `The two letters VS, bold and slanted, red with a gold metallic border and a thick dark outline, a small crisp spark at one corner.`
 - **ink** (오려 냄, 약 4.2:1): `One broad horizontal stroke of red ink made with a big calligraphy brush, crossing the whole width: crisp edges, a few dry-brush splits at the ends, a couple of small ink drops. No writing.`
+- **group** (꽉 참, 16:9, 2026-11-15 사용자 "마지막 모든 캐릭터가 보이는 곳은 Codex로 1장, 지금은 따로따로 느낌"): 스무 명이 한 장면에 어울린 단체 그림. 요청서는 이 틀의 공통 앞부분 대신 전용 요청서(메인 작업 폴더 `output/design/ministry-fighter-opening/group-a/codex_prompt.md`: 스무 명 특징 목록, 세 줄 엇갈림·모두 비슷한 크기·가운데 주인공 없음, 위 35%는 로고 자리로 비움)를 쓰고 글자 없는 모음 그림(`roster_reference.png`)·대회장(`venue_reference.png`)·품질 기준을 붙인다.
 - **sparkle** (오려 냄, 1:1): `Five or six crisp four-pointed sparkles of different sizes, white with a pale-gold edge, loosely scattered.`
 
 ## 공통 뒷부분
