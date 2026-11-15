@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 
 from ministry_fighter import content, hud, render
 from ministry_fighter import inputs
@@ -537,3 +537,110 @@ def test_the_art_cache_keeps_only_recent_characters(edition):
     assert all(picture is not None for picture in pictures.values())
     assert len(painter._arts) <= 3 and len(painter._fitted) <= 3
     assert all(painter.art(ident, 200, 200) is pictures[ident] for ident in "bcd")
+
+
+# ── 그림 층(오프닝 설계 8절, 2026-11-15) ──
+
+def _solid(width: int, height: int, name: str) -> QImage:
+    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor(name))
+    return image
+
+
+def _halves(width: int = 60, height: int = 30) -> QImage:
+    """왼쪽 절반 빨강, 오른쪽 절반 파랑."""
+    image = _solid(width, height, "#ff0000")
+    painter = QPainter(image)
+    painter.fillRect(width // 2, 0, width - width // 2, height, QColor("#0000ff"))
+    painter.end()
+    return image
+
+
+def _paint(layers, k: int, pictures: dict) -> np.ndarray:
+    image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor("#ffffff"))
+    painter = QPainter(image)
+    try:
+        render.paint_layers(painter, layers, k, {}, picture=pictures.get)
+    finally:
+        painter.end()
+    return rgb(image)
+
+
+def _picture_layer(*pictures) -> hud.Layout:
+    return hud.Layout((), (), (), pictures=tuple(pictures))
+
+
+def test_a_picture_is_stretched_into_its_box():
+    pixels = _paint([_picture_layer(hud.Picture(10, 20, 30, 15, "red"))], 2, {"red": _solid(60, 30, "#ff0000")})
+    assert tuple(pixels[20 * 2 + 2, 10 * 2 + 2]) == (255, 0, 0) and tuple(pixels[34 * 2 + 1, 39 * 2 + 1]) == (255, 0, 0)
+    assert tuple(pixels[20 * 2 + 2, 41 * 2]) == (255, 255, 255)                  # 상자 오른쪽 밖
+    assert tuple(pixels[36 * 2, 12 * 2]) == (255, 255, 255)                      # 상자 아래 밖
+
+
+def test_a_picture_can_sit_between_dots():
+    """도트보다 잘게 움직인다: x 10.5는 배율 4에서 화면 화소 42부터."""
+    pixels = _paint([_picture_layer(hud.Picture(10.5, 20, 10, 10, "red"))], 4, {"red": _solid(10, 10, "#ff0000")})
+    assert tuple(pixels[90, 41]) == (255, 255, 255) and tuple(pixels[90, 43]) == (255, 0, 0)
+
+
+def test_picture_alpha_blends_with_what_is_below():
+    pixels = _paint([_picture_layer(hud.Picture(0, 0, 20, 20, "red", alpha=128))], 1, {"red": _solid(20, 20, "#ff0000")})
+    red, green, blue = (int(value) for value in pixels[10, 10])
+    assert red == 255 and 120 <= green <= 135 and 120 <= blue <= 135
+
+
+def test_picture_flip_and_source_box():
+    flipped = _paint([_picture_layer(hud.Picture(0, 0, 60, 30, "halves", flip=True))], 1, {"halves": _halves()})
+    assert tuple(flipped[15, 5]) == (0, 0, 255) and tuple(flipped[15, 55]) == (255, 0, 0)
+    cut = _paint([_picture_layer(hud.Picture(0, 0, 40, 40, "halves", source=(30, 0, 30, 30)))], 1,
+                 {"halves": _halves()})
+    assert tuple(cut[20, 2]) == (0, 0, 255) and tuple(cut[20, 37]) == (0, 0, 255)  # 오른쪽 절반만 늘려 그린다
+
+
+def test_picture_angle_turns_about_the_box_centre():
+    """가로 40×세로 6 막대를 90도 돌리면 가운데(100, 60)를 지나는 세로 막대가 된다."""
+    bar = [_picture_layer(hud.Picture(80, 57, 40, 6, "red", angle=90))]
+    pixels = _paint(bar, 1, {"red": _solid(40, 6, "#ff0000")})
+    assert tuple(pixels[45, 100]) == (255, 0, 0) and tuple(pixels[75, 100]) == (255, 0, 0)
+    assert tuple(pixels[60, 85]) == (255, 255, 255)
+
+
+def test_picture_clip_keeps_outside_untouched():
+    pixels = _paint([_picture_layer(hud.Picture(0, 0, 40, 40, "red", clip=(0, 0, 20, 40)))], 1,
+                    {"red": _solid(40, 40, "#ff0000")})
+    assert tuple(pixels[10, 10]) == (255, 0, 0) and tuple(pixels[10, 30]) == (255, 255, 255)
+
+
+def test_unknown_pictures_are_skipped():
+    pixels = _paint([_picture_layer(hud.Picture(0, 0, 40, 40, "nothing"))], 1, {})
+    assert (pixels == 255).all()
+
+
+@pytest.fixture(scope="module")
+def shipped(edition):
+    from ministry_fighter import opening
+    return opening.load_opening(DATA, edition)
+
+
+def test_game_painter_finds_opening_pictures_and_all_twenty_illustrations(edition, shipped):
+    painter = render.GamePainter(edition, shipped)
+    assert painter.picture("hall") is not None and painter.picture("logo_title") is not None
+    for entry in shipped.roll_call:                                           # 명단에 없는 열 명도
+        found = painter.picture(f"art:{entry.id}")
+        assert found is not None and (found.width(), found.height()) == entry.art_size
+    assert painter.picture("nothing") is None and painter.picture("art:nobody") is None
+    assert render.GamePainter(edition).picture("hall") is None                # 오프닝 자료가 없는 창
+
+
+def test_forgetting_the_opening_keeps_only_the_logos(edition, shipped):
+    from ministry_fighter import opening
+    painter = render.GamePainter(edition, shipped)
+    for name in opening.PICTURES:
+        painter.picture(name)
+    for entry in shipped.roll_call:
+        painter.picture(f"art:{entry.id}")
+    assert painter.picture_cache_size() >= len(opening.PICTURES)
+    painter.forget_opening()
+    assert painter.picture_cache_size() == 2
+    assert painter.picture("logo_title") is not None

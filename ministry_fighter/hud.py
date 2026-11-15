@@ -93,12 +93,32 @@ class Text:
 
 
 @dataclass(frozen=True)
+class Picture:
+    """그림 한 장(오프닝 설계 8절): (x, y, w, h)는 도트 상자이고 소수도 된다(도트보다 잘게 움직인다). 그림을 이 상자에
+    늘려 화면 배율로 부드럽게 그린다. name은 오프닝 그림 이름이거나 'art:<캐릭터>'(대표 일러스트).
+
+    alpha는 투명도, angle은 상자 가운데를 축으로 시계 방향 도, source(화소 x, y, w, h)는 원본에서 자를 상자,
+    flip은 좌우 뒤집기, clip(도트 x, y, w, h)은 그 밖에는 칠하지 않는 상자다."""
+    x: float
+    y: float
+    w: float
+    h: float
+    name: str
+    alpha: int = 255
+    angle: float = 0.0
+    source: tuple | None = None
+    flip: bool = False
+    clip: tuple | None = None
+
+
+@dataclass(frozen=True)
 class Layout:
     boxes: tuple
     portraits: tuple
     texts: tuple
     figures: tuple = ()
     arts: tuple = ()
+    pictures: tuple = ()                         # Picture들. 일러스트 다음, 몸 그림 앞에 칠한다
 
 
 @dataclass

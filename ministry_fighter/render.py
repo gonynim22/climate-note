@@ -6,12 +6,12 @@
 
 메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
 """
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
 from ministry_fighter import hud, screens
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
-from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Text  # noqa: F401 (창이 쓴다)
+from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x
 
 LINE = HUD_INK = hud.INK
@@ -110,12 +110,34 @@ def _portrait_at(face, atlas) -> tuple:
     return face.x + face.w // 2 - face_x, face.y + 2 + EYE_ROW - face_y
 
 
-def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None) -> None:
-    """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 일러스트 → 몸 그림 → 얼굴 칸 → 글자.
+def paint_picture(painter: QPainter, item: Picture, k: int, image: QImage) -> None:
+    """그림 한 장을 k배 화면의 상자(item.x·k …)에 늘려 그린다: 자르기(source) → 뒤집기 → 돌리기(상자 가운데) → 투명도."""
+    left, top, width, height = item.source if item.source is not None else (0, 0, image.width(), image.height())
+    painter.save()
+    try:
+        if item.clip is not None:
+            x, y, w, h = item.clip
+            painter.setClipRect(QRectF(x * k, y * k, w * k, h * k))
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setOpacity(item.alpha / 255)
+        painter.translate((item.x + item.w / 2) * k, (item.y + item.h / 2) * k)
+        if item.angle:
+            painter.rotate(item.angle)
+        if item.flip:
+            painter.scale(-1, 1)
+        painter.drawImage(QRectF(-item.w * k / 2, -item.h * k / 2, item.w * k, item.h * k), image,
+                          QRectF(left, top, width, height))
+    finally:
+        painter.restore()
+
+
+def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, picture=None) -> None:
+    """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 일러스트 → 그림 → 몸 그림 → 얼굴 칸 → 글자.
 
     상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다. 일러스트는
     art(캐릭터, 폭, 높이)가 상자 크기(화면 화소)에 맞춰 부드럽게 줄인 그림을 상자 아래 가운데에 붙여 그린다
-    (art가 없거나 그림을 읽지 못하면 그리지 않는다).
+    (art가 없거나 그림을 읽지 못하면 그리지 않는다). 그림(Picture)은 picture(이름)이 준 원본을 paint_picture로
+    그린다(없으면 그리지 않는다).
     """
     for layout in layers:
         for box in layout.boxes:
@@ -133,6 +155,10 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None) -> 
             painter.drawImage(item.x * k + (item.w * k - picture.width()) // 2,
                               (item.y + item.h) * k - picture.height(), picture)
             painter.restore()
+        for item in layout.pictures:
+            image = picture(item.name) if picture is not None else None
+            if image is not None:
+                paint_picture(painter, item, k, image)
         for figure in layout.figures:
             atlas = atlases[figure.character_id]
             origin_x, origin_y = atlas.origin(figure.facing)
@@ -379,6 +405,7 @@ class ScenePainter:
 
 
 RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스트 캐릭터 수(선택 화면에서 커서로 훑는 동안)
+LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
 
 
 class GamePainter:
@@ -388,11 +415,45 @@ class GamePainter:
     키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
     """
 
-    def __init__(self, edition: Edition | None):
+    def __init__(self, edition: Edition | None, opening=None):
+        """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다)."""
         self.edition = edition
+        self.opening = opening if edition is not None else None
         self.scene = ScenePainter(edition) if edition is not None else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
+        self._pictures: dict = {}            # 그림 이름 → 읽은 원본(못 읽으면 None). 오프닝이 끝나면 로고 둘만 남긴다
+
+    def picture(self, name: str) -> QImage | None:
+        """그림(hud.Picture)의 원본: 'art:<캐릭터>'는 대표 일러스트(명단에 없으면 오프닝 출전 순서의 것), 그 밖에는
+        오프닝 그림. 없거나 읽지 못하면 None(그 그림은 비어 보인다)."""
+        if name in self._pictures:
+            return self._pictures[name]
+        path = self._picture_path(name)
+        if path is None:
+            return None
+        image = QImage(str(path))
+        self._pictures[name] = None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        return self._pictures[name]
+
+    def _picture_path(self, name: str):
+        if self.edition is None:
+            return None
+        if name.startswith("art:"):
+            ident = name[len("art:"):]
+            character = self.edition.characters.get(ident)
+            if character is not None:
+                return character.art
+            entries = self.opening.roll_call if self.opening is not None else ()
+            return next((entry.art for entry in entries if entry.id == ident), None)
+        return self.opening.pictures.get(name) if self.opening is not None else None
+
+    def forget_opening(self) -> None:
+        """오프닝 그림을 버린다(제목 화면이 쓰는 로고 둘만 남긴다)."""
+        self._pictures = {name: image for name, image in self._pictures.items() if name in LOGOS}
+
+    def picture_cache_size(self) -> int:
+        return len(self._pictures)
 
     def art(self, ident: str, width: int, height: int) -> QImage | None:
         """캐릭터 일러스트를 width×height(화면 화소) 상자에 비율을 지켜 부드럽게 맞춘 그림. 일러스트가 없거나
