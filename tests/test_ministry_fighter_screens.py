@@ -775,7 +775,7 @@ def test_practice_panel_art_stays_on_screen_for_the_real_bosses(edition):
 # ── 게임 글꼴 Neo둥근모에 맞춘 배치(엔딩 계획 과제 3): 배율 3~6에서 글자가 화면과 판 안에 든다 ──
 from types import SimpleNamespace  # noqa: E402
 
-from ministry_fighter import evolution  # noqa: E402
+from ministry_fighter import ending, evolution, opening  # noqa: E402
 from ministry_fighter.view_math import LAYOUT_SCALES  # noqa: E402
 
 BACKINGS = (hud.PLATE, hud.GOLD)          # 글자의 바탕 판: 남색 판과 금색 딱지
@@ -809,6 +809,21 @@ def more_states(edition) -> dict:
     found["unlocked"] = unlocked
     for ident in edition.fighters:
         found[f"movelist_{ident}"] = _movelist_game(edition, ident)
+    shipped = opening.load_opening(DATA, edition)
+    finale = ending.load_ending(DATA, edition, shipped.roll_call)
+    for name, cursor in (("endings_seen", 1), ("endings_unseen", 0), ("endings_empty", 19)):
+        gallery = game_at(edition, Progress(endings=("defense", "science")), ending=finale)
+        choose(gallery, labels.TITLE_ENDINGS)
+        while gallery.gallery_cursor != cursor:
+            press(gallery, "right")
+        found[name] = gallery
+    hinted = game_at(edition, Progress(endings=("science",)), ending=finale)
+    choose(hinted, labels.TITLE_ENDINGS)
+    press(hinted, "right", "right", "right", "right", "right", "right", "main_light")
+    assert hinted.mode == "ending" and hinted.ending_captain == "science"
+    run(hinted, 70)
+    press(hinted, "main_light")
+    found["ending_hint"] = hinted
     for stage in (4, 5):
         evolve = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
         run(evolve, RESULT_DELAY)
@@ -859,3 +874,23 @@ def test_every_screen_text_fits_its_panel_at_scales_3_to_6(qapp, states, more_st
     for name, game in {**states, **more_states}.items():
         problems += _misfits(name, _all_layers(game), k)
     assert not problems, "\n".join(map(str, problems))
+
+
+# ── 엔딩 모음과 건너뛰기 안내(엔딩 계획 과제 9) ──
+
+def test_gallery_layers_fit_on_screen(more_states):
+    """본 칸·못 본 칸·빈 칸 화면: 제목 판(엔딩 모음, 본 엔딩 n/20), 얼굴 칸 스물, 아래 띠의 글. 배율별 맞춤은 판 시험이 잰다."""
+    seen = words(screens.layers(more_states["endings_seen"]))
+    assert labels.TITLE_ENDINGS in seen and f"{labels.ENDINGS_SEEN} 2/20" in seen
+    assert f"국방부 · {labels.ENDING_PARTNER}: 행안부" in seen
+    assert labels.ENDING_UNSEEN in words(screens.layers(more_states["endings_unseen"]))
+    assert labels.ENDING_UNSEEN in words(screens.layers(more_states["endings_empty"]))
+    faces = [face.character_id for layout in screens.layers(more_states["endings_seen"]) for face in layout.portraits]
+    assert sorted(faces) == ["defense", "science"]                # 못 본 칸은 얼굴 대신 `?`
+
+
+def test_the_skip_hint_shows_after_a_wrong_key(more_states):
+    game = more_states["ending_hint"]
+    assert game.skip_hint and labels.ENDING_SKIP in words(screens.layers(game))
+    run(game, 200)
+    assert not game.skip_hint and labels.ENDING_SKIP not in words(screens.layers(game))

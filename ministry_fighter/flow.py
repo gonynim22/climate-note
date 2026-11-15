@@ -32,6 +32,7 @@ SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
 AGAIN_DELAY = 45        # 자유 대전: 판이 끝난 뒤 이만큼(틱) 지나야 Z로 다시 시작한다
 PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
+GALLERY_CELLS = 20      # 엔딩 모음 칸 수(5×4, 스무 부처)
 SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(앞 화면의 키로 건너뛰지 않게)
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
@@ -40,6 +41,17 @@ _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
 _FIGHTING = ("fight", "paused", "movelist")
+
+
+def _grid_move(cursor: int, size: int, action: str) -> int:
+    """PICK_COLUMNS열 칸에서: 좌우는 한 칸씩(끝에서 반대쪽 끝으로 돈다), 위아래는 한 줄씩(그 칸이 없으면 그대로)."""
+    if action in ("left", "right"):
+        return (cursor + (1 if action == "right" else -1)) % size
+    if action in ("up", "down"):
+        target = cursor + (PICK_COLUMNS if action == "down" else -PICK_COLUMNS)
+        if 0 <= target < size:
+            return target
+    return cursor
 
 
 @dataclass
@@ -57,14 +69,7 @@ class Pick:
         return len(self.chosen) >= self.count
 
     def move(self, action: str) -> None:
-        """좌우는 한 칸씩(끝에서 반대쪽 끝으로 돈다), 위아래는 한 줄씩(그 칸이 없으면 그대로)."""
-        size = len(self.entries)
-        if action in ("left", "right"):
-            self.cursor = (self.cursor + (1 if action == "right" else -1)) % size
-        elif action in ("up", "down"):
-            target = self.cursor + (PICK_COLUMNS if action == "down" else -PICK_COLUMNS)
-            if 0 <= target < size:
-                self.cursor = target
+        self.cursor = _grid_move(self.cursor, len(self.entries), action)
 
     def add(self) -> None:
         if not self.full and not (self.consume and self.cursor in self.chosen):
@@ -119,6 +124,8 @@ class Game:
         self.ending = ending if edition is not None else None
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
         self._hint_until = 0                     # 엔딩에서 이 틱 전까지 건너뛰기 안내를 보인다
+        self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
+        self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
 
     # ── 보기 ──
@@ -179,12 +186,26 @@ class Game:
         return []
 
     def title_lines(self) -> list:
-        """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위). 묻는 화면도 이 줄 위에 그린다."""
-        lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, self._level_line()]
+        """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위, 엔딩 자료가 있으면 `연습` 다음에 엔딩 모음).
+        묻는 화면도 이 줄 위에 그린다."""
+        lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, *([labels.TITLE_ENDINGS] if self.ending else []),
+                 self._level_line()]
         saved = self.progress.tournament
         if saved is not None:
             lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
         return lines
+
+    def gallery_entries(self) -> tuple:
+        """엔딩 모음의 스무 칸: 명단 차례의 식별자, 남은 칸은 None(아직 명단에 없는 부처)."""
+        roster = tuple(self.edition.characters)[:GALLERY_CELLS]
+        return roster + (None,) * (GALLERY_CELLS - len(roster))
+
+    def seen_endings(self) -> tuple:
+        """저장의 본 엔딩 가운데 지금 명단·엔딩 자료에 있는 것(본 차례)."""
+        if self.ending is None:
+            return ()
+        return tuple(ident for ident in self.progress.endings
+                     if ident in self.edition.characters and ident in self.ending.captains)
 
     def stage_name(self, saved: tournament.Tournament) -> str:
         return labels.stage_name(saved.stage)
@@ -296,6 +317,18 @@ class Game:
         else:
             self._hint_until = self.clock + SKIP_HINT_TICKS
 
+    def _key_endings(self, action: str) -> None:
+        entries = self.gallery_entries()
+        if action in _DIRECTIONS:
+            self.gallery_cursor = _grid_move(self.gallery_cursor, len(entries), action)
+        elif action in _CONFIRM:
+            ident = entries[self.gallery_cursor]
+            if ident in self.seen_endings():                     # 못 본 칸·빈 칸은 아무 일 없음
+                self.ending_captain, self._replay = ident, True
+                self._go("ending")
+        elif action in _BACK:
+            self._title()
+
     def _key_evolve(self, action: str) -> None:
         if self.clock >= SKIP_GUARD:
             self._versus()                       # 누른 키는 대진 소개에 넘기지 않는다(_go가 잊는다)
@@ -311,6 +344,8 @@ class Game:
                 self._go("confirm_new")
             else:
                 self._pick_team()
+        elif line == labels.TITLE_ENDINGS:
+            self._go("endings")
         elif line == labels.TITLE_PRACTICE:
             bosses = tuple(self.edition.bosses) if self.progress.bosses_open else ()    # 열린 보스는 연습에서만
             self.pick = Pick("practice", tuple(self.edition.characters) + bosses, 1, False)
@@ -508,8 +543,12 @@ class Game:
         self._versus()
 
     def _after_ending(self) -> None:
-        """엔딩이 끝났거나 건너뛰었다: 우승 화면."""
-        self._go("champion")
+        """엔딩이 끝났거나 건너뛰었다: 엔딩 모음에서 본 것이면 엔딩 모음(커서 그대로), 아니면 우승 화면."""
+        if self._replay:
+            self._replay = False
+            self._go("endings")
+        else:
+            self._go("champion")
 
     def _next_round(self) -> None:
         """이긴 결과 화면 다음: 보스 회전에 막 들어섰으면 진화 장면, 아니면 대진 소개(진화 보스 설계 8절). 보스에게 진 뒤
@@ -592,7 +631,7 @@ class Game:
                 captain = advanced.team[0]
                 if bossed and self.ending is not None and captain in self.ending.captains:     # 엔딩 설계 7.1·7.2
                     self.progress = progress_store.with_ending(self.progress, captain)
-                    self.ending_captain, after = captain, "ending"
+                    self.ending_captain, self._replay, after = captain, False, "ending"
                 else:
                     self.ending_captain, after = None, "champion"
                 advanced, self._after_bout = None, after

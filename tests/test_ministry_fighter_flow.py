@@ -1385,3 +1385,87 @@ def test_the_ending_plays_with_motion_off(edition, shipped, shipped_ending):
     assert game.mode == "ending"
     run(game, 1)
     assert game.mode == "champion"
+
+
+# ── 엔딩 모음(엔딩 설계 7.5, 엔딩 계획 과제 9) ──
+
+def to_gallery(game: Game) -> None:
+    choose(game, labels.TITLE_ENDINGS)
+    assert game.mode == "endings"
+
+
+def gallery_to(game: Game, index: int) -> None:
+    for _ in range(len(game.gallery_entries())):
+        if game.gallery_cursor == index:
+            return
+        press(game, "right")
+    assert game.gallery_cursor == index
+
+
+def test_the_title_lists_endings_only_with_ending_data(edition, shipped_ending):
+    plain, _ = make(edition)
+    assert labels.TITLE_ENDINGS not in plain.menu_labels()
+    game, _ = make(edition, ending=shipped_ending)
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 보통"]
+
+
+def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):
+    """저장에 다음 판의 식별자가 있어도 열리고, 세는 것은 지금 명단·엔딩 자료에 있는 엔딩뿐이다(검토 초점 5)."""
+    game, _ = make(edition, Progress(endings=("climate", "future_ministry")), ending=shipped_ending)
+    to_gallery(game)
+    entries = game.gallery_entries()
+    assert len(entries) == 20 and entries[:len(edition.characters)] == tuple(edition.characters)
+    assert set(entries[len(edition.characters):]) == {None}
+    assert game.seen_endings() == ("climate",)
+
+
+def test_confirming_a_seen_ending_replays_it_and_returns(edition, shipped_ending):
+    game, saves = make(edition, Progress(endings=("defense",)), ending=shipped_ending)
+    to_gallery(game)
+    gallery_to(game, 1)
+    calls = len(saves.calls)
+    press(game, "main_light")
+    assert (game.mode, game.ending_captain) == ("ending", "defense")
+    run(game, shipped_ending.length)
+    assert (game.mode, game.gallery_cursor) == ("endings", 1)
+    press(game, "main_light")
+    run(game, flow.ENDING_SKIP_GUARD)
+    press(game, "menu")                                           # Esc로 건너뛰어도 엔딩 모음으로
+    assert (game.mode, game.gallery_cursor) == ("endings", 1)
+    assert len(saves.calls) == calls                              # 다시 보기는 저장하지 않는다
+
+
+def test_unseen_cells_do_nothing(edition, shipped_ending):
+    game, _ = make(edition, Progress(endings=("defense",)), ending=shipped_ending)
+    to_gallery(game)
+    press(game, "main_light")                                     # 기후부(아직 못 봄)
+    assert game.mode == "endings"
+    gallery_to(game, 19)                                          # 명단에 아직 없는 칸
+    press(game, "main_light", "confirm")
+    assert game.mode == "endings"
+
+
+def test_back_leaves_the_gallery_for_the_title(edition, shipped_ending):
+    game, _ = make(edition, ending=shipped_ending)
+    to_gallery(game)
+    press(game, "down", "right")
+    assert game.gallery_cursor == 6                               # 위아래는 한 줄(다섯 칸)씩
+    press(game, "main_heavy")
+    assert game.mode == "title"
+
+
+def test_a_real_ending_after_a_replay_still_goes_to_the_champion(edition, shipped, shipped_ending):
+    """엔딩 모음에서 보다가 창을 숨겼다 열어도, 다음 우승의 엔딩은 우승 화면으로 간다."""
+    game, _ = opened(variants.with_bosses(edition), shipped,
+                     Progress(endings=("climate",), bosses_open=True, tournament=boss_saved(6).tournament),
+                     ending=shipped_ending)
+    skip(game)
+    to_gallery(game)
+    press(game, "main_light")
+    assert game.mode == "ending"
+    game.hidden()
+    game.show(True)
+    skip(game)
+    win_final(game)
+    run(game, shipped_ending.length)
+    assert game.mode == "champion"

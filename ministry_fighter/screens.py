@@ -522,6 +522,56 @@ def _evolve(game) -> tuple:
     return back.done(), art.done(), flash.done(), front.done()
 
 
+# ── 엔딩 모음·엔딩(엔딩 설계 7.3·7.5) ──
+GALLERY_X = MIDDLE - (PICK_COLUMNS * (CELL + GAP) - GAP) // 2         # 얼굴 칸 5×4를 화면 가운데에(팀 짜기와 같은 칸)
+GALLERY_Y, GALLERY_BAND_Y = 30, 109                                  # 칸 위 끝, 아래 띠(약칭 · 함께한 부처)
+
+
+def _gallery_seat(cell: int) -> tuple:
+    return (GALLERY_X + cell % PICK_COLUMNS * (CELL + GAP), GALLERY_Y + cell // PICK_COLUMNS * (CELL + GAP))
+
+
+def _endings(game) -> tuple:
+    """엔딩 모음: 위 제목 판(엔딩 모음, 본 엔딩 n/20), 얼굴 칸 5×4(본 칸은 얼굴, 아니면 `?`), 커서, 아래 띠, 안내."""
+    board, marks = _Layer(), _Layer()
+    board.dim(PICK_ALPHA)
+    entries, seen = game.gallery_entries(), game.seen_endings()
+    count = f"{labels.ENDINGS_SEEN} {len(seen)}/{len(entries)}"
+    board.centered_panel(2, max(96, text_width(labels.TITLE_ENDINGS, 9) + 16, text_width(count, 6) + 16), 24)
+    board.text(MIDDLE, 4, labels.TITLE_ENDINGS, 9, color=GOLD)
+    board.text(MIDDLE, 15, count, 6)
+    for cell, ident in enumerate(entries):
+        x, y = _gallery_seat(cell)
+        board.box(x - 1, y - 1, CELL + 2, CELL + 2, INK)
+        if ident in seen:
+            board.face(x, y, ident)
+        else:
+            board.empty(x, y)
+    x, y = _gallery_seat(game.gallery_cursor)
+    marks.frame(x - 2, y - 2, CELL + 4, CELL + 4, GOLD)
+    marks.frame(x - 3, y - 3, CELL + 6, CELL + 6, GOLD, GLOW_ALPHA)
+    ident = entries[game.gallery_cursor]
+    if ident in seen:
+        names, partner = game.ending.names, game.ending.captains[ident].partner
+        line = f"{names[ident][0]} · {labels.ENDING_PARTNER}: {names[partner][0]}"
+    else:
+        line = labels.ENDING_UNSEEN
+    width = text_width(line, 6) + 12
+    marks.box(MIDDLE - width // 2, GALLERY_BAND_Y, width, 9, DIM, NAME_BAND_ALPHA)
+    marks.text(MIDDLE, GALLERY_BAND_Y + 1, line, 6)
+    marks.text(MIDDLE, HINT_Y, labels.GALLERY_HINT, 5)
+    return board.done(), marks.done()
+
+
+def _ending(game) -> tuple:
+    """엔딩 화면에서 screens가 내는 것은 건너뛰기 안내뿐이다(장면은 ending_scenes가 낸다)."""
+    if not game.skip_hint:
+        return ()
+    layer = _Layer()
+    layer.text(VIEW_W - 4, HINT_Y, labels.ENDING_SKIP, 5, "right")
+    return (layer.done(),)
+
+
 _SCREENS = {"title": _title, "confirm_new": _confirm_new, "pick": _pick, "versus": _versus, "result": _result,
             "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist,
-            "unlocked": _unlocked, "evolve": _evolve}
+            "unlocked": _unlocked, "evolve": _evolve, "endings": _endings, "ending": _ending}
