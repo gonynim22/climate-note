@@ -886,3 +886,171 @@ def test_the_arena_stays_through_the_two_seconds_after_a_decided_bout(edition, s
     assert game.mode == "fight" and game.arena == arena
     run(game, 60)
     assert game.mode == "fight" and game.arena == arena
+
+
+# ── 오프닝(오프닝 설계 7절) ──
+from ministry_fighter import opening as opening_data  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shipped(edition):
+    return opening_data.load_opening(DATA, edition)
+
+
+def opened(edition, shipped, start: Progress | None = None, **options):
+    game, saves = make(edition, start, opening=shipped, play_opening=True, **options)
+    game.show(True)
+    return game, saves
+
+
+def skip(game: Game) -> None:
+    run(game, flow.SKIP_GUARD)
+    press(game, "confirm")
+
+
+def test_first_show_plays_the_opening_then_the_title(edition, shipped):
+    game, saves = opened(edition, shipped)
+    assert game.mode == "opening" and game.animating and game.opening is shipped
+    run(game, shipped.length - 1)
+    assert game.mode == "opening"
+    run(game, 1)
+    assert game.mode == "title" and game.menu_index == 0 and not saves.calls
+
+
+@pytest.mark.parametrize("action", ["up", "down", "left", "right", "main_light", "main_heavy", "sub_light",
+                                    "sub_heavy", "menu", "confirm"])
+def test_any_key_skips_after_the_guard_without_reaching_the_menu(edition, shipped, action):
+    game, _ = opened(edition, shipped)
+    run(game, flow.SKIP_GUARD - 1)
+    press(game, action)
+    assert game.mode == "opening"
+    run(game, 1)
+    press(game, action)
+    assert game.mode == "title" and game.pick is None and game.menu_index == 0      # '대회 시작'을 고르지 않는다
+
+
+def test_click_skips_after_the_guard(edition, shipped):
+    game, _ = opened(edition, shipped)
+    run(game, flow.SKIP_GUARD - 1)
+    game.click()
+    assert game.mode == "opening"
+    run(game, 1)
+    game.click()
+    assert game.mode == "title"
+    game.click()                                                  # 다른 화면에서는 아무것도 하지 않는다
+    assert game.mode == "title" and game.pick is None
+
+
+def test_title_replays_after_a_quiet_minute(edition, shipped):
+    game, _ = opened(edition, shipped)
+    skip(game)
+    run(game, flow.IDLE_REPLAY - 1)
+    press(game, "down")                                           # 키를 누르면 처음부터 다시 센다
+    run(game, flow.IDLE_REPLAY - 1)
+    assert game.mode == "title"
+    run(game, 1)
+    assert game.mode == "opening" and game.clock == 0
+    skip(game)
+    assert game.mode == "title"
+
+
+def _to_result(game: Game) -> None:
+    choose(game, labels.TITLE_CONTINUE)
+    run(game, VERSUS_TICKS)
+    end_bout(game)
+    run(game, RESULT_DELAY)
+    assert game.mode == "result"
+
+
+@pytest.mark.parametrize("where", ["title", "pick", "versus", "result", "opening", "confirm_new"])
+def test_hiding_outside_a_bout_replays_the_opening_on_the_next_show(edition, shipped, where):
+    game, _ = opened(edition, shipped, saved())
+    if where != "opening":
+        skip(game)
+    if where == "pick":
+        choose(game, labels.TITLE_NEW)
+        press(game, "down", "main_light")                          # 묻는 화면에서 '예' → 팀 짜기
+        press(game, "main_light")
+        assert game.mode == "pick" and game.pick.chosen
+    elif where == "versus":
+        choose(game, labels.TITLE_CONTINUE)
+    elif where == "result":
+        _to_result(game)
+    elif where == "confirm_new":
+        choose(game, labels.TITLE_NEW)
+    assert game.mode == where
+    game.hidden()
+    game.show(True)
+    assert game.mode == "opening" and game.clock == 0
+    run(game, shipped.length)
+    assert game.mode == "title" and game.pick is None and game.kind is None
+    assert game.progress.tournament is not None                    # 대회는 저장된 채로 남는다
+
+
+@pytest.mark.parametrize("where", ["fight", "paused", "movelist"])
+def test_hiding_in_a_bout_comes_back_where_it_was(edition, shipped, where):
+    game, _ = opened(edition, shipped, saved())
+    skip(game)
+    to_fight(game)
+    if where in ("paused", "movelist"):
+        press(game, "menu")
+    if where == "movelist":
+        choose(game, labels.MENU_MOVES)
+    bout = game.bout
+    game.lose_focus()                                             # 창이 숨을 때 먼저 부른다(cancel_work)
+    game.hidden()
+    game.show(True)
+    assert game.mode == ("paused" if where == "fight" else where) and game.bout is bout
+
+
+def test_showing_again_without_hiding_keeps_the_opening_going(edition, shipped):
+    game, _ = opened(edition, shipped)
+    run(game, 100)
+    game.show(True)
+    assert game.mode == "opening" and game.clock == 100
+
+
+def test_motion_off_at_a_later_show_goes_to_the_title(edition, shipped):      # Review Focus 5
+    game, _ = opened(edition, shipped)
+    skip(game)
+    press(game, "main_light")
+    assert game.mode == "pick"
+    game.hidden()
+    game.show(False)
+    assert game.mode == "title" and game.pick is None
+    run(game, flow.IDLE_REPLAY + 1)
+    assert game.mode == "title"                                   # 끔이면 다시 틀지 않는다
+
+
+def test_motion_off_at_the_first_show_starts_at_the_title(edition, shipped):
+    game, _ = make(edition, opening=shipped, play_opening=True)
+    game.show(False)
+    assert game.mode == "title"
+
+
+def test_skipping_lands_on_a_pending_notice(edition, shipped):                # Review Focus 4
+    game, _ = opened(edition, shipped, notice=labels.NOTICE_NEWER)
+    assert game.mode == "opening"
+    skip(game)
+    assert game.mode == "notice" and game.notice == labels.NOTICE_NEWER
+    game.hidden()
+    game.show(True)
+    run(game, shipped.length)
+    assert game.mode == "notice"
+
+
+def test_without_play_opening_nothing_changes(edition, shipped):
+    game, _ = make(edition, opening=shipped)
+    game.show(True)
+    press(game, "main_light")
+    game.hidden()
+    game.show(True)
+    assert game.mode == "pick"                                    # 지금처럼 숨긴 자리에서 이어진다
+    run(game, flow.IDLE_REPLAY + 1)
+    assert game.mode == "pick"
+
+
+def test_play_opening_without_opening_data_shows_the_title(edition):
+    game, _ = make(edition, play_opening=True)
+    game.show(True)
+    assert game.mode == "title"

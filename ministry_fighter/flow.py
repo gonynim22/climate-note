@@ -29,6 +29,8 @@ SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
 AGAIN_DELAY = 45        # 자유 대전: 판이 끝난 뒤 이만큼(틱) 지나야 Z로 다시 시작한다
 PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
+SKIP_GUARD = 10         # 오프닝이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(미니앱을 연 키를 누른 채 건너뛰지 않게)
+IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
@@ -66,11 +68,13 @@ class Pick:
 
 class Game:
     def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
-                 notice: str | None = None, on_fresh=None, autoplay=None):
+                 notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False):
         """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
 
         save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
         옮기고 새로 시작해도 되는가. autoplay는 개발 도구·시험용 조종기로, 있으면 대전에서 내 쪽 입력을 낸다.
+        opening은 오프닝 자료(opening.Opening, 없으면 None)이고, play_opening이면 창이 보일 때(show) 오프닝 규칙을
+        쓴다(오프닝 설계 7절). play_opening이 거짓이면 지금과 똑같다(시험·개발 미리보기의 title·match 시작).
         """
         if edition is None and notice is None:
             raise ValueError("게임 자료가 없으면 안내 글이 있어야 합니다")
@@ -100,6 +104,11 @@ class Game:
         self._practice_arena: str | None = None  # 연습 방 무대(멈춤 메뉴에서 바꾼다)
         self._free_arena: str | None = None      # 자유 대전 무대
         self._bout_arena: str | None = None      # 지금 겨루기의 무대(겨루기가 정해진 뒤 2초 동안에도 그대로)
+        self.opening = opening if edition is not None else None
+        self._play_opening = play_opening
+        self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
+        self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
+        self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
 
     # ── 보기 ──
     @property
@@ -183,10 +192,45 @@ class Game:
         match = self.match
         return labels.move_list_lines(match.fighters[0].character) if match is not None else []
 
+    # ── 창이 보이고 숨기 ──
+    def show(self, motion: bool) -> None:
+        """창이 보였다(오프닝 설계 7.1). 숨김 뒤 처음 보이면(맨 처음 포함) 오프닝(움직임 끔·자료 없음이면 제목)이다.
+        숨길 때 겨루던 창(hidden이 기억하지 않은 창)과 이미 보이는 창은 그대로 둔다."""
+        self._motion = motion
+        if not (self._play_opening and self._fresh_show):
+            return
+        self._fresh_show = False
+        if self.opening is not None and motion:
+            self._start_opening()
+        elif self.mode != "notice":
+            self._title()
+
+    def hidden(self) -> None:
+        """창이 숨겨졌다(닫기·잠금·트레이). 겨루던 중(멈춤·기술표 포함)이 아니면 다음 show에 오프닝부터."""
+        if self._play_opening and self.mode not in _FIGHTING:
+            self._fresh_show = True
+
+    def click(self) -> None:
+        """게임 화면을 눌렀다: 오프닝에서만 건너뛴다."""
+        if self.mode == "opening" and self.clock >= SKIP_GUARD:
+            self._end_opening()
+
+    def _start_opening(self) -> None:
+        self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
+        self._go("opening")
+
+    def _end_opening(self) -> None:
+        """오프닝이 끝났다: 안내가 남았으면 안내, 아니면 제목."""
+        if self.notice is not None:
+            self._go("notice")
+        else:
+            self._title()
+
     # ── 입력 ──
     def key_down(self, action: str) -> None:
         self._held.pop(action, None)
         self._held[action] = None
+        self._idle = 0
         handler = getattr(self, f"_key_{self.mode}", None)
         if handler is not None:
             handler(action)
@@ -216,6 +260,10 @@ class Game:
         elif action in _CONFIRM:
             return lines[self.menu_index]
         return None
+
+    def _key_opening(self, action: str) -> None:
+        if self.clock >= SKIP_GUARD:
+            self._end_opening()                  # 누른 키는 다음 화면에 넘기지 않는다(_go가 잊는다)
 
     def _key_title(self, action: str) -> None:
         line = self._menu_key(action)
@@ -340,7 +388,14 @@ class Game:
         if not self.animating:
             return
         self.clock += 1
-        if self.mode == "versus" and self.clock >= VERSUS_TICKS:
+        if self.mode == "opening":
+            if self.clock >= self.opening.length:
+                self._end_opening()
+        elif self.mode == "title":
+            self._idle += 1
+            if self._idle >= IDLE_REPLAY and self._play_opening and self.opening is not None and self._motion:
+                self._start_opening()
+        elif self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
         elif self.mode == "fight" and self.bout is not None:
             self._step_bout()
@@ -373,6 +428,7 @@ class Game:
     def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
         self.keys.clear()
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
+        self._idle = 0
 
     def _title(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
