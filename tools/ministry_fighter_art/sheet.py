@@ -12,8 +12,8 @@ import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
 from tools.ministry_fighter_art import effects, poses, raster, rig
-from tools.ministry_fighter_art.looks import (budget, climate, culture, defense, education, finance, foreign, labor,
-                                              science, veterans)
+from tools.ministry_fighter_art.looks import (budget, climate, culture, defense, education, finance, foreign, industry,
+                                              interior, labor, land, science, unification, veterans)
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +46,11 @@ CHARACTERS = {
     "science": Source(science.LOOK, ("equipped", "science"), "equipped", "과기정통부", dots=35),
     "labor": Source(labor.LOOK, ("bare", "labor"), "bare", "노동부", dots=40),
     "education": Source(education.LOOK, ("equipped", "education"), "equipped", "교육부", dots=35),
+    # 4단계 3묶음: 겉모습·대기는 대표 일러스트를 따른다. 겉모습 승인 뒤 고유 동작을 더한다(설계 13절)
+    "unification": Source(unification.LOOK, ("bare", "unification"), "bare", "통일부", dots=35),
+    "land": Source(land.LOOK, ("equipped", "land"), "equipped", "국토부", dots=39),
+    "industry": Source(industry.LOOK, ("equipped", "industry"), "equipped", "산업부", dots=36),
+    "interior": Source(interior.LOOK, ("equipped", "interior"), "equipped", "행안부", dots=37),
 }
 
 
@@ -97,7 +102,8 @@ def bounds(dots: int) -> tuple:
 
 
 def build(character_id: str) -> Sheet:
-    """그 캐릭터의 칸 수로 모든 동작을 굽는다. 목록의 face는 서 있기 첫 장의 (기준 x + 2, 눈 윗줄)이다."""
+    """그 캐릭터의 칸 수로 모든 동작을 굽는다. 목록의 face는 서 있기 첫 장의 얼굴 기준점(기준 x + 2에 머리가 옮겨 간
+    만큼, 눈 윗줄)이다. 서 있는 자세가 캐릭터마다 달라 머리 자리도 다르다."""
     source = CHARACTERS[character_id]
     frames = {name: [raster.render(source.look, skeleton, source.dots, bounds(source.dots))
                      for skeleton in poses.skeletons(animation, source.dots)]
@@ -105,7 +111,7 @@ def build(character_id: str) -> Sheet:
     first = next(iter(frames.values()))[0]
     built = _pack(frames, (first.origin_x, first.feet_y))
     stand = frames["idle"][0]
-    built.manifest["face"] = [stand.origin_x + 2, stand.face_y]
+    built.manifest["face"] = [stand.face_x, stand.face_y]
     return built
 
 

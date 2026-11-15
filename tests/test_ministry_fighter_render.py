@@ -252,7 +252,9 @@ def _alpha(atlas, anim: str, index: int, facing: int = 1) -> np.ndarray:
 
 def test_body_boxes_fit_the_drawn_height(edition):
     """검토 초점 4: 몸 상자 높이는 기후부(36칸) 몸 상자를 그 캐릭터의 칸 수 비율로 다시 적은 값이고(설계 5.1),
-    서 있기 첫 장에서 몸 상자 폭 안의 그림 키의 80~100%다(기후부는 머리 위 새싹까지 그려 83%. 기후부는 바꾸지 않는다)."""
+    자세 벌의 서 있는 모습(걷기 첫 장)에서 몸 상자 폭 안의 그림 키의 80~100%다(기후부는 머리 위 새싹까지 그려 83%.
+    기후부는 바꾸지 않는다). 대기 자세는 캐릭터마다 낮거나 높게 선다(사용자 결정 2026-11-15). 판정은 바꾸지 않았으므로
+    대기 첫 장의 그림 키는 그 서 있는 모습과 4도트 안이어야 한다(낮은 자세가 몸 상자에서 너무 벗어나지 않게)."""
     base = edition.characters["climate"].stats
     for ident, character in edition.characters.items():
         dots = art_sheet.CHARACTERS[ident].dots
@@ -262,9 +264,11 @@ def test_body_boxes_fit_the_drawn_height(edition):
         atlas = render.Atlas(character.sheet)
         origin_x, feet = character.sheet.origin
         left, _bottom, right, top = character.stats.hurt_stand
-        band = _alpha(atlas, "idle", 0)[:, origin_x + left:origin_x + right + 1]
+        band = _alpha(atlas, "walk_f", 0)[:, origin_x + left:origin_x + right + 1]
         drawn = feet - int(np.argmax(band.any(axis=1)))
         assert 0.8 <= top / drawn <= 1.0, (ident, top, drawn)
+        waiting = _alpha(atlas, "idle", 0)[:, origin_x + left:origin_x + right + 1]
+        assert abs(feet - int(np.argmax(waiting.any(axis=1))) - drawn) <= 4, (ident, drawn)
 
 
 def test_big_builds_have_wider_bodies_than_their_height_alone_gives(edition):

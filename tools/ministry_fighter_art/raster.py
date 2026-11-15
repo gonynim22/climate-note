@@ -154,6 +154,7 @@ class Frame:
     feet_y: int                          # 땅 줄의 칸
     shadow_x: int                        # 그림자 가운데가 기준 x에서 벗어난 칸
     face_y: int = 0                      # 이 장에서 눈 윗줄의 칸(얼굴을 찍는 자리, 몸 다양화 설계 5.1의 얼굴 기준점)
+    face_x: int = 0                      # 이 장에서 얼굴 기준점의 가로 칸(기준 x + 2에 머리가 옮겨 간 만큼)
 
 
 def _sample(image: QImage, width: int, height: int) -> np.ndarray:
@@ -245,6 +246,7 @@ def render(look: Look, skeleton, n: int = 36, bounds: tuple = BOUNDS) -> Frame:
     rgba[:, :, :3] = out
     rgba[:, :, 3] = np.where(solid, 255, 0)
     image = QImage(rgba.tobytes(), width, height, width * 4, QImage.Format_RGBA8888).copy()
-    _dx, dy = _tilted_shift(skeleton, s)
+    dx, dy = _tilted_shift(skeleton, s)
     face_y = oy + getattr(skeleton, "hy_px", 0) + dy + js_round(faces.EYE_Y * s)    # 효과 그림은 머리가 없다
-    return Frame(image, ox, oy + js_round(99.5 * s) + 1, js_round(skeleton.shadow_x * s), face_y)
+    face_x = ox + 2 + getattr(skeleton, "hx_px", 0) + dx
+    return Frame(image, ox, oy + js_round(99.5 * s) + 1, js_round(skeleton.shadow_x * s), face_y, face_x)

@@ -190,9 +190,11 @@ DEFENSE_UNIQUE = ("special_rush", "special_axe", "special_knee", "super", "intro
 NEW_LOOKS = ("budget", "finance", "foreign", "culture")      # 4단계 첫 묶음
 SECOND_LOOKS = {"veterans": ("bare", "보훈부"), "science": ("equipped", "과기정통부"),        # 4단계 2묶음:
                 "labor": ("bare", "노동부"), "education": ("equipped", "교육부")}          # (자세 벌, 약칭)
-ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS)
+THIRD_LOOKS = {"unification": ("bare", "통일부"), "land": ("equipped", "국토부"),             # 4단계 3묶음:
+               "industry": ("equipped", "산업부"), "interior": ("equipped", "행안부")}          # (자세 벌, 약칭)
+ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
-                   + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS)
+                   + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
                       for name in sorted(sheet.animations(character))])
 
 
@@ -256,6 +258,30 @@ def test_second_batch_labels_follow_the_official_short_names():
     """설계 5절 약칭 표: 보훈부·과기정통부·노동부·교육부."""
     assert {character: sheet.CHARACTERS[character].label for character in SECOND_LOOKS} == {
         "veterans": "보훈부", "science": "과기정통부", "labor": "노동부", "education": "교육부"}
+
+
+def test_third_batch_looks_use_only_their_stance_poses_and_idle():
+    """3묶음 계획 과제 3: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기(idle)만 갖고,
+    동작 이름은 공통 동작 그대로다."""
+    for character, (stance, _label) in THIRD_LOOKS.items():
+        source = sheet.CHARACTERS[character]
+        assert (source.stance, source.pose_files) == (stance, (stance, character)), character
+        own = poses.load(character, sheet.STANCE_POSES[stance])
+        assert set(own) <= {"idle"}, (character, set(own))
+        assert set(sheet.animations(character)) <= set(content.REQUIRED_COMMON) | set(own), character
+
+
+def test_third_batch_labels_follow_the_official_short_names():
+    """설계 5절 약칭 표: 통일부·국토부·산업부·행안부."""
+    assert {character: sheet.CHARACTERS[character].label for character in THIRD_LOOKS} == {
+        "unification": "통일부", "land": "국토부", "industry": "산업부", "interior": "행안부"}
+
+
+def test_land_wears_the_sunglasses():
+    """설계 결정: 선글라스는 국토부 한 명. 알은 line과 다른 팔레트 키 lens로 찍는다(3묶음 과제 2)."""
+    look = sheet.CHARACTERS["land"].look
+    assert look.face.eyewear == "sunglasses"
+    assert "lens" in look.palette and look.palette["lens"] != look.palette["line"]
 
 
 def test_labels_match_the_roster():
@@ -468,6 +494,67 @@ def test_idle_problems_name_each_broken_limit():
                                             equipped=True)) == []
 
 
+def test_idle_limits_measure_from_the_idles_own_standing_pose():
+    """대기 몸짓의 상한은 그 캐릭터가 서 있는 자세(대기 첫 장)에서 잰다(사용자 결정 2026-11-15: 서 있는 자세를 캐릭터마다)."""
+    low = rig.Pose().but(uy=10, ffx=26, bfx=-26, fh=(24, 58), bh=(-3, 71))
+    breathing = poses.Animation("idle", 16, True, ((0, low), (8, low.but(uy=12)), (16, low)))
+    assert idle.problems_in(breathing, equipped=False) == []
+    assert idle.problems_of(idle.reaches_of(breathing, rig.Pose(), equipped=False)) != []    # 자세 벌에서 재면 넘는다
+
+
+def _standing(character: str) -> rig.Pose:
+    return sheet.animations(character)["idle"].keys[0][1]
+
+
+def _legs_apart(a: rig.Pose, b: rig.Pose) -> float:
+    """두 서 있는 자세의 다리 차이(키 100 단위): 두 발 자리, 엉덩이 높이(무릎 굽힘), 뒤꿈치 들기 가운데 가장 큰 것."""
+    return max(abs(a.ffx - b.ffx), abs(a.bfx - b.bfx), abs(a.uy - b.uy), abs(a.ffl - b.ffl), abs(a.bfl - b.bfl))
+
+
+def _hands_apart(a: rig.Pose, b: rig.Pose, staffs: bool) -> float:
+    """두 서 있는 자세에서 그려지는 두 손 자리(둘 다 장비형이면 장비의 두 끝도)의 차이 가운데 큰 것."""
+    def spots(pose):
+        hands = (pose.bh if pose.freeb is None else pose.freeb), (pose.fh if pose.free is None else pose.free)
+        return hands + (rig.staff_of(pose) if staffs else ())
+    return max(float(np.hypot(x[0] - y[0], x[1] - y[1])) for x, y in zip(spots(a), spots(b)))
+
+
+def test_every_character_stands_in_its_own_way():
+    """사용자 결정 2026-11-15("서 있는 자세가 너무 다 똑같아", "다리가 다 똑같아", "손도 마찬가지"): 서 있는 자세는
+    캐릭터마다 다르다. 어느 둘도 다리가 3(약 1도트) 이상, 손이나 장비 끝이 6(약 2도트) 이상 다르다. 기후부만 기준
+    자세 그대로다."""
+    standing = {character: _standing(character) for character in sheet.CHARACTERS}
+    assert standing["climate"] == rig.Pose()
+    names = list(standing)
+    for index, first in enumerate(names):
+        for second in names[index + 1:]:
+            a, b = standing[first], standing[second]
+            assert _legs_apart(a, b) >= 3, (first, second, _legs_apart(a, b))
+            staffs = all(sheet.CHARACTERS[name].stance == "equipped" for name in (first, second))
+            assert _hands_apart(a, b, staffs) >= 6, (first, second, _hands_apart(a, b, staffs))
+
+
+def test_face_anchor_follows_the_head_of_the_first_idle_frame(qapp):
+    """시트 목록의 얼굴 기준점 x는 서 있기 첫 장의 머리를 따라간다(윗몸을 기울여 선 캐릭터도 얼굴 칸 가운데에 얼굴이 온다).
+    머리만 그린 첫 장에서 눈(선글라스면 알) 칸의 가운데와 기준점의 거리가 기후부와 1칸 안으로 같다."""
+    def offset(character: str) -> float:
+        source = sheet.CHARACTERS[character]
+        look = source.look
+        head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), look.face)
+        skeleton = poses.skeletons(sheet.animations(character)["idle"], source.dots)[0]
+        frame = raster.render(head_only, skeleton, source.dots, sheet.bounds(source.dots))
+        eye = np.array(_hex(look.palette["lens" if look.face.eyewear == "sunglasses" else "eye"]))
+        columns = np.flatnonzero(np.all(_rgba(frame.image)[:, :, :3] == eye, axis=2).any(axis=0))
+        return (columns.min() + columns.max()) / 2 - frame.face_x
+    reference = offset("climate")
+    for character in sheet.CHARACTERS:
+        assert abs(offset(character) - reference) <= 1, (character, offset(character), reference)
+    for character in sheet.CHARACTERS:
+        manifest = _baked_atlas(character).sheet
+        skeleton = poses.skeletons(sheet.animations(character)["idle"], sheet.CHARACTERS[character].dots)[0]
+        assert manifest.face[0] == manifest.origin[0] + 2 + skeleton.hx_px, character
+
+
 def test_every_character_keeps_its_idle_within_the_limits():
     for character in sheet.CHARACTERS:
         assert idle.problems(character) == [], character
@@ -484,8 +571,10 @@ def test_character_pose_files_may_override_idle_only():
 # ── 몸 다양화 과제 5: 아홉 명의 키·덩치·얼굴·대기 동작(설계 6절) ──
 
 HEIGHTS = {"climate": 36, "defense": 34, "budget": 36, "finance": 34, "foreign": 37, "culture": 38,
-           "veterans": 33, "science": 35, "labor": 40, "education": 35}
-BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", "labor", "education"))
+           "veterans": 33, "science": 35, "labor": 40, "education": 35,
+           "unification": 35, "land": 39, "industry": 36, "interior": 37}
+BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", "labor", "education"),
+           ("unification", "land", "industry", "interior"))
 
 
 def test_every_character_has_its_own_height():

@@ -1,8 +1,9 @@
 """캐릭터마다 다른 대기 동작(idle 16장)의 몸짓 크기 상한(몸 다양화 설계 5.5, 사용자 결정 '중간' 2026-11-14).
 
-게임은 입력이 들어온 그 틱에 대기를 끊으므로 대기 16장 어느 장에서든 걷기·기본기·막기로 넘어간다
-(`ministry_fighter.fighter._frame`이 대기 장을 `state_tick // 5 % 16`으로 고른다). 그래서 몸짓이 크면 넘어가는 순간 손이나
-장비가 튀어 보인다. 자세 벌의 서 있는 자리에서 벗어난 거리(키 100 단위)를 장마다 재어 다음을 지킨다.
+서 있는 자세는 캐릭터마다 다르다(사용자 결정 2026-11-15: 다리 폭·무릎 굽힘·윗몸·손과 장비 높이). 대기 첫 장이 그 캐릭터의
+서 있는 자세이고, 몸짓은 그 자세에서 벗어난 거리(키 100 단위)를 장마다 재어 다음을 지킨다. 걷기·기본기·막기는 자세 벌의
+공통 자세에서 시작하므로 대기에서 넘어갈 때 자세가 바로 바뀐다(대전 격투 게임의 보통 방식).
+게임은 입력이 들어온 그 틱에 대기를 끊는다(`ministry_fighter.fighter._frame`이 대기 장을 `state_tick // 5 % 16`으로 고른다).
 
 - 16장 모두 손(장비를 쥔 손 또는 주먹, 봉에서 뗀 손이면 그 자리)과 장비의 두 끝: hand 이하.
 - 그 가운데 big을 넘는 장: big_frames장 이하(큰 몸짓은 짧은 구간에 모은다).
@@ -64,12 +65,22 @@ def problems_of(reaches: list[dict]) -> list[str]:
     return lines
 
 
+def standing(animation) -> rig.Pose:
+    """그 대기 동작의 서 있는 자세(첫 장)."""
+    return animation.keys[0][1]
+
+
+def problems_in(animation, equipped: bool) -> list[str]:
+    """대기 동작 하나가 제 서 있는 자세에서 상한을 넘는 것마다 한 줄."""
+    return problems_of(reaches_of(animation, standing(animation), equipped))
+
+
 def reaches(character_id: str) -> list[dict]:
     from tools.ministry_fighter_art import sheet                 # sheet가 겉모습을 모두 불러오므로 쓸 때만
 
     source = sheet.CHARACTERS[character_id]
-    return reaches_of(sheet.animations(character_id)["idle"], sheet.STANCE_POSES[source.stance],
-                      source.stance == "equipped")
+    animation = sheet.animations(character_id)["idle"]
+    return reaches_of(animation, standing(animation), source.stance == "equipped")
 
 
 def problems(character_id: str) -> list[str]:
