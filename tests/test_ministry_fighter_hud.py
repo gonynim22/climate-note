@@ -220,3 +220,13 @@ def test_a_boss_health_plate_shows_its_short_name_in_gold(edition):
     texts = hud.Hud().layout(Match(climate, boss, intro=False)).texts
     names = [text for text in texts if text.text == climate.short_name]
     assert sorted(text.color for text in names) == sorted([hud.WHITE, hud.GOLD])
+
+
+def test_a_boss_side_shows_one_team_slot(edition):
+    """3:1 보스전(진화 보스 설계 5절): 보스 쪽 팀 표는 한 칸이다. 대회 화면은 겨루기의 자리 표(내 쪽 셋, 보스 쪽 하나)를
+    넘기므로 칸 수만큼 그린다(셋으로 그리면 보스 쪽 자리 표가 모자라 그리기가 멈췄다, 과제 10 녹화에서 찾음)."""
+    finance, boss = edition.characters["finance"], edition.bosses["boss_finance"]
+    layout = hud.Hud().layout(Match(finance, boss, intro=False), marks=((True, True, False), (True,)))
+    slots = [box for box in layout.boxes if box.color in (hud.TEAM_ON, hud.TEAM_OFF) and box.w == 4]
+    assert sorted((box.x < VIEW_W // 2, box.color) for box in slots) == sorted(
+        [(True, hud.TEAM_ON), (True, hud.TEAM_ON), (True, hud.TEAM_OFF), (False, hud.TEAM_ON)])

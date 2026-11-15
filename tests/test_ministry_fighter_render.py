@@ -893,3 +893,37 @@ def test_evolution_draws_within_a_tick_at_zoom_six(edition, shipped):
     assert game.mode == "versus"
     painter.frame(game, 2)
     assert painter.picture_cache_size() <= 2                           # 제목 로고 둘만 남긴다
+
+
+def test_a_boss_bout_draws_every_screen(edition, shipped):
+    """3:1 보스전의 대진 소개·겨루기·멈춤·기술표·결과를 앱 그리기로 그린다(보스 쪽 팀 표가 한 칸이라 상태 표시가 멈췄다,
+    과제 10 녹화에서 찾음)."""
+    from ministry_fighter import evolution
+    painter, game = render.GamePainter(edition, shipped), _evolution_game(edition, shipped)
+    for _ in range(evolution.LENGTH):
+        game.tick()
+    seen = []
+    for _ in range(400):
+        painter.frame(game, 1)
+        seen.append(game.mode)
+        if game.mode == "fight" and game.match.phase == "fight":
+            break
+        game.tick()
+    game.key_down("menu")
+    game.key_up("menu")
+    painter.frame(game, 1)
+    seen.append(game.mode)
+    game.mode = "movelist"
+    painter.frame(game, 1)
+    game.mode = "paused"
+    game.key_down("menu")
+    game.key_up("menu")
+    for _ in range(5000):
+        if game.mode == "result":
+            break
+        if game.mode == "fight" and game.match.phase == "fight":
+            game.match.fighters[1].health = 0
+        game.tick()
+    painter.frame(game, 1)
+    seen.append(game.mode)
+    assert {"versus", "fight", "paused", "result"} <= set(seen)

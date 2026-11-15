@@ -211,9 +211,8 @@ class Hud:
         # 이름판(34도트)에 `재경부 · 진화`가 들지 않아 진화 보스는 약칭을 금색으로 쓴다(보통 모습과 갈린다)
         texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center",
                           GOLD if fighter.character.tag else WHITE, outline=INK))
-        for slot in range(TEAM_SLOTS):
+        for slot, on in enumerate(lamps[:TEAM_SLOTS]):       # 3:1 보스 쪽은 한 칸(진화 보스 설계 5절)
             x = 66 + slot * 7
-            on = lamps[slot]
             put(x, 16, 6, 6, INK)
             put(x + 1, 17, 4, 4, TEAM_ON if on else TEAM_OFF)
             if on:
