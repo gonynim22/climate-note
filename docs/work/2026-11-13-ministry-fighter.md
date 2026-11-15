@@ -510,6 +510,7 @@
   | gym | full e191d3053dd3f23a, layer0_wall 0ae6681615c98fb6, layer1_stands 43cf2dfd6d04f802, layer2_near ef2620b769b5ead3, layer3_floor eb2fa4d6ba7eb826 |
   | cyber | full 10cd8814da360b4e, layer0_back f1b05073e7ed1630, layer1_graphs 4849b2f7291f1fc7, layer2_numbers aefa5d01fd447b00, layer3_floor b3a010c21acac008 |
 
+- **그림자**(사용자 "좋아 발전했어. 그런데 캐릭터 그림자가 이상해. 그냥 붕 떠 있는 것 같네. 너무 네모지고."): 발보다 2도트 아래의 3줄 직사각형을 발 줄(GROUND_Y) 바로 위아래 4줄의 둥근 덩어리로 바꿨다(`render.SHADOW_ROWS` = (-1, 4)·(0, 1)·(1, 0)·(2, 3), 줄마다 양쪽으로 들인 칸, `6083cda`). 3·4·5줄 후보를 국회·체육관·연병장 위에 그려 비교해 4줄을 골랐다(`output/design/ministry-fighter-arenas-v2/shadow/options.png`). 시험 `test_shadows_sit_under_the_feet_as_a_rounded_patch`를 먼저 넣고 실패를 본 뒤 고쳤고, 잠기기 시험은 몸 칸에서 그림자 색을 빼게 고쳤다. 확인판도 같은 모양.
 - 앞 절 '무대(배경)'의 원본 표(첫 그림)는 쓰지 않는다. 그 그림은 `output/design/ministry-fighter-arenas/`에 비교용으로 남아 있다.
 
 ## 검증 증거
