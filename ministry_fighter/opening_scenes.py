@@ -32,6 +32,7 @@ BLACK = "#000000"
 LOGO_BIG, YEAR_BIG = (22, 4, 180, 46), (87, 50, 50, 14)          # 장면 6의 큰 로고·연도 상자
 GRID_X, GRID_Y, CELL, GAP = 63, 24, 18, 2                        # 장면 2 얼굴 격자(5×4)
 STREAKS = ((150, 6), (176, 3), (214, 10))                        # 출전 선수 빛줄기(맨 위 줄 왼쪽 x, 폭)
+BOSS_EYES = ((0.254, 0.149), (0.778, 0.085))     # 보스 그림자 그림 안 눈빛 자리(폭·높이 비율, 2026-11-15 그림에서 잼)
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,12 @@ def _fitted(opening, name: str, box: tuple) -> tuple:
 def _art_box(entry, scale: float, centre_x: float, feet_y: float) -> tuple:
     width, height = entry.art_size[0] * scale, entry.art_size[1] * scale
     return centre_x - width / 2, feet_y - height, width, height
+
+
+def _speed_band(opening, layer: _Layer, x: float, alpha: int, flip: bool = False) -> None:
+    """속도선 그림을 화면 폭에 맞춰(비율 그대로) 세로 가운데에."""
+    height = VIEW_W * opening.sizes["speed"][1] / opening.sizes["speed"][0]
+    layer.picture((x, (VIEW_H - height) / 2, VIEW_W, height), "speed", alpha=alpha, flip=flip)
 
 
 def _streaks(layer: _Layer, shift: int) -> None:
@@ -163,7 +170,7 @@ def _roll(opening, edition, local: int, length: int) -> Scene:
     flow = step * 12 % VIEW_W
     for offset in (-VIEW_W, 0):
         x = flow + offset if left_side else -flow - offset
-        back.picture((x, 0, VIEW_W, VIEW_H), "speed", alpha=140, flip=not left_side)
+        _speed_band(opening, back, x, 140, flip=not left_side)
     centre = 66 if left_side else 158
     box = _art_box(entry, ROLL_SCALE, centre, VIEW_H - 2)
     start = -box[2] / 2 - 10 if left_side else VIEW_W + box[2] / 2 + 10
@@ -216,7 +223,7 @@ def _face_off(opening, edition, local: int, length: int) -> Scene:
     if local < 240:
         layer = _Layer()
         run = local - 120
-        layer.picture((0, 0, VIEW_W, VIEW_H), "speed", alpha=110)
+        _speed_band(opening, layer, 0, 110)
         for ident, start, finish, facing in ((left_id, 36, 96, 1), (right_id, 188, 128, -1)):
             frames = len(edition.characters[ident].sheet.animations["stand_main_heavy"])
             if run < 90:
@@ -243,7 +250,7 @@ def _bosses(opening, edition, local: int, length: int) -> Scene:
     if local >= 120:
         x, y, w, h = box
         size = _lerp(14, 8, _ease((local - 120) / 12))
-        for spot_x, spot_y in ((0.30, 0.22), (0.68, 0.18)):
+        for spot_x, spot_y in BOSS_EYES:
             layer.picture((x + w * spot_x - size / 2, y + h * spot_y - size / 2, size, size), "sparkle")
         layer.text(VIEW_W // 2, 104, opening.texts["boss"], 14)
     if local >= 192:

@@ -1,0 +1,68 @@
+{
+ "bosses": {
+  "crop": null,
+  "source": "649db9eb388c93c6"
+ },
+ "burst": {
+  "crop": null,
+  "source": "e86cfcfc79e340b8"
+ },
+ "clash": {
+  "crop": null,
+  "source": "027e65e3379553ca"
+ },
+ "eyes_climate": {
+  "crop": [
+   0,
+   520,
+   1760,
+   314
+  ],
+  "source": "615031aa891e7a7a"
+ },
+ "eyes_defense": {
+  "crop": [
+   0,
+   450,
+   1774,
+   314
+  ],
+  "source": "56b10effc4336cbb"
+ },
+ "hall": {
+  "crop": null,
+  "source": "ab632cc23696c595"
+ },
+ "ink": {
+  "crop": null,
+  "source": "0c6447f3bfc5e129"
+ },
+ "logo_title": {
+  "crop": null,
+  "source": "1b8b1260a3075f70"
+ },
+ "logo_year": {
+  "crop": null,
+  "source": "850ad63ca3bfdbf9"
+ },
+ "sparkle": {
+  "crop": null,
+  "source": "cdafd46981b8f1d8"
+ },
+ "speed": {
+  "crop": null,
+  "source": "4e860403e3f0a1a9"
+ },
+ "spirit": {
+  "crop": null,
+  "source": "67abdfda96eafc35"
+ },
+ "versus": {
+  "crop": null,
+  "source": "614e73057d5d4559"
+ },
+ "wind": {
+  "crop": null,
+  "source": "e310676fd2c70a6f"
+ }
+}
