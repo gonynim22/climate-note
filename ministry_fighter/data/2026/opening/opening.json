@@ -58,11 +58,6 @@
    "short_name": "농식품부",
    "accent": "#e0a840"
   },
-  "industry": {
-   "name": "산업통상부",
-   "short_name": "산업부",
-   "accent": "#9e2f4f"
-  },
   "welfare": {
    "name": "보건복지부",
    "short_name": "복지부",
@@ -72,11 +67,6 @@
    "name": "성평등가족부",
    "short_name": "성평등부",
    "accent": "#d94a6a"
-  },
-  "land": {
-   "name": "국토교통부",
-   "short_name": "국토부",
-   "accent": "#7c8fa3"
   },
   "ocean": {
    "name": "해양수산부",

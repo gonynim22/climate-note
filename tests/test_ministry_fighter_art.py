@@ -260,10 +260,27 @@ def test_second_batch_labels_follow_the_official_short_names():
         "veterans": "보훈부", "science": "과기정통부", "labor": "노동부", "education": "교육부"}
 
 
+THIRD_PENDING = ("unification", "interior")       # 고유 동작을 아직 만들지 않은 3묶음(과제 5에서 비운다)
+LAND_UNIQUE = ("special_express", "special_stop", "special_signal", "super", "intro")
+INDUSTRY_UNIQUE = ("special_loosen", "special_supply", "special_lift", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("land", LAND_UNIQUE), ("industry", INDUSTRY_UNIQUE)])
+def test_third_batch_equipped_use_the_equipped_stance_and_their_own_moves(character, unique):
+    """설계 8절: 장비 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(3묶음 장비형)."""
+    own = poses.load(character, rig.Pose())
+    mine = set(own) - {"idle"}                                  # 대기 동작은 캐릭터마다 덮어쓴다(몸 다양화 설계 5.5)
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == ("equipped", character)
+    assert not any(own[name].loop for name in unique)
+
+
 def test_third_batch_looks_use_only_their_stance_poses_and_idle():
     """3묶음 계획 과제 3: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기(idle)만 갖고,
     동작 이름은 공통 동작 그대로다."""
     for character, (stance, _label) in THIRD_LOOKS.items():
+        if character not in THIRD_PENDING:
+            continue
         source = sheet.CHARACTERS[character]
         assert (source.stance, source.pose_files) == (stance, (stance, character)), character
         own = poses.load(character, sheet.STANCE_POSES[stance])

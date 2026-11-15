@@ -94,7 +94,7 @@ def test_a_missing_opening_file_is_a_problem(edition, tmp_path):
     (lambda raw: raw["roll_call"].append("climate"), "roll_call"),
     (lambda raw: raw.update(pair=["climate", "nobody"]), "pair"),
     (lambda raw: raw["arenas"].update(boss="moon"), "arenas"),
-    (lambda raw: raw["extra"]["land"].update(accent="blue"), "land"),
+    (lambda raw: raw["extra"]["justice"].update(accent="blue"), "justice"),     # 아직 명단에 없는 캐릭터
     (lambda raw: raw["extra"].pop("ocean"), "ocean"),
     (lambda raw: raw["extra"].update(climate={"name": "기후부처", "short_name": "기후부", "accent": "#25a797"}),
      "climate"),

@@ -634,8 +634,27 @@ def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
                for version in ("light", "heavy", "ex"))
     assert (len(veterans.moves["super"].hits), len(labor.moves["super"].hits)) == (5, 6)
     assert veterans.moves["super"].invulnerable[0] == 0 and labor.moves["super"].invulnerable[0] == 0
-    assert list(edition.characters)[8:] == ["veterans", "labor"]                  # 만든 순서대로 뒤에 붙인다
+    assert list(edition.characters)[8:10] == ["veterans", "labor"]                # 만든 순서대로 뒤에 붙인다
     assert {character.stats.health for character in edition.characters.values()} == {300}
+
+
+# ── 4단계 3묶음: 국토교통부·산업통상부 ──
+
+def test_land_and_industry_join_the_roster_with_their_moves(edition):
+    land, industry = edition.characters["land"], edition.characters["industry"]
+    assert (land.name, land.short_name, land.stance, land.gear) == ("국토교통부", "국토부", "equipped", "도로 표지판")
+    assert (industry.name, industry.short_name, industry.stance, industry.gear) == (
+        "산업통상부", "산업부", "equipped", "렌치")
+    assert land.command_names == {"qcf": "반나절 생활권", "qcb": "일단 멈춤", "charge_up": "교통 안전",
+                                  "super": "국토 균형 발전"}
+    assert industry.command_names == {"qcf": "규제 풀기", "qcb": "공급망 안정", "charge_up": "선적 완료",
+                                      "super": "수출 강국"}
+    assert (len(land.moves["super"].hits), len(industry.moves["super"].hits)) == (6, 9)
+    assert land.moves["super"].invulnerable[0] == 0 and industry.moves["super"].invulnerable[0] == 0
+    assert land.moves["super"].projectile is None and industry.moves["super"].projectile is None
+    assert list(edition.characters)[10:12] == ["land", "industry"]                # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+    assert (land.accent, industry.accent) == ("#7c8fa3", "#9e2f4f")               # 일러스트의 옷 주색(오프닝 가안 그대로)
 
 
 

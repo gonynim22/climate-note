@@ -1540,7 +1540,8 @@ def test_science_wave_hits_a_jumping_opponent(climate, science):
     assert height >= 26 * SUB                                              # 정점(34도트) 가까이에서 맞았다
 
 
-@pytest.mark.parametrize("who, motion", [("science", "special_innovation"), ("education", "special_promotion")])
+@pytest.mark.parametrize("who, motion", [("science", "special_innovation"), ("education", "special_promotion"),
+                                         ("industry", "special_lift")])
 def test_science_and_education_rise_from_tick_zero_invulnerable(who, motion):
     """기술 혁신·학년 진급(↓ 모았다 ↑): 무적으로 시작하는 대공(약·강·강화판 모두)."""
     character = content.load_edition(DATA).characters[who]
@@ -1732,3 +1733,153 @@ def test_labor_stamp_must_be_blocked_standing(climate, labor, guard, blocked):
     hit = move.hits[-1]
     assert right.health == FULL - (hit.chip if blocked else hit.damage)
     assert ("block_stand" in seen) == blocked
+
+
+# ── 4단계 3묶음: 국토교통부(돌진형)·산업통상부(빠른 연타형) ──
+
+@pytest.fixture(scope="module")
+def land():
+    return content.load_edition(DATA).characters["land"]
+
+
+@pytest.fixture(scope="module")
+def industry():
+    return content.load_edition(DATA).characters["industry"]
+
+
+def test_land_heavy_express_rushes_farther_and_knocks_down(climate, land):
+    """반나절 생활권(↓↘→): 표지판을 앞세워 길게 달려 나가는 돌진 2타(들이받기 + 휘둘러 치기). 강은 더 멀리 가고 둘째 타가
+    넘어뜨린다. 강화판은 3타다."""
+    light, heavy, ex = (land.moves[f"special_express_{version}"] for version in ("light", "heavy", "ex"))
+    assert (len(light.hits), len(heavy.hits), len(ex.hits)) == (2, 2, 3)
+    assert _stride(heavy) > _stride(light) > 0
+    assert heavy.hits[-1].knockdown and not light.hits[-1].knockdown
+    game = Match(land, climate, intro=False)
+    left, right = game.fighters
+    place(game, 44)
+    _both(game, (hold(2), hold(3), tap(6, "main_heavy")), ())
+    assert left.move.name == "special_express_heavy"
+    until(game, lambda: right.state == "fall", limit=80)
+    assert right.health == FULL - sum(hit.damage for hit in heavy.hits)
+
+
+@pytest.mark.parametrize("button", ["main_light", "main_heavy"])
+def test_land_stop_pushes_far_and_frees_the_attacker_first_when_blocked(climate, land, button):
+    """일단 멈춤(↓↙←): 표지판을 앞에 쾅 세우며 밀어내는 1타. 서서 장비 강의 두 배 넘게 밀어내고, 막혀도 공격자가 막은
+    쪽보다 늦게 풀리지 않는다."""
+    version = "light" if button == "main_light" else "heavy"
+    move = land.moves[f"special_stop_{version}"]
+    assert len(move.hits) == 1 and move.hits[0].push >= 2 * land.moves["stand_main_heavy"].hits[0].push
+    game = Match(land, climate, intro=False)
+    attacker, blocker = game.fighters
+    blocker.x = (STAGE_W - match_module.WALL) * SUB                 # 막는 쪽은 벽에 등을 댄다(뒤로 걸어 빠지지 않게)
+    attacker.x = blocker.x - 24 * SUB
+    _command(game, (hold(2), hold(1), tap(4, button)), hold(4))
+    assert attacker.move.name == f"special_stop_{version}"
+    landed, attacker_free, blocker_free = None, None, None
+    for tick in range(90):
+        game.step(NEUTRAL, hold(4))
+        if landed is None and attacker.move is not None and len(attacker.connected) == 1:
+            landed = tick
+        if landed is not None:
+            if attacker_free is None and attacker.actionable():
+                attacker_free = tick
+            if blocker_free is None and blocker.actionable():
+                blocker_free = tick
+    assert landed is not None and blocker.health >= FULL - 1, (landed, blocker.health)
+    assert attacker_free is not None and blocker_free is not None and attacker_free <= blocker_free, (
+        attacker_free, blocker_free)
+
+
+def test_land_signal_hits_a_jumping_opponent(climate, land):
+    """교통 안전(↓ 모았다 ↑ + 강): 표지판을 머리 위로 크게 휘둘러 올려 점프 정점 근처의 상대에게 닿는다(무적 없음, 넘어뜨림)."""
+    signal = land.moves["special_signal_heavy"]
+    assert len(signal.hits) == 1 and signal.invulnerable is None and signal.hits[0].knockdown
+    assert not land.moves["special_signal_light"].hits[0].knockdown
+    assert signal.hits[0].box[3] > land.stats.hurt_stand[3]                 # 타격 상자가 머리 위까지 올라간다
+    game = Match(land, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    until(game, lambda: right.state == "air", limit=10, left=hold(2), right=hold(8))     # 제자리에서 뛴다
+    until(game, lambda: right.y >= 16 * SUB, limit=30, left=hold(2))                     # 오르는 중
+    game.step(tap(8, "main_heavy"), NEUTRAL)
+    assert left.move.name == "special_signal_heavy"
+    height = right.y
+    for _ in range(40):
+        height = right.y
+        game.step(NEUTRAL, NEUTRAL)
+        if right.health < FULL:
+            break
+    assert right.health == FULL - signal.hits[0].damage
+    assert height >= 24 * SUB                                               # 정점(34도트) 가까이에서 맞았다
+
+
+def test_industry_loosen_hits_five_times_in_place(climate, industry):
+    """규제 풀기(↓↘→): 렌치를 빙글 돌리며 제자리에서 빠르게 5타. 강은 6타에 조금 전진, 강화판은 7타. 마지막 타만 밀어낸다."""
+    light, heavy, ex = (industry.moves[f"special_loosen_{version}"] for version in ("light", "heavy", "ex"))
+    assert (len(light.hits), len(heavy.hits), len(ex.hits)) == (5, 6, 7)
+    assert not light.advance and _stride(heavy) > 0
+    assert all(hit.push <= 2 for hit in light.hits[:-1]) and light.hits[-1].push >= 8
+    game = Match(industry, climate, intro=False)
+    left, right = game.fighters
+    place(game, 16)
+    start = left.x
+    _both(game, QCF_LIGHT, ())
+    assert left.move.name == "special_loosen_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in light.hits)
+    assert left.x == start
+
+
+@pytest.mark.parametrize("guard", [4, 1])
+def test_industry_supply_ends_low(climate, industry, guard):
+    """공급망 안정(↓↙←): 렌치를 낮게 두 번 휘두르며 나아간다. 둘째 타는 앉아서만 막힌다(서서 막으면 맞는다). 강은 넘어뜨린다."""
+    move = industry.moves["special_supply_light"]
+    assert [hit.guard for hit in move.hits] == ["any", "low"] and move.advance
+    assert industry.moves["special_supply_heavy"].hits[-1].knockdown and not move.hits[-1].knockdown
+    game = Match(industry, climate, intro=False)
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다(뒤로 걸어 빠지지 않게)
+    left.x = right.x - 26 * SUB
+    start = left.x
+    _both(game, (hold(2), hold(1), tap(4, "main_light")), (hold(guard),) * 3)
+    assert left.move.name == "special_supply_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+    first, last = move.hits
+    assert right.health == FULL - first.chip - (last.damage if guard == 4 else last.chip)
+    assert left.x > start
+
+
+def test_industry_lift_hits_twice(climate, industry):
+    """선적 완료(↓ 모았다 ↑): 렌치로 쳐올리며 솟구치는 대공 2타(0틱부터 무적)."""
+    move = industry.moves["special_lift_light"]
+    assert len(move.hits) == 2 and move.invulnerable[0] == 0 and move.hits[-1].knockdown
+    game = Match(industry, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == "special_lift_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+@pytest.mark.parametrize("who, hits", [("land", 6), ("industry", 9)])
+def test_land_and_industry_supers_rush_through_every_hit(climate, who, hits):
+    """국토 균형 발전(6타)·수출 강국(9타): 무적으로 시작해 전진하며 치는 연타(탄이 아니다)."""
+    character = content.load_edition(DATA).characters[who]
+    move = character.moves["super"]
+    assert move.projectile is None and len(move.hits) == hits and move.advance
+    game = Match(character, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 30)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super" and left.meter == 0
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
