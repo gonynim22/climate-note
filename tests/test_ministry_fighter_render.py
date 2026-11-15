@@ -927,3 +927,57 @@ def test_a_boss_bout_draws_every_screen(edition, shipped):
     painter.frame(game, 1)
     seen.append(game.mode)
     assert {"versus", "fight", "paused", "result"} <= set(seen)
+
+
+
+def _boss_result(edition, stage: int, outcome: str):
+    """보스 회전(stage 5·6) 겨루기를 outcome(win·loss·draw)으로 끝낸 결과 화면의 게임."""
+    from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+    rivals = (("defense", "climate", "defense"),) * 5 + (("boss_finance",), ("boss_budget",))
+    game = Game(edition, Progress(tournament=Tournament(("climate", "defense", "climate"), rivals, stage)),
+                dice=SeededDice(1))
+    game.key_down("main_light")
+    game.key_up("main_light")
+    losers = {"win": (1,), "loss": (0,), "draw": (0, 1)}[outcome]
+    for _ in range(9000):
+        if game.mode in ("result", "champion"):
+            break
+        if game.mode == "fight" and game.match.phase == "fight":
+            for side in losers:
+                game.match.fighters[side].health = 0
+        game.tick()
+    for _ in range(60):
+        game.tick()                                              # 결과 화면의 몸 그림이 자리 잡게
+    return game
+
+
+@pytest.mark.parametrize("stage", [5, 6])
+@pytest.mark.parametrize("outcome", ["win", "loss", "draw"])
+def test_boss_figures_fit_the_result_screens(edition, stage, outcome):
+    """검토 초점 4(최종 검토 중요 2): 보스와 겨룬 결과 화면에서 보스 몸 그림이 화면 안이고 결과 판에 가리지 않는다
+    (보스에게 진 화면은 거의 모든 사용자가 여러 번 본다). 7회전을 이기면 우승 화면이라 결과 화면이 없다. 판마다 양쪽이
+    함께 쓰러지면(draw) 보스는 혼자라 내 둘째가 남아 겨루기를 이긴다."""
+    from ministry_fighter import screens
+    game = _boss_result(edition, stage, outcome)
+    if game.mode == "champion":
+        assert stage == 6 and outcome in ("win", "draw")
+        return
+    assert game.mode == "result"
+    scene, panel = screens.layers(game)
+    frames = [box for box in panel.boxes if (box.w, box.h) != (VIEW_W, VIEW_H)]
+    left, top = min(box.x for box in frames), min(box.y for box in frames)
+    right, bottom = max(box.x + box.w for box in frames), max(box.y + box.h for box in frames)
+    bosses = [figure for figure in scene.figures if figure.character_id.startswith("boss_")]
+    assert len(bosses) == 1
+    for figure in bosses:
+        atlas = render.Atlas(edition.fighters[figure.character_id].sheet)
+        alpha = _alpha(atlas, figure.anim, figure.frame, figure.facing)
+        origin_x, origin_y = atlas.origin(figure.facing)
+        rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+        y0, y1 = figure.y - origin_y + rows.min(), figure.y - origin_y + rows.max()
+        x0, x1 = figure.x - origin_x + columns.min(), figure.x - origin_x + columns.max()
+        assert 0 <= y0 and y1 < VIEW_H and 0 <= x0 and x1 < VIEW_W, (figure, x0, x1, y0, y1)
+        assert x1 < left or x0 >= right or y0 >= bottom or y1 < top, (figure, (x0, x1, y0, y1), (left, right, top, bottom))

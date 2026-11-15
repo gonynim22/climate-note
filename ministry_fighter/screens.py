@@ -42,6 +42,7 @@ PANEL_DIM_ALPHA, NAME_BAND_ALPHA, GLOW_ALPHA, STREAK_ALPHA = 120, 170, 110, 70
 GLOW_BANDS = (30, 55, 80, 95, 80, 55, 30)       # 대표색 세로 띠 7단의 알파(위에서 아래로, 한 단 18줄)
 STREAKS = ((150, 6), (176, 3), (214, 10))       # 사선 빛줄기(맨 위 줄의 왼쪽 x, 폭): 두 줄 내려갈 때 왼쪽으로 1도트
 _CONFETTI = ((30, 44), (54, 30), (170, 34), (196, 48), (24, 70), (204, 72), (60, 58), (164, 60))
+RESULT_X, RESULT_BOSS_X = (96, 132), (30, 194)    # 결과 화면 두 사람의 x(보스와 겨룬 결과는 판 양옆)
 
 # ── 진화 장면 값(진화 보스 설계 8절, 계획 과제 7) ──
 EVOLVE_DIM = 150                  # 보스전 무대를 흐리게(가라앉히는 알파)
@@ -290,6 +291,8 @@ def _panel(board: _Layer, front: _Layer, game, character) -> None:
     _backdrop(board, character.accent)
     if character.art is not None and character.art_size is not None:
         width, height = (round(size * ART_ZOOM / ART_PX_PER_DOT) for size in character.art_size)
+        if height > ART_FEET_Y:      # 진화 보스(44·46칸)는 같은 배율이면 머리가 화면 위로 나간다: 위 끝이 화면 안에 들게 줄인다
+            width, height = round(width * ART_FEET_Y / height), ART_FEET_Y
         board.art(PANEL_MIDDLE - width // 2, ART_FEET_Y - height, width, height, character.id,
                   (PANEL_X, 0, PANEL_W, VIEW_H))
     else:
@@ -335,8 +338,10 @@ def _result(game) -> tuple:
     won, drawn = game.result == "win", game.result == "draw"
     mine, theirs = ("win", "exhausted") if won else ("exhausted", "exhausted") if drawn else ("exhausted", "win")
     scene, panel = _Layer(), _Layer()
-    scene.figure(96, GROUND_Y, me, mine, _pose(game, me, mine), 1)
-    scene.figure(132, GROUND_Y, them, theirs, _pose(game, them, theirs), -1)
+    # 보스(44·46칸)는 결과 판 뒤에 머리가 가려 두 사람을 판 양옆에 세운다(최종 검토 중요 2)
+    left, right = RESULT_BOSS_X if them in game.edition.bosses else RESULT_X
+    scene.figure(left, GROUND_Y, me, mine, _pose(game, me, mine), 1)
+    scene.figure(right, GROUND_Y, them, theirs, _pose(game, them, theirs), -1)
     panel.dim(RESULT_ALPHA)
     saved = game.progress.tournament
     if won:

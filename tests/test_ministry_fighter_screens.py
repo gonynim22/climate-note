@@ -748,3 +748,23 @@ def test_evolution_illustrations_grow_and_stay_inside(edition):
                         assert 0 <= item.x and item.x + item.w <= VIEW_W and 0 <= item.y, (clock, item)
                         sizes[item.name] = item.h
         assert sizes[f"art:{boss}"] > sizes[f"art:{base}"]
+
+
+
+def test_practice_panel_art_stays_on_screen_for_the_real_bosses(edition):
+    """최종 검토 중요 1: 연습 고르기 오른쪽 판의 일러스트는 명단 모두 같은 배율(ART_ZOOM)이고, 그 배율로 화면 위를
+    넘는 진화 보스(44·46칸)만 위 끝이 화면 안에 들 만큼 줄인다(그래도 바탕 캐릭터보다 크다)."""
+    game = game_at(edition, Progress(bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    heights = {}
+    for cursor, ident in enumerate(game.pick.entries):
+        game.pick.cursor = cursor
+        arts = [art for layout in screens.layers(game) for art in layout.arts if art.character_id == ident]
+        assert len(arts) == 1, ident
+        art = arts[0]
+        assert art.y >= 0 and art.y + art.h == screens.ART_FEET_Y, (ident, art)
+        character = edition.fighters[ident]
+        if ident in edition.characters:
+            assert art.h == round(character.art_size[1] * screens.ART_ZOOM / screens.ART_PX_PER_DOT), ident
+        heights[ident] = art.h
+    assert heights["boss_finance"] > heights["finance"] and heights["boss_budget"] > heights["budget"]
