@@ -278,20 +278,29 @@ def test_big_builds_have_wider_bodies_than_their_height_alone_gives(edition):
         assert (1 <= extra <= 2) if ident in BIG_BUILDS else extra == 0, (ident, extra)
 
 
+# 기후부(1단계 승인 그림)는 봉 뒤끝 윤곽이 벽에 붙으면 화면 끝 밖이다(가장 큰 캐릭터만 보던 시험이 놓쳤다). 왼쪽 벽
+# 1도트, 오른쪽 벽 2도트다(벽 자리가 왼쪽은 화면 0부터·오른쪽은 223까지라 거울로 1 어긋난다). WALL·카메라를 바꾸면
+# 모든 대전 결과가 바뀌므로 그림·엔진은 그대로 두고 그만큼만 넘긴다(3묶음 계획 과제 2 판단). 새 캐릭터는 0이다
+EDGE_ALLOWANCE = {"climate": 2}
+
+
 @pytest.mark.parametrize("anim", ["idle", "stand_main_heavy"])
-def test_a_tall_fighter_at_the_wall_stays_on_screen(edition, anim):
-    """검토 초점 3: 가장 큰 노동부(40칸)가 양쪽 벽에 붙어 서거나 서서 X를 해도 몸 그림의 불투명 칸이 화면(224칸) 안이다."""
+def test_every_fighter_at_the_wall_stays_on_screen(edition, anim):
+    """검토 초점 3·5: 모든 캐릭터가 양쪽 벽에 붙어 서거나 서서 X를 해도 몸 그림의 불투명 칸이 화면(224칸) 안이다
+    (3묶음 계획 과제 2: 가장 큰 캐릭터 이름을 박아 두면 새 캐릭터를 보지 않는다, 미룬 사소 3)."""
     from ministry_fighter.match import WALL
     from ministry_fighter.view_math import STAGE_W, camera_x
-    labor = edition.characters["labor"]
-    atlas = render.Atlas(labor.sheet)
-    for x, other, facing in ((WALL, WALL + 70, 1), (STAGE_W - WALL, STAGE_W - WALL - 70, -1)):
-        camera = camera_x(x * SUB, other * SUB)
-        origin_x, _origin_y = atlas.origin(facing)
-        for index in range(len(labor.sheet.animations[anim])):
-            columns = np.flatnonzero(_alpha(atlas, anim, index, facing).any(axis=0))
-            screen = x - camera - origin_x + columns
-            assert screen.min() >= 0 and screen.max() < VIEW_W, (anim, index, facing, screen.min(), screen.max())
+    for ident, character in edition.characters.items():
+        atlas = render.Atlas(character.sheet)
+        for x, other, facing in ((WALL, WALL + 70, 1), (STAGE_W - WALL, STAGE_W - WALL - 70, -1)):
+            camera = camera_x(x * SUB, other * SUB)
+            origin_x, _origin_y = atlas.origin(facing)
+            for index in range(len(character.sheet.animations[anim])):
+                columns = np.flatnonzero(_alpha(atlas, anim, index, facing).any(axis=0))
+                screen = x - camera - origin_x + columns
+                allow = EDGE_ALLOWANCE.get(ident, 0)
+                assert screen.min() >= -allow and screen.max() < VIEW_W + allow, (
+                    ident, anim, index, facing, screen.min(), screen.max())
 
 
 

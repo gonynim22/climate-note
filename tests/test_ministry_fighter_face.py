@@ -103,7 +103,11 @@ def test_eyewear_draws_what_it_promises(mood):
         assert all(any((x + dx, y + dy) in frame for dx in (-1, 0, 1) for dy in (-1, 0, 1))
                    for x, y in eyes), (s, mood)                            # 테가 눈을 두른다
         shades = grid(calls_of(face.make(eyewear="sunglasses"), s, mood))
-        assert not eye_widths(shades) and "line" in shades.values(), (s, mood)   # 검은 알이 눈을 덮는다
+        assert "eye" not in shades.values(), (s, mood)                     # 알이 눈을 덮는다
+        bare = grid(calls_of(face.make(), s, mood))
+        lenses = {cell for cell, color in shades.items() if color in ("lens", "white")}   # 알과 그 위 윤기
+        assert "lens" in shades.values(), (s, mood)
+        assert {cell for cell, color in bare.items() if color == "eye"} <= lenses, (s, mood)   # 두 눈 자리가 알(lens)
         patch = grid(calls_of(face.make(eyewear="eyepatch"), s, mood))
         assert len(eye_widths(patch)) == 1, (s, mood)                      # 앞쪽 눈 하나만 덮는다
 

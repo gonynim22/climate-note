@@ -300,10 +300,12 @@ def test_elbows_and_knees_keep_their_bone_lengths_in_every_move(character, name)
 
 @pytest.mark.parametrize("character", ALL_LOOKS)
 def test_head_moves_in_whole_dots_in_every_move(character):
+    """제 칸 수로 본다(3묶음 계획 과제 2, 몸 다양화 최종 검토가 미룬 사소 2)."""
+    s = sheet.CHARACTERS[character].dots / 100
     for name, animation in sheet.animations(character).items():
-        for k in poses.skeletons(animation):
+        for k in poses.skeletons(animation, sheet.CHARACTERS[character].dots):
             for value in (k.ux, k.uy, k.hx, k.hy):
-                assert abs(value * 0.36 - round(value * 0.36)) < 1e-9, name
+                assert abs(value * s - round(value * s)) < 1e-9, name
 
 
 @pytest.fixture(scope="module")
@@ -361,13 +363,15 @@ def test_sheet_dots_are_palette_colors_only(built):
 
 @pytest.mark.parametrize("character", ALL_LOOKS)
 def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp, character):
-    """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다)."""
-    look = sheet.CHARACTERS[character].look
+    """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다). 제 칸 수로 그리고, 선글라스를 쓴 캐릭터는 두 알(lens)의
+    폭을 본다(3묶음 계획 과제 2)."""
+    source = sheet.CHARACTERS[character]
+    look = source.look
     head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), look.face)
-    eye = np.array(_hex(look.palette["eye"]))
+    eye = np.array(_hex(look.palette["lens" if look.face.eyewear == "sunglasses" else "eye"]))
     for name, animation in sheet.animations(character).items():
-        for index, k in enumerate(poses.skeletons(animation)):
-            art = _rgba(raster.render(head_only, k, 36, sheet.BOUNDS).image)
+        for index, k in enumerate(poses.skeletons(animation, source.dots)):
+            art = _rgba(raster.render(head_only, k, source.dots, sheet.bounds(source.dots)).image)
             columns = np.flatnonzero(np.all(art[:, :, :3] == eye, axis=2).any(axis=0))
             groups = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)
             widths = {len(group) for group in groups}
@@ -510,27 +514,80 @@ def _baked_atlas(character: str):
     return render.Atlas(baked)
 
 
-@pytest.mark.parametrize("size", [21, 18])
-def test_every_face_shows_both_eyes_in_its_face_cells(qapp, size):
-    """검토 초점 1: 상태 표시(21×21)·팀 짜기(18×18) 얼굴 칸에 눈이 다 든다(40칸 노동부·33칸 보훈부도)."""
+FACE_KEYS = ("eye", "mouth", "frame", "lens")      # 얼굴 칸에 다 들어야 하는 얼굴 색(안경테·선글라스 알은 있으면)
+
+
+def _count(pixels: np.ndarray, color: str) -> int:
+    rgb = _hex(color)
+    return int(((pixels[:, :, 0] == rgb[0]) & (pixels[:, :, 1] == rgb[1]) & (pixels[:, :, 2] == rgb[2])
+                & (pixels[:, :, 3] > 0)).sum())
+
+
+def _face_cell_misses(atlas, palette: dict, eyewear, size: int) -> list:
+    """서 있기 첫 장을 size×size 얼굴 칸에 놓았을 때 빠진 얼굴: [(방향, 색 이름, 얼굴 둘레 칸 수, 칸 안 칸 수)].
+
+    얼굴 둘레는 시트 목록 얼굴 기준점의 가로·세로 10칸 안이다. 눈(선글라스면 알)이 4칸, 입이 1칸보다 적어도 넣는다.
+    """
     from PySide6.QtGui import QPainter
     from ministry_fighter import render
     from ministry_fighter.hud import Portrait
+    keys = [key for key in FACE_KEYS if key in palette]
+    eye_key = "lens" if eyewear == "sunglasses" else "eye"
+    misses = []
+    for facing in (1, -1):
+        image = atlas.frame("idle", 0, facing)
+        face_x, face_y = atlas.sheet.face
+        if facing < 0:
+            face_x = atlas.sheet.cell[0] - 1 - face_x
+        around = _rgba(image)[max(0, face_y - 10):face_y + 11, max(0, face_x - 10):face_x + 11]
+        x, y = render._portrait_at(Portrait(0, 0, size, size, "", facing), atlas)
+        canvas = QImage(size, size, QImage.Format_RGBA8888)
+        canvas.fill(0)
+        painter = QPainter(canvas)
+        painter.drawImage(x, y, image)
+        painter.end()
+        cell = _rgba(canvas)
+        for key in keys:
+            want, got = _count(around, palette[key]), _count(cell, palette[key])
+            if want != got:
+                misses.append((facing, key, want, got))
+        for key, least in ((eye_key, 4), ("mouth", 1)):
+            if _count(cell, palette[key]) < least:
+                misses.append((facing, key, least, _count(cell, palette[key])))
+    return misses
+
+
+@pytest.mark.parametrize("size", [21, 18])
+def test_every_face_fits_its_face_cells(qapp, size):
+    """검토 초점 1: 상태 표시(21×21)·팀 짜기(18×18) 얼굴 칸에 눈·입·안경테·선글라스 알이 다 든다(모든 캐릭터, 두 방향).
+    3묶음 계획 과제 2: 눈만 세던 시험은 입이 잘려도 통과했다(몸 다양화 최종 검토가 미룬 사소 1)."""
     for character, source in sheet.CHARACTERS.items():
-        atlas = _baked_atlas(character)
-        eye = _hex(source.look.palette["eye"])
-        for facing in (1, -1):
-            spot = Portrait(0, 0, size, size, character, facing)
-            x, y = render._portrait_at(spot, atlas)
-            canvas = QImage(size, size, QImage.Format_RGBA8888)
-            canvas.fill(0)
-            painter = QPainter(canvas)
-            painter.drawImage(x, y, atlas.frame("idle", 0, facing))
-            painter.end()
-            pixels = _rgba(canvas)
-            eyes = int(((pixels[:, :, 0] == eye[0]) & (pixels[:, :, 1] == eye[1]) & (pixels[:, :, 2] == eye[2])
-                        & (pixels[:, :, 3] > 0)).sum())
-            assert eyes >= 4, (character, size, facing, eyes)
+        look = source.look
+        misses = _face_cell_misses(_baked_atlas(character), look.palette, look.face.eyewear, size)
+        assert not misses, (character, size, misses)
+
+
+def test_face_cell_check_catches_a_cut_mouth(qapp):
+    """얼굴 기준점을 6줄 올린 시트는 그림이 칸 아래로 밀려 입이 잘린다. 위 시험의 잣대가 그것을 잡는다."""
+    from dataclasses import replace
+    from ministry_fighter import render
+    atlas = _baked_atlas("climate")
+    face_x, face_y = atlas.sheet.face
+    pushed = render.Atlas(replace(atlas.sheet, face=(face_x, face_y - 6)))
+    look = sheet.CHARACTERS["climate"].look
+    for size in (21, 18):
+        misses = _face_cell_misses(pushed, look.palette, None, size)
+        assert any(key == "mouth" for _facing, key, _want, _got in misses), (size, misses)
+
+
+def _baked_built(character: str):
+    """구워 둔 시트를 _figure_box가 읽는 모양(manifest·frames)으로."""
+    from types import SimpleNamespace
+    atlas = _baked_atlas(character)
+    baked = atlas.sheet
+    frames = {anim: [SimpleNamespace(image=atlas.frame(anim, index, 1)) for index in range(len(cells))]
+              for anim, cells in baked.animations.items()}
+    return SimpleNamespace(manifest={"cell": list(baked.cell), "origin": list(baked.origin)}, frames=frames)
 
 
 def _figure_box(built, anim: str, at_x: int, at_y: int, facing: int) -> tuple:
@@ -543,19 +600,22 @@ def _figure_box(built, anim: str, at_x: int, at_y: int, facing: int) -> tuple:
     return at_x - origin_x + xs.min(), at_y - origin_y + ys.min(), at_x - origin_x + xs.max(), at_y - origin_y + ys.max()
 
 
-def test_tall_and_short_fighters_stay_inside_menu_panels(qapp):
-    """검토 초점 3: 노동부(40칸)·보훈부(33칸)가 팀 짜기 소개 판·대진 소개·우승 화면의 판·화면 안이다.
+def test_every_fighter_stays_inside_menu_panels(qapp):
+    """검토 초점 3·5: 모든 캐릭터가 팀 짜기 소개 판·대진 소개·우승 화면의 판·화면 안이다(3묶음 계획 과제 2: 가장 큰
+    캐릭터 이름을 박아 두면 새 캐릭터를 보지 않는다. 미룬 사소 3). 굽기를 다시 하지 않고 구운 시트로 잰다.
 
-    자리는 screens.py 그대로다: 소개 판 몸 그림 (127, 79), 판 113~221 × 19~83. 대진 소개 셋째 자리 (56 − 34, 97)·
-    (168 + 34, 97). 우승 화면 (80 + 자리 × 32, 땅 104).
+    자리는 screens.py 그대로다: 소개 판 몸 그림(일러스트가 없을 때) (판 가운데, 이름 띠 위 − 1), 판 x PANEL_X~223.
+    대진 소개 셋째 자리 (56 − 34, 97)·(168 + 34, 97). 우승 화면 (80 + 자리 × 32, 땅).
     """
-    for character in ("labor", "veterans"):
-        built = sheet.build(character)
-        left, top, right, bottom = _figure_box(built, "idle", 127, 79, 1)
-        assert 113 <= left and right <= 221 and 19 <= top and bottom <= 83, (character, left, top, right, bottom)
+    from ministry_fighter import screens
+    from ministry_fighter.view_math import GROUND_Y, VIEW_H, VIEW_W
+    for character in sheet.CHARACTERS:
+        built = _baked_built(character)
+        left, top, right, bottom = _figure_box(built, "idle", screens.PANEL_MIDDLE, screens.NAME_BAND[1] - 1, 1)
+        assert screens.PANEL_X <= left and right < VIEW_W and 0 <= top, (character, left, top, right, bottom)
         for at_x, facing in ((56 - 34, 1), (168 + 34, -1)):
             left, top, right, bottom = _figure_box(built, "idle", at_x, 97, facing)
-            assert 0 <= left and right < 224 and 0 <= top and bottom < 126, (character, at_x)
+            assert 0 <= left and right < VIEW_W and 0 <= top and bottom < VIEW_H, (character, at_x)
         for seat in range(3):
-            left, top, right, bottom = _figure_box(built, "win", 80 + seat * 32, 104, -1 if seat == 2 else 1)
-            assert 0 <= left and right < 224 and 0 <= top and bottom < 126, (character, seat)
+            left, top, right, bottom = _figure_box(built, "win", 80 + seat * 32, GROUND_Y, -1 if seat == 2 else 1)
+            assert 0 <= left and right < VIEW_W and 0 <= top and bottom < VIEW_H, (character, seat)

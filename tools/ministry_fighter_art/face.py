@@ -7,6 +7,7 @@ face(put, s, ox, oy, mood)이고 put(x, y, w, h, 색 이름)으로 칸을 찍는
 - 기본값(make())은 기준 캐릭터 기후부의 얼굴 그대로다(모든 표정·칸 수에서 도트까지 같다. 시험이 찍기 목록으로 지킨다).
 - 고를 수 있는 것: 눈(EYES)·눈썹(BROWS)·입(MOUTHS)·코 점·볼 홍조·눈가 주름·안경류(EYEWEAR).
 - 안경류는 명단 전체에서 종류마다 한 명만 쓴다(사용자 결정 2026-11-14). 안대는 흉터 없이 소품만 그린다.
+  선글라스 알은 팔레트 키 lens로 찍는다(선글라스를 쓰는 겉모습은 팔레트에 line과 다른 lens를 둔다).
 - 돌려준 함수는 고른 값을 속성(eye·brow·mouth·eyewear)으로 들고 있다(겹침 시험이 읽는다).
 """
 from tools.ministry_fighter_art.rig import js_round
@@ -124,9 +125,9 @@ def _eyewear(put, eyewear: str, s: float, ox: int, lefts: list, ey: int, width: 
             put(x - 1, ey, 1, eh, "frame")
             put(x + width, ey, 1, eh, "frame")
         put(back + width + 1, ey - 1, max(0, front - back - width - 2), 1, "frame")
-    elif eyewear == "sunglasses":                                 # 눈 자리를 덮는 검은 알, 알마다 윤기 한 칸
-        for x in lefts:
-            put(x - 1, ey, width + 2, eh, "line")
+    elif eyewear == "sunglasses":                                 # 눈 자리를 덮는 알(lens), 알마다 윤기 한 칸
+        for x in lefts:                                           # 알은 팔레트 키 lens(테·다리는 line, 3묶음 과제 2)
+            put(x - 1, ey, width + 2, eh, "lens")
             put(x, ey, 1, 1, "white")
         put(back + width + 1, ey, max(0, front - back - width - 2), 1, "line")
         put(back - 3, ey, 2, 1, "line")                           # 귀로 가는 다리
