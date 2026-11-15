@@ -409,9 +409,12 @@ def _pair(wet_and_dry, **placement):
 
 def test_wading_tints_only_what_is_below_the_surface(qapp, wet_and_dry):
     surface = GROUND_Y - 4
-    _game, wet, dry = _pair(wet_and_dry)
-    assert np.array_equal(wet[HUD_ROWS:surface], dry[HUD_ROWS:surface])          # 수면 위는 그대로
-    body = np.any(dry[surface + 1:GROUND_Y + 1] != GROUND, axis=2)              # 마른 무대에서 몸이 있는 칸
+    game, wet, dry = _pair(wet_and_dry)
+    shade = dry[GROUND_Y + 2, render.screen_x(game, game.fighters[0].x)]        # 마른 무대의 그림자 색(발 아래 줄)
+    above = slice(HUD_ROWS, GROUND_Y - 1)                                       # 그림자(GROUND_Y − 1부터) 위
+    assert np.array_equal(wet[above][:surface - HUD_ROWS], dry[above][:surface - HUD_ROWS])   # 수면 위는 그대로
+    rows = dry[surface + 1:GROUND_Y + 1]
+    body = np.any(rows != GROUND, axis=2) & ~np.all(rows == shade, axis=2)      # 마른 무대에서 몸이 있는 칸(그림자 빼고)
     under = wet[surface + 1:GROUND_Y + 1][body]
     assert len(under) > 0 and np.all(under == color(WATER))                     # 수면 아래 몸은 물 색
     assert np.any(np.all(wet[surface] == color(RIPPLE), axis=1))                # 수면 줄에 물결선
@@ -480,8 +483,20 @@ def test_shadows_are_translucent_on_dry_arenas(qapp, wet_and_dry):
     """그림자는 바닥 그림을 비춰 보이며 바닥보다 20% 이상 어둡다(옛 그림자 색 #a89e90은 밝은 바닥에서 보이지 않았다)."""
     game, _wet, dry = _pair(wet_and_dry)
     x = render.screen_x(game, game.fighters[0].x)
-    under = dry[GROUND_Y + 3, x].astype(int)
+    under = dry[GROUND_Y + 1, x].astype(int)
     assert under.sum() <= 0.8 * sum(GROUND) and tuple(under) != color("#a89e90")
+
+
+def test_shadows_sit_under_the_feet_as_a_rounded_patch(qapp, wet_and_dry):
+    """사용자 "그림자가 붕 떠 있는 것 같고 너무 네모지다"(2026-11-15): 그림자는 발 줄(GROUND_Y) 바로 위아래 네 줄의
+    둥근 덩어리다(가운데 줄이 가장 넓고 위·아래 줄은 안으로 들어간다). 발보다 아래로 떨어진 줄은 없다.
+    뛰어오른 사람(30도트 위, 그림자 폭 15)으로 재야 몸 그림이 그림자를 가리지 않는다."""
+    game, _wet, dry = _pair(wet_and_dry, **{"0_y": 30 * SUB})
+    x = render.screen_x(game, game.fighters[0].x)
+    band = dry[:, x - 12:x + 13]
+    dark = np.any(band != GROUND, axis=2)
+    widths = [int(dark[row].sum()) for row in range(GROUND_Y - 2, GROUND_Y + 4)]
+    assert widths == [0, 7, 13, 15, 9, 0], widths
 
 
 def test_menu_screens_paint_the_menu_arena_or_the_plain_backdrop(qapp, wet_and_dry):

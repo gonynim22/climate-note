@@ -18,6 +18,7 @@ LINE = HUD_INK = hud.INK
 SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff", "#8cc7a1"
 FLOOR, FLOOR_MARK = "#cfc6b8", "#a89e90"
 SHADOW = QColor(40, 32, 40, 110)                 # 반투명: 어느 무대 바닥 위에서도 발밑이 어둡게 보인다
+SHADOW_ROWS = ((-1, 4), (0, 1), (1, 0), (2, 3))  # (발 줄에서 떨어진 줄, 양쪽 안으로 들인 칸): 발밑에 붙은 둥근 덩어리
 DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
 EFFECT_FRAME_TICKS = 4
 MENU_CAMERA = (STAGE_W - VIEW_W) // 2           # 메뉴 화면 바닥은 무대 가운데
@@ -325,8 +326,11 @@ class ScenePainter:
         paint_backdrop(painter, camera)
 
     def _shadow(self, painter: QPainter, fighter, camera: int) -> None:
+        """발 줄(GROUND_Y) 바로 위아래 네 줄의 둥근 그림자(사용자 2026-11-15 '붕 떠 있고 너무 네모지다' → 발밑에 붙임)."""
         width = max(10, 22 - fighter.y // SUB // 4)                  # 높이 뜰수록 그림자가 작다
-        painter.fillRect(fighter.x // SUB - camera - width // 2, GROUND_Y + 2, width, 3, SHADOW)
+        left = fighter.x // SUB - camera - width // 2
+        for dy, inset in SHADOW_ROWS:
+            painter.fillRect(left + inset, GROUND_Y + dy, width - 2 * inset, 1, SHADOW)
 
     def _fighter(self, painter: QPainter, fighter, camera: int, wade: Wade | None = None, tick: int = 0,
                  motion: bool = True) -> None:
