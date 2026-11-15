@@ -202,8 +202,8 @@ class Game:
         self._fresh_show = False
         if self.opening is not None and motion:
             self._start_opening()
-        elif self.mode != "notice":
-            self._title()
+        else:
+            self._end_opening()                  # 오프닝 없이: 남은 안내가 있으면 안내, 아니면 제목
 
     def hidden(self) -> None:
         """창이 숨겨졌다(닫기·잠금·트레이). 겨루던 중(멈춤·기술표 포함)이 아니면 다음 show에 오프닝부터."""

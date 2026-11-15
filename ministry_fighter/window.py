@@ -549,6 +549,7 @@ class MinistryFighterWindow(QWidget):
         if not self._closed:
             self.cancel_work()
             self.game.hidden()
+            self._painter.forget_opening()      # 오프닝 도중에 숨겨도 그림(약 57MB)을 들고 있지 않는다(로고 둘만)
         super().hideEvent(event)
 
     # ── 그리기 ──

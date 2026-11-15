@@ -752,3 +752,19 @@ def test_opening_preloads_its_pictures_during_the_dawn(edition, shipped):
         game.clock = tick
         painter.frame(game, 1)
     assert painter.picture_cache_size() == len(opening.PICTURES) + len(shipped.roll_call)
+
+
+def test_arts_and_pictures_in_one_layer_both_paint(edition, shipped):                          # 최종 검토 중요 2
+    """한 층에 일러스트(Art)와 그림(Picture)이 함께 있어도 둘 다 칠한다(그림 찾는 함수를 일러스트가 가리지 않는다)."""
+    painter = render.GamePainter(edition, shipped)
+    image = QImage(VIEW_W * 2, VIEW_H * 2, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor("#000000"))
+    draw = QPainter(image)
+    try:
+        layer = hud.Layout((), (), (), arts=(hud.Art(0, 0, 100, 120, "climate"),),
+                           pictures=(hud.Picture(120, 20, 100, 60, "hall"),))
+        render.paint_layers(draw, [layer], 2, painter.atlases, painter.art, painter.picture)
+    finally:
+        draw.end()
+    pixels = rgb(image)
+    assert pixels[:, :200].any() and pixels[40:160, 240:440].any()

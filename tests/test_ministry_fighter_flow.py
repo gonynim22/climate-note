@@ -1054,3 +1054,17 @@ def test_play_opening_without_opening_data_shows_the_title(edition):
     game, _ = make(edition, play_opening=True)
     game.show(True)
     assert game.mode == "title"
+
+
+def test_a_pending_notice_survives_hiding_mid_opening_with_motion_off(edition, shipped):      # 최종 검토 중요 1
+    game, _ = opened(edition, shipped, notice=labels.NOTICE_UNREADABLE)
+    run(game, 50)
+    game.hidden()
+    game.show(False)
+    assert game.mode == "notice" and game.notice == labels.NOTICE_UNREADABLE
+
+
+def test_a_pending_notice_shows_first_when_motion_is_off_from_the_start(edition, shipped):
+    game, _ = make(edition, opening=shipped, play_opening=True, notice=labels.NOTICE_NEWER)
+    game.show(False)
+    assert game.mode == "notice"

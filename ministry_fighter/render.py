@@ -145,15 +145,15 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, pic
             color.setAlpha(box.alpha)
             painter.fillRect(box.x * k, box.y * k, box.w * k, box.h * k, color)
         for item in layout.arts:
-            picture = art(item.character_id, item.w * k, item.h * k) if art is not None else None
-            if picture is None:
+            fitted = art(item.character_id, item.w * k, item.h * k) if art is not None else None
+            if fitted is None:
                 continue
             painter.save()
             if item.clip is not None:
                 left, top, width, height = item.clip
                 painter.setClipRect(QRect(left * k, top * k, width * k, height * k))
-            painter.drawImage(item.x * k + (item.w * k - picture.width()) // 2,
-                              (item.y + item.h) * k - picture.height(), picture)
+            painter.drawImage(item.x * k + (item.w * k - fitted.width()) // 2,
+                              (item.y + item.h) * k - fitted.height(), fitted)
             painter.restore()
         for item in layout.pictures:
             image = picture(item.name) if picture is not None else None
