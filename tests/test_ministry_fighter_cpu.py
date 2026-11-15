@@ -353,6 +353,15 @@ TUNED = ("climate", "defense", "budget", "finance", "foreign", "culture", "scien
 # 씨앗을 나눠 돌린다(결과는 한 프로세스와 같다, test_ministry_fighter_tools가 지킨다). 열 명이면 한 프로세스로 대역 고정물이
 # 약 2.5분이라 하네스의 시험당 120초를 넘었다(몸 다양화 과제 8)
 JOBS = max(1, min(len(SEEDS), os.cpu_count() or 1))
+# 승률 시험은 스무 명이 다 들어온 뒤 한 번만 맞춘다(사용자 결정 2026-11-14). 그때까지 건너뛴다
+BALANCE_LATER = pytest.mark.skip(
+    reason="승률 맞추기는 20명이 다 들어온 뒤 한 번만(사용자 결정 2026-11-14). "
+           "5단계 균형 때 이 표시를 지우고 TUNED를 스무 명으로 넓힌다.")
+
+
+def test_balance_tests_wait_only_until_twenty(edition):
+    """BALANCE_LATER가 스무 명 뒤까지 남지 않게 지킨다."""
+    assert len(edition.characters) < 20, "스무 명이 다 들어왔다: BALANCE_LATER를 지우고 균형 시험을 다시 켠다"
 
 
 @pytest.fixture(scope="module")
@@ -363,6 +372,7 @@ def masher_wins():
                                       ("normal", "normal", False), ("hard", "hard", False))}
 
 
+@BALANCE_LATER
 def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
     """설계 4절·사용자 결정(2026-11-13, 3단계 첫 과제): 컴퓨터 캐릭터마다 기후부 컴퓨터 수준.
 
@@ -376,6 +386,7 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
         assert masher_wins["hard"][character] <= 4, masher_wins
 
 
+@BALANCE_LATER
 def test_masher_wins_fall_as_the_level_rises(masher_wins):
     for character in TUNED:
         wins = masher_wins
@@ -383,6 +394,7 @@ def test_masher_wins_fall_as_the_level_rises(masher_wins):
                 >= wins["hard"][character]), wins
 
 
+@BALANCE_LATER
 def test_every_character_is_even_at_normal():
     """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 4개 × 6판, 자리 반씩).
 
@@ -397,6 +409,7 @@ def test_every_character_is_even_at_normal():
         assert 6 <= wins <= 18, (pair, wins, table)
 
 
+@BALANCE_LATER
 @pytest.mark.parametrize("character", ["defense", "culture"])
 def test_a_normal_computer_is_not_swept_by_a_masher_with_the_same_reach(character):
     """손발 길이가 같은 상대(4단계 첫 묶음 진단): 사거리가 긴 쪽처럼 물러나며 재다가 아무 단추 대역에게 40판 중
@@ -750,9 +763,9 @@ def test_a_wary_computer_guards_unless_the_opponent_is_in_its_stance(edition, cl
 
 
 def _budget_usage(edition, level: str, seeds=range(4)) -> dict:
-    """기획처 컴퓨터(level)가 다른 다섯 명의 보통 컴퓨터와 겨룬 판에서 시작한 받는 자세·받음·재정 운용의 수."""
+    """기획처 컴퓨터(level)가 균형을 맞춘 다른 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 판에서 시작한 받는 자세·받음·재정 운용의 수."""
     counts = {"stance": 0, "caught": 0, "leap": 0}
-    for other in [identity for identity in edition.characters if identity != "budget"]:
+    for other in [identity for identity in TUNED if identity != "budget"]:
         for seed in seeds:
             game = Match(edition.characters["budget"], edition.characters[other], intro=False)
             player, rival, previous = Cpu(level, SeededDice(seed)), Cpu("normal", SeededDice(seed + 500)), None
@@ -933,7 +946,7 @@ def test_cpu_inputs_for_grab_and_counter_read_back_as_those_moves(climate, defen
 def test_a_normal_veterans_computer_counters_in_real_matches(edition):
     """2묶음 계획 과제 6: 보통 보훈부 컴퓨터가 다른 캐릭터의 보통 컴퓨터와 겨룬 실제 20판에서 받아넘기기를 한 번 이상
     성공한다(첫 묶음 기획예산처는 한 번도 쓰지 않은 적이 있다, 최종 검토 C1)."""
-    others = [identity for identity in edition.characters if identity != "veterans"]
+    others = [identity for identity in TUNED if identity != "veterans"]
     caught = 0
     for index in range(20):
         game = Match(edition.characters["veterans"], edition.characters[others[index % len(others)]], intro=False)
