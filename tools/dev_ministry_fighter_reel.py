@@ -20,6 +20,8 @@
   낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
 - `--evolve boss_finance|boss_budget`: 그 보스의 진화 장면(6.5초)과 이어지는 대진 소개 앞부분을 게임 창과 같은 그림으로
   `<out>/evolve_frames/`와 `evolve.mp4`(초당 30장)에 낸다. `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
+- `--screens`: 제목·팀 짜기·대진 소개·겨루기·이긴/진 결과·멈춤·기술표·우승 화면을 배율 3으로 `<out>/screens/`에
+  한 장씩 쓴다(글꼴을 바꾸기 전·뒤 비교, 엔딩 계획 관문 0).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -66,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--time", action="store_true",
                         help="--opening·--evolve: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
     parser.add_argument("--evolve", metavar="ID", help="진화 장면을 녹화한다(보스 식별자, evolve_frames/, evolve.mp4).")
+    parser.add_argument("--screens", action="store_true", help="메뉴 화면 사진 아홉 장을 쓴다(screens/, 배율 3).")
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
@@ -725,6 +728,105 @@ def evolve_paint_times(ident: str, k: int = 6) -> list:
     return times
 
 
+SCREEN_MINE = ("climate", "defense", "budget")         # --screens: 내 팀과 다섯 회전 상대(보스 없는 대회)
+SCREEN_THEIRS = (("defense", "climate", "defense"), ("climate", "defense", "defense"),
+                 ("defense", "defense", "climate"), ("climate", "climate", "defense"), ("defense", "climate", "climate"))
+
+
+def write_screens(out: Path, k: int = 3) -> Path:
+    """메뉴 화면을 앱 그리기(k배)로 한 장씩 `<out>/screens/<이름>.png`에 쓰고 폴더를 돌려준다(글꼴 바꾸기 전·뒤 비교).
+
+    제목(이어 하기)·팀 짜기(한 명 넣음)·대진 소개·겨루기·이긴 결과·진 결과·멈춤·기술표·우승(5회전을 이김)이다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, labels, render
+    from ministry_fighter.flow import RESULT_DELAY, VERSUS_TICKS, Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.GamePainter(edition)
+    folder = out / "screens"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+
+    def game_at(stage: int):
+        return Game(edition, Progress(tournament=Tournament(SCREEN_MINE, SCREEN_THEIRS, stage)), dice=SeededDice(0))
+
+    def run(game, ticks: int) -> None:
+        for _ in range(ticks):
+            game.tick()
+
+    def press(game, *actions: str) -> None:
+        for action in actions:
+            game.key_down(action)
+            game.key_up(action)
+
+    def choose(game, prefix: str) -> None:
+        lines = game.menu_labels()
+        index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
+        while game.menu_index != index:
+            press(game, "down")
+        press(game, "main_light")
+
+    def shoot(game, name: str) -> None:
+        if not painter.frame(game, k).save(str(folder / f"{name}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
+
+    def to_fight(game) -> None:
+        choose(game, labels.TITLE_CONTINUE)
+        run(game, VERSUS_TICKS)
+        while game.match.phase != "fight":
+            game.tick()
+
+    def end_bout(game, loser: int) -> None:
+        for _ in range(5000):
+            if game.mode != "fight":
+                run(game, RESULT_DELAY + 30)
+                return
+            if game.match.phase == "fight":
+                game.match.fighters[loser].health = 0
+            game.tick()
+        raise RuntimeError("겨루기가 끝나지 않았습니다")
+
+    title = game_at(0)
+    run(title, 60)
+    shoot(title, "title")
+    pick = Game(edition, dice=SeededDice(0))                  # 저장된 대회가 없어야 새 대회가 바로 팀 짜기다
+    choose(pick, labels.TITLE_NEW)
+    run(pick, 30)
+    press(pick, "main_light")
+    run(pick, 20)
+    shoot(pick, "pick")
+    versus = game_at(0)
+    choose(versus, labels.TITLE_CONTINUE)
+    run(versus, 60)
+    shoot(versus, "versus")
+    fight = game_at(0)
+    to_fight(fight)
+    run(fight, 90)
+    shoot(fight, "fight")
+    press(fight, "menu")
+    shoot(fight, "paused")
+    choose(fight, labels.MENU_MOVES)
+    shoot(fight, "movelist")
+    win = game_at(0)
+    to_fight(win)
+    end_bout(win, 1)
+    shoot(win, "result_win")
+    loss = game_at(0)
+    to_fight(loss)
+    end_bout(loss, 0)
+    shoot(loss, "result_loss")
+    champion = game_at(len(SCREEN_THEIRS) - 1)
+    to_fight(champion)
+    end_bout(champion, 1)
+    shoot(champion, "champion")
+    return folder
+
+
 def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
@@ -745,10 +847,14 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
     if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
-            or args.evolve):
+            or args.evolve or args.screens):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
-              " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화) 또는 --evolve(진화 장면)")
+              " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화), --evolve(진화 장면)"
+              " 또는 --screens(메뉴 화면 사진)")
         return 2
+    if args.screens:
+        folder = write_screens(out)
+        print(f"메뉴 화면 사진: {len(list(folder.glob('*.png')))}장 → {folder}")
     if args.evolve:
         if str(ROOT / "src") not in sys.path:
             sys.path.insert(0, str(ROOT / "src"))

@@ -1155,3 +1155,19 @@ def test_reel_tour_can_start_from_a_saved_round():
     assert (saved.stage, saved.stages, saved.team) == (4, 7, ("climate", "defense", "budget"))
     assert saved.opponents[5:] == (("boss_finance",), ("boss_budget",))
     assert reel.build_parser().parse_args(["--tour", "--stage", "4", "--out", "x"]).stage == 4
+
+
+# ── 화면 사진(엔딩 계획 과제 1, 글꼴을 바꾸기 전·뒤 비교) ──
+
+SCREEN_SHOTS = ("title", "pick", "versus", "fight", "result_win", "result_loss", "paused", "movelist", "champion")
+
+
+def test_write_screens_covers_the_menu_screens(qapp, tmp_path):
+    """--screens: 제목·팀 짜기·대진 소개·겨루기·이긴/진 결과·멈춤·기술표·우승을 배율 3(672×378)으로 한 장씩 쓴다."""
+    from PySide6.QtGui import QImage
+    assert reel.main(["--screens", "--out", str(tmp_path)]) == 0
+    folder = tmp_path / "screens"
+    assert sorted(path.stem for path in folder.glob("*.png")) == sorted(SCREEN_SHOTS)
+    for name in SCREEN_SHOTS:
+        image = QImage(str(folder / f"{name}.png"))
+        assert (image.width(), image.height()) == (672, 378), name
