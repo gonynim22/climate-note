@@ -9,6 +9,7 @@ VIEW_W, VIEW_H = 224, 126
 GROUND_Y = 104          # 발이 닿는 화면 y(도트)
 STAGE_W = 320           # 무대 폭(도트)
 SUB = 16                # 도트 하나를 나눈 수(대전 좌표 단위)
+ART_PX_PER_DOT = 19     # 선택 화면 일러스트 파일에서 대전 도트 한 칸의 화소 수(배율 6에서도 키우지 않고 줄여 그린다)
 
 
 def dot_scale(dpr: float, max_w_px: int, max_h_px: int) -> int:

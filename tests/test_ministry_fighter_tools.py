@@ -701,28 +701,93 @@ def test_arena_reel_refuses_an_unknown_arena(tmp_path, capsys):
 
 # ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
 
-def test_art_card_removes_the_flat_background_and_crops(tmp_path):
-    """바깥과 이어진 밝은 회색 바탕은 투명, 인물만 잘라 높이를 맞춘다. 인물 안의 밝은 칸(흰 운동화)은 남는다."""
+def _card_source(tmp_path, noise: bool = False) -> Path:
+    """밝은 회색 바탕에 몸(머리 꼭대기 100줄·발바닥 299줄·가운데 200열), 오른쪽으로 뻗은 봉, 윤곽 안 흰 운동화."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    source = Image.new("RGB", (400, 400), (230, 233, 238))
+    draw = ImageDraw.Draw(source)
+    draw.rectangle((150, 100, 250, 299), fill=(20, 20, 30))            # 윤곽
+    draw.rectangle((155, 105, 245, 294), fill=(40, 140, 130))          # 옷
+    draw.rectangle((250, 150, 380, 156), fill=(20, 20, 30))            # 오른쪽으로 뻗은 봉
+    draw.rectangle((170, 280, 230, 296), fill=(236, 238, 242))         # 흰 운동화(바탕과 비슷하지만 바깥과 이어지지 않는다)
+    if noise:
+        pixels = np.asarray(source).astype(np.int16)
+        jitter = np.random.default_rng(0).integers(-20, 21, (175, 91, 3))
+        pixels[105:280, 155:246] = np.clip(pixels[105:280, 155:246] + jitter, 0, 255)
+        source = Image.fromarray(pixels.astype(np.uint8))
+    path = tmp_path / ("noisy.png" if noise else "source.png")
+    source.save(path)
+    return path
+
+
+def test_art_card_scales_the_body_to_the_battle_height(tmp_path):
+    """몸 높이(100~299줄, 200화소)가 dots × px_per_dot(20 × 5 = 100)가 되게 줄이고, 발바닥이 아래 끝이다. 가로는 인물
+    (봉까지)만 남긴다(150~380열 → 116화소, 게임이 그림 가운데를 판 가운데에 둔다). 바탕은 투명, 윤곽 안 흰 운동화는 남는다."""
+    import numpy as np
+    from PIL import Image
+    from tools import dev_ministry_fighter_art_card as card
+    out = card.make_card(_card_source(tmp_path), tmp_path / "art", "climate", top=100, bottom=299, dots=20,
+                         px_per_dot=5)
+    assert out == tmp_path / "art" / "climate.png"
+    image = np.asarray(Image.open(out).convert("RGBA"))
+    assert abs(image.shape[0] - 100) <= 1 and abs(image.shape[1] - 116) <= 1
+    assert image[50, 0, 3] == 255                                       # 몸 윤곽이 왼쪽 끝(채운 투명 없음)
+    assert image[26, -1, 3] > 128                                       # 봉 끝이 오른쪽 끝에 닿는다
+    shoe = image[94, 25]
+    assert shoe[3] == 255 and shoe[0] > 200                             # 흰 운동화는 투명이 되지 않는다
+    assert image[-1, 25, 3] > 0                                         # 발바닥이 아래 끝
+
+
+def test_art_card_clears_the_floor_shadow_between_the_feet(tmp_path):
+    """발밑 그림자(회색 타원)가 두 다리에 닿아 다리 사이 바탕을 가두어도, 발 근처 띠의 회색 그림자는 바탕처럼 지나가
+    다리 사이와 그림자 모두 투명이 된다. 다리(어두운 윤곽)는 그대로다."""
     import numpy as np
     from PIL import Image, ImageDraw
     from tools import dev_ministry_fighter_art_card as card
     source = Image.new("RGB", (400, 400), (230, 233, 238))
     draw = ImageDraw.Draw(source)
-    draw.rectangle((100, 80, 300, 320), fill=(20, 20, 30))             # 윤곽
-    draw.rectangle((110, 90, 290, 310), fill=(40, 140, 130))           # 옷
-    draw.rectangle((150, 280, 250, 305), fill=(236, 238, 242))         # 흰 운동화(바탕과 비슷하지만 바깥과 이어지지 않는다)
-    path = tmp_path / "source.png"
+    draw.ellipse((90, 285, 310, 315), fill=(150, 152, 166))            # 발밑 그림자(다리 뒤)
+    draw.rectangle((120, 150, 280, 200), fill=(20, 20, 30))            # 엉덩이
+    draw.rectangle((120, 200, 170, 300), fill=(20, 20, 30))            # 왼다리
+    draw.rectangle((230, 200, 280, 300), fill=(20, 20, 30))            # 오른다리
+    path = tmp_path / "legs.png"
     source.save(path)
-    out = card.make_card(path, tmp_path / "art", "climate", height=120)
-    assert out == tmp_path / "art" / "climate.png"
+    out = card.make_card(path, tmp_path / "art", "climate", top=150, bottom=300, dots=151, px_per_dot=1)
     image = np.asarray(Image.open(out).convert("RGBA"))
-    assert image.shape[0] == 120 and abs(image.shape[1] - round(120 * 201 / 241)) <= 1
-    assert image[image.shape[0] // 2, image.shape[1] // 2, 3] == 255
-    shoe = image[int(image.shape[0] * 0.87), image.shape[1] // 2]
-    assert shoe[3] == 255 and shoe[0] > 200                            # 흰 운동화는 투명이 되지 않는다
+    assert image.shape[:2] == (151, 161)                               # 그림자가 지워져 다리 폭(120~280)만 남는다
+    assert image[100, 80, 3] == 0                                      # 다리 사이(200, 250)
+    assert image[100, 25, 3] == 255 and image[100, 135, 3] == 255      # 두 다리
+
+
+def test_art_card_keeps_few_colors(tmp_path):
+    from PIL import Image
+    from tools import dev_ministry_fighter_art_card as card
+    out = card.make_card(_card_source(tmp_path, noise=True), tmp_path / "art", "climate", top=100, bottom=299,
+                         dots=20, px_per_dot=5)
+    with Image.open(out) as image:
+        assert len(image.convert("RGBA").getcolors(1 << 16)) <= 256
+
+
+def test_art_card_reads_the_measurements_from_the_table(tmp_path, capsys):
+    """잰 값을 준 실행이 표에 원본 해시와 함께 적고, 다음 실행은 표에서 읽어 같은 그림을 낸다. 표에 없으면 2."""
+    from tools import dev_ministry_fighter_art_card as card
+    path, table = _card_source(tmp_path), tmp_path / "table.json"
+    common = ["--table", str(table)]
+    assert card.main([str(path), "--id", "climate", "--top", "100", "--bottom", "299",
+                      "--out", str(tmp_path / "one")] + common) == 0
+    saved = json.loads(table.read_text(encoding="utf-8"))["climate"]
+    assert (saved["top"], saved["bottom"]) == (100, 299) and len(saved["source"]) == 16
+    assert card.main([str(path), "--id", "climate", "--out", str(tmp_path / "two")] + common) == 0
+    assert (tmp_path / "one" / "climate.png").read_bytes() == (tmp_path / "two" / "climate.png").read_bytes()
+    capsys.readouterr()
+    assert card.main([str(path), "--id", "defense", "--out", str(tmp_path / "two")] + common) == 2
+    assert "잰 값" in capsys.readouterr().out
 
 
 def test_art_card_tool_reports_a_missing_source(tmp_path, capsys):
     from tools import dev_ministry_fighter_art_card as card
-    assert card.main([str(tmp_path / "none.png"), "--id", "climate", "--out", str(tmp_path)]) == 2
+    assert card.main([str(tmp_path / "none.png"), "--id", "climate", "--out", str(tmp_path), "--top", "1",
+                      "--bottom", "2", "--table", str(tmp_path / "table.json")]) == 2
     assert "none.png" in capsys.readouterr().out
+    assert not (tmp_path / "table.json").exists()
