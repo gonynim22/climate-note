@@ -169,7 +169,7 @@ class _Seen:
     state: str
     move: object        # content.Move | None
     move_tick: int
-    shots: tuple        # 상대 탄 ((x, 방향), ...)
+    shots: tuple        # 상대 탄 ((x, 방향, 막는 법), ...)
 
 
 @dataclass(frozen=True)
@@ -271,7 +271,7 @@ class Cpu:
             self._threat, self._guard, self._anti_air, self._down = None, None, False, 0
             self._air_counter = False
             return InputFrame()
-        shots = tuple((shot.x, shot.direction) for shot in match.projectiles if shot.owner != side)
+        shots = tuple((shot.x, shot.direction, shot.spec.guard) for shot in match.projectiles if shot.owner != side)
         self._seen.append(_Seen(other.x, other.y, other.state, other.move, other.move_tick, shots))
         self._air_seen.append(self._seen[0].state in ("air", "prejump", "land"))
         own_shot = any(shot.owner == side for shot in match.projectiles)
@@ -383,9 +383,9 @@ class Cpu:
             air_reach = max(air_reach, self._rise_gap(me, rise, "light"), self._rise_gap(me, rise, "heavy"))
         if seen.state == "air" and (gap <= air_reach or (approaching and gap <= JUMP_THREAT)):
             return 4                                  # 넘어져 떠 있는 상대(fall)는 위협이 아니다
-        for x, direction in seen.shots:
+        for x, direction, guard in seen.shots:                  # 낮은 탄(행안부 질서 있는 대피)은 앉아 막는다
             if (me.x - x) * direction > 0 and abs(me.x - x) // SUB <= SHOT_THREAT:
-                return 4
+                return 1 if guard == "low" else 4
         return None
 
     # ── 고르기 ──

@@ -989,6 +989,23 @@ def test_cpu_fires_a_short_lived_shot_only_where_it_reaches(edition, climate):
 
 
 
+def test_cpu_guards_a_low_shot_crouching(edition):
+    """3묶음 최종 검토 중요 1: 행안부 질서 있는 대피의 낮은 소리 탄(앉아서만 막힘)을 어려움 컴퓨터가 앉아서 막는다. 탄을
+    보면 늘 서서 막아(타격만 guard를 봤다) 막기로 정한 판이 거의 다 맞았다(12번 중 0번 막음)."""
+    interior, labor = edition.characters["interior"], edition.characters["labor"]
+    blocked = 0
+    for seed in range(12):
+        game = Match(labor, interior, intro=False)
+        place(game, 60, 110)
+        player, shooter = Cpu("hard", SeededDice(seed)), Script([hold(2), hold(1), tap(4, "main_light")])
+        me, seen = game.fighters[0], set()
+        for _ in range(140):
+            step(game, player, shooter)
+            seen.add(me.state)
+        blocked += "block_crouch" in seen and me.health >= me.stats.health - 1
+    assert blocked >= 8, blocked
+
+
 def test_a_normal_unification_computer_grabs_in_real_matches(edition):
     """3묶음 계획 과제 5: 보통 통일부 컴퓨터가 균형을 맞춘 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 실제 20판에서 교류 협력으로
     한 번 이상 잡는다(보훈부 시험과 같은 방식)."""
