@@ -4,7 +4,8 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --start match --opponent attack --show-input
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_preview.py --start match --player defense --rival climate
 
-- 기본은 배포 창처럼 제목에서 시작한다(새 대회·이어 하기·연습·난이도). `--start match`는 1대1로 바로 시작하고
+- 기본은 배포 창처럼 오프닝부터 시작한다(아무 키로 건너뛰면 제목). `--start title`은 오프닝 없이 제목,
+  `--start match`는 1대1로 바로 시작하고
   아래 `--player`·`--rival`·`--opponent`·`--level`은 그때만 쓴다.
 - 조작: 방향키 이동, Z 장비 약·X 장비 강·A 몸 약·S 몸 강, Esc 멈춤 메뉴(기술표). 뒤로 가는 방향을 누르고 있으면 막는다.
 - `--player`·`--rival`: 나(왼쪽)와 상대(오른쪽)의 캐릭터. climate(기후부)·defense(국방부), 기본은 둘 다 climate.
@@ -33,13 +34,14 @@ if str(ROOT) not in sys.path:
 from tools import dev_holiday_theme_preview as theme_preview  # noqa: E402  (합성 폴더 만들기 공유)
 
 OPPONENTS = ("stand", "crouch", "block", "jump", "attack", "cpu")
-STARTS = ("title", "match")
+STARTS = ("opening", "title", "match")
 LEVELS = ("easy", "normal", "hard")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--start", choices=STARTS, default="title", help="title 제목에서(기본), match 1대1로 바로.")
+    parser.add_argument("--start", choices=STARTS, default="opening",
+                        help="opening 배포 창처럼 오프닝부터(기본), title 오프닝 없이 제목, match 1대1로 바로.")
     parser.add_argument("--player", default="climate", help="내 캐릭터(왼쪽, 명단의 식별자).")
     parser.add_argument("--rival", default="climate", help="상대 캐릭터(오른쪽, 명단의 식별자).")
     parser.add_argument("--opponent", choices=OPPONENTS, default="stand", help="연습 상대가 하는 일(cpu는 컴퓨터 상대).")

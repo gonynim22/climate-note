@@ -644,3 +644,59 @@ def test_forgetting_the_opening_keeps_only_the_logos(edition, shipped):
     painter.forget_opening()
     assert painter.picture_cache_size() == 2
     assert painter.picture("logo_title") is not None
+
+
+# ── 오프닝 화면 그리기(오프닝 설계 8절) ──
+
+def _opening_game(edition, shipped):
+    from ministry_fighter.flow import Game
+    game = Game(edition, opening=shipped, play_opening=True)
+    game.show(True)
+    assert game.mode == "opening"
+    return game
+
+
+def test_opening_frames_paint_at_every_scene(edition, shipped):
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    for tick in (0, 120, 240, 320, 1000, 1060, 1150, 1206, 1400, 1470, 1620, 1799):
+        game.clock = tick
+        image = painter.frame(game, 3)
+        assert (image.width(), image.height()) == (VIEW_W * 3, VIEW_H * 3)
+        assert rgb(image).std() > 1, tick                                       # 한 색으로 칠한 빈 화면이 아니다
+    game.clock = 320                                                            # 첫 출전 선수(기획처)의 대표색 판
+    accent = color(shipped.roll_call[0].accent)
+    assert np.all(rgb(painter.frame(game, 1)) == accent, axis=2).sum() > 2000
+
+
+def test_opening_stage_and_shake_move_the_whole_picture(edition, shipped):
+    from ministry_fighter.flow import Game
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    game.clock = 1150                                                           # 연병장 위 도트 돌진
+    dots = rgb(painter.frame(game, 1))
+    assert not np.array_equal(dots, rgb(render.GamePainter(edition).frame(Game(edition), 1)))   # 메뉴 무대가 아니다
+    game.clock = 1206                                                           # 흔들리는 틱(±2도트)
+    shaken = rgb(painter.frame(game, 1))
+    game.clock = 1213                                                           # 흔들림이 끝난 틱
+    still = rgb(painter.frame(game, 1))
+    assert shaken.shape == still.shape and not np.array_equal(shaken, still)
+
+
+def test_picture_cache_does_not_grow_with_scale_changes(edition, shipped):       # Review Focus 2
+    from ministry_fighter import opening
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    for k in (3, 6, 3):
+        for tick in range(0, 1800, 29):
+            game.clock = tick
+            painter.frame(game, k)
+    assert painter.picture_cache_size() <= len(opening.PICTURES) + len(shipped.roll_call)
+
+
+def test_leaving_the_opening_forgets_its_pictures(edition, shipped):
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    game.clock = 1620                                                           # 단체 그림 스무 장과 로고
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() > 20
+    game.click()
+    assert game.mode == "title"
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() == 2                                    # 제목 화면 로고 둘만

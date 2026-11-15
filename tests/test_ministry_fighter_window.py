@@ -543,13 +543,15 @@ def test_a_shut_down_window_never_writes_again(make, tmp_path):
     assert sorted(path.name for path in folder.iterdir()) == [savefile.MAIN_NAME]
 
 
-def test_the_game_writes_only_its_own_folder(qapp, app_dir):
+def test_the_game_writes_only_its_own_folder(qapp, app_dir, monkeypatch):
     import database as db
     db.migrate()
+    monkeypatch.setattr(w, "motion_allowed", lambda: True)
     before_files, before_settings = _snapshot(app_dir)
     win = w.MinistryFighterWindow()
     win.setAttribute(Qt.WA_DontShowOnScreen)
     shown(win)
+    past_opening(win)
     start_tournament(win)
     win_bout(win)
     tap(win, "menu")
@@ -619,7 +621,7 @@ def isolated_main(app_dir, qapp, qtbot, monkeypatch):
     setFontFamilies(previous_families, save=False)
 
 
-def test_real_window_follows_the_main_window(isolated_main):
+def test_real_window_follows_the_main_window(isolated_main, monkeypatch):
     from app_paths import resource_root
     from ui_mini_apps import MiniAppSpec
 
@@ -628,10 +630,13 @@ def test_real_window_follows_the_main_window(isolated_main):
         description="부처 대항 친선 대전",
         icon_path=resource_root() / "resources" / "icons" / "mini_apps" / "upcoming.svg",
         create_window=lambda parent: w.MinistryFighterWindow(parent))
+    monkeypatch.setattr(w, "motion_allowed", lambda: True)
     main = isolated_main(spec)
     main._open_optional_mini_app("ministry_fighter")
     game = main._optional_windows["ministry_fighter"]
-    assert game.isVisible() and game.mode == "title"           # 배포 창은 늘 제목에서 시작한다
+    assert game.isVisible() and game.mode == "opening"         # 배포 창은 오프닝부터 시작한다
+    past_opening(game)
+    assert game.mode == "title"
     for action in ("down", "main_light", "main_light", "main_light"):   # 연습 → 기후부 → 확정
         game.press(action)
         game.release(action)
@@ -845,3 +850,90 @@ def test_motion_allowed_reads_windows_or_says_yes():
 def test_the_window_starts_a_free_match_on_the_given_arena(make):
     win = make(arena="river")
     assert win.game.arena == "river"
+
+
+# ── 오프닝(오프닝 설계 7절) ──
+
+def past_opening(win):
+    """오프닝을 건너뛰어 제목으로(건너뛰기를 받는 틱까지 간 뒤 Enter)."""
+    win.advance(flow.SKIP_GUARD)
+    tap(win, "confirm")
+    assert win.mode != "opening"
+
+
+@pytest.fixture
+def moving(monkeypatch):
+    monkeypatch.setattr(w, "motion_allowed", lambda: True)
+
+
+def test_the_shipped_window_opens_with_the_opening(make, tmp_path, moving):
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    assert win.mode == "opening" and win.timer.isActive() and not win.frame_image().isNull()
+    assert win.game.opening is not None
+    past_opening(win)
+    assert win.mode == "title" and win.menu_labels()[0] == labels.TITLE_NEW
+
+
+def test_showing_a_visible_window_again_keeps_the_opening_going(make, tmp_path, moving):      # Review Focus 1
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    win.advance(100)
+    win.show_near(QRect(0, 0, 10, 10), BIG)
+    assert win.mode == "opening" and win.game.clock == 100
+
+
+def test_hiding_and_reopening_replays_the_opening_but_keeps_a_bout(make, tmp_path, moving):
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    past_opening(win)
+    win.hide()
+    shown(win)
+    assert win.mode == "opening" and win.game.clock == 0              # 제목에서 닫았다 열면 오프닝부터
+    past_opening(win)
+    start_tournament(win)
+    win.hide()
+    shown(win)
+    assert win.mode == "paused"                                      # 겨루던 창은 멈춤 메뉴에서 이어진다
+
+
+def test_activation_click_does_not_skip_but_a_later_click_does(make, tmp_path, moving, monkeypatch):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QMouseEvent
+    clock = [1000.0]
+    monkeypatch.setattr(w.time, "perf_counter", lambda: clock[0])
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    win.advance(flow.SKIP_GUARD)
+
+    def click():
+        event = QMouseEvent(QEvent.MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt.LeftButton, Qt.LeftButton,
+                            Qt.NoModifier)
+        QApplication.sendEvent(win.view, event)
+
+    click()                                                          # 활성화 바로 뒤의 누름
+    assert win.mode == "opening"
+    clock[0] += w.ACTIVATE_GRACE + 0.05
+    click()
+    assert win.mode == "title"
+
+
+def test_a_broken_opening_opens_at_the_text_title(make, tmp_path, caplog, moving):       # Review Focus 3
+    from ministry_fighter import screens
+    copy = tmp_path / "data"
+    shutil.copytree(DATA, copy)
+    (copy / "2026" / "opening" / "bosses.png").write_bytes(b"not a png")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        win = shown(make(start="opening", content_folder=copy, save_folder=tmp_path / "save"))
+    assert win.mode == "title" and "정부대전 오프닝 자료 오류" in caplog.text
+    words = [text.text for layout in screens.layers(win.game) for text in layout.texts]
+    assert labels.GAME_NAME in words and not win.frame_image().isNull()
+
+
+def test_motion_off_window_starts_at_the_title(make, tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "motion_allowed", lambda: False)
+    assert shown(make(start="opening", save_folder=tmp_path / "save")).mode == "title"
+
+
+def test_title_start_never_plays_the_opening(make, tmp_path, moving):
+    win = shown(make(start="title", save_folder=tmp_path / "save"))
+    assert win.mode == "title" and win.game.opening is not None           # 로고는 그린다
+    win.hide()
+    shown(win)
+    assert win.mode == "title"

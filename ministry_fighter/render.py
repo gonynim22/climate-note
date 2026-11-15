@@ -9,7 +9,7 @@
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-from ministry_fighter import hud, screens
+from ministry_fighter import hud, opening_scenes, screens
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x
@@ -485,7 +485,12 @@ class GamePainter:
 
     def frame(self, game, k: int, *, motion: bool = True) -> QImage:
         """motion이 거짓이면(Windows '애니메이션 효과' 끔) 무대의 꾸밈 움직임을 멈춘다. 판 화면은 game.arena 무대,
-        메뉴 화면은 연도판의 메뉴 무대(없으면 임시 배경)를 화면 시계(game.clock)로 그린다."""
+        메뉴 화면은 연도판의 메뉴 무대(없으면 임시 배경)를 화면 시계(game.clock)로 그린다. 오프닝 화면은
+        opening_scenes의 장면(무대·층·흔들림)을 그리고, 오프닝을 벗어나면 오프닝 그림을 버린다(로고 둘만 남긴다)."""
+        if game.mode == "opening" and self.opening is not None and self.scene is not None:
+            return self._opening_frame(game, k, motion)
+        if len(self._pictures) > len(LOGOS):
+            self.forget_opening()
         match = game.match
         if self.scene is not None and match is not None and game.mode in _ON_STAGE:
             options = screens.scene_options(game)
@@ -507,7 +512,38 @@ class GamePainter:
         try:
             for text in texts:
                 draw_text(painter, text, k)
-            paint_layers(painter, screens.layers(game), k, self.atlases, self.art)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture)
+        finally:
+            painter.end()
+        return image
+
+    def _opening_frame(self, game, k: int, motion: bool) -> QImage:
+        """오프닝 한 장: 무대(없으면 검은 바탕)를 도트 크기로 그려 키우고 가라앉힌 뒤 층을 칠한다. 흔들림은 무대와 층을
+        함께 옮긴다(드러난 가장자리는 검다)."""
+        shot = opening_scenes.scene(self.opening, self.edition, game.clock)
+        small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+        small.fill(QColor("#000000"))
+        if shot.stage is not None:
+            backdrop = QPainter(small)
+            try:
+                stage = self.scene.backdrop(shot.stage.arena)
+                if stage is not None:
+                    stage.paint(backdrop, shot.stage.camera, game.clock, motion)
+                else:
+                    paint_backdrop(backdrop, shot.stage.camera)
+                if shot.stage.dim:
+                    shade = QColor(screens.DIM)
+                    shade.setAlpha(shot.stage.dim)
+                    backdrop.fillRect(0, 0, VIEW_W, VIEW_H, shade)
+            finally:
+                backdrop.end()
+        image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_RGB32)
+        image.fill(QColor("#000000"))
+        painter = QPainter(image)
+        try:
+            painter.translate(shot.shake[0] * k, shot.shake[1] * k)
+            painter.drawImage(0, 0, upscale(small, k))
+            paint_layers(painter, shot.layers, k, self.atlases, self.art, self.picture)
         finally:
             painter.end()
         return image

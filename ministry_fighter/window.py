@@ -9,7 +9,9 @@
 - 저장은 <앱 데이터>/ministry_fighter/의 저장 파일(savefile)뿐이다. 창을 만들 때 한 번 읽고, 흐름이 저장 시점에
   부른다. 숨김·잠금·종료(cancel_work) 때도 바뀐 것이 있으면 쓴다. 닫은(shutdown) 뒤에는 쓰지 않는다.
   일정 DB·설정에 손대지 않는다.
-- 배포 창은 늘 제목에서 시작한다. start="match"(1대1)는 개발 미리보기 전용이다.
+- 배포 창은 오프닝부터 시작한다(start="opening", 오프닝 설계 7절): 창이 보일 때 flow.Game.show, 숨을 때
+  flow.Game.hidden을 부르고, 게임 화면 클릭은 건너뛰기다(활성화 직후 ACTIVATE_GRACE초 안의 누름은 활성화 클릭이라
+  넘기지 않는다). start="title"(오프닝 없이 제목)·"match"(1대1)는 개발 미리보기·시험 전용이다.
 """
 import ctypes
 import logging
@@ -23,6 +25,7 @@ from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ministry_fighter import content as game_content
+from ministry_fighter import opening as game_opening
 from ministry_fighter import inputs, labels, render, savefile, view_math
 from ministry_fighter import progress as progress_store
 from ministry_fighter.content import ContentError
@@ -36,6 +39,7 @@ _logger = logging.getLogger("app_error")
 TITLE = "정부대전 2026"
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
+ACTIVATE_GRACE = 0.25          # 창이 활성화된 뒤 이만큼(초) 안의 게임 화면 누름은 활성화 클릭이다(건너뛰지 않는다)
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
                                                      labels.MENU_RESTART)
 MENU_LEVEL = labels.MENU_LEVEL
@@ -101,6 +105,11 @@ class _View(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setFocusPolicy(Qt.StrongFocus)
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._owner.click()
+        super().mousePressEvent(event)
+
     def paintEvent(self, event):
         owner = self._owner
         if abs(self.devicePixelRatioF() - owner.fit_dpr) > 0.01:
@@ -117,7 +126,7 @@ class _View(QWidget):
 
 class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
-                 start: str = "title", player: str = "climate", rival: str = "climate", opponent: str = "stand",
+                 start: str = "opening", player: str = "climate", rival: str = "climate", opponent: str = "stand",
                  level: str = "normal", show_input: bool = False, arena: str | None = None):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
@@ -140,6 +149,7 @@ class MinistryFighterWindow(QWidget):
         self._refit_pending = False
         self._screen_signal = None
         self._active = False
+        self._activated_at = 0.0                 # 마지막 WindowActivate 시각(time.perf_counter)
         self._closed = False
         self._placed = False
         self._drag_origin = None
@@ -212,16 +222,29 @@ class MinistryFighterWindow(QWidget):
             _logger.error("정부대전 자료 오류: %s건", len(error.problems))
             self.game, self._painter = Game(None, notice=labels.NOTICE_CONTENT), render.GamePainter(None)
             return
-        self._painter = render.GamePainter(edition)
+        self._opening = self._read_opening(edition)
+        self._plays_opening = start == "opening"
+        self._painter = render.GamePainter(edition, self._opening)
         self.game = self._open_save(edition)
         if start == "match":
             self.game.free_match(player, rival, opponent, level, arena=arena)
+
+    def _read_opening(self, edition):
+        """오프닝 자료. 읽지 못하면 오류 로그 한 줄을 남기고 None(오프닝 없이 제목으로, 게임은 그대로 열린다)."""
+        try:
+            return game_opening.load_opening(self.content_folder, edition)
+        except ContentError as error:
+            _logger.error("정부대전 오프닝 자료 오류: %s건", len(error.problems))
+            return None
+
+    def _new_game(self, edition, progress=None, **options) -> Game:
+        return Game(edition, progress, opening=self._opening, play_opening=self._plays_opening, **options)
 
     def _open_save(self, edition) -> Game:
         """저장을 한 번 읽는다. 더 새로운 판이면 안내만(아무것도 쓰지 않는다), 읽지 못하면 안내 + 새로 시작."""
         loaded = savefile.read(self.save_folder)
         if loaded.status == "newer":
-            return Game(edition, notice=labels.NOTICE_NEWER)
+            return self._new_game(edition, notice=labels.NOTICE_NEWER)
         if loaded.status == "unreadable":
             return self._unreadable(edition)
         progress = Progress()
@@ -232,10 +255,10 @@ class MinistryFighterWindow(QWidget):
                 return self._unreadable(edition)
             if dropped:
                 _logger.error("정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다")
-        return Game(edition, progress, save=self._write)
+        return self._new_game(edition, progress, save=self._write)
 
     def _unreadable(self, edition) -> Game:
-        return Game(edition, notice=labels.NOTICE_UNREADABLE, save=self._write, on_fresh=self._set_aside)
+        return self._new_game(edition, notice=labels.NOTICE_UNREADABLE, save=self._write, on_fresh=self._set_aside)
 
     def _set_aside(self) -> bool:
         """읽지 못한 저장을 지우지 않고 이름만 바꿔 남긴다. 옮기지 못하면 거짓."""
@@ -376,6 +399,13 @@ class MinistryFighterWindow(QWidget):
         self.game.key_down(action)
         self._refresh()
 
+    def click(self) -> None:
+        """게임 화면을 눌렀다(오프닝 건너뛰기). 활성화 직후의 누름은 활성화 클릭이라 넘기지 않는다."""
+        if self._closed or time.perf_counter() - self._activated_at < ACTIVATE_GRACE:
+            return
+        self.game.click()
+        self._refresh()
+
     def release(self, action: str) -> None:
         if not self._closed:
             self.game.key_up(action)
@@ -479,6 +509,7 @@ class MinistryFighterWindow(QWidget):
         kind = event.type()
         if kind == QEvent.WindowActivate:
             self._active = True
+            self._activated_at = time.perf_counter()
             self._update_timer()
         elif kind == QEvent.WindowDeactivate:
             self._active = False
@@ -503,15 +534,21 @@ class MinistryFighterWindow(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._motion = motion_allowed()
+        if not self._closed:
+            self.game.show(self._motion)
         handle = self.windowHandle()
         if handle is not None and self._screen_signal is not handle:
             handle.screenChanged.connect(lambda screen: self.schedule_refit())
             self._screen_signal = handle
-        self._update_timer()
+        if self._closed:
+            self._update_timer()
+        else:
+            self._refresh()
 
     def hideEvent(self, event):
         if not self._closed:
             self.cancel_work()
+            self.game.hidden()
         super().hideEvent(event)
 
     # ── 그리기 ──

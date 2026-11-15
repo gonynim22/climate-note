@@ -179,9 +179,11 @@ def test_preview_tool_reports_start_and_a_synthetic_save_folder(start):
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
-def test_preview_tool_starts_at_the_title_by_default():
+def test_preview_tool_starts_like_the_shipped_window_by_default():
+    """기본은 배포 창처럼 오프닝부터(오프닝 설계 7.1), title은 오프닝 없이 제목, match는 1대1."""
     from tools import dev_ministry_fighter_preview as preview
-    assert preview.build_parser().parse_args([]).start == "title"
+    assert preview.build_parser().parse_args([]).start == "opening"
+    assert preview.STARTS == ("opening", "title", "match")
 
 
 def test_preview_tool_rejects_an_unknown_opponent():

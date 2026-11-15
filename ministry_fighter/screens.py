@@ -12,7 +12,7 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 from ministry_fighter import labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
-                                  WHITE, Art, Box, Figure, Layout, Portrait, Text, frame_boxes)
+                                  WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
 from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
@@ -68,7 +68,7 @@ def text_width(words: str, px: int) -> int:
 
 class _Layer:
     def __init__(self):
-        self.boxes, self.portraits, self.texts, self.figures, self.arts = [], [], [], [], []
+        self.boxes, self.portraits, self.texts, self.figures, self.arts, self.pictures = [], [], [], [], [], []
 
     def box(self, x: int, y: int, w: int, h: int, color: str, alpha: int = 255) -> None:
         self.boxes.append(Box(x, y, w, h, color, alpha))
@@ -117,9 +117,12 @@ class _Layer:
             here = index == picked
             self.text(MIDDLE, top + 4 + index * step, f"▶ {line}" if here else line, px, color=GOLD if here else WHITE)
 
+    def picture(self, box: tuple, name: str) -> None:
+        self.pictures.append(Picture(*box, name))
+
     def done(self) -> Layout:
         return Layout(tuple(self.boxes), tuple(self.portraits), tuple(self.texts), tuple(self.figures),
-                      tuple(self.arts))
+                      tuple(self.arts), tuple(self.pictures))
 
 
 def _frames(game, ident: str, anim: str) -> int:
@@ -168,8 +171,12 @@ def _title(game) -> tuple:
     layer.figure(190, GROUND_Y, right, "idle", _looped(game, right, "idle", IDLE_TICKS), -1)
     layer.panel(40, 6, 144, 38)
     layer.box(42, 8, 140, 1, PLATE_LIGHT)
-    layer.text(MIDDLE, 9, labels.GAME_NAME, 16)
-    layer.text(MIDDLE, 28, str(game.edition.year), 9, color=GOLD)
+    if game.opening is not None:                         # 오프닝 끝과 같은 로고(오프닝 설계 7.3)
+        layer.picture(fit_box(LOGO_BOX, game.opening.sizes["logo_title"]), "logo_title")
+        layer.picture(fit_box(YEAR_BOX, game.opening.sizes["logo_year"]), "logo_year")
+    else:
+        layer.text(MIDDLE, 9, labels.GAME_NAME, 16)
+        layer.text(MIDDLE, 28, str(game.edition.year), 9, color=GOLD)
     layer.text(MIDDLE, 47, labels.SUBTITLE, 6)
     lines = game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)

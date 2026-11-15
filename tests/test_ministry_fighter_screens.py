@@ -609,3 +609,22 @@ def test_the_captain_tag_leaves_the_captain_face_whole(edition):
     words_ = [text for layout in layers for text in layout.texts if text.text == labels.CAPTAIN]
     assert tags and words_
     assert all(item.y >= screens.TEAM_SLOT_Y + screens.CELL for item in tags + words_)
+
+
+# ── 제목 로고(오프닝 설계 7.3) ──
+
+def test_title_uses_the_logo_pictures_when_the_opening_is_there(edition):
+    from ministry_fighter import opening
+    shipped = opening.load_opening(DATA, edition)
+    layers = screens.layers(Game(edition, opening=shipped))
+    pictures = {p.name: (p.x, p.y, p.w, p.h) for layout in layers for p in layout.pictures}
+    assert pictures["logo_title"] == pytest.approx(screens.fit_box(screens.LOGO_BOX, shipped.sizes["logo_title"]))
+    assert pictures["logo_year"] == pytest.approx(screens.fit_box(screens.YEAR_BOX, shipped.sizes["logo_year"]))
+    found = words(layers)
+    assert labels.GAME_NAME not in found and "2026" not in found and labels.SUBTITLE in found
+
+
+def test_title_without_opening_data_keeps_the_text_name(edition):
+    layers = screens.layers(Game(edition))
+    assert not any(layout.pictures for layout in layers)
+    assert {labels.GAME_NAME, "2026"} <= set(words(layers))
