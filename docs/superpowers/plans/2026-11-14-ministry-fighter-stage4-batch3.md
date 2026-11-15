@@ -162,6 +162,7 @@
 - [ ] 영상을 만들어 SendUserFile로 보낸다: `PY tools/dev_ministry_fighter_reel.py --lineup unification,land,industry,interior --out output/design/ministry-fighter-<날짜>/lineup4 --ffmpeg <ffmpeg>`(기후부가 맨 앞, 대기 두 바퀴와 몸짓 도중 기본기).
   - 사람마다 "좋다" 또는 고칠 점을 받는다. 고칠 점이 오면 겉모습·대기만 고쳐 다시 굽고 다시 보낸다.
 - [ ] 승인되면 몸 다양화 설계 6절 표에 네 줄(칸 수·덩치·얼굴·안경류·대기)을 더한다.
+- [ ] **선택 화면 일러스트·대표색(2026-11-15 선택 화면 다시 짜기에서 더함)**: 겉모습이 승인된 넷마다 `characters/<id>.json`에 `"accent"`(옷 주색, `#rrggbb`, 없으면 내용 검사가 막는다)를 넣고, `tools/ministry_fighter_art/select_art_prompt.md` 틀로 Codex 한 명 1장(먼저 장수 넷을 알린다) → 머리 꼭대기·발바닥 줄을 재서 `PY tools/dev_ministry_fighter_art_card.py <원본> --id <id> --top … --bottom …` → `PY tools/dev_ministry_fighter_reel.py --select --out <폴더> --ffmpeg <ffmpeg>` 모아 보기를 사용자에게 보내 승인받는다. `test_every_character_has_its_select_art`·`test_select_art_table_covers_the_roster`가 열네 명으로 돈다. 원본은 `output/design/ministry-fighter-chars/<id>/`(추적 안 함).
 - [ ] 커밋한다: `feat: 정부대전 3묶음 겉모습 넷과 줄 세운 영상`.
 
 ### 과제 4: 국토교통부·산업통상부 (장비 근접 둘)
