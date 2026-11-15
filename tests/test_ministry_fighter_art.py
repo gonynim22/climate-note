@@ -121,7 +121,7 @@ STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
 EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex",
-           "drone", "drone_ex", "sound", "sound_ex", "sound_low")
+           "drone", "drone_ex", "sound", "sound_ex", "sound_low", "ribbon", "ribbon_ex", "coin_rain")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -443,6 +443,8 @@ EARLIER_EFFECTS = {
     "ex_spark": "b0dec45c25908e17", "hit_star": "04ad53ee272d7506", "block_puff": "b0730a8691bc336b",
     "dust": "320feabf60b67ee8", "coin": "60837c22a60f2c58", "coin_ex": "7ede88ded0272948",
     "drone": "3bb36a70e6b4adcd", "drone_ex": "0ea0ced04d5d964e",
+    # 진화 보스 과제 6에서 체크 리본·금화 비를 더하기 전에 더 고정한 3묶음 소리 탄
+    "sound": "345521d22edc376a", "sound_ex": "c63ed06badacbf5c", "sound_low": "b93fb9654f3551cf",
 }
 
 
@@ -644,12 +646,18 @@ def test_bosses_are_drawn_at_their_own_heights(boss, qapp):
     assert 0.85 * source.dots <= height <= 1.1 * source.dots, height
 
 
-def test_bosses_use_the_equipped_stance_and_only_idle():
-    """과제 6(겉모습 승인) 전에는 고유 동작이 없다. 둘 다 장비 자세(금 주판·펜 창)."""
+BOSS_UNIQUE = {"boss_finance": ("special_compound", "special_vault", "special_vigor", "super", "intro"),
+               "boss_budget": ("special_review", "special_motion", "special_motion_hit", "special_vision", "super",
+                               "intro")}
+
+
+def test_bosses_use_the_equipped_stance_and_their_own_moves():
+    """둘 다 장비 자세(금 주판·펜 창) 한 벌 + 겉모습 + 고유 동작(진화 보스 설계 6.3 '모두 새로', 겉모습 승인 2026-11-15)."""
     for boss, label in (("boss_finance", "재경부·진화"), ("boss_budget", "기획처·진화")):
         source = sheet.CHARACTERS[boss]
         assert (source.stance, source.pose_files, source.label) == ("equipped", ("equipped", boss), label)
-        assert set(poses.load(boss, rig.Pose())) <= {"idle"}
+        own = poses.load(boss, rig.Pose())
+        assert set(own) - {"idle"} == set(BOSS_UNIQUE[boss]) and not any(own[name].loop for name in BOSS_UNIQUE[boss])
 
 
 def test_only_the_last_boss_has_an_aura(qapp):

@@ -44,14 +44,14 @@ def _along(a, b, t: float) -> tuple:
 def _sparks(k) -> list:
     """머리 위·어깨 둘레에 떠오르는 알갱이 셋(몸짓 sw를 따라 위아래로 조금 움직인다)."""
     lift = k.sw * 0.8
-    return [(k.ux - 24, 30 + k.uy - lift), (k.ux + 26, 22 + k.uy + lift), (k.hx - 6, -6 + k.hy - lift)]
+    return [(k.ux - 19, 30 + k.uy - lift), (k.ux + 26, 22 + k.uy + lift), (k.hx - 6, -6 + k.hy - lift)]
 
 
 def _ribbons(c, k):
     """등 뒤에 떠 있는 체크 리본 둘(몸 뒤로 휘어 오른 ✓ 모양)."""
-    for y, size in ((50, 1.0), (70, 0.85)):
+    for y, size in ((50, 0.85), (70, 0.72)):
         def check(p, y=y + k.uy, size=size):
-            x = k.ux - 28
+            x = k.ux - 22                # 벽에 붙어도 화면 안(46칸에서 몸 뒤 17도트까지, 테·아우라 점 포함)
             p.moveTo(x - 8 * size, y)
             p.lineTo(x - 2 * size, y + 6 * size)
             p.lineTo(x + 12 * size, y - 10 * size)
@@ -148,7 +148,7 @@ def _pauldrons(c, k):
 
 def _pen(c, k):
     """몸보다 긴 빨간 펜 창: 뒤 끝은 흰 뚜껑(클립), 앞 끝은 은 펜촉."""
-    tail, tip = _along(k.tail, k.tip, -0.08), _along(k.tail, k.tip, 1.06)
+    tail, tip = _along(k.tail, k.tip, 0.2), _along(k.tail, k.tip, 1.0)    # 벽에 붙어 휘둘러도 화면 안
     c.shade(lambda p: caps(p, *tail, *tip, 4.8), "pen", "penS", 1.2, -1.2)
     c.fill(lambda p: caps(p, *tail, *_along(tail, tip, 0.18), 5), "cap")
     c.fill(lambda p: caps(p, *_along(tail, tip, 0.18), *_along(tail, tip, 0.21), 5), "penS")

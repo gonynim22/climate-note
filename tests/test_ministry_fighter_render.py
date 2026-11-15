@@ -782,3 +782,49 @@ def test_arts_and_pictures_in_one_layer_both_paint(edition, shipped):           
         draw.end()
     pixels = rgb(image)
     assert pixels[:, :200].any() and pixels[40:160, 240:440].any()
+
+
+# ── 진화 보스(진화 보스 계획 과제 6, 검토 초점 4) ──
+
+@pytest.mark.parametrize("anim", ["idle", "stand_main_heavy", "jump"])
+def test_bosses_at_the_wall_stay_on_screen(edition, anim):
+    """46칸 보스가 양쪽 벽에 붙어 서기·서서 X·점프를 해도 몸 그림의 불투명 칸이 화면(224칸) 안이다(허용 0)."""
+    from ministry_fighter.match import WALL
+    from ministry_fighter.view_math import STAGE_W, camera_x
+    for ident, character in edition.bosses.items():
+        atlas = render.Atlas(character.sheet)
+        for x, other, facing in ((WALL, WALL + 70, 1), (STAGE_W - WALL, STAGE_W - WALL - 70, -1)):
+            camera = camera_x(x * 16, other * 16)
+            origin_x, _origin_y = atlas.origin(facing)
+            for index in range(len(character.sheet.animations[anim])):
+                alpha = _alpha(atlas, anim, index, facing)
+                columns = np.flatnonzero(alpha.any(axis=0))
+                left = x - camera - origin_x + columns.min()
+                right = x - camera - origin_x + columns.max()
+                assert 0 <= left and right < VIEW_W, (ident, anim, index, facing, left, right)
+
+
+def test_boss_figures_fit_the_versus_screens(edition):
+    """6·7회전 대진 소개에서 보스 몸 그림이 화면 안이고 위쪽 대진 이름 판(y 3~21)을 덮지 않는다."""
+    from ministry_fighter import screens
+    from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+    mine = ("climate", "defense", "climate")
+    rivals = (("defense", "climate", "defense"),) * 5 + (("boss_finance",), ("boss_budget",))
+    for stage in (5, 6):
+        game = Game(edition, Progress(tournament=Tournament(mine, rivals, stage)), dice=SeededDice(1))
+        game.key_down("main_light")
+        game.key_up("main_light")
+        assert game.mode == "versus"
+        bosses = [figure for layout in screens.layers(game) for figure in layout.figures
+                  if figure.character_id.startswith("boss_")]
+        assert len(bosses) == 1
+        for figure in bosses:
+            atlas = render.Atlas(edition.fighters[figure.character_id].sheet)
+            alpha = _alpha(atlas, figure.anim, figure.frame, figure.facing)
+            origin_x, origin_y = atlas.origin(figure.facing)
+            rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+            assert 21 < figure.y - origin_y + rows.min() and figure.y - origin_y + rows.max() < VIEW_H, stage
+            assert 0 <= figure.x - origin_x + columns.min() and figure.x - origin_x + columns.max() < VIEW_W

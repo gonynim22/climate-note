@@ -616,7 +616,7 @@ def _climate_pattern(character) -> dict:
 
 def test_no_one_but_climate_has_all_four_of_its_pattern(edition):
     """설계 5절(사용자 결정 2026-11-14): 기후부 말고는 기후부 짜임의 넷을 한데 갖지 않는다(명단 전체를 지킨다)."""
-    patterns = {ident: _climate_pattern(character) for ident, character in edition.characters.items()}
+    patterns = {ident: _climate_pattern(character) for ident, character in edition.fighters.items()}   # 보스 포함
     assert all(patterns["climate"].values()), patterns["climate"]
     assert [ident for ident, found in patterns.items() if all(found.values())] == ["climate"], patterns
 
@@ -857,3 +857,22 @@ def test_bad_boss_entries_are_problems(copy, change, needle):
     change(entries)
     _add_bosses(copy, entries)
     assert needle in _problems(copy)
+
+
+def test_bosses_join_the_edition_with_their_moves(edition):
+    """진화 보스 계획 과제 6: 실제 연도판의 보스 둘(명단 밖, 6·7회전 차례), 이름·딱지·한마디·기술 이름(사용자 승인)."""
+    assert list(edition.bosses) == ["boss_finance", "boss_budget"] and not set(edition.bosses) & set(edition.characters)
+    middle, last = edition.bosses["boss_finance"], edition.bosses["boss_budget"]
+    assert (middle.name, middle.short_name, middle.tag, middle.stance) == ("재정경제부", "재경부", "진화", "equipped")
+    assert (last.name, last.short_name, last.tag, last.stance) == ("기획예산처", "기획처", "진화", "equipped")
+    assert edition.boss_lines == {"boss_finance": "여기까지 오셨군요. 이제 제대로 셈해 봅시다.",
+                                  "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
+    assert middle.command_names == {"qcf": "복리 효과", "qcb": "튼튼한 곳간", "charge_up": "경제 활력", "super": "안정 성장"}
+    assert last.command_names == {"qcf": "꼼꼼한 검토", "qcb": "원안 가결", "charge_up": "큰 그림", "super": "나라 살림"}
+    assert (middle.stats.health, last.stats.health) == (600, 600)
+    rain = middle.moves["super"]
+    assert rain.projectile.effect == "coin_rain" and rain.projectile.hits == 6 and not rain.hits
+    assert len(last.moves["super"].hits) == 9 and last.moves["super"].invulnerable[0] == 0
+    assert all(last.moves[f"special_motion_{version}"].counter.toss == "special_motion_hit"
+               for version in ("light", "heavy", "ex"))
+    assert (middle.accent, last.accent) == ("#d9a520", "#c8202a")

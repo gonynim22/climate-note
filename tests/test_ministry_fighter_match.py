@@ -1552,10 +1552,11 @@ def test_science_wave_hits_a_jumping_opponent(climate, science):
 
 
 @pytest.mark.parametrize("who, motion", [("science", "special_innovation"), ("education", "special_promotion"),
-                                         ("industry", "special_lift"), ("unification", "special_shoulder")])
+                                         ("industry", "special_lift"), ("unification", "special_shoulder"),
+                                         ("boss_finance", "special_vigor"), ("boss_budget", "special_vision")])
 def test_science_and_education_rise_from_tick_zero_invulnerable(who, motion):
-    """기술 혁신·학년 진급(↓ 모았다 ↑): 무적으로 시작하는 대공(약·강·강화판 모두)."""
-    character = content.load_edition(DATA).characters[who]
+    """기술 혁신·학년 진급(↓ 모았다 ↑): 무적으로 시작하는 대공(약·강·강화판 모두). 진화 보스 둘도."""
+    character = content.load_edition(DATA).fighters[who]
     assert set(character.commands["charge_up"].values()) == {f"{motion}_{version}" for version in ("light", "heavy", "ex")}
     for version in ("light", "heavy", "ex"):
         move = character.moves[f"{motion}_{version}"]
@@ -2116,3 +2117,103 @@ def test_interior_super_is_a_shot_that_hits_five_times(climate, interior):
         game.step(NEUTRAL, NEUTRAL)
         seen.add(right.state)
     assert right.health == FULL - 5 * move.projectile.damage and "fall" in seen
+
+
+# ── 진화 보스(진화 보스 계획 과제 6) ──
+
+@pytest.fixture(scope="module")
+def middle_boss():
+    return content.load_edition(DATA).bosses["boss_finance"]
+
+
+@pytest.fixture(scope="module")
+def last_boss():
+    return content.load_edition(DATA).bosses["boss_budget"]
+
+
+def test_boss_compound_lobs_more_coins_when_heavy(climate, middle_boss):
+    """복리 효과(↓↘→): 금화 묶음이 포물선으로 난다. 약 2타·강 3타(더 멀리)·강화판 4타."""
+    light, heavy, ex = (middle_boss.moves[f"special_compound_{version}"].projectile
+                        for version in ("light", "heavy", "ex"))
+    assert all(shot.drop and shot.rise and shot.effect == "coin_ex" for shot in (light, heavy, ex))
+    assert (light.hits, heavy.hits, ex.hits) == (2, 3, 4) and heavy.speed > light.speed
+    game = Match(middle_boss, climate, intro=False)
+    place(game, 150, at=30)
+    _both(game, QCF_LIGHT, ())
+    until(game, lambda: game.projectiles, limit=30)
+    heights = [y for _x, y in _flight(game)]
+    assert max(heights) > heights[0] and heights[-1] < max(heights)
+
+
+def test_boss_vault_pushes_far(climate, middle_boss):
+    """튼튼한 곳간(↓↙←): 주판을 방패처럼 세워 밀고 나가는 2타. 둘째 타는 서서 장비 강의 두 배 넘게 밀어내고 강은 넘어뜨린다."""
+    move = middle_boss.moves["special_vault_light"]
+    assert len(move.hits) == 2 and move.advance and _stride(move) > 0
+    assert move.hits[-1].push >= 2 * middle_boss.moves["stand_main_heavy"].hits[0].push
+    assert middle_boss.moves["special_vault_heavy"].hits[-1].knockdown and not move.hits[-1].knockdown
+    game = Match(middle_boss, climate, intro=False)
+    left, right = game.fighters
+    place(game, 30)
+    _both(game, QCB_LIGHT, ())
+    assert left.move.name == "special_vault_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+def test_boss_coin_rain_falls_from_above_and_hits_six_times(climate, middle_boss):
+    """안정 성장(필살기): 하늘에서 쏟아지는 금화 비(위에서 떨어지는 큰 탄)가 서 있는 상대를 여섯 번 맞히고 넘어뜨린다."""
+    rain = middle_boss.moves["super"].projectile
+    assert rain.rise == 0 and rain.drop > 0 and rain.y >= 60 and rain.knockdown
+    game = Match(middle_boss, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 40)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super"
+    seen = set()
+    for _ in range(240):
+        game.step(NEUTRAL, NEUTRAL)
+        seen.add(right.state)
+    assert right.health == FULL - 6 * rain.damage and "fall" in seen
+
+
+def test_boss_review_ribbon_is_a_straight_shot(climate, last_boss):
+    """꼼꼼한 검토(↓↘→): 펜 창 끝에서 체크 리본이 곧게 난다. 강은 빠르고, 강화판은 큰 리본 3타."""
+    light, heavy, ex = (last_boss.moves[f"special_review_{version}"].projectile for version in ("light", "heavy", "ex"))
+    assert not light.drop and light.effect == heavy.effect == "ribbon" and heavy.speed > light.speed
+    assert (ex.effect, ex.hits) == ("ribbon_ex", 3)
+    game = Match(last_boss, climate, intro=False)
+    left, right = game.fighters
+    place(game, 90)
+    _both(game, QCF_LIGHT, ())
+    assert left.move.name == "special_review_light"
+    run(game, 90)
+    assert right.health == FULL - light.damage
+
+
+def test_boss_motion_catches_a_strike_and_answers(climate, last_boss):
+    """원안 가결(↓↙← + 약): 계산기 방패로 서서 장비 강을 받아넘기고 펜 창으로 되받아친다(기획처 시험과 같은 방식)."""
+    game = Match(climate, last_boss, intro=False)
+    left, right = game.fighters
+    place(game, 26)
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    assert right.move.name == "special_motion_light"
+    until(game, lambda: left.state == "held", limit=20)
+    damage = last_boss.moves["special_motion_light"].counter.damage
+    assert (left.health, right.health, right.move.name) == (FULL - damage, last_boss.stats.health, "special_motion_hit")
+
+
+def test_boss_super_is_nine_hits_from_tick_zero_invulnerable(climate, last_boss):
+    """나라 살림(필살기): 펜 창 연타 뒤 방패로 밀치고 리본이 터지는 9타. 0틱부터 무적, 전진, 탄이 아니다."""
+    move = last_boss.moves["super"]
+    assert move.projectile is None and len(move.hits) == 9 and move.advance and move.invulnerable[0] == 0
+    game = Match(last_boss, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 30)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)

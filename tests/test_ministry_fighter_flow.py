@@ -837,12 +837,13 @@ def with_arenas(edition, regular=("a", "b"), final="cyber", menu="b"):
 
 
 def test_a_new_tournament_in_the_game_draws_its_arenas(edition):
-    game, _ = make(with_arenas(edition))
+    import dataclasses
+    game, _ = make(dataclasses.replace(with_arenas(edition), bosses={}, boss_lines={}))
     choose(game, labels.TITLE_NEW)
     pick_team(game, "climate", "defense", "budget")
     arenas = game.progress.tournament.arenas
     assert len(arenas) == tournament.TEAM_STAGES and set(arenas) == {"a", "b"}            # 보스 자료가 없으면 다섯 판
-    bossed, _ = make(variants.with_bosses(with_arenas(edition)))
+    bossed, _ = make(with_arenas(edition))                                                # 실제 연도판의 보스 둘
     choose(bossed, labels.TITLE_NEW)
     pick_team(bossed, "climate", "defense", "budget")
     arenas = bossed.progress.tournament.arenas

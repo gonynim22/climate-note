@@ -151,7 +151,7 @@ def _shoulders(c, k):
 
 def _abacus(c, k):
     """몸보다 큰 금 주판: 금틀 안에 주황 알이 두 줄로 놓인다(봉 방향으로 눕혀 그린다)."""
-    tail, tip = _along(k.tail, k.tip, -0.05), _along(k.tail, k.tip, 1.0)
+    tail, tip = _along(k.tail, k.tip, 0.1), _along(k.tail, k.tip, 1.0)       # 뒤 끝: 벽에서 화면 밖으로 나가지 않게
     angle = math.atan2(tip[1] - tail[1], tip[0] - tail[0])
     length = math.hypot(tip[0] - tail[0], tip[1] - tail[1])
     with c.moved(tail[0], tail[1], angle):

@@ -17,5 +17,9 @@
   {"id": "industry", "name": "산업통상부", "short_name": "산업부", "gear": "렌치", "lineage": []},
   {"id": "unification", "name": "통일부", "short_name": "통일부", "gear": "씨름 메치기", "lineage": []},
   {"id": "interior", "name": "행정안전부", "short_name": "행안부", "gear": "확성기", "lineage": []}
+ ],
+ "bosses": [
+  {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다."},
+  {"id": "boss_budget", "base": "budget", "name": "기획예산처", "short_name": "기획처", "tag": "진화", "line": "이 대회의 마지막 결재는 제가 합니다."}
  ]
 }

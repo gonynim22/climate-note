@@ -10,8 +10,8 @@
   캐릭터가 없는지 본다(설계 12절). `--only ID,ID`로 일부만 잰다.
 - 표 ③: 보통 컴퓨터끼리 한 판의 평균 길이(초)와 시간 끝으로 끝난 판 수(3단계: 체력 300, 약 50초).
 - `--tournament N`(④): 보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 N번의 시간 어림.
-- `--finals N`(⑤): 3대3 겨루기 N번씩, 보통 컴퓨터 대역과 아무 단추 대역이 보통 상대·결승 팀(cpu.boosted)을 이긴 수.
-  결승 보정이 '조금 더 세다'(설계 4절)인지 벽인지 본다.
+- `--finals N`(⑤): 겨루기 N번씩, 보통 컴퓨터 대역과 아무 단추 대역이 보통 팀(3대3)·중간 보스·최종 보스(3:1, 결승 보정
+  cpu.boosted, 보스는 판을 이겨도 체력을 되찾지 않는다)를 이긴 수. 보스가 '조금 더 세다'(설계 4절)인지 벽인지 본다.
 - `--seeds 0-3`·`--seeds 4-7`: 표 ①·②를 씨앗 여럿의 합으로 잰다(시험 씨앗·확인 씨앗, 4단계 2묶음). `--jobs N`이면
   씨앗마다 프로세스를 나눠 돈다(같은 씨앗이면 같은 수). 표 ③은 첫 씨앗만 쓴다.
 - `SeededDice`는 시험과 이 도구가 컴퓨터 상대에 넣는 재현용 주사위다. 같은 씨앗이면 같은 판이 나온다.
@@ -261,21 +261,22 @@ def win_tables(level: str, matches: int, seeds: tuple, *, ids=None, jobs: int = 
 MY_TEAM, RIVAL_TEAM = ("climate", "defense", "climate"), ("defense", "climate", "defense")
 
 
-def bout_wins(stand_in: str, bouts: int, seed: int = 0, *, final: bool = False) -> int:
-    """내 쪽 대역이 보통 컴퓨터 팀과 치른 3대3 겨루기 bouts번 가운데 이긴 수.
+def bout_wins(stand_in: str, bouts: int, seed: int = 0, *, final: bool = False, boss=None) -> int:
+    """내 쪽 대역이 보통 컴퓨터와 치른 겨루기 bouts번 가운데 이긴 수.
 
-    stand_in은 'masher'(아무 단추나 누르는 사람) 또는 난이도 이름(그 난이도의 컴퓨터)이다. final이면 상대만 결승 팀의
-    컴퓨터(cpu.boosted)다. 팀은 기후부·국방부·기후부 대 국방부·기후부·국방부(3단계 최종 검토가 잰 것과 같다).
+    stand_in은 'masher'(아무 단추나 누르는 사람) 또는 난이도 이름(그 난이도의 컴퓨터)이다. final이면 상대만 결승 보정
+    컴퓨터(cpu.boosted)다. 팀은 기후부·국방부·기후부 대 국방부·기후부·국방부(3단계 최종 검토가 잰 것과 같다). boss(보스
+    식별자)를 주면 상대는 그 보스 하나(3:1)이고 결승 보정 컴퓨터이며, 판을 이겨도 체력을 되찾지 않는다(대회와 같다).
     """
-    from ministry_fighter.cpu import Cpu
-    from ministry_fighter.team import TeamBout
+    from ministry_fighter import cpu, team
 
+    rivals, recover = ((boss,), (True, False)) if boss else (RIVAL_TEAM, (True, True))
     wins = 0
     for index in range(bouts):
         dice = SeededDice(seed * 1000 + index)
-        me = Masher(dice) if stand_in == "masher" else Cpu(stand_in, dice)
-        rival = Cpu("normal", SeededDice(seed * 1000 + index + 500), final=final)
-        bout = TeamBout(edition().characters, (MY_TEAM, RIVAL_TEAM))
+        me = Masher(dice) if stand_in == "masher" else cpu.Cpu(stand_in, dice)
+        rival = cpu.Cpu("normal", SeededDice(seed * 1000 + index + 500), final=final or bool(boss))
+        bout = team.TeamBout(edition().fighters, (MY_TEAM, rivals), recover=recover)
         while not bout.finished:
             bout.step(me.frame(bout.match, 0), rival.frame(bout.match, 1))
         wins += bout.result == "left"
@@ -362,12 +363,16 @@ def main(argv=None) -> int:
         return 2
     if args.finals:
         short = {key: character.short_name for key, character in edition().characters.items()}
-        print(f"⑤ 3대3 겨루기 {args.finals}번에서 이긴 수(내 팀 {'·'.join(short[key] for key in MY_TEAM)} 대 "
-              f"보통 컴퓨터 {'·'.join(short[key] for key in RIVAL_TEAM)})")
+        print(f"⑤ 겨루기 {args.finals}번에서 이긴 수(내 팀 {'·'.join(short[key] for key in MY_TEAM)} 대 보통 컴퓨터 "
+              f"{'·'.join(short[key] for key in RIVAL_TEAM)} 3대3, 보스는 3:1·결승 보정)")
+        from ministry_fighter import labels
+        bosses = tuple(edition().bosses)
         for label, stand_in in (("보통 컴퓨터가 대신 침", "normal"), ("아무 단추나 누르는 사람", "masher")):
-            plain = bout_wins(stand_in, args.finals, args.seed)
-            final = bout_wins(stand_in, args.finals, args.seed, final=True)
-            print(f"   {label}: 보통 상대 {plain} · 결승 {final}")
+            parts = [f"보통 상대 {bout_wins(stand_in, args.finals, args.seed)}"]
+            for index, boss in enumerate(bosses):
+                name = labels.BOSS_STAGES[index].split(" · ")[0]
+                parts.append(f"{name} {bout_wins(stand_in, args.finals, args.seed, boss=boss)}")
+            print(f"   {label}: " + " · ".join(parts))
         return 0
     if args.tournament:
         runs = tournament_minutes(args.tournament, args.seed, ids)

@@ -11,6 +11,8 @@
 - sound: 행정안전부 「안내 방송」·「질서 있는 대피」의 앞으로 벌어지는 겹친 호 셋(흰색·하늘색). sound_ex: 강화판과
   「골든 타임」의 금빛 호 넷(조금 크다). sound_low: 「질서 있는 대피」의 바닥을 타고 가는 낮은 호 둘(땅 밑으로 내려가지
   않게 납작하다). 기준점은 한가운데(4단계 3묶음).
+- ribbon: 기획처·진화 「꼼꼼한 검토」의 곧게 나는 빨간 체크 리본(흰 윤기). ribbon_ex: 강화판의 리본 셋.
+  coin_rain: 재경부·진화 「안정 성장」의 쏟아지는 금화 비(넓은 띠, 장마다 아래로 흐른다). 기준점은 한가운데(진화 보스).
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -31,6 +33,7 @@ PAL = {
     "dust": "#e4dccd", "dustS": "#aea392",
     "gold": "#ffcc33", "goldS": "#d99a1e", "goldL": "#8a5a10",
     "drone": "#e3e8ef", "droneS": "#9aa4b4", "droneL": "#454d5c", "orange": "#ff8a3d", "led": "#4fdc8a",
+    "ribbon": "#e8323a", "ribbonS": "#a81e26", "ribbonL": "#5a0e12",
 }
 COIN_WIDTH = (6.5, 4, 1.6, 4)            # 동전이 도는 모습: 장마다 가로 반지름
 ROTOR_WIDTH = (7, 4.5, 1.5, 4.5)               # 드론 날개가 도는 모습: 장마다 가로 반지름(두 날개는 반 바퀴 어긋난다)
@@ -158,6 +161,40 @@ def _sound_low(c, index: int) -> None:
     _sound_at(c, index, ((9, "sky"), (18, "white")), 0.75, -12, 3.0)
 
 
+RIBBON_WAVE = (0, 1.2, 0, -1.2)          # 체크 리본이 날며 위아래로 조금 흔들리는 양(장마다)
+RAIN = ((-34, -14), (-20, -4), (-6, -16), (8, -6), (22, -15), (34, -3), (-28, 8), (-12, 12), (4, 6), (18, 13),
+        (30, 9))                         # 금화 비의 금화 자리(기준점에서, 키 100 단위)
+
+
+def _check(c, x: float, y: float, size: float, wave: float, color: str, shade: str) -> None:
+    """✓ 모양 리본 한 가닥(오른쪽으로 난다)."""
+    def shape(p):
+        p.moveTo(x - 12 * size, y - 1 * size + wave)
+        p.lineTo(x - 5 * size, y + 6 * size)
+        p.lineTo(x + 12 * size, y - 9 * size - wave)
+        p.lineTo(x + 10 * size, y - 12 * size - wave)
+        p.lineTo(x - 5 * size, y + 1 * size)
+        p.lineTo(x - 9 * size, y - 4 * size + wave)
+        p.closeSubpath()
+    c.shade(shape, color, shade, 1, -1)
+    c.fill(lambda p: caps(p, x - 3 * size, y - 1 * size, x + 8 * size, y - 9 * size - wave, 1.2), "white")
+
+
+def _ribbon(c, index: int) -> None:
+    _check(c, 0, 0, 1.0, RIBBON_WAVE[index], "ribbon", "ribbonS")
+
+
+def _ribbon_ex(c, index: int) -> None:
+    for number, (x, y) in enumerate(((-4, -11), (4, 0), (-4, 11))):
+        _check(c, x, y, 0.85, RIBBON_WAVE[(index + number) % 4], "yel" if number == 1 else "ribbon",
+               "yelS" if number == 1 else "ribbonS")
+
+
+def _coin_rain(c, index: int) -> None:
+    for number, (x, y) in enumerate(RAIN):
+        _coin_at(c, x, y + index * 2.5 - (5 if number % 3 == 0 else 0), COIN_WIDTH[(index + number) % 4], 4.6)
+
+
 EFFECTS = {
     "breeze": Effect(4, "tealS", _breeze),
     "breeze_ex": Effect(4, "yelS", _breeze_ex),
@@ -173,6 +210,9 @@ EFFECTS = {
     "sound": Effect(4, "skyS", _sound),
     "sound_ex": Effect(4, "yelS", _sound_ex),
     "sound_low": Effect(4, "skyS", _sound_low),
+    "ribbon": Effect(4, "ribbonL", _ribbon),
+    "ribbon_ex": Effect(4, "ribbonL", _ribbon_ex),
+    "coin_rain": Effect(4, "goldL", _coin_rain),
 }
 
 

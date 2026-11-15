@@ -91,6 +91,8 @@ def test_reel_labels_come_from_the_character_data():
     assert (defense["special_axe"], climate["special_breeze"]) == ("특수기: 철통 경계", "특수기: 바람도 출근한다")
     assert (defense["stand_main_light"], climate["stand_main_light"]) == ("서서 손 약", "서서 장비 약")
     assert defense["idle"] == "서기" and defense["intro"] == "등장"
+    boss = reel.labels_for("boss_budget")                               # 명단 밖 보스도 찾는다(진화 보스 과제 6)
+    assert (boss["super"], boss["special_review"]) == ("필살기: 나라 살림", "특수기: 꼼꼼한 검토")
 
 
 def test_reel_reports_a_missing_ffmpeg(qapp, tmp_path, capsys):
@@ -331,19 +333,43 @@ def test_balance_tool_plays_bouts_against_the_final_team(monkeypatch):
     assert made == [("normal", False)]                                  # 아무 단추 대역은 컴퓨터가 아니다
 
 
+def test_balance_tool_plays_three_against_a_boss(monkeypatch):
+    """보스 세기(진화 보스 과제 6): 내 팀 셋 대 보스 하나(3:1). 보스는 결승 보정 컴퓨터이고 판을 이겨도 체력을 되찾지 않는다."""
+    from ministry_fighter import cpu, team
+    from tools import dev_ministry_fighter_balance as balance
+    made, bouts = [], []
+
+    class Recorded(cpu.Cpu):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append((self.level, self.final))
+
+    class Seen(team.TeamBout):
+        def __init__(self, characters, teams, **kwargs):
+            super().__init__(characters, teams, **kwargs)
+            bouts.append((teams, kwargs.get("recover")))
+
+    monkeypatch.setattr(cpu, "Cpu", Recorded)
+    monkeypatch.setattr(team, "TeamBout", Seen)
+    assert balance.bout_wins("hard", 1, boss="boss_finance") in (0, 1)
+    assert made == [("hard", False), ("normal", True)]
+    assert bouts == [((balance.MY_TEAM, ("boss_finance",)), (True, False))]
+
+
 def test_balance_tool_prints_bout_wins_against_the_final(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
     calls = []
 
-    def bout_wins(stand_in, bouts, seed=0, *, final=False):
-        calls.append((stand_in, bouts, final))
-        return 7 if final else 9
+    def bout_wins(stand_in, bouts, seed=0, *, final=False, boss=None):
+        calls.append((stand_in, bouts, boss))
+        return {None: 9, "boss_finance": 5, "boss_budget": 3}[boss]
 
     monkeypatch.setattr(balance, "bout_wins", bout_wins)
     assert balance.main(["--finals", "40"]) == 0
     out = capsys.readouterr().out
-    assert "⑤ 3대3 겨루기 40번" in out and "보통 상대 9 · 결승 7" in out
-    assert sorted(calls) == [("masher", 40, False), ("masher", 40, True), ("normal", 40, False), ("normal", 40, True)]
+    assert "⑤ 겨루기 40번" in out and "보통 상대 9 · 중간 보스 5 · 최종 보스 3" in out   # 결승 보정은 보스에게 옮겼다
+    assert sorted(calls, key=str) == sorted([(who, 40, boss) for who in ("masher", "normal")
+                                             for boss in (None, "boss_finance", "boss_budget")], key=str)
     assert "①" not in out and "④" not in out                           # 결승 세기만 찍는다
 
 

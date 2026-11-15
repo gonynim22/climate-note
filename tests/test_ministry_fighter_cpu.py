@@ -1080,3 +1080,29 @@ def test_a_calm_blocker_is_grabbed_more_often_only_from_normal_up(defense, level
     seen = _Seen(x=me.x + 20 * SUB, y=0, state="idle", move=None, move_tick=0, shots=())
     plan = player._grab_input(me, player._kit_for(grabber), seen, 20)
     assert (plan is not None) == grabs
+
+
+# ── 진화 보스(진화 보스 계획 과제 6) ──
+
+def _boss_moves_in_real_matches(edition, boss: str, wanted: str) -> int:
+    """보통 boss 컴퓨터가 TUNED 상대의 보통 컴퓨터와 겨룬 20판에서 wanted로 시작하는 동작을 시작한 수."""
+    count = 0
+    for index in range(20):
+        game = Match(edition.bosses[boss], edition.characters[TUNED[index % len(TUNED)]], intro=False)
+        player, rival, previous = Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)), None
+        while game.phase != "over":
+            step(game, player, rival)
+            move = game.fighters[0].move
+            name = move.name if move is not None else None
+            if name is not None and name.startswith(wanted) and name != previous:
+                count += 1
+            previous = name
+    return count
+
+
+def test_a_normal_last_boss_computer_counters_in_real_matches(edition):
+    assert _boss_moves_in_real_matches(edition, "boss_budget", "special_motion_hit") >= 1
+
+
+def test_a_normal_middle_boss_computer_lobs_coins(edition):
+    assert _boss_moves_in_real_matches(edition, "boss_finance", "special_compound") >= 1

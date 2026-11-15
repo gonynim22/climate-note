@@ -44,7 +44,7 @@ def labels_for(character_id: str) -> dict:
         sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
     from ministry_fighter import content, labels
 
-    character = content.load_edition(content.data_folder()).characters[character_id]
+    character = content.load_edition(content.data_folder()).fighters[character_id]
     names = dict(NAMES)
     names.update({name: labels.display_name(character, name) for name in content.NORMALS})
     for motion, versions in character.commands.items():
@@ -371,7 +371,7 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
     else:
         from ministry_fighter.cpu import Cpu
         from tools.dev_ministry_fighter_balance import SeededDice
-        match = Match(edition.characters[left], edition.characters[right])
+        match = Match(edition.fighters[left], edition.fighters[right])
         players = (Cpu(cpu, SeededDice(seed)), Cpu(cpu, SeededDice(seed + 500)))
     opponent = [Dummy("stand")]
     folder = out / "match_frames"
@@ -465,13 +465,13 @@ def write_arenas(ids: tuple, out: Path) -> Path:
 
     for number, ident in enumerate(ids):
         left, right = (name if name in edition.characters else "climate" for name in ARENA_PAIRS[number % len(ARENA_PAIRS)])
-        match = Match(edition.characters[left], edition.characters[right], intro=False)
+        match = Match(edition.fighters[left], edition.fighters[right], intro=False)
         for index in range(walk):                            # 왼쪽 끝 → 오른쪽 끝(오른쪽 사람은 무대 끝 30 안)
             lead = 30 + index * (STAGE_W - 100) // (walk - 1)
             match.fighters[0].x, match.fighters[1].x = lead * SUB, (lead + 40) * SUB
             match.tick = index * MATCH_EVERY
             save(match, ident)
-        match = Match(edition.characters[left], edition.characters[right], intro=False)
+        match = Match(edition.fighters[left], edition.fighters[right], intro=False)
         players = (Cpu("normal", SeededDice(number)), Cpu("normal", SeededDice(number + 500)))
         for _index in range(ARENA_MATCH_SECONDS * MATCH_FPS):
             for _tick in range(MATCH_EVERY):
