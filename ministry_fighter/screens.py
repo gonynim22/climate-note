@@ -23,11 +23,11 @@ MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
 
 # ── 선택 화면 값(선택 화면 설계 5·6절, 2026-11-15 다시 짜기): 왼쪽 열은 x 104 왼쪽, 오른쪽 판은 106부터 ──
-GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 15, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
+GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 14, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
 TITLE_Y = 1                                                             # 제목 판 위 끝(높이 12, 폭은 글자 폭 + 12, 최소 40)
-TEAM_BAR = (3, 95, 100, 23)                                             # 세 자리 판
-TEAM_SLOT_X, TEAM_SLOT_Y = (15, 48, 81), 97                             # 자리 칸. 번호는 x − 6 가운데·y + 5
-CAPTAIN_TAG = (TEAM_SLOT_X[0], 112, CELL, 5)                            # 1번 자리 아래쪽에 걸친 금색 `주장` 딱지
+TEAM_BAR = (3, 93, 100, 25)                                             # 세 자리 판(아래로 주장 딱지 자리까지)
+TEAM_SLOT_X, TEAM_SLOT_Y = (15, 48, 81), 95                             # 자리 칸. 번호는 x − 6 가운데·y + 5
+CAPTAIN_TAG = (TEAM_SLOT_X[0], TEAM_SLOT_Y + CELL, CELL, 5)            # 1번 자리 칸 아래 테두리부터 걸친 금색 `주장` 딱지(얼굴을 덮지 않는다)
 HINT_Y = 119                                                            # 조작 안내(5도트)
 PANEL_X, PANEL_W = 106, VIEW_W - 106                                    # 오른쪽 판(x 106~223). 경계선은 104·105
 PANEL_MIDDLE = PANEL_X + PANEL_W // 2

@@ -596,3 +596,16 @@ def test_the_art_is_painted_smoothly_inside_its_box(qapp, edition):
     inside = image[top * k:bottom * k, left * k:right * k].reshape(-1, 3)
     assert len(np.unique(inside, axis=0)) > 300
     assert isinstance(box, Art)
+
+
+def test_the_captain_tag_leaves_the_captain_face_whole(edition):
+    """주장 딱지는 1번 자리 칸 아래 테두리부터 걸친다: 얼굴 18줄(TEAM_SLOT_Y부터 CELL줄)을 덮지 않는다(노동부는 입이
+    마지막 줄이다, 최종 검토 중요 1)."""
+    game = game_at(edition)
+    press(game, "main_light", "main_light")
+    layers = screens.layers(game)
+    tags = [box for layout in layers for box in layout.boxes
+            if box.color == hud.GOLD and (box.x, box.w) == (screens.TEAM_SLOT_X[0], screens.CELL)]
+    words_ = [text for layout in layers for text in layout.texts if text.text == labels.CAPTAIN]
+    assert tags and words_
+    assert all(item.y >= screens.TEAM_SLOT_Y + screens.CELL for item in tags + words_)

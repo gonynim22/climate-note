@@ -120,11 +120,17 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     source, table_path = Path(args.source), Path(args.table)
     given = (args.top, args.bottom)
+    if (args.top is None) != (args.bottom is None):
+        print("잰 값은 --top과 --bottom을 함께 주세요(하나만 주면 표의 값으로 넘어가지 않는다)")
+        return 2
     try:
         table = _read_table(table_path)
         if all(value is not None for value in given):
             measured = dict(zip(("top", "bottom"), given))
         elif args.id in table:
+            if _digest(source) != table[args.id]["source"]:      # 다시 그린 원본에 옛 잰 값을 쓰면 배율이 소리 없이 어긋난다
+                print(f"원본이 표와 다릅니다(다시 재 주세요: --top --bottom): {source.name}")
+                return 2
             measured = {key: table[args.id][key] for key in ("top", "bottom")}
         else:
             print(f"잰 값이 없습니다(--top --bottom): {args.id}")

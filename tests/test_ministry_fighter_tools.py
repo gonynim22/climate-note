@@ -811,3 +811,41 @@ def test_select_reel_writes_a_contact_sheet(qapp, tmp_path):
     sheet = QImage(str(tmp_path / "select.png"))
     assert not sheet.isNull() and sheet.width() == 2 * screens.PANEL_W and sheet.height() == screens.VIEW_H
     assert frames == tmp_path / "select_frames" and len(list(frames.glob("*.png"))) >= 2
+
+
+def test_art_card_refuses_a_redrawn_source_with_old_measurements(tmp_path, capsys):
+    """표의 잰 값은 그 원본(해시가 같은 것)에만 쓴다: 다시 그린 원본이면 2로 멈추고 아무것도 쓰지 않는다(최종 검토 중요 2)."""
+    from tools import dev_ministry_fighter_art_card as card
+    table = tmp_path / "table.json"
+    assert card.main([str(_card_source(tmp_path)), "--id", "climate", "--top", "100", "--bottom", "299",
+                      "--out", str(tmp_path / "one"), "--table", str(table)]) == 0
+    capsys.readouterr()
+    redrawn = _card_source(tmp_path, noise=True)
+    assert card.main([str(redrawn), "--id", "climate", "--out", str(tmp_path / "two"), "--table", str(table)]) == 2
+    assert "원본이 표와 다릅니다" in capsys.readouterr().out
+    assert not (tmp_path / "two" / "climate.png").exists()
+
+
+def test_art_card_needs_both_measurements(tmp_path, capsys):
+    """--top만 주면 표의 값으로 몰래 넘어가지 않고 2로 멈춘다(최종 검토 중요 2)."""
+    from tools import dev_ministry_fighter_art_card as card
+    path, table = _card_source(tmp_path), tmp_path / "table.json"
+    assert card.main([str(path), "--id", "climate", "--top", "100", "--bottom", "299", "--out", str(tmp_path / "one"),
+                      "--table", str(table)]) == 0
+    capsys.readouterr()
+    assert card.main([str(path), "--id", "climate", "--top", "120", "--out", str(tmp_path / "two"),
+                      "--table", str(table)]) == 2
+    assert "함께" in capsys.readouterr().out and not (tmp_path / "two" / "climate.png").exists()
+
+
+def test_committed_select_arts_keep_the_battle_scale():
+    """커밋된 일러스트 높이는 몸(대전 칸 수 × ART_PX_PER_DOT)보다 작지 않고 그 1.35배를 넘지 않는다(머리 위 장식·든 장비 몫).
+    옛 잰 값이 다시 그린 원본에 쓰이면 어긋난다."""
+    from PIL import Image
+    from ministry_fighter import content
+    from ministry_fighter.view_math import ART_PX_PER_DOT
+    from tools.ministry_fighter_art import sheet
+    for ident, character in content.load_edition(content.data_folder()).characters.items():
+        body = sheet.CHARACTERS[ident].dots * ART_PX_PER_DOT
+        with Image.open(character.art) as image:
+            assert body - 1 <= image.height <= body * 1.35, (ident, image.height, body)
