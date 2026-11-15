@@ -1,0 +1,56 @@
+{
+ "length": 3900,
+ "scenes": [0, 540, 1440, 2100, 2700, 3360],
+ "lines": {
+  "wake": [
+   {"who": "finance", "text": "……이런. 셈이 한참 어긋났군요."},
+   {"who": "budget", "text": "……제가 무엇을 반려하고 있었던 걸까요."}
+  ],
+  "dusk": [
+   {"who": "budget", "text": "연말이 되면요, 숫자 하나가 누군가의 일 년이 돼요."},
+   {"who": "finance", "text": "한 푼이라도 헛되이 쓰일까 봐 밤마다 장부를 다시 넘겼지요."},
+   {"who": "budget", "text": "그러다 그만, 마음까지 날이 섰나 봐요."},
+   {"who": "finance", "text": "우리만 그랬던 건 아닐 겁니다."}
+  ],
+  "night": [
+   {"who": null, "text": "그해 겨울, 불이 꺼지지 않는 창이 많았다."},
+   {"who": null, "text": "모두 지쳐 있었고, 그래서 예민했다."},
+   {"who": null, "text": "그래도 같은 이유로 남아 있었다. 국민의 내일을 위해."}
+  ],
+  "spring": [
+   {"who": null, "text": "해가 바뀌고, 가장 추운 계절이 지나갔다."},
+   {"who": "finance", "text": "자, 오늘은 제가 한턱냅니다."},
+   {"who": "budget", "text": "……이번만 승인할게요."},
+   {"who": null, "text": "다시, 모두 함께."}
+  ]
+ },
+ "captains": {
+  "climate": {"partner": "industry", "lines": ["바람은 혼자 불지 않는다.", "함께 올린 지붕 위로 겨울 햇살이 모인다."]},
+  "defense": {"partner": "interior", "lines": ["지키는 일은 싸우는 일보다 넓다.", "눈에 묻힌 마을 길을 함께 연다."]},
+  "budget": {"partner": "land", "lines": ["계획서 한 장이 다리가 되기까지.", "첫 아이가 건너는 걸 보고서야 펜을 내려놓는다."]},
+  "finance": {"partner": "sme", "lines": ["큰 셈은 작은 가게에서 시작된다.", "새벽 골목, 첫 셔터를 함께 올린다."]},
+  "foreign": {"partner": "culture", "lines": ["말이 달라도 박수는 같다.", "먼 나라 손님들과 한마당 축제를 연다."]},
+  "culture": {"partner": "justice", "lines": ["이기는 것보다 공정하게 겨루는 것.", "마을 운동회, 심판석에 금빛 저울이 놓였다."]},
+  "science": {"partner": "ocean", "lines": ["가장 먼 바다에도 신호는 닿는다.", "선장의 눈과 드론의 눈이 함께 물길을 살핀다."]},
+  "education": {"partner": "science", "lines": ["질문하는 아이가 내일을 만든다.", "겨울밤 운동장에서 함께 별을 센다."]},
+  "veterans": {"partner": "defense", "lines": ["지켜 낸 날들은 이야기로 남는다.", "젊은 지킴이가 그 이야기를 이어 듣는다."]},
+  "labor": {"partner": "family", "lines": ["일은 집으로 돌아가기 위해 하는 것.", "여섯 시, 함께 사무실 불을 끈다."]},
+  "unification": {"partner": "foreign", "lines": ["다리는 손을 내미는 쪽에서 놓인다.", "맞잡은 손으로 비둘기를 날려 보낸다."]},
+  "land": {"partner": "climate", "lines": ["길은 사람을 잇고, 숲은 길을 품는다.", "새로 난 숲길을 함께 달린다."]},
+  "industry": {"partner": "labor", "lines": ["가장 좋은 기계는 아무도 다치지 않는 기계.", "점검표의 마지막 칸을 함께 채운다."]},
+  "interior": {"partner": "agriculture", "lines": ["위기 뒤에 남는 건 함께 쌓은 둑이다.", "큰비가 지난 들판에 논둑을 다시 세운다."]},
+  "family": {"partner": "welfare", "lines": ["온기는 나눌수록 커진다.", "동네 돌봄방에 함께 저녁 등불을 켠다."]},
+  "sme": {"partner": "budget", "lines": ["작은 로켓도 계획이 있어야 난다.", "빨간 펜이 처음으로 동그라미를 그린다."]},
+  "ocean": {"partner": "finance", "lines": ["바다는 정직하게 일한 만큼 돌려준다.", "만선의 그물을 함께 끌어올린다."]},
+  "justice": {"partner": "education", "lines": ["공정은 어릴 때 배우는 약속이다.", "아이들과 함께 저울의 균형을 맞춘다."]},
+  "agriculture": {"partner": "unification", "lines": ["한 그릇 밥에는 많은 손이 들어 있다.", "김장 날, 온 동네와 함께 김치를 버무린다."]},
+  "welfare": {"partner": "veterans", "lines": ["몸이 편해야 마음도 편하다.", "노장의 굳은 어깨를 풀며 함께 웃는다."]}
+ },
+ "credits": [
+  ["만든이", "기후에너지환경부 보문산불주먹"],
+  ["그림 도움", "GPT 이미지"],
+  ["만들기 도움", "Claude"],
+  ["글꼴", "Neo둥근모 © Eunbin Jeong (Dalgona.)"]
+ ],
+ "farewell": ["올해도 정말 수고 많으셨습니다.", "내년 대회에서 다시 만나요."]
+}

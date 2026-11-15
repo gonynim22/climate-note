@@ -1171,3 +1171,31 @@ def test_write_screens_covers_the_menu_screens(qapp, tmp_path):
     for name in SCREEN_SHOTS:
         image = QImage(str(folder / f"{name}.png"))
         assert (image.width(), image.height()) == (672, 378), name
+
+
+# ── 엔딩 그림 정리(엔딩 계획 과제 4) ──
+
+def test_placeholder_writes_twenty_three_webp_pictures(tmp_path):
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_ending_art as ending_art
+    assert ending_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
+    made = sorted(path.stem for path in tmp_path.glob("*.webp"))
+    assert made == sorted(ending_art.NAMES) and len(made) == 23
+    assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {ending_art.SIZE}
+
+
+def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
+    """Codex 원본(1672×941)을 16:9 가운데로 잘라 1344×756 WebP로 바꾸고 원본 SHA-256 앞 16자를 표에 적는다."""
+    import hashlib
+    from PIL import Image
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_ending_art as ending_art
+    table = tmp_path / "ending_art.json"
+    monkeypatch.setattr(ending_art, "TABLE", table)
+    source = tmp_path / "night.png"
+    Image.new("RGB", (1672, 941), "#204060").save(source)
+    target = ending_art.prepare(source, tmp_path / "out", "night")
+    assert target == tmp_path / "out" / "night.webp" and ending.image_size(target) == (1344, 756)
+    assert target.read_bytes()[12:16] in (b"VP8 ", b"VP8X")                     # 손실 압축
+    recorded = json.loads(table.read_text(encoding="utf-8"))
+    assert recorded["night"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}

@@ -348,3 +348,9 @@ def test_build_spec_bundles_screen_text_only_when_folder_exists(tmp_path):
     assert "onnxruntime" not in absent["hiddenimports"]
     assert "numpy" in absent["excludes"]
     assert "html" not in absent["excludes"]  # 걷어내도 src/ui_text.py가 html.escape를 쓴다
+
+
+def test_qt_webp_reader_is_not_excluded():
+    """정부대전 엔딩 그림은 WebP다. Qt의 WebP 읽기(imageformats/qwebp)를 빼면 EXE에서만 엔딩이 사라진다."""
+    spec = (ROOT / "build.spec").read_text(encoding="utf-8")
+    assert "qwebp" not in spec and "imageformats" not in spec
