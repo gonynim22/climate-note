@@ -791,3 +791,23 @@ def test_art_card_tool_reports_a_missing_source(tmp_path, capsys):
                       "--bottom", "2", "--table", str(tmp_path / "table.json")]) == 2
     assert "none.png" in capsys.readouterr().out
     assert not (tmp_path / "table.json").exists()
+
+
+def test_select_art_table_covers_the_roster():
+    """잰 값 표가 명단 모두를 덮고(일러스트를 다시 만들 수 있게) 항목마다 원본 해시·머리 꼭대기 < 발바닥."""
+    from ministry_fighter import content
+    from tools import dev_ministry_fighter_art_card as card
+    table = json.loads(card.TABLE.read_text(encoding="utf-8"))
+    assert set(table) == set(content.load_edition(content.data_folder()).characters)
+    for ident, entry in table.items():
+        assert len(entry["source"]) == 16 and 0 <= entry["top"] < entry["bottom"], ident
+
+
+def test_select_reel_writes_a_contact_sheet(qapp, tmp_path):
+    """선택 화면 모아 보기: 캐릭터마다 오른쪽 판(PANEL_W 폭)을 잘라 가로로 붙인 select.png와 영상용 장."""
+    from PySide6.QtGui import QImage
+    from ministry_fighter import screens
+    frames = reel.write_select(("climate", "defense"), tmp_path, k=1)
+    sheet = QImage(str(tmp_path / "select.png"))
+    assert not sheet.isNull() and sheet.width() == 2 * screens.PANEL_W and sheet.height() == screens.VIEW_H
+    assert frames == tmp_path / "select_frames" and len(list(frames.glob("*.png"))) >= 2

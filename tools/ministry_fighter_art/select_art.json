@@ -1,7 +1,52 @@
 {
+ "budget": {
+  "bottom": 1185,
+  "source": "4047cd3c83db1aaf",
+  "top": 102
+ },
  "climate": {
   "bottom": 1172,
   "source": "f5ecf6dfad0ebe71",
   "top": 212
+ },
+ "culture": {
+  "bottom": 1186,
+  "source": "f3e14ce440d5af9d",
+  "top": 56
+ },
+ "defense": {
+  "bottom": 1192,
+  "source": "d4c963c9e00d8c84",
+  "top": 74
+ },
+ "education": {
+  "bottom": 1187,
+  "source": "2cec8de1f951d723",
+  "top": 61
+ },
+ "finance": {
+  "bottom": 1179,
+  "source": "67c33992f534eaf7",
+  "top": 80
+ },
+ "foreign": {
+  "bottom": 1193,
+  "source": "52e736e3b9de167b",
+  "top": 49
+ },
+ "labor": {
+  "bottom": 1180,
+  "source": "b0f47b0f6ebf7b13",
+  "top": 90
+ },
+ "science": {
+  "bottom": 1172,
+  "source": "846d9e6d1106033f",
+  "top": 167
+ },
+ "veterans": {
+  "bottom": 1174,
+  "source": "16fb06ffd3adef4a",
+  "top": 111
  }
 }

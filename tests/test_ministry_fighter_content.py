@@ -722,9 +722,11 @@ def test_the_six_arenas_are_listed(edition):
 
 # ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
 
-def test_climate_has_its_select_art_and_others_do_not_yet(edition):
-    assert edition.characters["climate"].art is not None and edition.characters["climate"].art.name == "climate.png"
-    assert [ident for ident, character in edition.characters.items() if character.art is not None] == ["climate"]
+def test_every_character_has_its_select_art(edition):
+    """선택 화면 오른쪽 판 일러스트: 명단 모두에게 있고(3묶음 새 캐릭터도 겉모습 승인 뒤 더한다) 한 장 400KB 이하."""
+    for ident, character in edition.characters.items():
+        assert character.art is not None and character.art.name == f"{ident}.png", ident
+        assert character.art.stat().st_size <= 400 * 1024, (ident, character.art.stat().st_size)
 
 
 def test_a_broken_art_file_is_reported(copy):

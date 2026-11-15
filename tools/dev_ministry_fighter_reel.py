@@ -57,6 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sheet", action="store_true", help="동작 모음 그림과 영상용 장을 만든다.")
     parser.add_argument("--match", action="store_true", help="정해 둔 입력으로 한 판을 돌려 게임 화면을 녹화한다.")
     parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
+    parser.add_argument("--select", action="store_true",
+                        help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
     parser.add_argument("--seconds", type=int, metavar="N", help="--match·--tour: 처음 N초만 녹화한다.")
     parser.add_argument("--lineup", metavar="IDS",
@@ -538,6 +540,51 @@ def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int |
     return folder
 
 
+SELECT_SECONDS = 1                                     # 선택 화면 영상에서 캐릭터마다 머무는 초
+
+
+def write_select(ids: tuple, out: Path, k: int = 4) -> Path:
+    """선택 화면 모아 보기(일러스트·대표색 승인용, 선택 화면 설계 7절)를 쓰고 장 폴더를 돌려준다.
+
+    팀 짜기에서 커서를 ids 차례로 옮기며 앱 그리기(k배)로 화면을 그려, 캐릭터마다 오른쪽 판(PANEL_X부터 화면 끝)을
+    잘라 가로로 붙인 select.png와 캐릭터마다 SELECT_SECONDS초(MATCH_FPS)의 select_frames/를 쓴다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from PySide6.QtGui import QImage, QPainter
+    from ministry_fighter import content, render, screens
+    from ministry_fighter.flow import Game
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.GamePainter(edition)
+    game = Game(edition, dice=SeededDice(0))
+    game.key_down("main_light")
+    game.key_up("main_light")                                    # 제목 → 팀 짜기
+    folder = out / "select_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    sheet = QImage(len(ids) * screens.PANEL_W * k, screens.VIEW_H * k, QImage.Format_RGB32)
+    canvas = QPainter(sheet)
+    written = 0
+    try:
+        for place, ident in enumerate(ids):
+            game.pick.cursor = game.pick.entries.index(ident)
+            for _ in range(SELECT_SECONDS * MATCH_FPS):
+                game.tick()
+                frame = painter.frame(game, k)
+                if not frame.save(str(folder / f"{written:04d}.png")):
+                    raise OSError(f"쓰지 못했습니다: {folder}")
+                written += 1
+            canvas.drawImage(place * screens.PANEL_W * k, 0,
+                             frame.copy(screens.PANEL_X * k, 0, screens.PANEL_W * k, screens.VIEW_H * k))
+    finally:
+        canvas.end()
+    if not sheet.save(str(out / "select.png")):
+        raise OSError(f"쓰지 못했습니다: {out / 'select.png'}")
+    return folder
+
+
 def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
@@ -557,9 +604,9 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not args.sheet and not args.match and not args.tour and not args.lineup and not args.arenas:
-        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기)"
-              " 또는 --arenas(무대 영상)")
+    if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select):
+        print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
+              " --arenas(무대 영상) 또는 --select(선택 화면 모아 보기)")
         return 2
     wanted = [name for name in (args.arenas or "").split(",") if name] + ([args.arena] if args.arena else [])
     if wanted:
@@ -580,6 +627,15 @@ def main(argv=None) -> int:
         frames = write_lineup(tuple(name for name in args.lineup.split(",") if name), out)
         print(f"겉모습 줄 세우기: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "lineup.mp4"):
+            return 1
+    if args.select:
+        if str(ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(ROOT / "src"))
+        from ministry_fighter import content
+        roster = tuple(content.load_edition(content.data_folder()).characters)
+        frames = write_select(roster, out)
+        print(f"선택 화면 모아 보기: {out / 'select.png'}, 장 {len(list(frames.glob('*.png')))}개")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "select.mp4", MATCH_FPS):
             return 1
     if args.tour:
         frames = write_tour(out, args.seconds, args.seed, args.clip)
