@@ -12,8 +12,9 @@ import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
 from tools.ministry_fighter_art import effects, poses, raster, rig
-from tools.ministry_fighter_art.looks import (budget, climate, culture, defense, education, finance, foreign, industry,
-                                              interior, labor, land, science, unification, veterans)
+from tools.ministry_fighter_art.looks import (boss_budget, boss_finance, budget, climate, culture, defense, education,
+                                              finance, foreign, industry, interior, labor, land, science, unification,
+                                              veterans)
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +52,9 @@ CHARACTERS = {
     "land": Source(land.LOOK, ("equipped", "land"), "equipped", "국토부", dots=39),
     "industry": Source(industry.LOOK, ("equipped", "industry"), "equipped", "산업부", dots=36),
     "interior": Source(interior.LOOK, ("equipped", "interior"), "equipped", "행안부", dots=37),
+    # 진화 보스(명단 밖, 진화 보스 설계 6.2): 키 44·46칸(약 1.2배). 겉모습 승인 뒤 고유 동작을 더한다
+    "boss_finance": Source(boss_finance.LOOK, ("equipped", "boss_finance"), "equipped", "재경부·진화", dots=44),
+    "boss_budget": Source(boss_budget.LOOK, ("equipped", "boss_budget"), "equipped", "기획처·진화", dots=46),
 }
 
 

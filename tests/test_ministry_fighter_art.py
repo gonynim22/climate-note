@@ -193,8 +193,10 @@ SECOND_LOOKS = {"veterans": ("bare", "보훈부"), "science": ("equipped", "과�
 THIRD_LOOKS = {"unification": ("bare", "통일부"), "land": ("equipped", "국토부"),             # 4단계 3묶음:
                "industry": ("equipped", "산업부"), "interior": ("equipped", "행안부")}          # (자세 벌, 약칭)
 ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
+BOSS_HEIGHTS = {"boss_finance": 44, "boss_budget": 46}           # 진화 보스(진화 보스 설계 6.2, 명단 밖)
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
                    + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
+                      + tuple(boss for boss in BOSS_HEIGHTS if boss in sheet.CHARACTERS)
                       for name in sorted(sheet.animations(character))])
 
 
@@ -620,8 +622,49 @@ BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", 
 
 
 def test_every_character_has_its_own_height():
-    assert {character: source.dots for character, source in sheet.CHARACTERS.items()} == HEIGHTS
+    roster = {character: source.dots for character, source in sheet.CHARACTERS.items() if character not in BOSS_HEIGHTS}
+    assert roster == HEIGHTS
     assert all(33 <= dots <= 40 for dots in HEIGHTS.values())
+
+
+# ── 진화 보스 과제 1: 겉모습 둘(진화 보스 설계 6.2) ──
+
+@pytest.mark.parametrize("boss", sorted(BOSS_HEIGHTS))
+def test_bosses_are_drawn_at_their_own_heights(boss, qapp):
+    """보스만 44·46칸(약 1.2배)이고, 서 있기 첫 장의 몸 그림 키(아우라 점·알갱이는 빼고)가 칸 수의 85~110%다(기획처는
+    대표 그림처럼 부풀린 곱슬 파마가 머리 위로 4칸 솟는다)."""
+    source = sheet.CHARACTERS[boss]
+    assert source.dots == BOSS_HEIGHTS[boss]
+    built = sheet.build(boss)
+    art = _rgba(built.frames["idle"][0].image)
+    body = art[:, :, 3] > 0
+    if source.look.aura is not None:
+        body &= ~np.all(art[:, :, :3] == _hex(source.look.palette[source.look.aura]), axis=2)
+    height = built.manifest["origin"][1] - int(np.argmax(body.any(axis=1)))
+    assert 0.85 * source.dots <= height <= 1.1 * source.dots, height
+
+
+def test_bosses_use_the_equipped_stance_and_only_idle():
+    """과제 6(겉모습 승인) 전에는 고유 동작이 없다. 둘 다 장비 자세(금 주판·펜 창)."""
+    for boss, label in (("boss_finance", "재경부·진화"), ("boss_budget", "기획처·진화")):
+        source = sheet.CHARACTERS[boss]
+        assert (source.stance, source.pose_files, source.label) == ("equipped", ("equipped", boss), label)
+        assert set(poses.load(boss, rig.Pose())) <= {"idle"}
+
+
+def test_only_the_last_boss_has_an_aura(qapp):
+    """최종 보스만 몸 둘레의 옅은 붉은 점(아우라)을 갖는다. 불꽃 모양이 아니라 실루엣 바깥의 띄엄띄엄한 점이다."""
+    for character, source in sheet.CHARACTERS.items():
+        assert ("aura" in source.look.palette) == (character == "boss_budget"), character
+        assert (source.look.aura is not None) == (character == "boss_budget"), character
+    look = sheet.CHARACTERS["boss_budget"].look
+    art = _rgba(sheet.build("boss_budget").frames["idle"][0].image)
+    aura = np.all(art[:, :, :3] == _hex(look.palette[look.aura]), axis=2) & (art[:, :, 3] == 255)
+    assert aura.sum() >= 12, aura.sum()
+    line = np.all(art[:, :, :3] == _hex(look.palette["line"]), axis=2)
+    padded = np.pad(line, 1)
+    beside = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+    assert (aura & beside).sum() >= 0.8 * aura.sum()        # 거의 모든 점이 몸 윤곽 바로 바깥(테가 없는 점)
 
 
 def test_faces_differ_within_a_batch_and_across_the_roster():

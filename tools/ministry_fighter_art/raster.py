@@ -145,6 +145,8 @@ class Look:
     palette: dict
     parts: tuple
     face: Callable | None = None         # face(put, s, x, y, mood): put(x, y, w, h, 색 이름)으로 칸을 찍는다
+    aura: str | None = None              # 몸 윤곽 바깥에 띄엄띄엄 찍는 옅은 점의 팔레트 이름(최종 보스, 진화 보스 설계 6.2)
+    aura_points: Callable | None = None  # aura_points(skeleton) -> [(x, y), ...]: 둘레에 떠 있는 알갱이(키 100 단위)
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,23 @@ def _touches(mask: np.ndarray) -> np.ndarray:
     near[1:, :] |= mask[:-1, :]
     near[:-1, :] |= mask[1:, :]
     return near
+
+
+def _aura(look: Look, skeleton, out: np.ndarray, solid: np.ndarray, s: float, ox: int, oy: int) -> None:
+    """윤곽 바로 바깥 한 칸 띠에서 세 칸에 하나((x + 2y) % 3 == 0)와 떠 있는 알갱이를 테 없이 아우라 색으로 찍는다.
+
+    칸 끝 한 줄은 비워 둔다(장이 칸 밖으로 잘린 것처럼 보이지 않게). 불꽃 모양은 그리지 않는다(사용자 2026-11-15).
+    """
+    height, width = solid.shape
+    ys, xs = np.mgrid[0:height, 0:width]
+    inside = (xs > 0) & (xs < width - 1) & (ys > 0) & (ys < height - 1)
+    ring = _touches(solid) & ~solid & ((xs + 2 * ys) % 3 == 0) & inside
+    for x, y in (look.aura_points(skeleton) if look.aura_points is not None else ()):
+        px, py = js_round(x * s) + ox, js_round(y * s) + oy
+        if 0 < px < width - 1 and 0 < py < height - 1 and not solid[py, px]:
+            ring[py, px] = True
+    out[ring] = hex_rgb(look.palette[look.aura])
+    solid |= ring
 
 
 def _tilted_shift(skeleton, s: float) -> tuple[int, int]:
@@ -241,6 +260,8 @@ def render(look: Look, skeleton, n: int = 36, bounds: tuple = BOUNDS) -> Frame:
     border = np.zeros_like(solid)
     border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
     out[outline & (border | _touches(empty))] = hex_rgb(look.palette["line"])
+    if look.aura is not None:
+        _aura(look, skeleton, out, solid, s, ox, oy)
 
     rgba = np.zeros((height, width, 4), np.uint8)
     rgba[:, :, :3] = out
