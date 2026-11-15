@@ -700,3 +700,55 @@ def test_leaving_the_opening_forgets_its_pictures(edition, shipped):
     assert game.mode == "title"
     painter.frame(game, 2)
     assert painter.picture_cache_size() == 2                                    # 제목 화면 로고 둘만
+
+
+# ── 번쩍임(오프닝 설계 5절, WCAG 2.3.1) ──
+
+def _relative_luminance(image: QImage) -> float:
+    """화면 평균 상대 휘도(sRGB → 선형, 0~1)."""
+    values = rgb(image).astype(float) / 255
+    linear = np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+    return float((linear @ np.array([0.2126, 0.7152, 0.0722])).mean())
+
+
+def _transitions(series: list) -> list:
+    """밝기가 0.1 이상 오르내린 틱들(어두운 쪽이 0.8 미만일 때만). 반대 방향 변화 둘이 번쩍 하나다."""
+    marks, extreme, direction = [], series[0], 0
+    for tick, value in enumerate(series[1:], 1):
+        if direction <= 0 and value >= extreme + 0.1 and extreme < 0.8:
+            marks.append(tick)
+            direction, extreme = 1, value
+        elif direction >= 0 and value <= extreme - 0.1 and value < 0.8:
+            marks.append(tick)
+            direction, extreme = -1, value
+        elif (direction >= 0 and value > extreme) or (direction <= 0 and value < extreme):
+            extreme = value
+    return marks
+
+
+def test_transitions_count_a_white_flash_as_two():
+    dark, white = [0.1] * 30, [0.9] * 3
+    assert len(_transitions(dark + white + dark)) == 2
+    assert _transitions([0.1, 0.15, 0.12, 0.18, 0.1]) == []                    # 작은 흔들림은 세지 않는다
+
+
+def test_opening_flashes_at_most_three_times_a_second(edition, shipped):
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    light = []
+    for tick in range(shipped.length):
+        game.clock = tick
+        light.append(_relative_luminance(painter.frame(game, 1)))
+    marks = _transitions(light)
+    worst = max(sum(1 for mark in marks if start <= mark < start + 60) for start in range(shipped.length - 60))
+    assert worst // 2 <= 3, worst
+
+
+def test_opening_preloads_its_pictures_during_the_dawn(edition, shipped):
+    """오프닝 그림과 스무 명 일러스트를 장면 1(대회 날 아침) 동안 한 틱에 한 장씩 미리 읽는다: 장면 2에서 얼굴 조각
+    스무 장을 한꺼번에 읽어 한 틱이 16ms를 넘지 않게(배율 6 측정에서 첫 회 36ms)."""
+    from ministry_fighter import opening
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    for tick in range(shipped.scenes[1]):
+        game.clock = tick
+        painter.frame(game, 1)
+    assert painter.picture_cache_size() == len(opening.PICTURES) + len(shipped.roll_call)

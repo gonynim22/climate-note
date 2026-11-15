@@ -22,6 +22,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -57,6 +58,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sheet", action="store_true", help="동작 모음 그림과 영상용 장을 만든다.")
     parser.add_argument("--match", action="store_true", help="정해 둔 입력으로 한 판을 돌려 게임 화면을 녹화한다.")
     parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
+    parser.add_argument("--opening", action="store_true", help="오프닝 30초를 녹화한다(opening_frames/, opening.mp4).")
+    parser.add_argument("--time", action="store_true",
+                        help="--opening: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
@@ -585,6 +589,49 @@ def write_select(ids: tuple, out: Path, k: int = 4) -> Path:
     return folder
 
 
+OPENING_STEP = 2                                       # 오프닝 영상은 두 틱마다 한 장(30fps)
+
+
+def _opening_game():
+    """실제 자료로 오프닝을 막 시작한 (그리기, 게임)."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, opening, render
+    from ministry_fighter.flow import Game
+
+    edition = content.load_edition(content.data_folder())
+    shipped = opening.load_opening(content.data_folder(), edition)
+    game = Game(edition, opening=shipped, play_opening=True)
+    game.show(True)
+    return render.GamePainter(edition, shipped), game, shipped
+
+
+def write_opening(out: Path, k: int = 4) -> Path:
+    """오프닝 30초(오프닝 설계 5절)를 OPENING_STEP 틱마다 앱 그리기(k배)로 그려 opening_frames/에 쓴다."""
+    painter, game, shipped = _opening_game()
+    folder = out / "opening_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    for index, tick in enumerate(range(0, shipped.length, OPENING_STEP)):
+        game.clock = tick
+        if not painter.frame(game, k).save(str(folder / f"{index:04d}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
+    return folder
+
+
+def opening_paint_times(k: int = 6, every: int = 1) -> list:
+    """오프닝 틱마다 한 장 그리는 데 걸린 ms(every 틱마다). 창은 60틱이라 16ms 안이어야 한다(설계 8절)."""
+    painter, game, shipped = _opening_game()
+    times = []
+    for tick in range(0, shipped.length, every):
+        game.clock = tick
+        start = time.perf_counter()
+        painter.frame(game, k)
+        times.append((time.perf_counter() - start) * 1000)
+    return times
+
+
 def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
@@ -604,10 +651,18 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select):
+    if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
-              " --arenas(무대 영상) 또는 --select(선택 화면 모아 보기)")
+              " --arenas(무대 영상), --select(선택 화면 모아 보기) 또는 --opening(오프닝 녹화)")
         return 2
+    if args.opening:
+        if args.time:
+            times = sorted(opening_paint_times())
+            print(f"오프닝 그리기(배율 6): 가장 느림 {times[-1]:.1f}ms, 95% {times[len(times) * 95 // 100]:.1f}ms")
+        frames = write_opening(out)
+        print(f"오프닝 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "opening.mp4", 60 // OPENING_STEP):
+            return 1
     wanted = [name for name in (args.arenas or "").split(",") if name] + ([args.arena] if args.arena else [])
     if wanted:
         if str(ROOT / "src") not in sys.path:

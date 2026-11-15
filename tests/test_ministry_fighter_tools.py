@@ -907,3 +907,85 @@ def test_placeholder_pictures_have_the_game_sizes(tmp_path):
             assert made.size == opening_art.SIZES[name]
             corner = made.convert("RGBA").getpixel((0, 0))[3]
             assert corner == (0 if name in opening_art.KEYED else 255), name
+
+
+def _magenta_source(tmp_path, size) -> Path:
+    """#FF00FF 바탕 가운데에 테두리 있는 흰 별(사각형), 가장자리에 분홍과 섞인 띠."""
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", size, (255, 0, 255))
+    draw = ImageDraw.Draw(image)
+    middle_x, middle_y = size[0] // 2, size[1] // 2
+    draw.rectangle((middle_x - 210, middle_y - 210, middle_x + 210, middle_y + 210), fill=(200, 60, 210))   # 섞인 가장자리
+    draw.rectangle((middle_x - 200, middle_y - 200, middle_x + 200, middle_y + 200), fill=(20, 20, 30))
+    draw.rectangle((middle_x - 190, middle_y - 190, middle_x + 190, middle_y + 190), fill=(255, 255, 240))
+    path = tmp_path / "keyed.png"
+    image.save(path)
+    return path
+
+
+def test_prepare_keys_out_magenta_and_fits_the_size(tmp_path):
+    """오려 낼 그림: 분홍과 섞인 가장자리까지 투명, 주제만 남겨 잘라 SIZES 안에 비율을 지켜 줄인다(키우지 않는다)."""
+    from PIL import Image
+    from tools import dev_ministry_fighter_opening_art as opening_art
+    made = opening_art.prepare(_magenta_source(tmp_path, (2000, 900)), tmp_path / "out", "burst")
+    assert made == tmp_path / "out" / "burst.png"
+    with Image.open(made) as image:
+        rgba = image.convert("RGBA")
+        assert rgba.width <= 768 and rgba.height <= 768 and abs(rgba.width - rgba.height) <= 2   # 주제(정사각형)만
+        assert rgba.getpixel((0, 0))[3] == 0 or rgba.getpixel((0, 0))[:3] == (20, 20, 30)
+        assert rgba.getpixel((rgba.width // 2, rgba.height // 2)) == (255, 255, 240, 255)
+        assert not any(pixel[3] and pixel[1] < 80 and pixel[0] > 150 and pixel[2] > 150
+                       for pixel in rgba.getdata())                                       # 분홍 띠가 남지 않는다
+        assert len(rgba.getcolors(1 << 16)) <= 256
+
+
+def test_prepare_keeps_full_frame_pictures_opaque(tmp_path):
+    from PIL import Image
+    from tools import dev_ministry_fighter_opening_art as opening_art
+    source = tmp_path / "clash_source.png"
+    Image.new("RGB", (1670, 941), (30, 120, 200)).save(source)
+    with Image.open(opening_art.prepare(source, tmp_path / "out", "clash")) as image:
+        assert image.size == (1342, 756) and image.convert("RGBA").getextrema()[3] == (255, 255)
+
+
+def test_prepare_crops_a_band_before_fitting(tmp_path):
+    """눈매 띠: 2:1로 나온 원본에서 crop(x, y, w, h)으로 가로 띠를 자른 뒤 SIZES(1344×240) 안에 맞춘다."""
+    from PIL import Image
+    from tools import dev_ministry_fighter_opening_art as opening_art
+    source = tmp_path / "eyes_source.png"
+    image = Image.new("RGB", (1760, 894), (255, 255, 255))
+    image.paste((200, 0, 0), (0, 500, 1760, 814))
+    image.save(source)
+    with Image.open(opening_art.prepare(source, tmp_path / "out", "eyes_climate", crop=(0, 500, 1760, 314))) as made:
+        assert made.size == (1344, 240)
+        assert made.convert("RGB").getpixel((672, 120)) == (200, 0, 0)
+
+
+def test_opening_art_table_names_every_source():
+    """정리 도구의 표: 그림마다 원본 해시(앞 16자)와 자른 상자(없으면 null). 다시 만들 수 있게 한다."""
+    from ministry_fighter import opening
+    from tools import dev_ministry_fighter_opening_art as opening_art
+    table = json.loads(opening_art.TABLE.read_text(encoding="utf-8"))
+    assert set(table) == set(opening.PICTURES)
+    for name, entry in table.items():
+        assert len(entry["source"]) == 16 and (entry["crop"] is None or len(entry["crop"]) == 4), name
+
+
+def test_opening_pictures_stay_under_five_megabytes():
+    folder = ROOT / "ministry_fighter" / "data" / "2026" / "opening"
+    assert sum(path.stat().st_size for path in folder.glob("*.png")) <= 5 * 1024 * 1024
+
+
+def test_reel_writes_the_opening_frames(qapp, tmp_path):
+    """오프닝 녹화: 두 틱마다 한 장(30fps), 30초면 900장. 장은 게임 화면 크기(배율 k)."""
+    from PySide6.QtGui import QImage
+    frames = reel.write_opening(tmp_path, k=1)
+    pages = sorted(frames.glob("*.png"))
+    assert frames == tmp_path / "opening_frames" and len(pages) == 1800 // reel.OPENING_STEP
+    first = QImage(str(pages[0]))
+    assert (first.width(), first.height()) == (224, 126)
+
+
+def test_opening_paint_times_cover_every_tick(qapp):
+    times = reel.opening_paint_times(k=1, every=60)
+    assert len(times) == 1800 // 60 and all(value > 0 for value in times)

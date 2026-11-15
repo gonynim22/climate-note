@@ -404,6 +404,17 @@ class ScenePainter:
         return list(self.hud.layout(match, marks=marks, again=again).texts)
 
 
+def _warm_text() -> None:
+    """글자를 한 번 그려 글꼴을 미리 읽는다(창을 만들 때). 오프닝 0.6초의 첫 글자에서 글꼴을 읽느라 한 장이 0.5초 걸렸다."""
+    image = QImage(8, 8, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    try:
+        draw_text(painter, Text(0, 0, "가", 8, "left", hud.WHITE, True, hud.INK), 1)
+    finally:
+        painter.end()
+
+
 RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스트 캐릭터 수(선택 화면에서 커서로 훑는 동안)
 LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
 
@@ -423,6 +434,10 @@ class GamePainter:
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
         self._pictures: dict = {}            # 그림 이름 → 읽은 원본(못 읽으면 None). 오프닝이 끝나면 로고 둘만 남긴다
+        self._preload: tuple = ()            # 오프닝 첫 틱들에 한 장씩 미리 읽을 그림(장면 2에서 스무 장을 한꺼번에 읽지 않게)
+        if self.opening is not None:
+            self._preload = tuple(self.opening.pictures) + tuple(f"art:{entry.id}" for entry in self.opening.roll_call)
+            _warm_text()
 
     def picture(self, name: str) -> QImage | None:
         """그림(hud.Picture)의 원본: 'art:<캐릭터>'는 대표 일러스트(명단에 없으면 오프닝 출전 순서의 것), 그 밖에는
@@ -520,6 +535,8 @@ class GamePainter:
     def _opening_frame(self, game, k: int, motion: bool) -> QImage:
         """오프닝 한 장: 무대(없으면 검은 바탕)를 도트 크기로 그려 키우고 가라앉힌 뒤 층을 칠한다. 흔들림은 무대와 층을
         함께 옮긴다(드러난 가장자리는 검다)."""
+        if game.clock < len(self._preload):                  # 장면 1 동안 한 틱에 한 장씩 미리 읽는다
+            self.picture(self._preload[game.clock])
         shot = opening_scenes.scene(self.opening, self.edition, game.clock)
         small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
         small.fill(QColor("#000000"))
