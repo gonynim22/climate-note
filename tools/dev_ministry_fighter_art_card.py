@@ -14,6 +14,8 @@
   그림 가운데를 오른쪽 판 가운데에 둔다(몸 가운데로 맞추면 넓게 뻗은 장비가 한쪽에서 크게 잘린다).
 - 알파를 미리 곱해 LANCZOS로 줄이고(가장자리에 바탕색이 번지지 않는다) 256색 이하로 줄여 저장한다(한 장 400KB 목표).
 - 잰 값은 원본 SHA-256 앞 16자와 함께 TABLE(ministry_fighter_art/select_art.json)에 적어 다시 만들 수 있게 한다.
+- 대전 도트가 아직 없는 캐릭터(오프닝에 먼저 나오는 열 명, 오프닝 설계 6.1)는 `--dots N`으로 키를 주고 표에 함께 적는다.
+  그 캐릭터의 도트가 생기면 표의 dots와 시트의 칸 수가 같아야 한다(다르면 표를 고쳐 다시 만든다).
 - 결과는 ministry_fighter/data/2026/art/<id>.png다. 원본은 저장소에 넣지 않는다(출처와 해시는 작업 기록에 적는다).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
@@ -104,7 +106,10 @@ def _write_table(path: Path, table: dict) -> None:
         handle.write(json.dumps(table, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
 
 
-def _dots(ident: str) -> int:
+def _dots(ident: str, table: dict) -> int:
+    """대전 도트 칸 수(키). 표에 dots가 있으면(대전 도트가 아직 없는 캐릭터, 오프닝 설계 6.1) 그 값."""
+    if "dots" in table.get(ident, {}):
+        return table[ident]["dots"]
     from tools.ministry_fighter_art import sheet
     return sheet.CHARACTERS[ident].dots
 
@@ -115,6 +120,7 @@ def main(argv=None) -> int:
     parser.add_argument("--id", required=True, help="캐릭터 식별자(art/<id>.png).")
     parser.add_argument("--top", type=int, help="원본 속 몸의 머리 꼭대기 줄.")
     parser.add_argument("--bottom", type=int, help="원본 속 발바닥 줄(그 줄 포함).")
+    parser.add_argument("--dots", type=int, help="대전 도트가 아직 없는 캐릭터의 키(칸 수, 33~40). 잰 값과 함께 표에 적는다.")
     parser.add_argument("--out", default=str(ART), help="쓸 폴더(기본: 연도판 art 폴더).")
     parser.add_argument("--table", default=str(TABLE), help="잰 값 표(기본: ministry_fighter_art/select_art.json).")
     args = parser.parse_args(argv)
@@ -123,10 +129,15 @@ def main(argv=None) -> int:
     if (args.top is None) != (args.bottom is None):
         print("잰 값은 --top과 --bottom을 함께 주세요(하나만 주면 표의 값으로 넘어가지 않는다)")
         return 2
+    if args.dots is not None and args.top is None:
+        print("--dots는 잰 값(--top --bottom)과 함께 주세요")
+        return 2
     try:
         table = _read_table(table_path)
         if all(value is not None for value in given):
             measured = dict(zip(("top", "bottom"), given))
+            if args.dots is not None:
+                table[args.id] = {**table.get(args.id, {}), "dots": args.dots}
         elif args.id in table:
             if _digest(source) != table[args.id]["source"]:      # 다시 그린 원본에 옛 잰 값을 쓰면 배율이 소리 없이 어긋난다
                 print(f"원본이 표와 다릅니다(다시 재 주세요: --top --bottom): {source.name}")
@@ -135,9 +146,11 @@ def main(argv=None) -> int:
         else:
             print(f"잰 값이 없습니다(--top --bottom): {args.id}")
             return 2
-        target = make_card(source, Path(args.out), args.id, dots=_dots(args.id), **measured)
+        dots = _dots(args.id, table)
+        target = make_card(source, Path(args.out), args.id, dots=dots, **measured)
         if all(value is not None for value in given):
-            table[args.id] = {"source": _digest(source), **measured}
+            extra = {"dots": dots} if "dots" in table.get(args.id, {}) else {}
+            table[args.id] = {"source": _digest(source), **measured, **extra}
             _write_table(table_path, table)
     except (OSError, ValueError, KeyError) as error:
         print(f"일러스트를 만들지 못했습니다({source.name}): {error}")

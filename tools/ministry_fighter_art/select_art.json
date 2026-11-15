@@ -1,4 +1,10 @@
 {
+ "agriculture": {
+  "bottom": 1218,
+  "dots": 34,
+  "source": "e54b8efc348c5715",
+  "top": 24
+ },
  "budget": {
   "bottom": 1202,
   "source": "87090773911d2aa3",
@@ -24,6 +30,12 @@
   "source": "4780df0f8591917a",
   "top": 18
  },
+ "family": {
+  "bottom": 1204,
+  "dots": 38,
+  "source": "0eb4e09a68521f7b",
+  "top": 43
+ },
  "finance": {
   "bottom": 1221,
   "source": "37347877fab878be",
@@ -34,19 +46,67 @@
   "source": "06ffb12790414fbc",
   "top": 20
  },
+ "industry": {
+  "bottom": 1207,
+  "dots": 36,
+  "source": "1a990af0e7f5cbe2",
+  "top": 188
+ },
+ "interior": {
+  "bottom": 1194,
+  "dots": 37,
+  "source": "d4b709fadb0356b6",
+  "top": 67
+ },
+ "justice": {
+  "bottom": 1208,
+  "dots": 38,
+  "source": "9560b267dadee02b",
+  "top": 35
+ },
  "labor": {
   "bottom": 1194,
   "source": "32f4a18782487a6b",
   "top": 57
+ },
+ "land": {
+  "bottom": 1226,
+  "dots": 39,
+  "source": "e89ab603c7d62c2f",
+  "top": 31
+ },
+ "ocean": {
+  "bottom": 1205,
+  "dots": 37,
+  "source": "8fe5ad47bdf456b6",
+  "top": 60
  },
  "science": {
   "bottom": 1196,
   "source": "e22a89a834090b95",
   "top": 117
  },
+ "sme": {
+  "bottom": 1216,
+  "dots": 35,
+  "source": "46a016783deca9c6",
+  "top": 16
+ },
+ "unification": {
+  "bottom": 1226,
+  "dots": 35,
+  "source": "388638a37180e568",
+  "top": 12
+ },
  "veterans": {
   "bottom": 1198,
   "source": "b21c4a37f580479e",
   "top": 77
+ },
+ "welfare": {
+  "bottom": 1201,
+  "dots": 33,
+  "source": "641a7eb382c890b3",
+  "top": 40
  }
 }

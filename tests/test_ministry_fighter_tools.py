@@ -794,11 +794,12 @@ def test_art_card_tool_reports_a_missing_source(tmp_path, capsys):
 
 
 def test_select_art_table_covers_the_roster():
-    """잰 값 표가 명단 모두를 덮고(일러스트를 다시 만들 수 있게) 항목마다 원본 해시·머리 꼭대기 < 발바닥."""
+    """잰 값 표가 명단 모두를 덮고(일러스트를 다시 만들 수 있게) 항목마다 원본 해시·머리 꼭대기 < 발바닥.
+    명단에 아직 없는 대표 일러스트도 표에 있다(오프닝, test_canon_art_table_has_dots_for_characters_without_a_sheet)."""
     from ministry_fighter import content
     from tools import dev_ministry_fighter_art_card as card
     table = json.loads(card.TABLE.read_text(encoding="utf-8"))
-    assert set(table) == set(content.load_edition(content.data_folder()).characters)
+    assert set(content.load_edition(content.data_folder()).characters) <= set(table)
     for ident, entry in table.items():
         assert len(entry["source"]) == 16 and 0 <= entry["top"] < entry["bottom"], ident
 
@@ -849,3 +850,43 @@ def test_committed_select_arts_keep_the_battle_scale():
         body = sheet.CHARACTERS[ident].dots * ART_PX_PER_DOT
         with Image.open(character.art) as image:
             assert body - 1 <= image.height <= body * 1.35, (ident, image.height, body)
+
+
+# ── 대표 일러스트 스무 장(오프닝, 2026-11-15) ──
+CANON = ROOT / "tools" / "ministry_fighter_art" / "reference"
+
+
+def test_art_card_takes_dots_for_a_character_without_a_sheet(tmp_path):
+    """대전 도트가 아직 없는 캐릭터는 --dots로 키를 준다. 표에 dots를 적고, 다음 실행은 표의 dots로 같은 그림을 낸다."""
+    from PIL import Image
+    from tools import dev_ministry_fighter_art_card as card
+    from ministry_fighter.view_math import ART_PX_PER_DOT
+    source, table = _card_source(tmp_path), tmp_path / "t.json"
+    assert card.main([str(source), "--id", "land", "--top", "100", "--bottom", "299", "--dots", "20",
+                      "--out", str(tmp_path / "art"), "--table", str(table)]) == 0
+    assert json.loads(table.read_text(encoding="utf-8"))["land"]["dots"] == 20
+    with Image.open(tmp_path / "art" / "land.png") as made:
+        assert abs(made.height - 20 * ART_PX_PER_DOT) <= 1
+    assert card.main([str(source), "--id", "land", "--out", str(tmp_path / "again"), "--table", str(table)]) == 0
+    assert (tmp_path / "art" / "land.png").read_bytes() == (tmp_path / "again" / "land.png").read_bytes()
+
+
+def test_twenty_canon_illustrations_are_in_the_game_data():
+    """대표 일러스트 스무 명 모두 게임 자료에 일러스트가 있다(오프닝 출전 선수·단체 그림, 명단에 아직 없는 열 명 포함)."""
+    from ministry_fighter import content
+    art = ROOT / "ministry_fighter" / "data" / "2026" / "art"
+    canon = sorted(path.stem for path in CANON.glob("*.png") if path.stem != "roster")
+    assert len(canon) == 20
+    assert sorted(path.stem for path in art.glob("*.png")) == canon
+    assert all(content._png_size(art / f"{ident}.png") for ident in canon)
+
+
+def test_canon_art_table_has_dots_for_characters_without_a_sheet():
+    """잰 값 표가 스무 명을 덮고, 대전 도트가 없는 캐릭터는 dots(33~40)를 함께 적는다."""
+    from tools import dev_ministry_fighter_art_card as card
+    from tools.ministry_fighter_art import sheet
+    table = json.loads(card.TABLE.read_text(encoding="utf-8"))
+    canon = {path.stem for path in CANON.glob("*.png") if path.stem != "roster"}
+    assert set(table) == canon
+    for ident in canon - set(sheet.CHARACTERS):
+        assert 33 <= table[ident]["dots"] <= 40, ident
