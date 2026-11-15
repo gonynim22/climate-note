@@ -19,7 +19,7 @@ import secrets
 from ministry_fighter.content import NORMALS
 from ministry_fighter.fighter import LOCKED
 from ministry_fighter.inputs import CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
-from ministry_fighter.match import WALL
+from ministry_fighter.match import MAX_SPREAD, WALL
 from ministry_fighter.view_math import STAGE_W, SUB
 
 HALF_BODY = 7           # 상대 몸 상자의 반 폭(도트). 기본기가 닿는지 볼 때 더한다
@@ -133,14 +133,16 @@ BODY_TOP = 34           # 서 있는 몸 상자의 위 끝(도트). 포물선 �
 
 
 def shot_range(move) -> tuple:
-    """탄을 쓰는 거리(도트)의 (가까운 끝, 먼 끝). 곧은 탄은 SHOT_GAP 밖 어디든.
+    """탄을 쓰는 거리(도트)의 (가까운 끝, 먼 끝). 곧은 탄은 SHOT_GAP 밖 어디든(두 사람이 벌어질 수 있는 거리보다 멀리
+    가는 탄). 그보다 짧게 사는 곧은 탄(행안부 안내 방송)은 수명 안에 닿는 거리까지만이다(뒤로 물러서며 쏘면 그만큼 뺀다).
 
     포물선 탄은 자료(나오는 자리·속도·rise·drop)로 비행을 틱마다 따라가, 내려오는 동안 탄 아래 끝이 서 있는 몸 위
     끝보다 낮은 거리만 잰다(설계: 동전이 몸 높이로 떨어지는 거리. 올라가는 동안 바로 앞 상대에게 맞는 것은 셈하지 않는다).
     """
     shot = move.projectile
     if not shot.drop:
-        return SHOT_GAP + 1, 10_000
+        reach = (shot.x * SUB + shot.speed * shot.life) // SUB + min(0, _advance(move)) + HALF_BODY
+        return SHOT_GAP + 1, (reach if reach < MAX_SPREAD else 10_000)
     x, y, vy, near, far = shot.x * SUB, shot.y * SUB, shot.rise, None, None
     for _ in range(shot.life):
         x, y, vy = x + shot.speed, y + vy, vy - shot.drop
@@ -152,6 +154,11 @@ def shot_range(move) -> tuple:
     if near is None:
         return 0, -1
     return near // SUB - HALF_BODY, far // SUB + HALF_BODY
+
+
+def _aimed(move) -> bool:
+    """거리에 맞춰 판(약·강)을 골라 쏘는 탄인가: 포물선 탄과 짧게 사는 곧은 탄. 화면 어디서든 닿는 곧은 탄은 판을 주사위로."""
+    return bool(move.projectile.drop) or shot_range(move)[1] < 10_000
 
 
 @dataclass(frozen=True)
@@ -493,17 +500,16 @@ class Cpu:
         for motion, role in kit.roles.items():
             if role not in roles_wanted or (motion == "charge_up" and not self._charged()):
                 continue
-            lobbed = role == "shot" and me.character.moves[me.character.commands[motion]["light"]].projectile.drop
+            aimed = role == "shot" and _aimed(me.character.moves[me.character.commands[motion]["light"]])
             if ((role == "shot" and not own_shot
-                 and ((gap == 0 and not lobbed) or self._shot_button(me, motion, gap) is not None))
+                 and ((gap == 0 and not aimed) or self._shot_button(me, motion, gap) is not None))
                     or (role == "rush" and gap <= RUSH_GAP) or (role == "strike" and gap <= STRIKE_GAP)):
                 options.append(motion)
         if not options:
             return None
         motion = options[self._dice.randbelow(len(options))]
-        lobbed = (kit.roles[motion] == "shot"
-                  and me.character.moves[me.character.commands[motion]["light"]].projectile.drop)
-        return self._command(me, motion, self._shot_button(me, motion, gap) if lobbed else None)
+        aimed = kit.roles[motion] == "shot" and _aimed(me.character.moves[me.character.commands[motion]["light"]])
+        return self._command(me, motion, self._shot_button(me, motion, gap) if aimed else None)
 
     def _command(self, me, motion: str, strength: str | None = None) -> list:
         """커맨드 입력. strength를 주면 그 단추(약·강), 없으면 주사위로 고른다. 강화판은 기력이 될 때 가끔."""

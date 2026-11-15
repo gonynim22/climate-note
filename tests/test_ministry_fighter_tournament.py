@@ -208,13 +208,13 @@ def test_final_is_led_by_budget_now_that_it_exists():
     assert mine.opponents[-1][0] == "finance"
 
 
-def test_twelve_characters_fill_five_rival_teams():
+def test_fourteen_characters_fill_five_rival_teams():
     """검토 초점 3(2묶음, 3묶음 과제 4에서 열두 명·과제 5에서 열네 명): 실제 명단으로 대회를 짜면 상대 다섯 팀마다 세 명이 서로 다르고, 결승 팀 주장은
     기획예산처(내 팀에 있으면 재정경제부)다."""
     from ministry_fighter import content
     edition = content.load_edition(content.data_folder())
     roster = tuple(edition.characters)
-    assert len(roster) == 12
+    assert len(roster) == 14
     for seed in range(6):
         for team in (("climate", "defense", "labor"), ("budget", "science", "veterans")):
             t = new_tournament(roster, edition.final_captains, team, SeededDice(seed))

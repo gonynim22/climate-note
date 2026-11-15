@@ -121,7 +121,7 @@ STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
 EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex",
-           "drone", "drone_ex")
+           "drone", "drone_ex", "sound", "sound_ex", "sound_low")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -260,12 +260,14 @@ def test_second_batch_labels_follow_the_official_short_names():
         "veterans": "보훈부", "science": "과기정통부", "labor": "노동부", "education": "교육부"}
 
 
-THIRD_PENDING = ("unification", "interior")       # 고유 동작을 아직 만들지 않은 3묶음(과제 5에서 비운다)
 LAND_UNIQUE = ("special_express", "special_stop", "special_signal", "super", "intro")
 INDUSTRY_UNIQUE = ("special_loosen", "special_supply", "special_lift", "super", "intro")
+INTERIOR_UNIQUE = ("special_announce", "special_evacuate", "special_alert", "super", "intro")
+UNIFICATION_UNIQUE = ("special_hold", "special_hold_toss", "special_trip", "special_shoulder", "super", "intro")
 
 
-@pytest.mark.parametrize("character, unique", [("land", LAND_UNIQUE), ("industry", INDUSTRY_UNIQUE)])
+@pytest.mark.parametrize("character, unique", [("land", LAND_UNIQUE), ("industry", INDUSTRY_UNIQUE),
+                                               ("interior", INTERIOR_UNIQUE)])
 def test_third_batch_equipped_use_the_equipped_stance_and_their_own_moves(character, unique):
     """설계 8절: 장비 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(3묶음 장비형)."""
     own = poses.load(character, rig.Pose())
@@ -275,17 +277,16 @@ def test_third_batch_equipped_use_the_equipped_stance_and_their_own_moves(charac
     assert not any(own[name].loop for name in unique)
 
 
-def test_third_batch_looks_use_only_their_stance_poses_and_idle():
-    """3묶음 계획 과제 3: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기(idle)만 갖고,
-    동작 이름은 공통 동작 그대로다."""
-    for character, (stance, _label) in THIRD_LOOKS.items():
-        if character not in THIRD_PENDING:
-            continue
-        source = sheet.CHARACTERS[character]
-        assert (source.stance, source.pose_files) == (stance, (stance, character)), character
-        own = poses.load(character, sheet.STANCE_POSES[stance])
-        assert set(own) <= {"idle"}, (character, set(own))
-        assert set(sheet.animations(character)) <= set(content.REQUIRED_COMMON) | set(own), character
+def test_third_batch_bare_uses_the_bare_stance_and_its_own_moves():
+    """설계 8절: 맨몸 자세 한 벌 + 겉모습 + 고유 동작으로 완성된다(3묶음 맨몸형 통일부). 맨손이라 봉에서 손을 떼는 값을
+    쓰지 않는다."""
+    own = poses.load("unification", rig.BARE_STANCE)
+    mine = set(own) - {"idle"}
+    assert mine == set(UNIFICATION_UNIQUE) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS["unification"].pose_files == ("bare", "unification")
+    assert not any(own[name].loop for name in UNIFICATION_UNIQUE)
+    for name in UNIFICATION_UNIQUE:
+        assert all(pose.free is None and pose.freeb is None for _at, pose in own[name].keys), name
 
 
 def test_third_batch_labels_follow_the_official_short_names():
@@ -431,6 +432,30 @@ def effects_sheet(qapp):
 def test_effects_sheet_lists_every_effect(effects_sheet):
     assert set(effects_sheet.manifest["animations"]) == set(EFFECTS)
     assert len(effects_sheet.manifest["animations"]["breeze"]) == 4       # 회오리는 4장 반복
+
+
+# 3묶음 과제 5에서 소리 탄을 더하기 전의 효과 장 지문(RGBA 바이트의 SHA-256 앞 16자리). 효과 시트에 장을 더해도
+# 앞 효과의 그림은 한 칸도 바뀌지 않는다(전체 제약 '승인된 그림을 바꾸지 않는다')
+EARLIER_EFFECTS = {
+    "breeze": "bed18e5695f36d9d", "breeze_ex": "a01e06096e1a1c2d", "gale": "27b322de47b05b7f",
+    "ex_spark": "b0dec45c25908e17", "hit_star": "04ad53ee272d7506", "block_puff": "b0730a8691bc336b",
+    "dust": "320feabf60b67ee8", "coin": "60837c22a60f2c58", "coin_ex": "7ede88ded0272948",
+    "drone": "3bb36a70e6b4adcd", "drone_ex": "0ea0ced04d5d964e",
+}
+
+
+def test_sound_effects_join_the_effect_sheet_without_changing_the_others(effects_sheet):
+    """행안부 소리 탄(sound)·큰 소리 탄(sound_ex)·낮은 소리 탄(sound_low)이 효과 시트에 있고, 앞 효과의 장은 칸 대조로
+    그대로다."""
+    import hashlib
+    from PySide6.QtGui import QImage
+    assert {"sound", "sound_ex", "sound_low"} <= set(effects_sheet.manifest["animations"])
+    for name, expected in EARLIER_EFFECTS.items():
+        digest = hashlib.sha256()
+        for frame in effects_sheet.frames[name]:
+            image = frame.image.convertToFormat(QImage.Format_RGBA8888)
+            digest.update(bytes(image.constBits())[: image.sizeInBytes()])
+        assert digest.hexdigest()[:16] == expected, name
 
 
 def test_no_effect_frame_is_empty_or_cut_at_the_cell_edge(effects_sheet):

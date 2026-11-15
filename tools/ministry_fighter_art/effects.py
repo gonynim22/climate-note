@@ -8,6 +8,9 @@
 - coin: 재정경제부 「티끌 모아 태산」의 도는 금빛 동전. coin_ex: 강화판의 동전 셋. 기준점은 한가운데(4단계).
 - drone: 과학기술정보통신부 「신호 양호」의 옆에서 본 작은 드론(은색 몸통·주황 띠, 날개가 돈다). drone_ex: 강화판의
   금빛 드론(조금 크다). 기준점은 한가운데(4단계 2묶음).
+- sound: 행정안전부 「안내 방송」·「질서 있는 대피」의 앞으로 벌어지는 겹친 호 셋(흰색·하늘색). sound_ex: 강화판과
+  「골든 타임」의 금빛 호 넷(조금 크다). sound_low: 「질서 있는 대피」의 바닥을 타고 가는 낮은 호 둘(땅 밑으로 내려가지
+  않게 납작하다). 기준점은 한가운데(4단계 3묶음).
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -132,6 +135,29 @@ def _drone_ex(c, index: int) -> None:
     _drone_at(c, index, "yel", "yelS", "white", "sky", 1.25)
 
 
+SOUND_PULSE = (0, 2.5, 5, 2.5)          # 소리 탄이 울리는 모습: 장마다 호가 앞으로 나가는 양
+
+
+def _sound_at(c, index: int, rings, reach: float, center: float, width: float) -> None:
+    """앞(오른쪽)으로 벌어지는 겹친 호. rings는 (반지름, 색), reach는 호 끝 각도(라디안), center는 호 중심의 x."""
+    shift = SOUND_PULSE[index]
+    for number, (radius, color) in enumerate(rings):
+        with c.moved(center + shift * (number + 1) / len(rings), 0):
+            c.stroke_arc(radius, -reach, reach, width, color)
+
+
+def _sound(c, index: int) -> None:
+    _sound_at(c, index, ((13, "sky"), (25, "white"), (37, "white")), 0.85, -26, 3.2)
+
+
+def _sound_ex(c, index: int) -> None:
+    _sound_at(c, index, ((13, "yel"), (25, "white"), (37, "yel"), (49, "white")), 0.8, -34, 3.4)
+
+
+def _sound_low(c, index: int) -> None:
+    _sound_at(c, index, ((9, "sky"), (18, "white")), 0.75, -12, 3.0)
+
+
 EFFECTS = {
     "breeze": Effect(4, "tealS", _breeze),
     "breeze_ex": Effect(4, "yelS", _breeze_ex),
@@ -144,6 +170,9 @@ EFFECTS = {
     "coin_ex": Effect(4, "goldL", _coin_ex),
     "drone": Effect(4, "droneL", _drone),
     "drone_ex": Effect(4, "goldL", _drone_ex),
+    "sound": Effect(4, "skyS", _sound),
+    "sound_ex": Effect(4, "yelS", _sound_ex),
+    "sound_low": Effect(4, "skyS", _sound_low),
 }
 
 

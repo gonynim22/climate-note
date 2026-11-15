@@ -1541,7 +1541,7 @@ def test_science_wave_hits_a_jumping_opponent(climate, science):
 
 
 @pytest.mark.parametrize("who, motion", [("science", "special_innovation"), ("education", "special_promotion"),
-                                         ("industry", "special_lift")])
+                                         ("industry", "special_lift"), ("unification", "special_shoulder")])
 def test_science_and_education_rise_from_tick_zero_invulnerable(who, motion):
     """기술 혁신·학년 진급(↓ 모았다 ↑): 무적으로 시작하는 대공(약·강·강화판 모두)."""
     character = content.load_edition(DATA).characters[who]
@@ -1883,3 +1883,225 @@ def test_land_and_industry_supers_rush_through_every_hit(climate, who, hits):
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
     assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+# ── 4단계 3묶음: 통일부(잡기형)·행정안전부(원거리형) ──
+
+@pytest.fixture(scope="module")
+def unification():
+    return content.load_edition(DATA).characters["unification"]
+
+
+@pytest.fixture(scope="module")
+def interior():
+    return content.load_edition(DATA).characters["interior"]
+
+
+def _against_right_wall(game: Match, gap: int) -> None:
+    """오른쪽 사람은 오른쪽 벽에 등을 대고(뒤로 걸어 빠지지 않게), 왼쪽 사람은 gap 도트 앞에 세운다."""
+    left, right = game.fighters
+    right.x = (STAGE_W - match_module.WALL) * SUB
+    left.x = right.x - gap * SUB
+
+
+def _hold_from(unification, climate, button: str, gap: int):
+    """gap 도트에서 교류 협력(↓↘→ + button)을 막기 자세(←)로 선 상대에게 낸다. 잡았으면 그 대전, 아니면 None."""
+    game = Match(unification, climate, intro=False)
+    _against_right_wall(game, gap)
+    left, right = game.fighters
+    _command(game, (hold(2), hold(3), tap(6, button)), hold(4))
+    assert left.move.name.startswith("special_hold_")
+    for _ in range(40):
+        if right.state == "held":
+            return game
+        game.step(NEUTRAL, hold(4))
+    return None
+
+
+def test_unification_hold_steps_in_and_throws(climate, unification):
+    """교류 협력(↓↘→): 한 걸음 다가가 샅바를 잡고 들배지기. 강은 약이 닿지 않는 거리에서도 다가가 잡고 피해가 크다.
+    막기 자세로 선 상대도 잡히고, 붙들렸다가 넘어진다."""
+    light, heavy = unification.moves["special_hold_light"], unification.moves["special_hold_heavy"]
+    assert _stride(heavy) > _stride(light) > 0 and heavy.hits[0].damage > light.hits[0].damage
+    light_far = max(gap for gap in range(8, 60) if _hold_from(unification, climate, "main_light", gap))
+    game = _hold_from(unification, climate, "main_heavy", light_far + 1)       # 약이 닿지 않는 거리
+    assert game is not None
+    left, right = game.fighters
+    assert (right.health, left.move.name) == (FULL - heavy.hits[0].damage, "special_hold_toss")
+    assert _steps_held(game, right, hold(4)) == heavy.hold
+    assert right.state == "fall"
+
+
+@pytest.mark.parametrize("guard", [4, 1])
+def test_unification_trip_must_be_blocked_crouching_and_knocks_down(climate, unification, guard):
+    """다리 놓기(↓↙←): 낮게 파고들며 다리를 건다. 앉아서만 막히고(서서 막으면 맞는다) 맞으면 넘어진다(약·강·강화판)."""
+    move = unification.moves["special_trip_light"]
+    assert len(move.hits) == 1 and move.hits[0].guard == "low" and move.advance
+    assert all(unification.moves[f"special_trip_{version}"].hits[-1].knockdown for version in ("light", "heavy", "ex"))
+    game = Match(unification, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 30)
+    _command(game, QCB_LIGHT, hold(guard))
+    assert left.move.name == "special_trip_light"
+    seen = set()
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+        seen.add(right.state)
+    hit = move.hits[0]
+    assert right.health == FULL - (hit.damage if guard == 4 else hit.chip)
+    assert ("fall" in seen) == (guard == 4)
+
+
+def test_unification_shoulder_rises_from_tick_zero_invulnerable(climate, unification):
+    """어깨동무(↓ 모았다 ↑): 어깨로 받쳐 올리며 솟구치는 대공. 약·강·강화판 모두 0틱부터 무적이고, 붙은 상대를 친다."""
+    for version in ("light", "heavy", "ex"):
+        move = unification.moves[f"special_shoulder_{version}"]
+        assert move.invulnerable is not None and move.invulnerable[0] == 0 and move.hits, version
+    move = unification.moves["special_shoulder_light"]
+    game = Match(unification, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == "special_shoulder_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+def _same_tick_grabs(first, second) -> list:
+    """first·second가 14도트에서 각자의 붙잡기 특수기(↓↘→ + 약)를 같은 틱에 닿게 낸다. 틱마다 (두 x, 두 상태)."""
+    game = Match(first, second, intro=False)
+    place(game, 14, at=STAGE_W // 2 - 7)                                    # 무대 가운데를 두고 좌우 대칭
+    starts = [character.moves[character.commands["qcf"]["light"]].hits[0].active[0] for character in (first, second)]
+    lead = max(starts)
+    lefts = [NEUTRAL] * (lead - starts[0]) + list(QCF_LIGHT)
+    rights = [NEUTRAL] * (lead - starts[1]) + list(QCF_LIGHT)
+    trace = []
+    for index in range(max(len(lefts), len(rights)) + 40):
+        game.step(lefts[index] if index < len(lefts) else NEUTRAL, rights[index] if index < len(rights) else NEUTRAL)
+        trace.append(((game.fighters[0].x, game.fighters[1].x),
+                      (game.fighters[0].state, game.fighters[1].state),
+                      (game.fighters[0].health, game.fighters[1].health)))
+    return trace
+
+
+def test_two_command_grabs_on_the_same_tick_break_each_other(foreign, unification):
+    """검토 초점 4: 외교부 반갑게 악수와 통일부 교류 협력이 같은 틱에 닿으면 기본 잡기 둘처럼 서로 풀린다. 둘 다 피해가
+    없고 붙들린 적이 없다. 좌우를 바꾸면 자리가 거울이다."""
+    assert all(character.moves[character.commands["qcf"]["light"]].throw for character in (foreign, unification))
+    one, other = _same_tick_grabs(foreign, unification), _same_tick_grabs(unification, foreign)
+    for (xs, states, health), (mirror_xs, _states, _health) in zip(one, other):
+        assert "held" not in states and health == (FULL, FULL), states
+        assert xs == (STAGE_W * SUB - mirror_xs[1], STAGE_W * SUB - mirror_xs[0])
+    assert one[-1][0][1] - one[-1][0][0] > 14 * SUB                       # 서로 밀려났다
+
+
+def test_interior_announce_is_a_short_lived_thick_shot(climate, interior):
+    """안내 방송(↓↘→): 짧게 사는 굵은 곧은 소리 탄. 약의 수명은 기후부 바람 탄 약의 절반 이하, 탄 높이는 두 배 이상이고
+    강은 조금 빠르고 멀리 간다. 강화판은 큰 소리 탄 2타다. 가까운 상대는 맞고, 멀리 선 상대에게는 닿기 전에 사라진다."""
+    breeze = climate.moves["special_breeze_light"].projectile
+    light, heavy, ex = (interior.moves[f"special_announce_{version}"].projectile for version in ("light", "heavy", "ex"))
+    assert light.effect == heavy.effect == "sound" and (ex.effect, ex.hits) == ("sound_ex", 2)
+    assert 2 * light.life <= breeze.life
+    assert light.box[3] - light.box[1] >= 2 * (breeze.box[3] - breeze.box[1])
+    assert heavy.speed > light.speed and heavy.speed * heavy.life > light.speed * light.life
+    for gap, reached in ((40, True), (160, False)):
+        game = Match(interior, climate, intro=False)
+        left, right = game.fighters
+        place(game, gap, at=40)
+        _both(game, QCF_LIGHT, ())
+        assert left.move.name == "special_announce_light"
+        run(game, 120)
+        assert (right.health < FULL) == reached, gap
+        assert not game.projectiles
+
+
+@pytest.mark.parametrize("answer", ["stand_block", "crouch_block", "jump"])
+def test_interior_evacuate_steps_back_and_sends_a_low_shot(climate, interior, answer):
+    """검토 초점 3 · 질서 있는 대피(↓↙←): 한 걸음 물러서며 바닥을 타고 가는 낮은 소리 탄. 서서 막으면 맞고, 앉아 막으면
+    막히고, 제자리에서 뛰면 넘는다."""
+    move = interior.moves["special_evacuate_light"]
+    assert move.advance and all(speed < 0 for _first, _last, speed in move.advance)
+    shot = move.projectile
+    assert shot.guard == "low"
+    game = Match(interior, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 90)
+    start = left.x
+    other = {"stand_block": hold(4), "crouch_block": hold(1), "jump": NEUTRAL}[answer]
+    _command(game, QCB_LIGHT, other)
+    assert left.move.name == "special_evacuate_light"
+    jumped, seen = False, set()
+    for _ in range(160):
+        near = any(abs(item.x - right.x) <= 30 * SUB for item in game.projectiles)
+        frame = other
+        if answer == "jump" and near and not jumped:
+            frame, jumped = hold(8), True
+        game.step(NEUTRAL, frame)
+        seen.add(right.state)
+    assert left.x < start                                                   # 처음보다 뒤에 있다
+    expected = {"stand_block": FULL - shot.damage, "crouch_block": FULL - shot.chip, "jump": FULL}[answer]
+    assert right.health == expected, seen
+    assert ("block_crouch" in seen) == (answer == "crouch_block")
+    assert jumped == (answer == "jump") and not game.projectiles
+
+
+def test_interior_evacuate_at_the_wall_stays_inside(climate, interior):
+    """검토 초점 2: 벽을 등진 행안부가 질서 있는 대피를 쓰면 벽 밖으로 나가지 않고 탄은 그대로 나온다. 좌우를 바꾸면 사람과
+    탄의 자리가 거울이다."""
+    low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
+    one, other = Match(interior, climate, intro=False), Match(climate, interior, intro=False)
+    one.fighters[0].x, one.fighters[1].x = low, low + 60 * SUB
+    other.fighters[1].x, other.fighters[0].x = high, high - 60 * SUB
+    most = 0
+    for index, frame in enumerate(list(QCB_LIGHT) + [NEUTRAL] * 40):
+        one.step(frame, NEUTRAL)
+        other.step(NEUTRAL, frame)
+        if index == len(QCB_LIGHT) - 1:
+            assert one.fighters[0].move.name == other.fighters[1].move.name == "special_evacuate_light"
+        assert one.fighters[0].x == low and other.fighters[1].x == high, index
+        assert [shot.x for shot in one.projectiles] == [STAGE_W * SUB - shot.x for shot in other.projectiles], index
+        most = max(most, len(one.projectiles))
+    assert most == 1
+
+
+def test_interior_alert_hits_a_jumping_opponent(climate, interior):
+    """안전 점검(↓ 모았다 ↑ + 강): 확성기를 위로 들어 짧게 외쳐 머리 위를 친다(무적 없음, 강은 넘어뜨림)."""
+    alert = interior.moves["special_alert_heavy"]
+    assert len(alert.hits) == 1 and alert.invulnerable is None and alert.hits[0].knockdown
+    assert not interior.moves["special_alert_light"].hits[0].knockdown and alert.projectile is None
+    assert alert.hits[0].box[3] > interior.stats.hurt_stand[3]              # 타격 상자가 머리 위까지 올라간다
+    game = Match(interior, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    until(game, lambda: right.state == "air", limit=10, left=hold(2), right=hold(8))     # 제자리에서 뛴다
+    until(game, lambda: right.y >= 16 * SUB, limit=30, left=hold(2))                     # 오르는 중
+    game.step(tap(8, "main_heavy"), NEUTRAL)
+    assert left.move.name == "special_alert_heavy"
+    height = right.y
+    for _ in range(40):
+        height = right.y
+        game.step(NEUTRAL, NEUTRAL)
+        if right.health < FULL:
+            break
+    assert right.health == FULL - alert.hits[0].damage
+    assert height >= 24 * SUB                                               # 정점(34도트) 가까이에서 맞았다
+
+
+def test_interior_super_is_a_shot_that_hits_five_times(climate, interior):
+    """골든 타임(필살기): 최대 음량의 큰 소리 탄이 다섯 번 맞히고 마지막 타에 넘어뜨린다."""
+    move = interior.moves["super"]
+    assert not move.hits and move.projectile.hits == 5 and move.projectile.knockdown
+    game = Match(interior, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 50)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super" and left.meter == 0
+    seen = set()
+    for _ in range(200):
+        game.step(NEUTRAL, NEUTRAL)
+        seen.add(right.state)
+    assert right.health == FULL - 5 * move.projectile.damage and "fall" in seen

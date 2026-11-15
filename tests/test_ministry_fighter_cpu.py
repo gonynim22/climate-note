@@ -961,6 +961,52 @@ def test_a_normal_veterans_computer_counters_in_real_matches(edition):
     assert caught >= 1, caught
 
 
+# ── 4단계 3묶음: 행정안전부(짧게 사는 곧은 탄)·통일부(둘째 잡기형) ──
+
+def test_cpu_fires_a_short_lived_shot_only_where_it_reaches(edition, climate):
+    """3묶음 과제 5: 행안부 안내 방송은 짧게 살아 화면 끝까지 가지 않는다. 컴퓨터는 그 탄이 닿는 거리에서만, 그 거리에
+    맞는 판(약이 닿으면 약, 아니면 강)으로 쏜다. 화면 폭보다 멀리 가는 곧은 탄(기후부·과기정통부)은 그대로 어디서든이다."""
+    interior = edition.characters["interior"]
+    ranges = {name: cpu.shot_range(interior.moves[name]) for name in ("special_announce_light", "special_announce_heavy")}
+    assert ranges["special_announce_light"][1] < ranges["special_announce_heavy"][1] < match_module.MAX_SPREAD
+    for who, name in (("climate", "special_breeze_light"), ("climate", "special_breeze_heavy"),
+                      ("science", "special_drone_light"), ("science", "special_drone_heavy")):
+        assert cpu.shot_range(edition.characters[who].moves[name]) == (cpu.SHOT_GAP + 1, 10_000), name
+    shots = []
+    for seed in range(5):
+        game = Match(interior, climate, intro=False)
+        place(game, 30, 170)                                       # 멀리서 시작한다
+        player, dummy = Cpu("hard", SeededDice(seed)), Dummy("stand")
+        me, other = game.fighters
+        for _ in range(900):
+            was = me.move.name if me.move is not None else None
+            step(game, player, dummy)
+            name = me.move.name if me.move is not None else None
+            if name != was and name in ranges:
+                shots.append((name, abs(other.x - me.x) // SUB))
+    assert shots and all(ranges[name][0] - 4 <= gap <= ranges[name][1] + 4 for name, gap in shots), (ranges, shots)
+
+
+
+
+def test_a_normal_unification_computer_grabs_in_real_matches(edition):
+    """3묶음 계획 과제 5: 보통 통일부 컴퓨터가 균형을 맞춘 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 실제 20판에서 교류 협력으로
+    한 번 이상 잡는다(보훈부 시험과 같은 방식)."""
+    others = [identity for identity in TUNED if identity != "unification"]
+    grabbed = 0
+    for index in range(20):
+        game = Match(edition.characters["unification"], edition.characters[others[index % len(others)]], intro=False)
+        player, rival, previous = Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)), None
+        while game.phase != "over":
+            step(game, player, rival)
+            move = game.fighters[0].move
+            name = move.name if move is not None else None
+            if name == "special_hold_toss" and name != previous:
+                grabbed += 1
+            previous = name
+    assert grabbed >= 1, grabbed
+
+
 def test_two_counter_fighters_do_not_stall():
     """2묶음 검토 초점 5: 받아넘기기형 둘(기획처·보훈부)의 보통 컴퓨터끼리 12판(자리 반씩)에서 서로 받는 자세로 기다리기만
     하지 않는다: 판마다 두 사람이 준 피해의 합이 한 사람 체력 이상이다(컴퓨터는 받는 자세의 상대를 치지 않고 기다리므로 둘 다

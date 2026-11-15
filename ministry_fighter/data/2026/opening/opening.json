@@ -38,20 +38,10 @@
   "sme"
  ],
  "extra": {
-  "unification": {
-   "name": "통일부",
-   "short_name": "통일부",
-   "accent": "#e0609a"
-  },
   "justice": {
    "name": "법무부",
    "short_name": "법무부",
    "accent": "#d4af37"
-  },
-  "interior": {
-   "name": "행정안전부",
-   "short_name": "행안부",
-   "accent": "#f2c12e"
   },
   "agriculture": {
    "name": "농림축산식품부",

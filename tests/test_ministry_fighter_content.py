@@ -657,6 +657,29 @@ def test_land_and_industry_join_the_roster_with_their_moves(edition):
     assert (land.accent, industry.accent) == ("#7c8fa3", "#9e2f4f")               # 일러스트의 옷 주색(오프닝 가안 그대로)
 
 
+# ── 4단계 3묶음: 통일부·행정안전부 ──
+
+def test_unification_and_interior_join_the_roster_with_their_moves(edition):
+    unification, interior = edition.characters["unification"], edition.characters["interior"]
+    assert (unification.name, unification.short_name, unification.stance, unification.gear) == (
+        "통일부", "통일부", "bare", "씨름 메치기")
+    assert (interior.name, interior.short_name, interior.stance, interior.gear) == (
+        "행정안전부", "행안부", "equipped", "확성기")
+    assert unification.command_names == {"qcf": "교류 협력", "qcb": "다리 놓기", "charge_up": "어깨동무",
+                                         "super": "남북 화합"}
+    assert interior.command_names == {"qcf": "안내 방송", "qcb": "질서 있는 대피", "charge_up": "안전 점검",
+                                      "super": "골든 타임"}
+    holds = [unification.moves[f"special_hold_{version}"] for version in ("light", "heavy", "ex")]
+    assert all(move.throw and move.toss == "special_hold_toss" for move in holds)
+    together = unification.moves["super"]                                          # 붙잡기가 아닌 타격 6타
+    assert len(together.hits) == 6 and together.invulnerable[0] == 0 and not together.throw
+    golden = interior.moves["super"]                                               # 탄 필살기 5타
+    assert golden.projectile is not None and golden.projectile.hits == 5 and golden.projectile.effect == "sound_ex"
+    assert list(edition.characters)[12:14] == ["unification", "interior"]          # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+    assert (unification.accent, interior.accent) == ("#e0609a", "#f2c12e")         # 오프닝 가안 그대로
+
+
 
 # ── 무대(무대 설계 7절) ──
 
