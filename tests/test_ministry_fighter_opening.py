@@ -108,3 +108,127 @@ def test_bad_opening_data_is_named(edition, tmp_path, change, word):
     copy = _copy_data(tmp_path)
     _edit_opening(copy, change)
     assert word in _problems(copy, edition)
+
+
+# ── 장면 층(오프닝 설계 5절) ──
+from ministry_fighter import opening_scenes, screens  # noqa: E402
+from ministry_fighter.opening_scenes import MENU_CAMERA, Stage, scene  # noqa: E402
+from ministry_fighter.view_math import STAGE_W, VIEW_H, VIEW_W  # noqa: E402
+
+
+def names(shot) -> list:
+    return [picture.name for layout in shot.layers for picture in layout.pictures]
+
+
+def words(shot) -> list:
+    return [text.text for layout in shot.layers for text in layout.texts]
+
+
+def _full_box_alpha(shot, color: str) -> int:
+    found = [box.alpha for layout in shot.layers for box in layout.boxes
+             if (box.x, box.y, box.w, box.h, box.color) == (0, 0, VIEW_W, VIEW_H, color)]
+    return max(found, default=0)
+
+
+def _art_h(shipped, picture) -> int:
+    return next(entry.art_size[1] for entry in shipped.roll_call if f"art:{entry.id}" == picture.name)
+
+
+def test_menu_camera_matches_the_painter():
+    assert MENU_CAMERA == (STAGE_W - VIEW_W) // 2
+
+
+def test_dawn_fades_in_over_the_hall(edition, shipped):
+    first, later = scene(shipped, edition, 0), scene(shipped, edition, 120)
+    assert "hall" in names(first) and _full_box_alpha(first, "#000000") == 255
+    assert _full_box_alpha(later, "#000000") == 0
+    assert "해마다 한 번," in words(later) and "스무 부처가 한자리에" in words(later)
+    assert "해마다 한 번," not in words(scene(shipped, edition, 30))
+    hall = [p for layout in later.layers for p in layout.pictures if p.name == "hall"][0]
+    start = [p for layout in first.layers for p in layout.pictures if p.name == "hall"][0]
+    assert hall.x < start.x and hall.h == VIEW_H                               # 오른쪽으로 흐른다
+
+
+def test_twenty_face_pieces_gather_in_roll_call_order(edition, shipped):
+    shot = scene(shipped, edition, 239)
+    faces = [p for layout in shot.layers for p in layout.pictures if p.name.startswith("art:")]
+    assert [p.name[4:] for p in faces] == [entry.id for entry in shipped.roll_call]
+    assert all(p.source == shipped.faces[p.name[4:]] and p.w == p.h for p in faces)
+    assert "범정부 친선 무술 대회" in words(scene(shipped, edition, 260))
+
+
+@pytest.mark.parametrize("index", range(20))
+def test_each_fighter_gets_the_same_time_and_scale(edition, shipped, index):
+    entry = shipped.roll_call[index]
+    shot = scene(shipped, edition, 300 + 33 * index + 10)
+    art = next(p for layout in shot.layers for p in layout.pictures if p.name == f"art:{entry.id}")
+    assert entry.short_name in words(shot) and entry.name in words(shot)
+    assert art.h / entry.art_size[1] == pytest.approx(opening_scenes.ROLL_SCALE)       # 스무 명 같은 배율
+    assert any(box.color == entry.accent for layout in shot.layers for box in layout.boxes)
+    assert f"art:{entry.id}" not in names(scene(shipped, edition, 300 + 33 * (index + 1) + 10))
+    assert entry.short_name not in words(scene(shipped, edition, 300 + 33 * index + 7))   # 8틱째부터
+
+
+def test_face_off_then_clash_with_a_shake(edition, shipped):
+    assert {"eyes_climate", "eyes_defense"} <= set(names(scene(shipped, edition, 990)))
+    assert {"art:climate", "art:defense", "versus", "wind", "spirit"} <= set(names(scene(shipped, edition, 1060)))
+    dots = scene(shipped, edition, 1150)
+    assert dots.stage == Stage("parade", MENU_CAMERA, 0)
+    assert {figure.character_id for layout in dots.layers for figure in layout.figures} == {"climate", "defense"}
+    for tick in range(1080, 1200, 3):                                         # 정해 둔 장만 쓴다
+        for layout in scene(shipped, edition, tick).layers:
+            for figure in layout.figures:
+                frames = edition.characters[figure.character_id].sheet.animations[figure.anim]
+                assert 0 <= figure.frame < len(frames)
+    hit = scene(shipped, edition, 1206)
+    assert {"clash", "burst"} <= set(names(hit)) and hit.shake != (0, 0)
+    assert scene(shipped, edition, 1240).shake == (0, 0)
+
+
+def test_the_boss_scene_hides_who_they_are(edition, shipped):
+    roster_words = {entry.short_name for entry in shipped.roll_call} | {entry.name for entry in shipped.roll_call}
+    for tick in range(1260, 1500, 5):
+        shot = scene(shipped, edition, tick)
+        assert shot.stage.arena == "cyber" and shot.stage.dim > 0
+        assert not any(name.startswith("art:") for name in names(shot))
+        assert not roster_words & set(words(shot))
+    late = scene(shipped, edition, 1400)
+    assert "bosses" in names(late) and "???" in words(late)
+    assert "???" not in words(scene(shipped, edition, 1370)) and "ink" in names(scene(shipped, edition, 1470))
+
+
+def test_group_shot_is_twenty_at_one_scale_and_the_logo_lands_on_the_title_boxes(edition, shipped):
+    group = [p for layout in scene(shipped, edition, 1620).layers for p in layout.pictures if p.name.startswith("art:")]
+    assert sorted(p.name[4:] for p in group) == sorted(entry.id for entry in shipped.roll_call)
+    assert len({round(p.h / _art_h(shipped, p), 6) for p in group}) == 1
+    assert {"logo_title", "logo_year"} <= set(names(scene(shipped, edition, 1620)))
+    assert "아무 키나 누르세요" in words(scene(shipped, edition, 1660))
+    last = scene(shipped, edition, 1799)
+    logo = {p.name: (p.x, p.y, p.w, p.h) for layout in last.layers for p in layout.pictures}
+    assert logo["logo_title"] == pytest.approx(screens.fit_box(screens.LOGO_BOX, shipped.sizes["logo_title"]))
+    assert logo["logo_year"] == pytest.approx(screens.fit_box(screens.YEAR_BOX, shipped.sizes["logo_year"]))
+    assert last.stage == Stage("sejong", MENU_CAMERA, 0)
+    assert scene(shipped, edition, 5000) == last                              # 끝 밖은 마지막 틱
+
+
+def test_logo_boxes_sit_inside_the_title_plate():
+    for box in (screens.LOGO_BOX, screens.YEAR_BOX):
+        x, y, w, h = box
+        assert 40 <= x and x + w <= 40 + 144 and 6 <= y and y + h <= 6 + 38
+
+
+def test_only_four_white_flashes(edition, shipped):
+    lit = [_full_box_alpha(scene(shipped, edition, tick), "#ffffff") for tick in range(-1, 1800)]
+    starts = [tick for tick in range(1800) if lit[tick + 1] and not lit[tick]]
+    assert starts == [240, 1200, 1500, 1560]
+    assert all(alpha <= 200 for alpha in lit)
+
+
+def test_texts_stay_on_screen(edition, shipped):
+    for tick in range(0, 1800, 3):
+        for layout in scene(shipped, edition, tick).layers:
+            for text in layout.texts:
+                width = screens.text_width(text.text, text.px)
+                left = text.x - {"left": 0, "center": width // 2, "right": width}[text.align]
+                assert 0 <= left and left + width <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, \
+                    (tick, text.text)

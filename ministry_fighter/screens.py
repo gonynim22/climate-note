@@ -19,6 +19,7 @@ DIM = "#141c38"                                   # 아래를 가라앉히는 �
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
 LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 자리(`?`)
 TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
+LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
 
@@ -49,6 +50,14 @@ def scene_options(game) -> dict:
 def layers(game) -> tuple:
     draw = _SCREENS.get(game.mode)
     return draw(game) if draw is not None else ()
+
+
+def fit_box(box: tuple, size: tuple) -> tuple:
+    """그림(폭, 높이 화소)을 box(도트 x, y, w, h) 안에 비율을 지켜 가장 크게, 가운데에 둔 상자(소수)."""
+    x, y, w, h = box
+    scale = min(w / size[0], h / size[1])
+    width, height = size[0] * scale, size[1] * scale
+    return x + (w - width) / 2, y + (h - height) / 2, width, height
 
 
 def text_width(words: str, px: int) -> int:
