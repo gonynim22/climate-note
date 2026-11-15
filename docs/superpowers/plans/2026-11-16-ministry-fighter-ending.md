@@ -72,7 +72,7 @@
 
 ---
 
-### 과제 1: 화면 사진 도구와 바꾸기 전 사진
+### Task 1 (과제 1): 화면 사진 도구와 바꾸기 전 사진
 
 **파일:** 고치기 `tools/dev_ministry_fighter_reel.py`. 시험 `tests/test_ministry_fighter_tools.py`.
 
@@ -85,7 +85,7 @@
 - [ ] **바꾸기 전 사진**: `PY tools/dev_ministry_fighter_reel.py --screens --out output/design/ministry-fighter-ending/screens-before` → 아홉 장.
 - [ ] 커밋: `feat: 정부대전 영상 도구 --screens(메뉴 화면 사진)`.
 
-### 과제 2: Neo둥근모 들이기와 또렷한 글자
+### Task 2 (과제 2): Neo둥근모 들이기와 또렷한 글자
 
 **파일:** 만들기 `ministry_fighter/fonts/neodgm.ttf`·`LICENSE.txt`·`NOTICE.txt`. 고치기 `.gitattributes`, `ministry_fighter/view_math.py`, `ministry_fighter/content.py`, `ministry_fighter/render.py`. 시험 `tests/test_ministry_fighter_view_math.py`·`test_ministry_fighter_render.py`.
 
@@ -110,7 +110,7 @@
 - [ ] 통과 확인: `PY -m pytest tests/test_ministry_fighter_view_math.py tests/test_ministry_fighter_render.py -q` → 기존 시험 포함 통과(글자 자리 픽셀을 보는 기존 시험이 깨지면 과제 3에서 함께 고치고 여기서는 그 이름을 적어 둔다).
 - [ ] 커밋: `feat: 정부대전 글꼴 Neo둥근모(16화소 배수, 또렷하게)`.
 
-### 과제 3: 모든 화면을 새 글꼴에 맞추기 (관문 0)
+### Task 3 (과제 3): 모든 화면을 새 글꼴에 맞추기 (관문 0)
 
 **파일:** 고치기 `ministry_fighter/screens.py`(`text_width`·배치), `ministry_fighter/hud.py`(상태 표시 글자 자리), `ministry_fighter/labels.py`(글꼴에 없는 글자를 바꿀 때만), `render.py`(`FALLBACK_OK`). 시험 `tests/test_ministry_fighter_screens.py`·`test_ministry_fighter_render.py`.
 
@@ -128,7 +128,7 @@
 - [ ] **관문 0**: `PY tools/dev_ministry_fighter_reel.py --screens --out output/design/ministry-fighter-ending/screens-after`로 찍고, 바꾸기 전·뒤를 화면마다 좌우로 붙인 한 장(scratchpad 스크립트, Pillow)을 SendUserFile로 보낸다. **승인을 기다린다**(기다리는 동안 과제 4~7). 고치라는 것이 있으면 고치고 다시 보낸다.
 - [ ] 승인되면 커밋: `feat: 정부대전 모든 화면을 Neo둥근모에 맞춤`.
 
-### 과제 4: 엔딩 자료와 그림 정리 도구
+### Task 4 (과제 4): 엔딩 자료와 그림 정리 도구
 
 **파일:** 만들기 `ministry_fighter/ending.py`, `ministry_fighter/data/2026/ending/ending.json`, 임시 그림 `data/2026/ending/*.webp` 스물셋, `tools/dev_ministry_fighter_ending_art.py`, `tools/ministry_fighter_art/ending_prompt.md`·`ending_art.json`. 고치기 `tests/test_source_layout.py`(개발 도구 목록에 새 도구), `tests/test_packaging.py`. 시험 `tests/test_ministry_fighter_ending.py`(새)·`test_ministry_fighter_tools.py`.
 
@@ -154,7 +154,7 @@
 - [ ] 통과 확인: 같은 명령에서 `-k`를 빼고, `tests/test_source_layout.py`도 함께 → 통과.
 - [ ] 커밋: `feat: 정부대전 엔딩 자료와 그림 정리 도구(임시 그림)`.
 
-### 과제 5: Codex 엔딩 그림 스물둘 (관문 2, 뒤에서)
+### Task 5 (과제 5): Codex 엔딩 그림 스물둘 (관문 2, 뒤에서)
 
 **파일:** 메인 작업 폴더 `output/design/ministry-fighter-ending/<이름>/`(요청서·기준 그림 사본·원본·기록), `manifest.json`. 저장소: `data/2026/ending/*.webp`, `tools/ministry_fighter_art/ending_art.json`.
 
@@ -167,7 +167,7 @@
 - [ ] 공통 셋·주장 스물을 모두 `prepare`로 `data/2026/ending/`에 넣고, `manifest.json`(이름 → 원본 SHA-256)을 쓴다. `PY -m pytest tests/test_ministry_fighter_ending.py -q` → 통과(크기 8MB 이하 포함).
 - [ ] 커밋: `feat: 정부대전 엔딩 그림 스물셋`.
 
-### 과제 6: 보스 열림 알림과 본 엔딩 저장
+### Task 6 (과제 6): 보스 열림 알림과 본 엔딩 저장
 
 **파일:** 고치기 `ministry_fighter/progress.py`. 시험 `tests/test_ministry_fighter_tournament.py`(진행 저장 시험이 있는 곳).
 
@@ -179,7 +179,7 @@
 - [ ] 통과 확인: `PY -m pytest tests/test_ministry_fighter_tournament.py tests/test_ministry_fighter_savefile.py -q`.
 - [ ] 커밋: `feat: 정부대전 보스 열림 알림과 본 엔딩을 저장`.
 
-### 과제 7: 엔딩 흐름
+### Task 7 (과제 7): 엔딩 흐름
 
 **파일:** 고치기 `ministry_fighter/flow.py`, `ministry_fighter/window.py`. 시험 `tests/test_ministry_fighter_flow.py`·`test_ministry_fighter_window.py`.
 
@@ -211,7 +211,7 @@
 - [ ] 통과 확인: `PY -m pytest tests/test_ministry_fighter_flow.py tests/test_ministry_fighter_window.py tests/test_ministry_fighter_screens.py -q`.
 - [ ] 커밋: `feat: 정부대전 엔딩 흐름과 보스 열림 알림 지키기`.
 
-### 과제 8: 엔딩 장면 그리기 (관문 0 승인 뒤)
+### Task 8 (과제 8): 엔딩 장면 그리기 (관문 0 승인 뒤)
 
 **파일:** 만들기 `ministry_fighter/ending_scenes.py`. 고치기 `ministry_fighter/render.py`, `ministry_fighter/screens.py`(`"ending"`은 장면 모듈이 그린다). 시험 `tests/test_ministry_fighter_ending.py`·`test_ministry_fighter_render.py`.
 
@@ -239,7 +239,7 @@
 - [ ] 그리기 시간: 과제 10의 `--ending … --time`을 먼저 만들어 배율 6 가장 느린 틱이 16ms 이하인지 잰다(넘으면 그림 미리 줄이기 등으로 고친다). 값은 작업 기록에.
 - [ ] 커밋: `feat: 정부대전 엔딩 장면(65초)`.
 
-### 과제 9: 엔딩 모음
+### Task 9 (과제 9): 엔딩 모음
 
 **파일:** 고치기 `ministry_fighter/flow.py`, `ministry_fighter/screens.py`, `ministry_fighter/labels.py`. 시험 `tests/test_ministry_fighter_flow.py`·`test_ministry_fighter_screens.py`.
 
@@ -256,7 +256,7 @@
 - [ ] 통과 확인: 같은 세 파일을 `-k` 없이.
 - [ ] 커밋: `feat: 정부대전 엔딩 모음`.
 
-### 과제 10: 도구·확인판·문서·영상·검토·묶음 끝 검증 (관문 3)
+### Task 10 (과제 10): 도구·확인판·문서·영상·검토·묶음 끝 검증 (관문 3)
 
 **파일:** 고치기 `tools/dev_ministry_fighter_reel.py`(`--ending ID`, `--time`과 함께 `ending_paint_times`), `tools/dev_ministry_fighter_preview.py`(`--start ending --captain ID`, 개발 미리보기 전용), 브라우저 확인판 `output/design/ministry-fighter-20261113/web/`(`build_web.py`가 `.webp`·`.ttf`도 넣고 `RULES`에 `ending.py`·`ending_scenes.py`, `glue.py`가 엔딩·엔딩 모음 장면을 넘기고, `template.html`이 `@font-face`로 Neo둥근모를 넣어 `glyph_pixels`와 같은 크기 규칙으로 그린다), 문서, `docs/work/2026-11-13-ministry-fighter.md`. 시험 `tests/test_ministry_fighter_tools.py`.
 
