@@ -124,9 +124,15 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None) -> 
             painter.fillRect(box.x * k, box.y * k, box.w * k, box.h * k, color)
         for item in layout.arts:
             picture = art(item.character_id, item.w * k, item.h * k) if art is not None else None
-            if picture is not None:
-                painter.drawImage(item.x * k + (item.w * k - picture.width()) // 2,
-                                  (item.y + item.h) * k - picture.height(), picture)
+            if picture is None:
+                continue
+            painter.save()
+            if item.clip is not None:
+                left, top, width, height = item.clip
+                painter.setClipRect(QRect(left * k, top * k, width * k, height * k))
+            painter.drawImage(item.x * k + (item.w * k - picture.width()) // 2,
+                              (item.y + item.h) * k - picture.height(), picture)
+            painter.restore()
         for figure in layout.figures:
             atlas = atlases[figure.character_id]
             origin_x, origin_y = atlas.origin(figure.facing)
@@ -372,6 +378,9 @@ class ScenePainter:
         return list(self.hud.layout(match, marks=marks, again=again).texts)
 
 
+RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스트 캐릭터 수(선택 화면에서 커서로 훑는 동안)
+
+
 class GamePainter:
     """flow.Game의 지금 화면을 k배 그림으로(앱 창과 녹화 도구가 같이 쓴다).
 
@@ -382,25 +391,30 @@ class GamePainter:
     def __init__(self, edition: Edition | None):
         self.edition = edition
         self.scene = ScenePainter(edition) if edition is not None else None
-        self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None)
-        self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기의 것만 둔다
+        self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
+        self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
 
     def art(self, ident: str, width: int, height: int) -> QImage | None:
         """캐릭터 일러스트를 width×height(화면 화소) 상자에 비율을 지켜 부드럽게 맞춘 그림. 일러스트가 없거나
-        읽지 못하면 None(그 상자는 비어 보인다. 내용 검사가 PNG 머리를 먼저 본다). 창 크기가 바뀌면 앞 크기의 그림을 버린다."""
+        읽지 못하면 None(그 상자는 비어 보인다. 내용 검사가 PNG 머리를 먼저 본다). 창 크기가 바뀌면 앞 크기의 그림을 버리고,
+        커서로 여러 캐릭터를 훑어도 최근 RECENT_ARTS 캐릭터의 그림만 남긴다(한 장이 화면 절반만 해서 쌓이면 수십 MB)."""
         character = self.edition.characters.get(ident) if self.edition is not None else None
         if character is None or character.art is None:
             return None
+        if ident in self._arts:
+            self._arts[ident] = self._arts.pop(ident)                # 가장 최근으로
+        else:
+            image = QImage(str(character.art))
+            self._arts[ident] = None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            while len(self._arts) > RECENT_ARTS:
+                del self._arts[next(iter(self._arts))]
         key = (ident, width, height)
+        self._fitted = {done: picture for done, picture in self._fitted.items()
+                        if done[1:] == key[1:] and done[0] in self._arts}
+        source = self._arts[ident]
+        if source is None:
+            return None
         if key not in self._fitted:
-            if ident not in self._arts:
-                image = QImage(str(character.art))
-                self._arts[ident] = None if image.isNull() else image.convertToFormat(
-                    QImage.Format_ARGB32_Premultiplied)
-            source = self._arts[ident]
-            if source is None:
-                return None
-            self._fitted = {done: picture for done, picture in self._fitted.items() if done[1:] == key[1:]}
             self._fitted[key] = source.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         return self._fitted[key]
 

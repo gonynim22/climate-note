@@ -507,3 +507,33 @@ def test_menu_screens_paint_the_menu_arena_or_the_plain_backdrop(qapp, wet_and_d
     assert tuple(rgb(title)[60, 0]) == GROUND
     plain = render.GamePainter(wet_and_dry).frame(Game(wet_and_dry), 1)
     assert tuple(rgb(plain)[40, 0]) == color(render.SKY_MID)
+
+
+# ── 선택 화면 일러스트(2026-11-15 선택 화면 다시 짜기) ──
+
+def test_an_art_is_cut_at_its_clip(edition):
+    """일러스트는 clip 상자 밖에는 칠하지 않는다(오른쪽 판 경계에서 잘라 왼쪽 선택판을 덮지 않는다)."""
+    from PySide6.QtGui import QColor, QPainter
+    k = 2
+    image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_RGB32)
+    image.fill(QColor("#000000"))
+    layout = hud.Layout((), (), (), (), (hud.Art(0, 0, VIEW_W, VIEW_H, "climate", clip=(112, 0, 112, VIEW_H)),))
+    canvas = QPainter(image)
+    render.paint_layers(canvas, (layout,), k, {}, render.GamePainter(edition).art)
+    canvas.end()
+    pixels = rgb(image)
+    assert not pixels[:, :112 * k].any()
+    assert pixels[:, 112 * k:].any()
+
+
+def test_the_art_cache_keeps_only_recent_characters(edition):
+    """오른쪽 판 일러스트가 커져 캐릭터마다 원본·줄인 그림을 남기면 쌓인다: 최근 세 캐릭터만 남기고, 남은 것은 다시
+    읽지 않는다(같은 객체)."""
+    import dataclasses
+    climate = edition.characters["climate"]
+    fakes = {ident: dataclasses.replace(climate, id=ident) for ident in ("a", "b", "c", "d")}
+    painter = render.GamePainter(dataclasses.replace(edition, characters={**edition.characters, **fakes}))
+    pictures = {ident: painter.art(ident, 200, 200) for ident in "abcd"}
+    assert all(picture is not None for picture in pictures.values())
+    assert len(painter._arts) <= 3 and len(painter._fitted) <= 3
+    assert all(painter.art(ident, 200, 200) is pictures[ident] for ident in "bcd")

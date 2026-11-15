@@ -68,13 +68,15 @@ class Figure:
 
 @dataclass(frozen=True)
 class Art:
-    """캐릭터 일러스트 한 장(팀 짜기 소개 판): (x, y, w, h)는 도트 상자다. 그림은 비율을 지켜 상자에 맞추고 아래
-    가운데에 붙여 화면 배율로 부드럽게 줄여 그린다(도트를 키우지 않는다)."""
+    """캐릭터 일러스트 한 장(선택 화면 오른쪽 판): (x, y, w, h)는 도트 상자다. 그림은 비율을 지켜 상자에 맞추고 아래
+    가운데에 붙여 화면 배율로 부드럽게 줄여 그린다(도트를 키우지 않는다). clip(도트 x, y, w, h)이 있으면 그 밖에는
+    칠하지 않는다(상자가 판보다 커도 왼쪽 선택판을 덮지 않는다)."""
     x: int
     y: int
     w: int
     h: int
     character_id: str
+    clip: tuple | None = None
 
 
 @dataclass(frozen=True)
