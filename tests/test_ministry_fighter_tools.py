@@ -896,7 +896,7 @@ def test_twenty_canon_illustrations_are_in_the_game_data():
     art = ROOT / "ministry_fighter" / "data" / "2026" / "art"
     canon = _roster_canon()
     assert len(canon) == 20
-    assert sorted(path.stem for path in art.glob("*.png")) == canon
+    assert sorted(path.stem for path in art.glob("*.png")) == sorted(canon + list(BOSSES))
     assert all(content._png_size(art / f"{ident}.png") for ident in canon)
 
 
@@ -906,7 +906,7 @@ def test_canon_art_table_has_dots_for_characters_without_a_sheet():
     from tools.ministry_fighter_art import sheet
     table = json.loads(card.TABLE.read_text(encoding="utf-8"))
     canon = set(_roster_canon())
-    assert set(table) == canon
+    assert set(table) == canon | set(BOSSES)                   # 진화 보스 둘도 잰 값이 있다(진화 보스 설계 11절)
     for ident in canon - set(sheet.CHARACTERS):
         assert 33 <= table[ident]["dots"] <= 40, ident
 
@@ -1016,3 +1016,94 @@ def test_tournament_estimate_runs_seven_rounds(monkeypatch):
     monkeypatch.setattr(balance, "edition", lambda: bossed)
     run = balance.tournament_minutes(1, seed=2)[0]
     assert run.finished and len(run.by_stage) == 7 and all(run.by_stage)
+
+
+# ── 진화 보스 일러스트(진화 보스 설계 11절) ──
+
+def _glow_source(tmp_path) -> Path:
+    """밝은 바탕에 몸(100~299줄), 왼쪽에 어두운 테의 고리(안쪽 주머니), 몸과 고리 사이와 주머니에 붉은 빛이 번진 그림."""
+    from PIL import Image, ImageDraw
+    source = Image.new("RGB", (400, 400), (230, 233, 238))
+    draw = ImageDraw.Draw(source)
+    draw.rectangle((140, 100, 149, 299), fill=(225, 136, 139))         # 몸 왼쪽에 번진 붉은 빛(바탕과 이어진다)
+    draw.rectangle((60, 150, 140, 250), outline=(20, 20, 30), width=6)  # 어두운 테의 고리
+    draw.rectangle((66, 156, 134, 244), fill=(235, 200, 210))          # 고리 안 주머니(바탕 + 옅은 빛)
+    draw.rectangle((150, 100, 250, 299), fill=(20, 20, 30))            # 몸 윤곽
+    draw.rectangle((155, 105, 245, 294), fill=(40, 140, 130))          # 옷
+    path = tmp_path / "glow.png"
+    source.save(path)
+    return path
+
+
+@pytest.mark.parametrize("holes, pocket_soft", [(((100, 200),), True), ((), False)])
+def test_art_card_unmix_keeps_a_soft_glow(tmp_path, holes, pocket_soft):
+    """빼기 오리기(unmix): 바탕과 이어진 빛은 바탕색을 빼 반투명 붉은 빛으로 남고(회색 테가 아니다), 몸은 그대로 불투명이다.
+    어두운 테에 갇힌 주머니는 잰 구멍 자리(holes)를 주어야 반투명이 된다."""
+    import numpy as np
+    from PIL import Image
+    from tools import dev_ministry_fighter_art_card as card
+    out = card.make_card(_glow_source(tmp_path), tmp_path / "art", "boss_budget", top=100, bottom=299, dots=200,
+                         px_per_dot=1, holes=holes, unmix=True)
+    image = np.asarray(Image.open(out).convert("RGBA")).astype(int)    # 왼쪽 끝 60열·위 끝 100줄에서 자른다
+    glow, pocket, body = image[100, 85], image[100, 40], image[100, 140]
+    assert 0 < glow[3] < 255 and glow[0] > 2 * glow[1]                  # 반투명 붉은 빛
+    assert body[3] == 255 and tuple(body[:3]) == (40, 140, 130)
+    assert (0 < pocket[3] < 255) == pocket_soft and (pocket[3] == 255) != pocket_soft
+
+
+@pytest.mark.parametrize("holes, cleared", [(((100, 200),), True), ((), False)])
+def test_art_card_clears_an_enclosed_pocket_at_a_measured_hole(tmp_path, holes, cleared):
+    """지우기 오리기: 어두운 테에 갇힌 바탕 주머니(장비와 다리 사이 등)는 잰 구멍 자리(holes)를 주면 함께 투명이 된다."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_art_card as card
+    source = Image.new("RGB", (400, 400), (230, 233, 238))
+    draw = ImageDraw.Draw(source)
+    draw.rectangle((60, 150, 140, 250), outline=(20, 20, 30), width=6)  # 바탕을 가둔 고리
+    draw.rectangle((150, 100, 250, 299), fill=(20, 20, 30))
+    path = tmp_path / "pocket.png"
+    source.save(path)
+    out = card.make_card(path, tmp_path / "art", "boss_finance", top=100, bottom=299, dots=200, px_per_dot=1,
+                         holes=holes)
+    image = np.asarray(Image.open(out).convert("RGBA"))
+    assert (image[100, 40, 3] == 0) == cleared and image[100, 140, 3] == 255
+
+
+def test_boss_art_cards_follow_the_same_scale():
+    """보스 일러스트 둘도 같은 배율 규칙(대전 칸 수 44·46 × ART_PX_PER_DOT)이고, 최종 보스는 빼기 오리기로 만든다."""
+    from PIL import Image
+    from ministry_fighter.view_math import ART_PX_PER_DOT
+    from tools import dev_ministry_fighter_art_card as card
+    table = json.loads(card.TABLE.read_text(encoding="utf-8"))
+    art = ROOT / "ministry_fighter" / "data" / "2026" / "art"
+    for ident, dots in (("boss_finance", 44), ("boss_budget", 46)):
+        assert card._dots(ident, table) == dots and len(table[ident]["source"]) == 16, ident
+        body = dots * ART_PX_PER_DOT
+        with Image.open(art / f"{ident}.png") as image:
+            assert body - 1 <= image.height <= body * 1.35, (ident, image.height, body)
+    assert table["boss_budget"]["unmix"] is True and "unmix" not in table["boss_finance"]
+    assert table["boss_budget"]["holes"] and table["boss_finance"]["holes"]       # 갇힌 주머니 자리도 표에 있다
+
+
+def test_the_last_boss_aura_is_translucent_without_a_grey_fringe():
+    """최종 보스의 은은한 빛은 몸 둘레(1도트 띠)에 반투명으로 남고, 몸 윤곽 바로 안쪽에 바탕색 같은 불투명 칸이 거의 없다
+    (지우기 오리기는 빛을 불투명한 회색 테로 남겼다, 진화 보스 설계 11절)."""
+    import numpy as np
+    from PIL import Image
+    from ministry_fighter.view_math import ART_PX_PER_DOT
+    image = np.asarray(Image.open(ROOT / "ministry_fighter" / "data" / "2026" / "art" / "boss_budget.png")
+                       .convert("RGBA")).astype(int)
+    alpha = image[:, :, 3]
+    solid = alpha == 255
+
+    def grown(mask, steps):
+        for _ in range(steps):
+            padded = np.pad(mask, 1)
+            mask = mask | padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+        return mask
+    ring = grown(solid, ART_PX_PER_DOT) & ~solid
+    soft = ring & (alpha > 0) & (alpha < 255)
+    assert soft.sum() >= 0.2 * ring.sum(), (soft.sum(), ring.sum())
+    edge = solid & grown(~solid, 2)
+    fringe = edge & (np.abs(image[:, :, :3] - np.array([222, 226, 235])).max(axis=2) <= 24)
+    assert fringe.sum() <= 0.02 * edge.sum(), (fringe.sum(), edge.sum())

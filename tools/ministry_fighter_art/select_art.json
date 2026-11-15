@@ -5,6 +5,49 @@
   "source": "e54b8efc348c5715",
   "top": 24
  },
+ "boss_budget": {
+  "bottom": 1171,
+  "holes": [
+   [
+    434,
+    832
+   ],
+   [
+    453,
+    587
+   ],
+   [
+    282,
+    871
+   ],
+   [
+    275,
+    665
+   ]
+  ],
+  "source": "0e3ea228edbd767a",
+  "top": 84,
+  "unmix": true
+ },
+ "boss_finance": {
+  "bottom": 1211,
+  "holes": [
+   [
+    613,
+    1087
+   ],
+   [
+    358,
+    844
+   ],
+   [
+    380,
+    738
+   ]
+  ],
+  "source": "e579356cfd5db096",
+  "top": 110
+ },
  "budget": {
   "bottom": 1209,
   "source": "98d1b1e8d2841f06",

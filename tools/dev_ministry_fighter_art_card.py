@@ -14,6 +14,11 @@
   그림 가운데를 오른쪽 판 가운데에 둔다(몸 가운데로 맞추면 넓게 뻗은 장비가 한쪽에서 크게 잘린다).
 - 알파를 미리 곱해 LANCZOS로 줄이고(가장자리에 바탕색이 번지지 않는다) 256색 이하로 줄여 저장한다(한 장 400KB 목표).
 - 잰 값은 원본 SHA-256 앞 16자와 함께 TABLE(ministry_fighter_art/select_art.json)에 적어 다시 만들 수 있게 한다.
+- `--unmix`(진화 보스 설계 11절, 최종 보스의 은은한 빛): 바탕과 이어진 칸을 지우는 대신, 어두운 윤곽(가장 밝은 채널이
+  DARK 미만)에 막히기 전까지의 바깥 칸에서 바탕색을 빼(색→알파) 반투명 빛으로 남긴다. 윤곽에 갇힌 빛 주머니(리본 고리
+  안 등)는 사람이 잰 구멍 자리 `--hole X,Y`에서 함께 채운다. 발 근처 띠의 그림자는 지금처럼 지운다.
+- `--hole X,Y`(여러 번)는 지우기 오리기에서도 쓴다: 어두운 테에 갇혀 테두리와 이어지지 않은 바탕 주머니(장비와 다리 사이
+  등)를 그 자리부터 함께 지운다. 구멍 자리와 빼기 여부는 표에 적는다(`holes`·`unmix`).
 - 대전 도트가 아직 없는 캐릭터(오프닝에 먼저 나오는 열 명, 오프닝 설계 6.1)는 `--dots N`으로 키를 주고 표에 함께 적는다.
   그 캐릭터의 도트가 생기면 표의 dots와 시트의 칸 수가 같아야 한다(다르면 표를 고쳐 다시 만든다).
 - 결과는 ministry_fighter/data/2026/art/<id>.png다. 원본은 저장소에 넣지 않는다(출처와 해시는 작업 기록에 적는다).
@@ -39,9 +44,25 @@ TABLE = Path(__file__).resolve().parent / "ministry_fighter_art" / "select_art.j
 THRESH = 24                  # 바탕과 이어진 칸으로 볼 채널마다의 차이
 GREY_SPREAD, GREY_LIGHT = 28, 100   # 발 근처 띠에서 바탕처럼 지나가는 그림자 회색(채널 차 이하, 밝기 이상)
 FLOOR_SHARE = 8              # 발 근처 띠: 발바닥에서 몸 높이의 1/8 위부터
+DARK = 110                   # 빼기 오리기: 가장 밝은 채널이 이보다 낮은 칸이 윤곽이다(빛은 지나가지 못한다)
+FAINT = 0.08                 # 빼기 오리기: 이보다 옅은 빛은 바탕(알파 0)으로 본다(바탕의 잡티가 얇은 막이 되지 않게)
 
 
-def _cut_out(image: Image.Image, floor: int | None = None) -> Image.Image:
+def _unmixed(pixels: np.ndarray, background: np.ndarray) -> tuple:
+    """색→알파: 칸마다 바탕색 위에 얹힌 가장 옅은 전경(알파, 색). 채널마다 바탕보다 밝으면 흰 쪽, 어두우면 검은 쪽까지의
+    몫 가운데 큰 것이 알파다. FAINT보다 옅으면 0."""
+    pixels, background = pixels.astype(np.float64), background.astype(np.float64)
+    brighter = pixels > background
+    share = np.where(brighter, (pixels - background) / np.maximum(255 - background, 1),
+                     (background - pixels) / np.maximum(background, 1))
+    alpha = share.max(axis=2)
+    alpha[alpha < FAINT] = 0
+    spread = np.maximum(alpha[..., None], 1e-6)
+    color = np.clip((pixels - (1 - alpha[..., None]) * background) / spread, 0, 255)
+    return alpha, color
+
+
+def _cut_out(image: Image.Image, floor: int | None = None, holes: tuple = (), unmix: bool = False) -> Image.Image:
     """테두리와 이어진 바탕을 투명으로 한 RGBA. 바탕은 테두리 색(중앙값)과 채널마다 THRESH 안인 칸이다.
 
     floor(줄 번호)를 주면 그 줄부터 아래의 옅은 회색(채널 차 GREY_SPREAD 이하, 밝기 GREY_LIGHT 이상) 칸도 바탕처럼
@@ -57,24 +78,40 @@ def _cut_out(image: Image.Image, floor: int | None = None) -> Image.Image:
         grey = (pixels.max(axis=2) - pixels.min(axis=2) <= GREY_SPREAD) & (pixels.mean(axis=2) >= GREY_LIGHT)
         passable[floor:] |= grey[floor:]
     mask = Image.fromarray(np.where(passable, 255, 0).astype(np.uint8), "L").copy()   # 배열과 메모리를 나누지 않게
-    for seed in seeds:
+    starts = seeds + [tuple(hole) for hole in holes]
+    for seed in starts:
         if mask.getpixel(seed) == 255:
             ImageDraw.floodfill(mask, seed, 128)
-    alpha = np.where(np.asarray(mask) == 128, 0, 255).astype(np.uint8)
-    return Image.fromarray(np.dstack([np.asarray(image), alpha]), "RGBA")
+    cleared = np.asarray(mask) == 128
+    if not unmix:
+        alpha = np.where(cleared, 0, 255).astype(np.uint8)
+        return Image.fromarray(np.dstack([np.asarray(image), alpha]), "RGBA")
+    light = Image.fromarray(np.where(pixels.max(axis=2) >= DARK, 255, 0).astype(np.uint8), "L").copy()
+    for seed in starts:
+        if light.getpixel(seed) == 255:
+            ImageDraw.floodfill(light, seed, 128)
+    gone = np.zeros_like(cleared)                           # 발 근처 띠의 바탕·그림자는 지금처럼 지운다
+    if floor is not None:
+        gone[floor:] = cleared[floor:]
+    glow = (np.asarray(light) == 128) & ~gone
+    soft, color = _unmixed(pixels, background)
+    alpha = np.where(gone, 0, np.where(glow, soft * 255, 255)).round().astype(np.uint8)
+    rgb = np.where(glow[..., None], color, pixels).round().astype(np.uint8)
+    return Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
 
 
 def make_card(source: Path, out: Path, ident: str, *, top: int, bottom: int, dots: int,
-              px_per_dot: int = ART_PX_PER_DOT, colors: int = 256) -> Path:
-    """source → out/<ident>.png(투명 바탕, 인물만, 몸 높이 dots × px_per_dot, 발바닥 = 아래 끝).
-    원본이 없으면 FileNotFoundError, 잰 값이 틀리면 ValueError."""
+              px_per_dot: int = ART_PX_PER_DOT, colors: int = 256, holes: tuple = (), unmix: bool = False) -> Path:
+    """source → out/<ident>.png(투명 바탕, 인물만, 몸 높이 dots × px_per_dot, 발바닥 = 아래 끝). holes는 갇힌 바탕
+    주머니 자리, unmix면 빼기 오리기(빛을 반투명으로 남긴다). 원본이 없으면 FileNotFoundError, 잰 값이 틀리면 ValueError."""
     source, out = Path(source), Path(out)
     if not source.is_file():
         raise FileNotFoundError(f"{source.name}이 없습니다")
     if not (0 <= top < bottom) or dots <= 0 or px_per_dot <= 0:
         raise ValueError(f"잰 값이 맞지 않습니다(top {top}, bottom {bottom})")
     with Image.open(source) as opened:
-        card = _cut_out(opened.convert("RGB"), floor=bottom - (bottom + 1 - top) // FLOOR_SHARE)
+        card = _cut_out(opened.convert("RGB"), floor=bottom - (bottom + 1 - top) // FLOOR_SHARE, holes=holes,
+                        unmix=unmix)
     box = card.getbbox()
     if box is None or not (box[1] <= bottom < card.height):
         raise ValueError("발바닥 줄이 인물 안에 있지 않습니다")
@@ -123,14 +160,24 @@ def main(argv=None) -> int:
     parser.add_argument("--dots", type=int, help="대전 도트가 아직 없는 캐릭터의 키(칸 수, 33~40). 잰 값과 함께 표에 적는다.")
     parser.add_argument("--out", default=str(ART), help="쓸 폴더(기본: 연도판 art 폴더).")
     parser.add_argument("--table", default=str(TABLE), help="잰 값 표(기본: ministry_fighter_art/select_art.json).")
+    parser.add_argument("--unmix", action="store_true", help="빼기 오리기(빛을 반투명으로 남긴다). 잰 값과 함께 준다.")
+    parser.add_argument("--hole", action="append", default=[], metavar="X,Y",
+                        help="윤곽에 갇힌 바탕·빛 주머니 자리(원본 화소). 여러 번 줄 수 있다. 잰 값과 함께 준다.")
     args = parser.parse_args(argv)
     source, table_path = Path(args.source), Path(args.table)
     given = (args.top, args.bottom)
     if (args.top is None) != (args.bottom is None):
         print("잰 값은 --top과 --bottom을 함께 주세요(하나만 주면 표의 값으로 넘어가지 않는다)")
         return 2
-    if args.dots is not None and args.top is None:
-        print("--dots는 잰 값(--top --bottom)과 함께 주세요")
+    if (args.dots is not None or args.unmix or args.hole) and args.top is None:
+        print("--dots·--unmix·--hole은 잰 값(--top --bottom)과 함께 주세요")
+        return 2
+    try:
+        holes = [[int(part) for part in hole.split(",")] for hole in args.hole]
+    except ValueError:
+        holes = None
+    if holes is None or any(len(hole) != 2 for hole in holes):
+        print("--hole은 X,Y 꼴로 주세요")
         return 2
     try:
         table = _read_table(table_path)
@@ -143,14 +190,23 @@ def main(argv=None) -> int:
                 print(f"원본이 표와 다릅니다(다시 재 주세요: --top --bottom): {source.name}")
                 return 2
             measured = {key: table[args.id][key] for key in ("top", "bottom")}
+            measured["holes"] = tuple(tuple(hole) for hole in table[args.id].get("holes", ()))
+            measured["unmix"] = bool(table[args.id].get("unmix", False))
         else:
             print(f"잰 값이 없습니다(--top --bottom): {args.id}")
             return 2
+        if all(value is not None for value in given):
+            measured.update(holes=tuple(tuple(hole) for hole in holes), unmix=args.unmix)
         dots = _dots(args.id, table)
         target = make_card(source, Path(args.out), args.id, dots=dots, **measured)
         if all(value is not None for value in given):
             extra = {"dots": dots} if "dots" in table.get(args.id, {}) else {}
-            table[args.id] = {"source": _digest(source), **measured, **extra}
+            if measured["holes"]:
+                extra["holes"] = [list(hole) for hole in measured["holes"]]
+            if measured["unmix"]:
+                extra["unmix"] = True
+            table[args.id] = {"source": _digest(source), "top": measured["top"], "bottom": measured["bottom"],
+                              **extra}
             _write_table(table_path, table)
     except (OSError, ValueError, KeyError) as error:
         print(f"일러스트를 만들지 못했습니다({source.name}): {error}")
