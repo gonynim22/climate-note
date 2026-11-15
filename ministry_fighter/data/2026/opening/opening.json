@@ -1,0 +1,239 @@
+{
+ "length": 1800,
+ "scenes": [
+  0,
+  180,
+  300,
+  960,
+  1260,
+  1500
+ ],
+ "texts": {
+  "dawn_1": "해마다 한 번,",
+  "dawn_2": "스무 부처가 한자리에",
+  "festival": "범정부 친선 무술 대회",
+  "boss": "???",
+  "press": "아무 키나 누르세요"
+ },
+ "roll_call": [
+  "budget",
+  "finance",
+  "science",
+  "education",
+  "foreign",
+  "unification",
+  "justice",
+  "defense",
+  "interior",
+  "veterans",
+  "culture",
+  "agriculture",
+  "industry",
+  "welfare",
+  "climate",
+  "labor",
+  "family",
+  "land",
+  "ocean",
+  "sme"
+ ],
+ "extra": {
+  "unification": {
+   "name": "통일부",
+   "short_name": "통일부",
+   "accent": "#e0609a"
+  },
+  "justice": {
+   "name": "법무부",
+   "short_name": "법무부",
+   "accent": "#d4af37"
+  },
+  "interior": {
+   "name": "행정안전부",
+   "short_name": "행안부",
+   "accent": "#f2c12e"
+  },
+  "agriculture": {
+   "name": "농림축산식품부",
+   "short_name": "농식품부",
+   "accent": "#e0a840"
+  },
+  "industry": {
+   "name": "산업통상부",
+   "short_name": "산업부",
+   "accent": "#9e2f4f"
+  },
+  "welfare": {
+   "name": "보건복지부",
+   "short_name": "복지부",
+   "accent": "#a98be0"
+  },
+  "family": {
+   "name": "성평등가족부",
+   "short_name": "성평등부",
+   "accent": "#2f5fd0"
+  },
+  "land": {
+   "name": "국토교통부",
+   "short_name": "국토부",
+   "accent": "#7c8fa3"
+  },
+  "ocean": {
+   "name": "해양수산부",
+   "short_name": "해수부",
+   "accent": "#2e86ab"
+  },
+  "sme": {
+   "name": "중소벤처기업부",
+   "short_name": "중기부",
+   "accent": "#d63c4e"
+  }
+ },
+ "faces": {
+  "budget": [
+   238,
+   0,
+   205,
+   205
+  ],
+  "finance": [
+   223,
+   57,
+   194,
+   194
+  ],
+  "science": [
+   118,
+   44,
+   200,
+   200
+  ],
+  "education": [
+   144,
+   0,
+   200,
+   200
+  ],
+  "foreign": [
+   36,
+   0,
+   211,
+   211
+  ],
+  "unification": [
+   208,
+   0,
+   200,
+   200
+  ],
+  "justice": [
+   168,
+   0,
+   217,
+   217
+  ],
+  "defense": [
+   28,
+   0,
+   194,
+   194
+  ],
+  "interior": [
+   178,
+   0,
+   211,
+   211
+  ],
+  "veterans": [
+   65,
+   0,
+   188,
+   188
+  ],
+  "culture": [
+   160,
+   0,
+   217,
+   217
+  ],
+  "agriculture": [
+   160,
+   0,
+   194,
+   194
+  ],
+  "industry": [
+   148,
+   99,
+   205,
+   205
+  ],
+  "welfare": [
+   30,
+   0,
+   188,
+   188
+  ],
+  "climate": [
+   270,
+   88,
+   205,
+   205
+  ],
+  "labor": [
+   446,
+   0,
+   228,
+   228
+  ],
+  "family": [
+   0,
+   0,
+   217,
+   217
+  ],
+  "land": [
+   109,
+   0,
+   222,
+   222
+  ],
+  "ocean": [
+   224,
+   0,
+   211,
+   211
+  ],
+  "sme": [
+   230,
+   0,
+   200,
+   200
+  ]
+ },
+ "pair": [
+  "climate",
+  "defense"
+ ],
+ "arenas": {
+  "clash": "parade",
+  "boss": "cyber",
+  "menu": "sejong"
+ },
+ "pictures": {
+  "logo_title": "logo_title.png",
+  "logo_year": "logo_year.png",
+  "hall": "hall.png",
+  "eyes_climate": "eyes_climate.png",
+  "eyes_defense": "eyes_defense.png",
+  "clash": "clash.png",
+  "bosses": "bosses.png",
+  "burst": "burst.png",
+  "speed": "speed.png",
+  "wind": "wind.png",
+  "spirit": "spirit.png",
+  "versus": "versus.png",
+  "ink": "ink.png",
+  "sparkle": "sparkle.png"
+ }
+}

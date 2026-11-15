@@ -890,3 +890,18 @@ def test_canon_art_table_has_dots_for_characters_without_a_sheet():
     assert set(table) == canon
     for ident in canon - set(sheet.CHARACTERS):
         assert 33 <= table[ident]["dots"] <= 40, ident
+
+
+# ── 오프닝 그림(오프닝 설계 6절) ──
+
+def test_placeholder_pictures_have_the_game_sizes(tmp_path):
+    """임시 그림은 게임 자료 최대 크기 그대로, 오려 낼 그림은 투명 바탕(엔진을 Codex 그림보다 먼저 만든다)."""
+    from PIL import Image
+    from ministry_fighter import opening
+    from tools import dev_ministry_fighter_opening_art as opening_art
+    assert set(opening_art.SIZES) == set(opening.PICTURES)
+    for name in opening_art.SIZES:
+        with Image.open(opening_art.placeholder(tmp_path, name)) as made:
+            assert made.size == opening_art.SIZES[name]
+            corner = made.convert("RGBA").getpixel((0, 0))[3]
+            assert corner == (0 if name in opening_art.KEYED else 255), name

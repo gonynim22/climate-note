@@ -1,0 +1,69 @@
+"""「정부대전」 오프닝 그림 정리(개발 도구, 오프닝 설계 6절).
+
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_opening_art.py --placeholder          (임시 그림 열넷)
+
+- 오프닝 그림 열넷(ministry_fighter.opening.PICTURES)을 게임 자료 `ministry_fighter/data/2026/opening/<이름>.png`로 만든다.
+- SIZES는 게임 자료 그림의 최대 크기(화소)다. 배율 6 화면(1344×756)에 맞춘다.
+- KEYED는 오려 낸 그림(바탕 #FF00FF로 받아 투명으로)이고, 나머지는 꽉 찬 그림이다.
+- 임시 그림(placeholder)은 Codex 그림이 오기 전에 엔진을 만들려고 쓰는 단순 도형이다(글자 없음).
+- 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
+"""
+import argparse
+from pathlib import Path
+import sys
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+OPENING = ROOT / "ministry_fighter" / "data" / "2026" / "opening"
+
+SIZES = {
+    "logo_title": (1100, 320), "logo_year": (420, 160), "hall": (1512, 756),
+    "eyes_climate": (1344, 240), "eyes_defense": (1344, 240), "clash": (1344, 756), "bosses": (1344, 756),
+    "burst": (768, 768), "speed": (1344, 756), "wind": (768, 768), "spirit": (768, 768), "versus": (640, 400),
+    "ink": (1344, 320), "sparkle": (256, 256),
+}
+KEYED = frozenset({"logo_title", "logo_year", "bosses", "burst", "speed", "wind", "spirit", "versus", "ink", "sparkle"})
+_PLACEHOLDER = {                                                    # 임시 그림의 바탕·도형 색
+    "logo_title": "#f2c94c", "logo_year": "#f2994a", "hall": "#7fb3d5", "eyes_climate": "#25a797",
+    "eyes_defense": "#6f8a3c", "clash": "#f5f0e6", "bosses": "#101018", "burst": "#fff4b0", "speed": "#ffffff",
+    "wind": "#7fe0d0", "spirit": "#c8d870", "versus": "#e0b040", "ink": "#c0202a", "sparkle": "#fff8d0",
+}
+
+
+def placeholder(out: Path, name: str) -> Path:
+    """name의 임시 그림(SIZES 크기). 꽉 찬 그림은 색 바탕에 사선 띠, 오려 낸 그림은 투명 바탕에 테두리 있는 타원."""
+    width, height = SIZES[name]
+    color = _PLACEHOLDER[name]
+    if name in KEYED:
+        image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        ImageDraw.Draw(image).ellipse((width // 10, height // 10, width * 9 // 10, height * 9 // 10), fill=color,
+                                      outline="#202030", width=max(2, min(width, height) // 40))
+    else:
+        image = Image.new("RGB", (width, height), color)
+        draw = ImageDraw.Draw(image)
+        for left in range(-height, width, height // 2):
+            draw.polygon(((left, height), (left + height // 4, height), (left + height + height // 4, 0),
+                          (left + height, 0)), fill="#e8e8f0")
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"{name}.png"
+    image.save(target, optimize=True)
+    return target
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--placeholder", action="store_true", help="임시 그림 열넷을 만든다.")
+    parser.add_argument("--out", default=str(OPENING), help="쓸 폴더(기본: 연도판 opening 폴더).")
+    args = parser.parse_args(argv)
+    if not args.placeholder:
+        parser.print_help()
+        return 2
+    for name in SIZES:
+        print(f"썼습니다: {placeholder(Path(args.out), name)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
