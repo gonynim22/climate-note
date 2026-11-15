@@ -293,3 +293,32 @@ def test_saves_without_the_boss_flag_read_closed():
         bad = dict(opened, bosses_open=wrong)
         with pytest.raises(ProgressError):
             progress.from_dict(bad, NOW, 2026)
+
+
+# ── 보스 열림 알림과 본 엔딩(엔딩 계획 과제 6) ──
+
+def test_unlock_notice_round_trips_and_defaults_to_false():
+    data = progress.to_dict(Progress(), 2026)
+    data.pop("unlock_notice", None)                                    # 엔딩 전 저장
+    assert progress.from_dict(data, NOW, 2026)[0].unlock_notice is False
+    noticed = progress.to_dict(Progress(bosses_open=True, unlock_notice=True), 2026)
+    assert noticed["unlock_notice"] is True
+    assert progress.from_dict(noticed, NOW, 2026) == (Progress(bosses_open=True, unlock_notice=True), False)
+
+
+def test_a_bad_unlock_notice_is_a_bad_save():
+    bad = dict(progress.to_dict(Progress(), 2026), unlock_notice="yes")
+    with pytest.raises(progress.ProgressError, match="보스 열림 알림이 맞지 않습니다"):
+        progress.from_dict(bad, NOW, 2026)
+
+
+def test_with_ending_adds_each_captain_once():
+    once = progress.with_ending(Progress(), "climate")
+    assert progress.with_ending(once, "climate").endings == ("climate",)
+    assert progress.with_ending(once, "defense").endings == ("climate", "defense")
+
+
+def test_unknown_ending_ids_load():
+    """다음 판·4·5묶음 캐릭터의 엔딩이 저장에 있어도 읽는다(엔딩 모음이 세지 않을 뿐)."""
+    data = dict(progress.to_dict(Progress(), 2026), endings=["future_ministry"])
+    assert progress.from_dict(data, NOW, 2026)[0].endings == ("future_ministry",)
