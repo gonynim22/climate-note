@@ -696,3 +696,33 @@ def test_arena_reel_pages_cover_every_arena():
 def test_arena_reel_refuses_an_unknown_arena(tmp_path, capsys):
     assert reel.main(["--arenas", "river,moon", "--out", str(tmp_path)]) == 2
     assert "moon" in capsys.readouterr().out
+
+
+
+# ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
+
+def test_art_card_removes_the_flat_background_and_crops(tmp_path):
+    """바깥과 이어진 밝은 회색 바탕은 투명, 인물만 잘라 높이를 맞춘다. 인물 안의 밝은 칸(흰 운동화)은 남는다."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_art_card as card
+    source = Image.new("RGB", (400, 400), (230, 233, 238))
+    draw = ImageDraw.Draw(source)
+    draw.rectangle((100, 80, 300, 320), fill=(20, 20, 30))             # 윤곽
+    draw.rectangle((110, 90, 290, 310), fill=(40, 140, 130))           # 옷
+    draw.rectangle((150, 280, 250, 305), fill=(236, 238, 242))         # 흰 운동화(바탕과 비슷하지만 바깥과 이어지지 않는다)
+    path = tmp_path / "source.png"
+    source.save(path)
+    out = card.make_card(path, tmp_path / "art", "climate", height=120)
+    assert out == tmp_path / "art" / "climate.png"
+    image = np.asarray(Image.open(out).convert("RGBA"))
+    assert image.shape[0] == 120 and abs(image.shape[1] - round(120 * 201 / 241)) <= 1
+    assert image[image.shape[0] // 2, image.shape[1] // 2, 3] == 255
+    shoe = image[int(image.shape[0] * 0.87), image.shape[1] // 2]
+    assert shoe[3] == 255 and shoe[0] > 200                            # 흰 운동화는 투명이 되지 않는다
+
+
+def test_art_card_tool_reports_a_missing_source(tmp_path, capsys):
+    from tools import dev_ministry_fighter_art_card as card
+    assert card.main([str(tmp_path / "none.png"), "--id", "climate", "--out", str(tmp_path)]) == 2
+    assert "none.png" in capsys.readouterr().out

@@ -12,7 +12,7 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 from ministry_fighter import labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
-                                  WHITE, Box, Figure, Layout, Portrait, Text, frame_boxes)
+                                  WHITE, Art, Box, Figure, Layout, Portrait, Text, frame_boxes)
 from ministry_fighter.view_math import GROUND_Y, VIEW_H, VIEW_W
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
@@ -45,7 +45,7 @@ def text_width(words: str, px: int) -> int:
 
 class _Layer:
     def __init__(self):
-        self.boxes, self.portraits, self.texts, self.figures = [], [], [], []
+        self.boxes, self.portraits, self.texts, self.figures, self.arts = [], [], [], [], []
 
     def box(self, x: int, y: int, w: int, h: int, color: str, alpha: int = 255) -> None:
         self.boxes.append(Box(x, y, w, h, color, alpha))
@@ -68,6 +68,9 @@ class _Layer:
     def figure(self, x: int, y: int, ident: str, anim: str, frame: int, facing: int) -> None:
         self.figures.append(Figure(x, y, ident, anim, frame, facing))
 
+    def art(self, x: int, y: int, w: int, h: int, ident: str) -> None:
+        self.arts.append(Art(x, y, w, h, ident))
+
     def face(self, x: int, y: int, ident: str, *, locked: bool = False) -> None:
         self.box(x, y, CELL, CELL, LOCKED if locked else FACE_BG)
         self.box(x, y, CELL, CELL * 4 // 9, LOCKED_SHAPE if locked else FACE_BG_TOP)
@@ -82,7 +85,8 @@ class _Layer:
             self.text(MIDDLE, top + 4 + index * step, f"▶ {line}" if here else line, px, color=GOLD if here else WHITE)
 
     def done(self) -> Layout:
-        return Layout(tuple(self.boxes), tuple(self.portraits), tuple(self.texts), tuple(self.figures))
+        return Layout(tuple(self.boxes), tuple(self.portraits), tuple(self.texts), tuple(self.figures),
+                      tuple(self.arts))
 
 
 def _frames(game, ident: str, anim: str) -> int:
@@ -183,16 +187,23 @@ def _pick(game) -> tuple:
     return board.done(), marks.done()
 
 
+PROFILE_ART = (115, 37, 47, 45)          # 소개 판 일러스트 상자(도트 x·y·폭·높이): 형 · 무기 줄 아래, 기술 왼쪽
+PROFILE_MOVES_X = 164                    # 기술 넷의 왼쪽 끝(가장 긴 '마지막 구호는 생략'이 214에서 끝난다)
+
+
 def _profile(layer: _Layer, game, character) -> None:
-    """커서가 가리키는 캐릭터의 소개: 서 있는 그림, 부처 이름, 형 · 무기, 기술 넷."""
+    """커서가 가리키는 캐릭터의 소개: 일러스트(없으면 서 있는 도트), 부처 이름, 형 · 무기, 기술 넷."""
     layer.panel(113, 19, 108, 64)
-    layer.figure(127, 79, character.id, "idle", _looped(game, character.id, "idle", IDLE_TICKS), 1)
+    if character.art is not None:
+        layer.art(*PROFILE_ART, character.id)
+    else:
+        layer.figure(127, 79, character.id, "idle", _looped(game, character.id, "idle", IDLE_TICKS), 1)
     layer.text(170, 22, character.name, 6)
     style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
     layer.text(170, 31, style, 5, color=GOLD)
     moves = [character.command_names[motion] for motion in _COMMANDS if motion in character.command_names]
     for index, name in enumerate(moves):
-        layer.text(158, 41 + index * 9, name, 5, "left", bold=False)
+        layer.text(PROFILE_MOVES_X, 41 + index * 9, name, 5, "left", bold=False)
 
 
 def _slots(layer: _Layer, pick) -> None:

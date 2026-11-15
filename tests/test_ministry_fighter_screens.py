@@ -240,7 +240,8 @@ def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(stat
     assert "기후에너지환경부" in found and "장비형 · 바람개비 봉" in found
     assert ["바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050"] == [word for word in found if word in (
         "바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050")]
-    assert [figure.character_id for figure in figures(layers)] == ["climate"]
+    # 기후부는 일러스트가 있어 서 있는 도트 대신 일러스트 상자로 보인다(2026-11-15)
+    assert [item.character_id for layout in layers for item in layout.arts] == ["climate"] and not figures(layers)
     game = game_at(edition)
     press(game, "main_light", "right")
     assert "맨몸형 · 특공무술" in words(screens.layers(game))
@@ -454,16 +455,60 @@ def _width(text: str, px: int, bold: bool = True, k: int = 3) -> float:
 
 
 def test_every_profile_fits_the_pick_panel(qapp, edition):
-    """팀 짜기 소개 판(113~221도트): 정식 이름·형과 무기(가운데 170)와 기술 넷(158부터)이 판 안에 든다."""
+    """팀 짜기 소개 판(113~221도트): 정식 이름·형과 무기(가운데 170)와 기술 넷(PROFILE_MOVES_X부터)이 판 안에 든다."""
     for character in edition.characters.values():
         style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
         for text, px in ((character.name, 6), (style, 5)):
             assert _width(text, px) <= 2 * (221 - 170), (character.id, text)
         for name in character.command_names.values():
-            assert 158 + _width(name, 5, bold=False) <= 221, (character.id, name)
+            assert screens.PROFILE_MOVES_X + _width(name, 5, bold=False) <= 221, (character.id, name)
 
 
 def test_every_short_name_fits_the_health_plate(qapp, edition):
     """상태 표시 이름판(폭 34도트, 글자 6px·테두리 1도트): 약칭이 판 안에 든다."""
     for character in edition.characters.values():
         assert _width(character.short_name, 6) + 2 <= 34, character.short_name
+
+
+
+# ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
+
+def _profile_layers(edition, ident):
+    game = game_at(edition)
+    press(game, "main_light")
+    for _ in range(len(game.pick.entries)):
+        if game.pick.entries[game.pick.cursor] == ident:
+            break
+        press(game, "right")
+    assert game.pick.entries[game.pick.cursor] == ident
+    return screens.layers(game)
+
+
+def test_the_profile_shows_the_art_instead_of_the_dot_figure(edition):
+    """일러스트가 있는 캐릭터(기후부)는 소개 판에 일러스트 상자 하나를 그리고 서 있는 도트는 그리지 않는다. 상자는 소개 판
+    (113~221 × 19~83) 안이다. 일러스트가 없는 캐릭터(국방부)는 지금처럼 도트다."""
+    from ministry_fighter.hud import Art
+    layers = _profile_layers(edition, "climate")
+    arts = [item for layout in layers for item in layout.arts]
+    assert arts and all(isinstance(item, Art) for item in arts) and [item.character_id for item in arts] == ["climate"]
+    box = arts[0]
+    assert 113 <= box.x and box.x + box.w <= 221 and 19 <= box.y and box.y + box.h <= 83
+    assert not [figure for layout in layers for figure in layout.figures if figure.character_id == "climate"]
+    plain = _profile_layers(edition, "defense")
+    assert not [item for layout in plain for item in layout.arts]
+    assert [figure.character_id for layout in plain for figure in layout.figures] == ["defense"]
+
+
+def test_the_art_is_painted_smoothly_inside_its_box(qapp, edition):
+    """일러스트는 화면 배율로 부드럽게 줄여 그린다: 상자 안에 색이 많고(도트를 키운 그림보다 훨씬), 상자 밖은 그대로다."""
+    import numpy as np
+    from ministry_fighter.hud import Art
+    game = game_at(edition)
+    press(game, "main_light")
+    painter = render.GamePainter(edition)
+    k = 4
+    image = rgb(painter.frame(game, k))
+    box = next(item for layout in screens.layers(game) for item in layout.arts)
+    inside = image[box.y * k:(box.y + box.h) * k, box.x * k:(box.x + box.w) * k].reshape(-1, 3)
+    assert len(np.unique(inside, axis=0)) > 300
+    assert isinstance(box, Art)

@@ -169,6 +169,7 @@ class Character:
     command_names: dict                  # 커맨드 → 기술표에 보일 기술 이름
     sheet: Sheet
     gear: str = ""                       # 무기·특기(팀 짜기 소개 판, 설계 5절 표). 명단에 없으면 빈 글
+    art: Path | None = None              # 팀 짜기 소개 판 일러스트(art/<id>.png). 없으면 서 있는 도트를 그린다
 
 
 @dataclass(frozen=True)
@@ -591,11 +592,15 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     if unnamed:
         local.append(f"기술 이름(names)이 없습니다({', '.join(unnamed)})")
     problems.extend(f"{identity}: {problem}" for problem in local)
+    art = folder / "art" / f"{identity}.png"
+    if art.exists() and _png_size(art) is None:
+        problems.append(f"{identity}: art/{identity}.png: 일러스트를 읽지 못했습니다(PNG가 아닙니다)")
     if len(problems) > before or stats is None or sheet is None:
         return None
     return Character(identity, entry["name"], entry["short_name"], tuple(entry.get("lineage", ())), raw["stance"],
                      stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()},
-                     {motion: names[motion] for motion in commands}, sheet, entry.get("gear", ""))
+                     {motion: names[motion] for motion in commands}, sheet, entry.get("gear", ""),
+                     art if art.exists() else None)
 
 
 def load_edition(folder: Path, year: int = 2026) -> Edition:

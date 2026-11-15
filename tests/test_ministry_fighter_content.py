@@ -717,3 +717,16 @@ def test_the_six_arenas_are_listed(edition):
     assert [ident for ident, arena in edition.arenas.items() if arena.wade is not None] == ["river"]
     drifting = {ident for ident, arena in edition.arenas.items() if any(layer.drift for layer in arena.layers)}
     assert drifting == {"assembly", "sejong", "parade", "cyber"}
+
+
+
+# ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
+
+def test_climate_has_its_select_art_and_others_do_not_yet(edition):
+    assert edition.characters["climate"].art is not None and edition.characters["climate"].art.name == "climate.png"
+    assert [ident for ident, character in edition.characters.items() if character.art is not None] == ["climate"]
+
+
+def test_a_broken_art_file_is_reported(copy):
+    (copy / "2026" / "art" / "climate.png").write_bytes(b"not a png")
+    assert "art/climate.png" in _problems(copy)

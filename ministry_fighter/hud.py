@@ -67,6 +67,17 @@ class Figure:
 
 
 @dataclass(frozen=True)
+class Art:
+    """캐릭터 일러스트 한 장(팀 짜기 소개 판): (x, y, w, h)는 도트 상자다. 그림은 비율을 지켜 상자에 맞추고 아래
+    가운데에 붙여 화면 배율로 부드럽게 줄여 그린다(도트를 키우지 않는다)."""
+    x: int
+    y: int
+    w: int
+    h: int
+    character_id: str
+
+
+@dataclass(frozen=True)
 class Text:
     """도트 좌표의 글자. px는 글자 높이(도트)이고 창이 배율을 곱해 그린다. outline은 글자 둘레 색."""
     x: int
@@ -85,6 +96,7 @@ class Layout:
     portraits: tuple
     texts: tuple
     figures: tuple = ()
+    arts: tuple = ()
 
 
 @dataclass

@@ -513,6 +513,17 @@
 - **그림자**(사용자 "좋아 발전했어. 그런데 캐릭터 그림자가 이상해. 그냥 붕 떠 있는 것 같네. 너무 네모지고."): 발보다 2도트 아래의 3줄 직사각형을 발 줄(GROUND_Y) 바로 위아래 4줄의 둥근 덩어리로 바꿨다(`render.SHADOW_ROWS` = (-1, 4)·(0, 1)·(1, 0)·(2, 3), 줄마다 양쪽으로 들인 칸, `6083cda`). 3·4·5줄 후보를 국회·체육관·연병장 위에 그려 비교해 4줄을 골랐다(`output/design/ministry-fighter-arenas-v2/shadow/options.png`). 시험 `test_shadows_sit_under_the_feet_as_a_rounded_patch`를 먼저 넣고 실패를 본 뒤 고쳤고, 잠기기 시험은 몸 칸에서 그림자 색을 빼게 고쳤다. 확인판도 같은 모양.
 - 앞 절 '무대(배경)'의 원본 표(첫 그림)는 쓰지 않는다. 그 그림은 `output/design/ministry-fighter-arenas/`에 비교용으로 남아 있다.
 
+## 팀 짜기 소개 판 일러스트 (2026-11-15)
+
+- 사용자: 캐릭터를 다시 그려 보자며 기후부만 Codex로 고해상 일러스트 한 장(`output/design/ministry-fighter-chars/climate/climate_redesign.png`, 1254×1254, SHA-256 앞 16자 `f5ecf6dfad0ebe71`)과 게임 크기 도트 한 장을 만들어 비교했다. 그 뒤 "아니야 일단 이렇게 하고. 첨부한 이미지는 캐릭터 선택 화면에서 오른쪽에 보이도록 해줘. 어울리면 다른 캐릭터도 이런 방식으로 해야겠어." → 대전 도트는 그대로, 팀 짜기 오른쪽 소개 판에서 서 있는 도트 대신 일러스트를 보인다.
+- 정리 도구 `tools/dev_ministry_fighter_art_card.py`(개발 도구, 빌드 제외): 테두리와 이어진 고른 바탕만 투명으로(윤곽 안의 흰 운동화는 남는다), 인물만 잘라 높이 480으로 알파를 미리 곱해 줄인다. 결과 `ministry_fighter/data/2026/art/climate.png`(532×480, 약 293KB, SHA-256 앞 16자 `9e034864f184eea7`). 원본은 추적하지 않는 `output/`에만 둔다.
+- 자료: `Character.art`(있으면 `art/<id>.png`의 경로). PNG가 아니면 내용 검사가 '일러스트를 읽지 못했습니다'로 막는다. 없는 캐릭터는 지금처럼 도트.
+- 화면: `hud.Art`(도트 상자)와 `Layout.arts`. 소개 판 상자 `screens.PROFILE_ART` = (115, 37, 47, 45) — 형 · 무기 줄 아래(가장 긴 기획처 줄이 127~213이라 그 위에는 못 둔다), 기술 왼쪽. 기후부 그림은 바람개비를 든 넓은 자세라 폭으로 맞춰진다. 그래서 기술 넷을 158 → `PROFILE_MOVES_X` 164로 옮겨 상자를 넓혔다(가장 긴 '마지막 구호는 생략'이 214에서 끝, 판 끝 221).
+- 그리기: `render.paint_layers(..., art)`가 상자 다음, 몸 그림 앞에 일러스트를 그린다. `GamePainter.art`가 화면 화소 상자에 비율을 지켜 부드럽게(`SmoothTransformation`) 줄인 그림을 캐릭터·크기마다 하나 두고, 창 크기가 바뀌면 앞 크기의 것을 버린다. 확인판(`glue.py`·`template.html`)도 같은 상자 규칙으로 그린다.
+- 시험(먼저 쓰고 실패 7개를 본 뒤 구현): `test_art_card_removes_the_flat_background_and_crops`·`test_art_card_tool_reports_a_missing_source`·`test_climate_has_its_select_art_and_others_do_not_yet`·`test_a_broken_art_file_is_reported`·`test_the_profile_shows_the_art_instead_of_the_dot_figure`·`test_the_art_is_painted_smoothly_inside_its_box`, 개발 도구 배치 목록. 기존 `test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character`는 기후부가 도트 대신 일러스트 상자로 보이게 기대를 고쳤고, `test_every_profile_fits_the_pick_panel`은 기술 왼쪽 끝을 `PROFILE_MOVES_X`로 읽는다.
+- 확인: 앱 그리기(4배, 맑은 고딕)와 확인판 둘 다 기후부는 일러스트, 국방부는 도트로 보이고 글자와 겹치지 않는다. 콘솔 오류 없음. Codex 그림은 이 작업에서 새로 쓰지 않았다(앞서 비교용 2장).
+- 남은 것: 사용자가 어울린다고 하면 나머지 아홉 명도 같은 방식으로 Codex 일러스트를 만든다(캐릭터마다 1장, 한도 때문에 먼저 장수를 알린다). 자세가 다르면 폭·높이 중 맞춰지는 쪽이 달라지므로 상자는 그대로 두고 그림만 바꾼다.
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
@@ -564,6 +575,7 @@
 | `tools/verify.py full`(커밋 `023ceac`, 몸 다양화 최종 검토 고침 뒤, Git Bash, 깨끗한 작업 폴더) | 통과 | `20261114-215752-65017e86d3` / `output/harness/20261114-215752-65017e86d3/summary.md` | 6,260개 중 통과 6,253·건너뜀 7·실패 0(961초). 몸 다양화·2묶음 끝의 근거는 이 실행이다(그 뒤 커밋은 문서뿐). 3묶음부터는 아래 '개발 중 검증 가볍게' |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(무대 작업 끝, 커밋 `70d0a1b`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-065240-871464dada` / `output/harness/20261115-065240-871464dada/summary.md` | 1,995개 통과·실패 0(287초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 무대 작업 끝의 근거는 이 실행이다 |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(무대 다시 그리기 뒤, 커밋 `b06146c`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-091226-36ed21bcf7` / `output/harness/20261115-091226-36ed21bcf7/summary.md` | 1,997개 통과·실패 0(293초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 무대 다시 그리기의 근거는 이 실행이다 |
+| `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(팀 짜기 소개 판 일러스트, 커밋 전 작업 폴더, Git Bash) | 통과 | `20261115-095857-490906908e` / `output/harness/20261115-095857-490906908e/summary.md` | 2,005개 통과·실패 0(300초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 일러스트 작업의 근거는 이 실행이다(그 뒤 바뀐 것은 이 기록 줄뿐) |
 
 ## 미해결과 인계
 

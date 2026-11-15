@@ -110,16 +110,23 @@ def _portrait_at(face, atlas) -> tuple:
     return face.x + face.w // 2 - face_x, face.y + 2 + EYE_ROW - face_y
 
 
-def paint_layers(painter: QPainter, layers, k: int, atlases: dict) -> None:
-    """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 몸 그림 → 얼굴 칸 → 글자.
+def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None) -> None:
+    """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 일러스트 → 몸 그림 → 얼굴 칸 → 글자.
 
-    상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다.
+    상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다. 일러스트는
+    art(캐릭터, 폭, 높이)가 상자 크기(화면 화소)에 맞춰 부드럽게 줄인 그림을 상자 아래 가운데에 붙여 그린다
+    (art가 없거나 그림을 읽지 못하면 그리지 않는다).
     """
     for layout in layers:
         for box in layout.boxes:
             color = QColor(box.color)
             color.setAlpha(box.alpha)
             painter.fillRect(box.x * k, box.y * k, box.w * k, box.h * k, color)
+        for item in layout.arts:
+            picture = art(item.character_id, item.w * k, item.h * k) if art is not None else None
+            if picture is not None:
+                painter.drawImage(item.x * k + (item.w * k - picture.width()) // 2,
+                                  (item.y + item.h) * k - picture.height(), picture)
         for figure in layout.figures:
             atlas = atlases[figure.character_id]
             origin_x, origin_y = atlas.origin(figure.facing)
@@ -375,6 +382,27 @@ class GamePainter:
     def __init__(self, edition: Edition | None):
         self.edition = edition
         self.scene = ScenePainter(edition) if edition is not None else None
+        self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None)
+        self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기의 것만 둔다
+
+    def art(self, ident: str, width: int, height: int) -> QImage | None:
+        """캐릭터 일러스트를 width×height(화면 화소) 상자에 비율을 지켜 부드럽게 맞춘 그림. 일러스트가 없거나
+        읽지 못하면 None(그 상자는 비어 보인다. 내용 검사가 PNG 머리를 먼저 본다). 창 크기가 바뀌면 앞 크기의 그림을 버린다."""
+        character = self.edition.characters.get(ident) if self.edition is not None else None
+        if character is None or character.art is None:
+            return None
+        key = (ident, width, height)
+        if key not in self._fitted:
+            if ident not in self._arts:
+                image = QImage(str(character.art))
+                self._arts[ident] = None if image.isNull() else image.convertToFormat(
+                    QImage.Format_ARGB32_Premultiplied)
+            source = self._arts[ident]
+            if source is None:
+                return None
+            self._fitted = {done: picture for done, picture in self._fitted.items() if done[1:] == key[1:]}
+            self._fitted[key] = source.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        return self._fitted[key]
 
     @property
     def atlases(self) -> dict:
@@ -404,7 +432,7 @@ class GamePainter:
         try:
             for text in texts:
                 draw_text(painter, text, k)
-            paint_layers(painter, screens.layers(game), k, self.atlases)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art)
         finally:
             painter.end()
         return image
