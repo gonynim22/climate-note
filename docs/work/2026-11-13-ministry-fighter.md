@@ -594,7 +594,14 @@
 - **최종 검토**(Fable, 새 문맥): 치명 0·중요 3·사소 9, '고치면 합칠 수 있음'. 중요 셋(오프닝 도중 숨기고 움직임을 끈 뒤 다시 열면 안내를 건너뜀, `paint_layers`의 이름 가림, 오프닝 도중 숨겨도 그림 약 57MB가 남음)은 재현 시험을 먼저 쓰고 고침(`e627421`). 사소 아홉은 미룸(아래 '미해결과 인계'). 묶음 끝 quick `20261115-162044-b78d1c5b9a` 2,140 통과(`dec0400`). 오프닝 동안 그림 메모리 약 57MB, 끝나거나 숨기면 로고 둘만 남는다.
 - **영상을 본 뒤 사용자 의견(같은 날)**: "일단 구성은 좋고." ① 성평등부를 정령으로: 시안 둘(등불·보듬 구름) 가운데 등불 정령, 파랑에 빨강을 섞음(`23b63b1`, 키 36, 위·아래 끝 29·1176, 얼굴 조각 182,110,205, 가안 대표색 #d94a6a, 옛 사람 그림은 원본 폴더 `family_human_20261115.png`). ② 장면 6을 Codex 단체 그림 한 장으로: 두 판(아침 광장·노을 계단) 가운데 노을 계단 판(위 35%가 비고 정령 색이 맞음). 큰 로고는 뒷줄 머리 위로 줄이고 연도는 옆에. 요청서는 메인 작업 폴더 `output/design/ministry-fighter-opening/group-a·group-b/`(글자 없는 모음 그림 `roster_reference.png`를 붙임, 대표 일러스트 `roster.png`에는 부처 이름 글자가 있어 그대로 붙이지 않았다).
 - **이어짐 고침과 승인**: "히든 캐릭터 다음에 뜬금없는 배경이 잠깐 나오고 집체 이미지가 위로 올라오는 어색한 모습" → 단체 그림을 흰 번쩍과 함께 꽉 채워 노을 해 쪽 1.3배에서 1초 동안 물러나게(`277bfb5`, 장면 6 내내 화면을 덮는 시험). 다시 녹화한 영상(메인 작업 폴더 `output/design/ministry-fighter-opening/video3/opening.mp4`)을 보고 **"이대로 좋아"**. 열 명 가안 대표색은 묶음마다 다시 본다.
-- **남은 것**: 진화 보스 세부 설계(원 설계 17절), 보스 디자인이 정해지면 `bosses` 그림과 `BOSS_EYES`를 바꾼다. 출전 순서의 정부조직법 원문 대조(3묶음 과제 3과 함께). 4·5묶음에서 성평등부 대전 도트를 만들 때 정령 몸(다리 없는 불꽃 꼬리)에 맞는 자세 뼈대가 따로 필요하다.
+- **남은 것**(오프닝 승인 때): 진화 보스 세부 설계(원 설계 17절), 보스 디자인이 정해지면 `bosses` 그림과 `BOSS_EYES`를 바꾼다.
+
+## 기획처 일러스트 다시 그리기 (2026-11-15, 사용자 "왼손 검지가 반대인 것 같아. 심각한 오류야")
+
+- **무엇이 틀렸나**: 들어 올린 왼손(그림 오른쪽, 계산기를 찬 팔)이 손바닥을 앞으로 보이는데 엄지가 바깥쪽(몸 반대편)에 붙어 오른손 모양이었다. 옛 요청서가 "open palm out toward the viewer's right"라고만 적고 어느 손인지·엄지 방향을 적지 않았다.
+- **고친 방법**: 처음엔 손만 축 기준으로 뒤집어 화소를 고치려 했으나 사용자 **"그냥 그림을 새로 그려줘. 기존 그림을 고치려고 하면 안 돼"** → 버리고 Codex(gpt-6.1-sol·medium)로 한 장 새로 그렸다. 요청서 `output/design/ministry-fighter-chars/budget-v3/codex_prompt.md`(추적 안 함)는 대표 그림을 붙여 옷·자세·장비를 그대로 두고, 왼손이 그림 오른쪽에 있으며 손바닥이 앞이면 엄지가 얼굴 쪽이라는 것과 엄지부터 새끼까지의 차례를 적었다. 한 번에 맞게 나왔다(다시 그린 것 없음). 3/4 시점의 콧날 선은 옛 그림에도 있던 것이다. 아주 작은 귀걸이 점이 생겼다(게임 크기에서는 안 보임).
+- **바꾼 곳**: 대표 원본(메인 작업 폴더 `output/design/ministry-fighter-canon/budget.png`, SHA-256 `98d1b1e8…`, `manifest.json`, 옛 그림은 `budget_hand_reversed_20261115.png`), 기준 사본 `reference/budget.png`(768·256색 MEDIANCUT, 다른 장과 같은 방식)과 `roster.png`의 기획처 칸(360화소로 줄여 256색), 게임 일러스트 `data/2026/art/budget.png`(정리 도구, 잰 값 34·1209, `select_art.json`), 오프닝 얼굴 조각 상자 `opening.json` `faces.budget` x 238→248(새 그림은 머리가 오른쪽으로 넓어 옛 상자로는 오른쪽 머리가 잘렸다). README 규칙 8(손 확인)과 교체 기록.
+- **검증**: 아래 '검증 증거' 표. 출전 순서의 정부조직법 원문 대조(3묶음 과제 3과 함께). 4·5묶음에서 성평등부 대전 도트를 만들 때 정령 몸(다리 없는 불꽃 꼬리)에 맞는 자세 뼈대가 따로 필요하다.
 
 ## 검증 증거
 
@@ -651,6 +658,8 @@
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(캐릭터 선택 화면 다시 짜기·최종 검토 고침 뒤, 커밋 `ad6ca79` 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-124235-abf3cb8fd1` / `output/harness/20261115-124235-abf3cb8fd1/summary.md` | 2,029개 통과·실패 0(293초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 선택 화면 작업의 근거는 이 실행이다 |
 | `tools/verify.py quick --tests`(게임 시험 19개 + 지킴 셋, 오프닝 묶음 끝, 최종 검토 고침·성평등부 정령·단체 그림 뒤, 커밋 `9d5998b`, Git Bash) | 통과 | `20261115-164440-df62f2548a` / `output/harness/20261115-164440-df62f2548a/summary.md` | 2,144개 통과·실패 0. 같은 묶음의 첫 quick은 `20261115-162044-b78d1c5b9a`(2,140, `dec0400`) |
 | `tools/verify.py quick --tests`(같은 범위, 단체 그림 이어짐 고침 뒤, 커밋 `83c4b78`, Git Bash) | 통과 | `20261115-165555-c66b4e59e2` / `output/harness/20261115-165555-c66b4e59e2/summary.md` | 오프닝 묶음의 마지막 근거 |
+| pytest 직접 실행 `test_ministry_fighter_tools·content·art·screens·render·opening`(기획처 그림 교체 뒤, 커밋 전, Git Bash) | 통과 | 1,160 통과(하네스 아님, 실행 ID 없음) | 얼굴 상자를 바꾸기 전에 돈 것 |
+| pytest 직접 실행 `test_ministry_fighter_opening`·`test_source_layout`(얼굴 상자 x 238→248 뒤) | 통과 | 66 통과(하네스 아님) | 묶음 끝 quick은 3묶음 끝에 함께 |
 
 ## 미해결과 인계
 
