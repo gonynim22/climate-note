@@ -1052,3 +1052,33 @@ def test_text_rect_matches_where_draw_text_paints(qapp, k, align):
     x, y, w, h = render.text_rect(text, k)
     x0, y0, x1, y1 = _painted_box(text, k)
     assert x <= x0 and y <= y0 and x1 < x + w and y1 < y + h, ((x, y, w, h), (x0, y0, x1, y1))
+
+
+def _strings(value):
+    """값 안의 모든 글(str, 그리고 tuple·list·set·dict 안의 str을 끝까지)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for item in value:
+            yield from _strings(item)
+
+
+def test_every_game_string_is_in_the_font(qapp):
+    """labels·hud의 글과 연도판 자료(json)의 글자가 모두 Neo둥근모에 있다(없으면 FALLBACK_OK에 까닭과 함께)."""
+    import json
+    from PySide6.QtGui import QRawFont
+    from ministry_fighter import labels
+    raw = QRawFont(str(content.font_file()), 16)            # QFontMetrics.inFontUcs4는 대신 그리는 글꼴까지 본다
+    assert raw.isValid() and raw.familyName() == render.game_family()
+    texts = [text for module in (labels, hud) for name, value in vars(module).items()
+             if not name.startswith("_") for text in _strings(value)]
+    for path in sorted((DATA / "2026").rglob("*.json")):
+        with open(path, encoding="utf-8") as handle:
+            texts += list(_strings(json.load(handle)))
+    missing = sorted({letter for text in texts for letter in text if not raw.supportsCharacter(ord(letter))}
+                     - render.FALLBACK_OK)
+    assert not missing, " ".join(f"{letter}(U+{ord(letter):04X})" for letter in missing)

@@ -301,3 +301,14 @@ def test_boss_shadow_eyes_sit_inside_the_new_silhouettes():
     rims = [(red & near_edge)[:, cols].sum() / max(1, near_edge[:, cols].sum())
             for cols in (slice(0, half), slice(half, width))]
     assert rims[1] >= 0.25 and rims[0] <= 0.05, rims
+
+
+@pytest.mark.parametrize("k", [3, 4, 5, 6])
+def test_texts_fit_the_screen_in_the_game_font(qapp, edition, shipped, k):
+    """게임 글꼴(Neo둥근모)은 배율마다 16화소 배수라 배율 3~6에서 실제로 칠하는 자리가 화면 안이다(엔딩 계획 과제 3)."""
+    from ministry_fighter import render
+    for tick in range(0, 1800, 6):
+        for layout in scene(shipped, edition, tick).layers:
+            for text in layout.texts:
+                x, y, w, h = render.text_rect(text, k)
+                assert 0 <= x and x + w <= VIEW_W * k and 0 <= y and y + h <= VIEW_H * k, (tick, text.text, k)

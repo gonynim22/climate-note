@@ -460,8 +460,9 @@ def _width(text: str, px: int, bold: bool = True, k: int = 3) -> float:
 
 def test_every_short_name_fits_the_health_plate(qapp, edition):
     """상태 표시 이름판(폭 34도트, 글자 6px·테두리 1도트): 약칭이 판 안에 든다."""
-    for character in edition.characters.values():
-        assert _width(character.short_name, 6) + 2 <= 34, character.short_name
+    for k in (3, 4, 5, 6):                                       # 게임 글꼴은 배율마다 16화소 배수라 따로 잰다
+        for character in edition.fighters.values():
+            assert _width(character.short_name, 6, k=k) + 2 <= 34, (k, character.short_name)
 
 
 
@@ -491,11 +492,12 @@ def _arts(layers) -> list:
 def test_every_official_name_fits_the_name_band(qapp, edition):
     """오른쪽 판 이름 띠(폭 PANEL_W): 스무 정식 이름(11도트)과 열 명의 형 줄(6도트)이 좌우 3도트 안쪽에 든다."""
     assert len(OFFICIAL_NAMES) == 20
-    for name in OFFICIAL_NAMES:
-        assert _width(name, screens.NAME_PX) <= screens.PANEL_W - 6, name
-    for character in edition.characters.values():
-        style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
-        assert _width(style, screens.STYLE_PX) <= screens.PANEL_W - 6, (character.id, style)
+    for k in (3, 4, 5, 6):
+        for name in OFFICIAL_NAMES:
+            assert _width(name, screens.NAME_PX, k=k) <= screens.PANEL_W - 6, (k, name)
+        for character in edition.characters.values():
+            style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
+            assert _width(style, screens.STYLE_PX, k=k) <= screens.PANEL_W - 6, (k, character.id, style)
 
 
 @pytest.mark.parametrize("state", ["pick_empty", "pick_full", "pick_practice", "pick_order"])
@@ -768,3 +770,92 @@ def test_practice_panel_art_stays_on_screen_for_the_real_bosses(edition):
             assert art.h == round(character.art_size[1] * screens.ART_ZOOM / screens.ART_PX_PER_DOT), ident
         heights[ident] = art.h
     assert heights["boss_finance"] > heights["finance"] and heights["boss_budget"] > heights["budget"]
+
+
+# ── 게임 글꼴 Neo둥근모에 맞춘 배치(엔딩 계획 과제 3): 배율 3~6에서 글자가 화면과 판 안에 든다 ──
+from types import SimpleNamespace  # noqa: E402
+
+from ministry_fighter import evolution  # noqa: E402
+from ministry_fighter.view_math import LAYOUT_SCALES  # noqa: E402
+
+BACKINGS = (hud.PLATE, hud.GOLD)          # 글자의 바탕 판: 남색 판과 금색 딱지
+
+
+def test_text_width_follows_the_pixel_font():
+    """한글·전각은 glyph_dots(px), 나머지는 그 절반(배율 5의 6.4도트가 가장 크다)."""
+    assert screens.text_width("가나", 5) == 13
+    assert screens.text_width("ab", 5) == 7
+    assert screens.text_width("가a", 5) == 10
+
+
+def _movelist_game(edition, ident: str) -> Game:
+    """연습 방에서 ident로 겨루다 멈추고 기술표를 연 게임(보스도 열어 둔다)."""
+    game = game_at(edition, Progress(bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    while game.pick.entries[game.pick.cursor] != ident:
+        press(game, "right")
+    press(game, "main_light", "main_light", "menu")
+    choose(game, labels.MENU_MOVES)
+    assert game.mode == "movelist" and game.match.fighters[0].character.id == ident
+    return game
+
+
+@pytest.fixture(scope="module")
+def more_states(edition) -> dict:
+    """states에 더해: 보스 열림 알림, 모든 캐릭터의 기술표, 진화 장면 마지막 틱."""
+    found = {}
+    unlocked = game_at(edition)
+    unlocked._go("unlocked")
+    found["unlocked"] = unlocked
+    for ident in edition.fighters:
+        found[f"movelist_{ident}"] = _movelist_game(edition, ident)
+    for stage in (4, 5):
+        evolve = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
+        run(evolve, RESULT_DELAY)
+        press(evolve, "main_light")
+        assert evolve.mode == "evolve"
+        evolve.clock = evolution.LENGTH - 1
+        found[f"evolve_last_{stage}"] = evolve
+    return found
+
+
+def _all_layers(game) -> tuple:
+    """화면에 칠하는 차례의 층: 겨루는 화면이면 상태 표시(기력이 가득한 '필살기 준비!'와 시간 끝 결과 글까지)를 먼저,
+    그 위에 screens 층."""
+    layers = ()
+    if game.mode in ("fight", "paused", "movelist"):
+        for fighter in game.match.fighters:
+            fighter.meter = 100
+        over = SimpleNamespace(phase="over", result="left", reason="time")
+        layers = (hud.Hud().layout(game.match, **screens.scene_options(game)),
+                  Layout((), (), tuple(hud._result_texts(over, True))))
+    return layers + screens.layers(game)
+
+
+def _misfits(name: str, layers: tuple, k: int) -> list:
+    """글자마다 text_rect가 화면 안인가. 글자 기준점 아래 가장 위에 칠한 상자(1도트 줄은 빼고)가 바탕 판(BACKINGS 색
+    불투명 상자)이면 그 판 안에 드는가(1도트 여유)."""
+    problems = []
+    painted = []                                                 # 칠한 차례의 상자
+    for layout in layers:
+        painted += [box for box in layout.boxes if box.w > 1 and box.h > 1]
+        for text in layout.texts:
+            x, y, w, h = render.text_rect(text, k)
+            if x < 0 or y < 0 or x + w > VIEW_W * k or y + h > VIEW_H * k:
+                problems.append((name, "화면", text.text, text.px))
+            under = [box for box in painted if box.x <= text.x <= box.x + box.w and box.y <= text.y < box.y + box.h]
+            if not under or under[-1].color not in BACKINGS or under[-1].alpha != 255:
+                continue
+            box = under[-1]
+            if (x < (box.x - 1) * k or y < (box.y - 1) * k or x + w > (box.x + box.w + 1) * k
+                    or y + h > (box.y + box.h + 1) * k):
+                problems.append((name, "판", text.text, text.px, (box.x, box.y, box.w, box.h)))
+    return problems
+
+
+@pytest.mark.parametrize("k", LAYOUT_SCALES)
+def test_every_screen_text_fits_its_panel_at_scales_3_to_6(qapp, states, more_states, k):
+    problems = []
+    for name, game in {**states, **more_states}.items():
+        problems += _misfits(name, _all_layers(game), k)
+    assert not problems, "\n".join(map(str, problems))

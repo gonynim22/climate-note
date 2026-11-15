@@ -7,7 +7,8 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
   겨루는 동안은 얹을 것이 없고, 멈춤·기술표는 장면을 가라앉히고 메뉴를 얹는다(1단계 창의 모양 그대로).
 - 판은 상태 표시와 같은 틀(바깥 어두운 줄 + 밝은·어두운 테두리)에 남색 바탕, 강조는 금색이다.
 - 팀 안의 사람은 자리 번호로 가른다: 같은 캐릭터를 두 번 골라도 번호·주장 표시가 자리마다 붙는다.
-- 글자 폭은 Qt 없이 어림한다(text_width). 실제 폭이 화면 안에 드는지는 그림 시험이 잰다.
+- 글자는 게임 글꼴 Neo둥근모로 그린다. 폭은 Qt 없이 어림하고(text_width), 배율 3~6에서 실제 자리가 화면과 판 안에
+  드는지는 그림 시험이 잰다(엔딩 설계 9절).
 """
 import math
 
@@ -15,7 +16,7 @@ from ministry_fighter import evolution, labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
                                   WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
-from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W
+from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, glyph_dots
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
@@ -23,7 +24,8 @@ LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 �
 TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
 LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
 MIDDLE = VIEW_W // 2
-IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
+IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10
+MOVES_PX = 6                                      # 기술표 줄(가장 긴 줄이 배율 4·6에서도 화면 폭 안: 7이면 8도트로 커진다)      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
 
 # ── 선택 화면 값(선택 화면 설계 5·6절, 2026-11-15 다시 짜기): 왼쪽 열은 x 104 왼쪽, 오른쪽 판은 106부터 ──
 GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 14, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
@@ -75,9 +77,10 @@ def fit_box(box: tuple, size: tuple) -> tuple:
 
 
 def text_width(words: str, px: int) -> int:
-    """글자 폭 어림(도트): 한글·전각은 글자 높이만큼, 나머지는 그 0.6배(실제보다 넉넉하다)."""
+    """글자 폭 어림(도트): 게임 글꼴(Neo둥근모)에서 한글·전각은 glyph_dots(px), 나머지는 그 절반이다. glyph_dots가 배율
+    3~6 가운데 가장 큰 글자라 어느 배율에서도 실제보다 좁지 않다."""
     wide = sum(1 for letter in words if ord(letter) >= 0x1100)
-    return (wide * px * 10 + (len(words) - wide) * px * 6 + 9) // 10
+    return math.ceil(round(glyph_dots(px) * (2 * wide + len(words) - wide) / 2, 6))
 
 
 class _Layer:
@@ -431,9 +434,9 @@ def _movelist(game) -> tuple:
     me = game.match.fighters[0].character
     layer = _Layer()
     layer.dim(PAUSE_ALPHA)
-    layer.text(MIDDLE, 5, f"{labels.MENU_MOVES} · {me.short_name} {labels.MOVES_FACING}", 8, color=GOLD, outline=None)
+    layer.text(MIDDLE, 4, f"{labels.MENU_MOVES} · {me.short_name} {labels.MOVES_FACING}", 9, color=GOLD, outline=None)
     for index, line in enumerate(game.move_list_lines()):
-        layer.text(14, 17 + index * 8, line, 7, "left", bold=False, outline=None)
+        layer.text(14, 17 + index * 8, line, MOVES_PX, "left", bold=False, outline=None)
     layer.text(MIDDLE, 114, labels.MOVES_HINT, 6, bold=False, outline=None)
     return (layer.done(),)
 

@@ -41,6 +41,9 @@ def upscale(image: QImage, k: int) -> QImage:
     return image.scaled(image.width() * k, image.height() * k, Qt.IgnoreAspectRatio, Qt.FastTransformation)
 
 
+# 게임 글꼴에 없어 시스템 글꼴로 대신 그리기를 허락한 글자: 기술표·조작 안내의 방향(바꾸면 커맨드 뜻이 흐려진다)과
+# 연습 방 시계의 '시간 없음'(∞)
+FALLBACK_OK: frozenset = frozenset("←↑→↓↘↙∞")
 SYSTEM_FAMILIES = ["Malgun Gothic", "Segoe UI Symbol"]    # 게임 글꼴이 없거나 화면이 아주 작을 때, 없는 글자를 대신 그릴 때
 _game_font: dict = {}                                       # "family": 읽은 게임 글꼴 가족(못 읽었으면 None). 비면 아직 안 읽음
 
@@ -99,11 +102,12 @@ def _origin(text: Text, k: int, metrics: QFontMetrics) -> tuple:
 
 
 def text_rect(text: Text, k: int) -> tuple:
-    """draw_text가 이 글자를 칠하는 자리(화면 화소 x, y, 폭, 높이): 글줄 상자와 글자 모양 상자를 합치고 테두리만큼 넓힌다."""
+    """draw_text가 이 글자를 칠하는 자리(화면 화소 x, y, 폭, 높이): 글줄 상자와 실제 잉크 상자를 합치고 테두리만큼
+    넓힌다(대신 그린 글자의 느슨한 글줄 상자는 쓰지 않는다)."""
     font = text_font(text, k)
     metrics = QFontMetrics(font)
     left, base, width = _origin(text, k, metrics)
-    shape = metrics.boundingRect(text.text)
+    shape = metrics.tightBoundingRect(text.text)
     x0 = min(left, left + shape.x())
     y0 = min(text.y * k, base + shape.y())
     x1 = max(left + width, left + shape.x() + shape.width())
