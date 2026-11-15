@@ -199,3 +199,24 @@ def test_practice_clock_shows_infinity(edition):
     climate = edition.characters["climate"]
     texts = [text.text for text in hud.Hud().layout(Match(climate, climate, practice=True, intro=False)).texts]
     assert "∞" in texts and "60" not in texts
+
+
+# ── 진화 보스(진화 보스 설계 7절) ──
+
+def test_health_bar_shows_the_share_for_a_bigger_pool(edition):
+    """체력 600 중 300이 남은 보스의 체력 줄 채움은 체력 300 중 150이 남은 보통 캐릭터와 같다(줄 길이·모양은 그대로)."""
+    climate = edition.characters["climate"]
+    boss = replace(climate, stats=replace(climate.stats, health=600))
+    plain, big = Match(climate, climate, intro=False), Match(climate, boss, intro=False)
+    plain.fighters[1].health, big.fighters[1].health = 150, 300
+    assert (span(boxes_of(hud.Hud().layout(plain), hud.BAR_FILL), hud.BAR_Y + 3)
+            == span(boxes_of(hud.Hud().layout(big), hud.BAR_FILL), hud.BAR_Y + 3))
+
+
+def test_a_boss_health_plate_shows_its_short_name_in_gold(edition):
+    """이름판(34도트)에 `재경부 · 진화`(48도트)가 들지 않아 보스는 약칭을 금색으로 쓴다(보통 모습과 갈린다)."""
+    climate = edition.characters["climate"]
+    boss = replace(climate, id="boss_climate", tag="진화")
+    texts = hud.Hud().layout(Match(climate, boss, intro=False)).texts
+    names = [text for text in texts if text.text == climate.short_name]
+    assert sorted(text.color for text in names) == sorted([hud.WHITE, hud.GOLD])

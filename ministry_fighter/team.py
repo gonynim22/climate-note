@@ -2,7 +2,8 @@
 
 - 양쪽 세 명이 정한 순서대로 1대1로 겨룬다. 진 쪽은 다음 사람이 나온다.
 - 무승부(둘 다 지침, 시간 끝에 체력이 같음)면 둘 다 나간다. 같은 판에서 양쪽이 마지막 사람을 잃으면 겨루기도 무승부다.
-- 이긴 사람은 최대 체력의 1/RECOVER_SHARE를 되찾고(최대를 넘지 않음) 이어 싸운다.
+- 이긴 사람은 최대 체력의 1/RECOVER_SHARE를 되찾고(최대를 넘지 않음) 이어 싸운다. recover가 거짓인 쪽(3:1 보스,
+  진화 보스 설계 7절)은 되찾지 않는다: 보스가 입은 피해는 다음 사람과 싸울 때도 남는다.
 - 기력은 팀이 이어 받는다: 판이 끝날 때 각자의 기력이 그 팀 다음 판의 사람에게 간다.
 - 판이 끝나고 ROUND_GAP틱(이긴 쪽이 기뻐하는 동안) 뒤에 다음 판이 시작된다. 새로 나온 사람만 등장 동작을 한다.
 - 겨루기를 끝내는 판이면 그 판이 끝난 틱에 decided가 정해진다(끝난 화면으로 가는 finished·result는 ROUND_GAP 뒤).
@@ -20,9 +21,12 @@ RECOVER_SHARE = 8       # 이긴 사람은 최대 체력의 1/8을 되찾는다(
 
 
 class TeamBout:
-    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int = 3600, start: tuple = (0, 0)):
-        """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError."""
+    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int = 3600, start: tuple = (0, 0),
+                 recover: tuple = (True, True)):
+        """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError. recover는 양쪽이 판을 이겼을 때
+        체력을 되찾는가(보스 쪽은 거짓)."""
         self.characters = characters
+        self.recover = tuple(recover)
         self.teams = (tuple(teams[0]), tuple(teams[1]))
         if not all(0 <= slot < len(team) for slot, team in zip(start, self.teams)):
             raise ValueError(f"첫 자리가 맞지 않습니다: {start}")
@@ -72,12 +76,12 @@ class TeamBout:
             self.finished, self.result = True, self.decided
             return
         health = []
-        for fighter, lost in zip(self.match.fighters, out):
+        for fighter, lost, recover in zip(self.match.fighters, out, self.recover):
             if lost:
                 health.append(None)              # 새로 나온 사람은 체력 가득
             else:
                 full = fighter.stats.health
-                health.append(min(full, fighter.health + full // RECOVER_SHARE))
+                health.append(min(full, fighter.health + (full // RECOVER_SHARE if recover else 0)))
         meter = tuple(fighter.meter for fighter in self.match.fighters)
         self.slots, self.round, self._over = slots, self.round + 1, 0
         self.match = self._new_match(intro=out, health=tuple(health), meter=meter)

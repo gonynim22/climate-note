@@ -208,7 +208,9 @@ class Hud:
         put(28, 15, 36, 9, INK)
         put(29, 16, 34, 7, PLATE)
         put(29, 16, 34, 1, PLATE_LIGHT)
-        texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center", WHITE, outline=INK))
+        # 이름판(34도트)에 `재경부 · 진화`가 들지 않아 진화 보스는 약칭을 금색으로 쓴다(보통 모습과 갈린다)
+        texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center",
+                          GOLD if fighter.character.tag else WHITE, outline=INK))
         for slot in range(TEAM_SLOTS):
             x = 66 + slot * 7
             on = lamps[slot]

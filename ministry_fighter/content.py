@@ -11,7 +11,7 @@
 단위: 타격 범위·몸 상자는 발 기준 도트 [x1, y1, x2, y2](오른쪽을 볼 때, y는 위로). 속도는 1/16 도트/틱.
 막는 법(guard): any 서서·앉아서, low 앉아서만, high 서서만, none 막을 수 없음(잡기).
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 
@@ -172,6 +172,7 @@ class Character:
     art: Path | None = None              # 선택 화면 오른쪽 판 일러스트(art/<id>.png). 없으면 서 있는 도트를 그린다
     accent: str = ""                     # 선택 화면 오른쪽 판의 대표색(#rrggbb, 캐릭터 자료 accent, 꼭 있어야 한다)
     art_size: tuple | None = None        # 일러스트 PNG의 (폭, 높이). 일러스트가 없으면 None
+    tag: str = ""                        # 진화 보스의 딱지(`진화`, 화면에서 `약칭 · 딱지`). 명단 캐릭터는 빈 글
 
 
 @dataclass(frozen=True)
@@ -210,6 +211,13 @@ class Edition:
     regular_arenas: tuple = ()           # 대회 1~4회전 무대
     final_arena: str | None = None       # 결승 무대(없으면 regular에서)
     menu_arena: str | None = None        # 메뉴 화면 무대(없으면 임시 배경)
+    bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 6·7회전, 명단 밖)
+    boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
+
+    @property
+    def fighters(self) -> dict:
+        """싸울 수 있는 모든 캐릭터: 명단과 보스(그림책·겨루기가 찾는다)."""
+        return {**self.characters, **self.bosses}
 
 
 def data_folder() -> Path:
@@ -639,7 +647,36 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
         character = _character(base, entry, effects, problems)
         if character is not None:
             characters[entry["id"]] = character
+    bosses, boss_lines = _bosses(base, raw.get("bosses", []), seen, effects, problems)
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, tuple(captains), arenas, regular_arenas, final_arena,
-                   menu_arena)
+                   menu_arena, bosses, boss_lines)
+
+
+BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
+
+
+def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[str]) -> tuple:
+    """edition.json의 bosses(진화 보스 설계 6.1): 명단과 겹치지 않는 id, 명단에 있는 base, 비지 않은 글 칸. 캐릭터 자료는
+    명단과 같은 검사를 거친다. (보스 사전, 한마디 사전)."""
+    bosses, lines = {}, {}
+    if not isinstance(raw, list):
+        problems.append("edition.json: 진화 보스 목록(bosses)이 맞지 않습니다")
+        return bosses, lines
+    for entry in raw:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key] for key in BOSS_KEYS)):
+            problems.append(f"edition.json: 진화 보스 항목이 맞지 않습니다({ident})")
+            continue
+        if ident in roster or ident in bosses:
+            problems.append(f"edition.json: 진화 보스 id가 명단·다른 보스와 겹칩니다({ident})")
+            continue
+        if entry["base"] not in roster:
+            problems.append(f"edition.json: 진화 보스 {ident}의 바탕 캐릭터가 명단에 없습니다({entry['base']})")
+            continue
+        character = _character(base, entry, effects, problems)
+        if character is not None:
+            bosses[ident] = replace(character, tag=entry["tag"])
+            lines[ident] = entry["line"]
+    return bosses, lines

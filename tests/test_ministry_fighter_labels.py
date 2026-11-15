@@ -129,3 +129,11 @@ def test_foreign_handshake_is_marked_as_a_grab_in_the_move_list():
     lines = labels.move_list_lines(content.load_edition(DATA).characters["foreign"])
     assert "반갑게 악수 — ↓↘→ + 약·강 (붙잡기)" in lines
     assert "상호 존중 — ↓↙← + 약·강" in lines
+
+
+def test_fighter_name_carries_the_boss_tag(climate):
+    """진화 보스 설계 6.1: 보스는 약칭 뒤에 딱지(`재경부 · 진화`), 딱지가 없으면 약칭 그대로."""
+    from dataclasses import replace
+    boss = replace(climate, short_name="재경부", tag="진화")
+    assert labels.fighter_name(boss) == "재경부 · 진화"
+    assert labels.fighter_name(climate) == "기후부"

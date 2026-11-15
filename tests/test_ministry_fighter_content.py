@@ -803,3 +803,57 @@ def test_art_size_comes_from_the_png_header(edition):
     with Image.open(climate.art) as image:
         assert climate.art_size == image.size
     assert all(character.art_size is None for character in edition.characters.values() if character.art is None)
+
+
+# ── 진화 보스(진화 보스 설계 6.1): 명단 밖의 숨은 캐릭터 ──
+
+BOSS_ENTRIES = (
+    {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화",
+     "line": "여기까지 오셨군요."},
+    {"id": "boss_budget", "base": "budget", "name": "기획예산처", "short_name": "기획처", "tag": "진화",
+     "line": "마지막 결재는 제가 합니다."},
+)
+
+
+def _add_bosses(folder: Path, entries) -> None:
+    """보스 항목을 더하고, 두 보스의 캐릭터 자료·시트는 바탕 캐릭터 것을 id만 바꿔 둔다(진화 보스 과제 6 전의 시험용)."""
+    base = folder / "2026"
+    for ident, origin in (("boss_finance", "finance"), ("boss_budget", "budget")):
+        raw = json.loads((base / "characters" / f"{origin}.json").read_text(encoding="utf-8"))
+        raw["id"] = ident
+        (base / "characters" / f"{ident}.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        for suffix in (".png", ".json"):
+            shutil.copyfile(base / "sprites" / f"{origin}{suffix}", base / "sprites" / f"{ident}{suffix}")
+    _edit(folder, "edition.json", lambda raw: raw.update(bosses=[dict(entry) for entry in entries]))
+
+
+def test_bosses_load_apart_from_the_roster(copy):
+    _add_bosses(copy, BOSS_ENTRIES)
+    edition = content.load_edition(copy)
+    assert list(edition.bosses) == ["boss_finance", "boss_budget"]
+    boss = edition.bosses["boss_finance"]
+    assert (boss.id, boss.name, boss.short_name, boss.tag) == ("boss_finance", "재정경제부", "재경부", "진화")
+    assert edition.boss_lines == {"boss_finance": "여기까지 오셨군요.", "boss_budget": "마지막 결재는 제가 합니다."}
+    assert not set(edition.bosses) & set(edition.characters)
+    assert edition.fighters == {**edition.characters, **edition.bosses}
+    assert edition.characters["finance"].tag == ""
+
+
+def test_an_edition_without_bosses_has_none(copy):
+    _edit(copy, "edition.json", lambda raw: raw.pop("bosses", None))
+    edition = content.load_edition(copy)
+    assert edition.bosses == {} and edition.boss_lines == {} and edition.fighters == edition.characters
+
+
+@pytest.mark.parametrize("change, needle", [
+    (lambda entries: entries[0].update(id="finance"), "finance"),             # 명단과 겹치는 id
+    (lambda entries: entries[0].update(base="nobody"), "nobody"),             # 명단에 없는 바탕
+    (lambda entries: entries[1].update(line=""), "boss_budget"),              # 빈 한마디
+    (lambda entries: entries[1].update(tag=7), "boss_budget"),                # 글이 아닌 딱지
+    (lambda entries: entries.append({**entries[0], "id": "boss_ghost"}), "boss_ghost"),   # 캐릭터 파일 없음
+])
+def test_bad_boss_entries_are_problems(copy, change, needle):
+    entries = [dict(entry) for entry in BOSS_ENTRIES]
+    change(entries)
+    _add_bosses(copy, entries)
+    assert needle in _problems(copy)

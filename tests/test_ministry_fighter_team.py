@@ -213,3 +213,15 @@ def test_a_normal_bout_takes_two_and_a_half_to_four_minutes():
     ticks = balance.bout_ticks("normal", 8, 0, ids=("climate", "defense"))
     assert 9000 <= sum(ticks) / len(ticks) <= 14400, ticks
 
+
+# ── 진화 보스(진화 보스 설계 7절): 보스 쪽은 판을 이겨도 체력을 되찾지 않는다 ──
+
+@pytest.mark.parametrize("recover, expected", [((True, True), 137), ((True, False), 100)])
+def test_a_side_without_recovery_keeps_its_damage(characters, recover, expected):
+    """3:1 보스전: 보스 쪽(recover 거짓)은 판을 이겨도 입은 피해가 남는다. 기력은 그대로 잇는다. 팀 표는 한 칸이다."""
+    bout = fighting(TeamBout(characters, (MINE, ("defense",)), recover=recover))
+    bout.match.fighters[1].health, bout.match.fighters[1].meter = 100, 40
+    finish_round(bout, left=True)
+    assert (bout.round, bout.slots) == (1, (1, 0))
+    assert (bout.match.fighters[1].health, bout.match.fighters[1].meter) == (expected, 40)
+    assert bout.marks(1) == (True,)

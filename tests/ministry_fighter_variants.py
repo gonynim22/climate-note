@@ -43,3 +43,18 @@ def lobber(base: Character) -> Character:
         move = moves[name]
         moves[name] = replace(move, projectile=replace(move.projectile, rise=LOB_RISE, drop=LOB_DROP))
     return replace(base, id=f"{base.id}_variant", moves=moves)
+
+
+BOSS_HEALTH = 600
+BOSS_LINES = {"boss_finance": "여기까지 오셨군요. 이제 제대로 셈해 봅시다.", "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
+
+
+def with_bosses(edition):
+    """진화 보스 둘을 붙인 연도판(파일 없이 메모리에서): 재경부·기획처를 식별자 boss_finance·boss_budget, 딱지 `진화`,
+    체력 600으로 바꾼 사본. 대회·흐름 시험이 보스 자료(진화 보스 과제 6) 전에도 일곱 판을 돌게 한다."""
+    bosses = {}
+    for ident, base in (("boss_finance", "finance"), ("boss_budget", "budget")):
+        source = edition.characters[base]
+        bosses[ident] = replace(source, id=ident, tag="진화",
+                                stats=replace(source.stats, health=BOSS_HEALTH))
+    return replace(edition, bosses=bosses, boss_lines=dict(BOSS_LINES))

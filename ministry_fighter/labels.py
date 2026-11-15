@@ -61,6 +61,11 @@ LOST_TO, DREW_WITH = "팀에게", "팀과"         # 진·비긴 결과: '1회�
 RIVALS_LEFT = "남은 상대"                    # 진 겨루기 이어 하기: 대진 소개의 상대 판 제목, 진 결과의 '남은 상대: …'
 
 
+def fighter_name(character) -> str:
+    """화면의 캐릭터 이름: 진화 보스는 `약칭 · 딱지`(진화 보스 설계 6.1), 그 밖은 약칭."""
+    return f"{character.short_name} · {character.tag}" if character.tag else character.short_name
+
+
 def stage_name(stage: int, themed: bool) -> str:
     """대진 이름: 1회전~4회전, 결승(주장이 결승 주장 후보면 '결승 · 예산 심의')."""
     if stage < 4:
