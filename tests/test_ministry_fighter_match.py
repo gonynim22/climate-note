@@ -365,6 +365,17 @@ def test_time_up_with_equal_health_is_a_draw(climate):
     assert (game.phase, game.result, game.reason) == ("over", "draw", "time")
 
 
+@pytest.mark.parametrize("health, expected", [((200, 360), "left"), ((150, 300), "draw"), ((100, 420), "right")])
+def test_time_up_is_judged_by_the_share_of_health_left(climate, health, expected):
+    """진화 보스 설계 7절: 시간 끝은 남은 체력을 최대 체력으로 나눈 비율로 가린다(보스 체력이 보통의 2배라도 공평하게).
+    기후부 200/300(2/3) 대 체력 600인 상대 360/600(3/5)은 왼쪽이 이긴다(절대값이면 오른쪽)."""
+    big = replace(climate, stats=replace(climate.stats, health=600))
+    game = Match(climate, big, intro=False, round_ticks=30)
+    game.fighters[0].health, game.fighters[1].health = health
+    run(game, 30)
+    assert (game.phase, game.result, game.reason) == ("over", expected, "time")
+
+
 def test_intro_plays_before_the_fight_and_the_clock_waits(climate):
     game = Match(climate, climate)
     spot = game.fighters[0].x

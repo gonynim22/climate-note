@@ -345,7 +345,9 @@ class Match:
         if a.health <= 0 or b.health <= 0:
             self._finish("draw" if a.health <= 0 and b.health <= 0 else ("right" if a.health <= 0 else "left"), "ko")
         elif self.clock >= self.round_ticks:
-            self._finish("draw" if a.health == b.health else ("left" if a.health > b.health else "right"), "time")
+            # 남은 체력의 비율로 가린다(진화 보스 설계 7절: 보스 체력이 커도 공평하게). 정수로 견준다
+            mine, theirs = a.health * b.stats.health, b.health * a.stats.health
+            self._finish("draw" if mine == theirs else ("left" if mine > theirs else "right"), "time")
 
     def _practice_rules(self) -> None:
         """연습 판: 1 밑으로 내려가지 않게 하고, 조용한 PRACTICE_REFILL틱 뒤 가득 채운다."""
