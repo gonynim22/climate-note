@@ -16,6 +16,8 @@
 - `--lineup budget,finance,…`: 새 캐릭터 겉모습을 기준 캐릭터(기후부·국방부) 옆에 3칸씩 줄 세워 같은 공통 동작
   (서기·걷기·기본기 넷·앉기·점프·막기·맞기·지침·이김)을 함께 하는 `<out>/lineup_frames/`와 `lineup.mp4`(초당 12장)를
   낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
+- `--evolve boss_finance|boss_budget`: 그 보스의 진화 장면(6.5초)과 이어지는 대진 소개 앞부분을 게임 창과 같은 그림으로
+  `<out>/evolve_frames/`와 `evolve.mp4`(초당 30장)에 낸다. `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -60,7 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
     parser.add_argument("--opening", action="store_true", help="오프닝 30초를 녹화한다(opening_frames/, opening.mp4).")
     parser.add_argument("--time", action="store_true",
-                        help="--opening: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
+                        help="--opening·--evolve: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
+    parser.add_argument("--evolve", metavar="ID", help="진화 장면을 녹화한다(보스 식별자, evolve_frames/, evolve.mp4).")
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
@@ -632,6 +635,57 @@ def opening_paint_times(k: int = 6, every: int = 1) -> list:
     return times
 
 
+EVOLVE_TAIL = 90                                       # 진화 장면 뒤에 담는 대진 소개(틱)
+
+
+def _evolve_game(ident: str):
+    """실제 자료로 그 보스의 진화 장면을 막 시작한 (그리기, 게임). 앞 회전 상대는 기후부·국방부 팀이다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, opening, render
+    from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import TEAM_STAGES, Tournament
+
+    edition = content.load_edition(content.data_folder())
+    shipped = opening.load_opening(content.data_folder(), edition)
+    bosses = tuple((boss,) for boss in edition.bosses)
+    rounds = (("defense", "climate", "defense"),) * TEAM_STAGES + bosses
+    stage = TEAM_STAGES + bosses.index((ident,))
+    game = Game(edition, Progress(tournament=Tournament(("climate", "defense", "budget"), rounds, stage)),
+                opening=shipped)
+    game._next_round()                                   # 앞 회전을 이긴 결과 화면에서 Z를 누른 것과 같다
+    return render.GamePainter(edition, shipped), game
+
+
+def write_evolve(ident: str, out: Path, k: int = 4) -> Path:
+    """진화 장면과 대진 소개 앞부분(EVOLVE_TAIL틱)을 OPENING_STEP 틱마다 앱 그리기(k배)로 evolve_frames/에 쓴다."""
+    from ministry_fighter import evolution
+    painter, game = _evolve_game(ident)
+    folder = out / "evolve_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    for tick in range(evolution.LENGTH + EVOLVE_TAIL):
+        if tick % OPENING_STEP == 0 and not painter.frame(game, k).save(str(folder / f"{tick // OPENING_STEP:04d}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
+        game.tick()
+    return folder
+
+
+def evolve_paint_times(ident: str, k: int = 6) -> list:
+    """진화 장면 틱마다 한 장 그리는 데 걸린 ms(창은 60틱이라 16ms 안이어야 한다)."""
+    from ministry_fighter import evolution
+    painter, game = _evolve_game(ident)
+    times = []
+    for _ in range(evolution.LENGTH):
+        start = time.perf_counter()
+        painter.frame(game, k)
+        times.append((time.perf_counter() - start) * 1000)
+        game.tick()
+    return times
+
+
 def encode(ffmpeg: str, frames: Path, target: Path, fps: int = FPS) -> bool:
     if not Path(ffmpeg).is_file():
         print(f"ffmpeg를 찾지 못했습니다: {ffmpeg}")
@@ -651,10 +705,26 @@ def main(argv=None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
-    if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening):
+    if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
+            or args.evolve):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
-              " --arenas(무대 영상), --select(선택 화면 모아 보기) 또는 --opening(오프닝 녹화)")
+              " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화) 또는 --evolve(진화 장면)")
         return 2
+    if args.evolve:
+        if str(ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(ROOT / "src"))
+        from ministry_fighter import content
+        bosses = tuple(content.load_edition(content.data_folder()).bosses)
+        if args.evolve not in bosses:
+            print(f"없는 보스: {args.evolve} (진화 보스: {', '.join(bosses)})")
+            return 2
+        if args.time:
+            times = sorted(evolve_paint_times(args.evolve))
+            print(f"진화 장면 그리기(배율 6): 가장 느림 {times[-1]:.1f}ms, 95% {times[len(times) * 95 // 100]:.1f}ms")
+        frames = write_evolve(args.evolve, out)
+        print(f"진화 장면 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "evolve.mp4", 60 // OPENING_STEP):
+            return 1
     if args.opening:
         if args.time:
             times = sorted(opening_paint_times())

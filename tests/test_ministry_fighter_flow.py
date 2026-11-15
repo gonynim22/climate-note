@@ -1159,3 +1159,98 @@ def test_bosses_appear_only_in_practice_after_opening(edition):
     game.pick.cursor = len(roster) + 1
     press(game, "main_light", "main_light")
     assert [fighter.character.id for fighter in game.match.fighters] == ["boss_budget", "boss_budget"]
+
+
+# ── 진화 장면(진화 보스 설계 8절, 계획 과제 7) ──
+
+from ministry_fighter import evolution  # noqa: E402
+
+
+def won_round(game: Game) -> Game:
+    """제목에서 저장된 대회를 이어 겨루고 이긴 결과 화면에서 Z."""
+    to_fight(game)
+    end_bout(game)
+    assert game.mode == "result" and game.result == "win"
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    return game
+
+
+def test_evolution_follows_a_win_into_a_boss_round(edition):
+    game = won_round(make(edition, boss_saved(4))[0])
+    assert (game.mode, game.evolving) == ("evolve", "boss_finance")
+    run(game, evolution.LENGTH - 1)
+    assert game.mode == "evolve"
+    run(game, 1)
+    assert (game.mode, game.evolving) == ("versus", None)
+    last = won_round(make(edition, boss_saved(5))[0])
+    assert (last.mode, last.evolving) == ("evolve", "boss_budget")
+    plain = won_round(make(edition, boss_saved(3))[0])
+    assert (plain.mode, plain.evolving) == ("versus", None)              # 5회전 앞은 보통 대진 소개
+
+
+def test_no_evolution_on_retry_or_continue(edition):
+    game, _ = make(edition, boss_saved(5))
+    choose(game, labels.TITLE_CONTINUE)
+    assert game.mode == "versus"                                         # 저장에서 보스 회전을 이어 하면 바로
+    run(game, VERSUS_TICKS)
+    end_bout(game, loser=(0,))
+    assert game.result == "loss"
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    assert (game.mode, game.evolving) == ("versus", None)               # 보스에게 지고 다시 겨루면 바로
+
+
+def test_evolution_skips_on_a_key_after_the_guard(edition):
+    game = won_round(make(edition, boss_saved(4))[0])
+    run(game, flow.SKIP_GUARD - 1)
+    press(game, "main_light")
+    assert game.mode == "evolve"                                         # 결과 화면을 넘긴 키가 장면을 건너뛰지 않게
+    run(game, 1)
+    press(game, "left")
+    assert game.mode == "versus"
+
+
+def test_evolution_without_motion_is_a_still_frame(edition):
+    from ministry_fighter import screens
+    game, _ = make(edition, boss_saved(4))
+    game.show(False)                                                     # Windows '애니메이션 효과' 끔
+    won_round(game)
+    layers = screens.layers(game)
+    pictures = [item.name for layout in layers for item in layout.pictures]
+    found = [text.text for layout in layers for text in layout.texts]
+    assert "art:boss_finance" in pictures and "art:finance" not in pictures and "burst" not in pictures
+    assert {"중간 보스 · 재경부 · 진화", edition.boss_lines["boss_finance"]} <= set(found)
+    assert not [box for layout in layers for box in layout.boxes if box.color == screens.WHITE]   # 번쩍 없음
+    run(game, evolution.STILL - 1)
+    assert game.mode == "evolve" and screens.layers(game) == layers                               # 멈춘 화면
+    run(game, 1)
+    assert game.mode == "versus"
+    keyed, _ = make(edition, boss_saved(4))
+    keyed.show(False)
+    won_round(keyed)
+    run(keyed, flow.SKIP_GUARD)
+    press(keyed, "main_light")
+    assert keyed.mode == "versus"
+
+
+def test_hiding_during_evolution_continues_at_the_boss_round(edition):
+    from ministry_fighter import opening
+    shipped = opening.load_opening(DATA, edition)
+    game, saves = make(edition, boss_saved(4), opening=shipped, play_opening=True)
+    game.show(True)
+    run(game, flow.SKIP_GUARD)
+    game.click()
+    won_round(game)
+    run(game, 100)
+    assert game.mode == "evolve"
+    game.hidden()
+    game.show(True)
+    assert (game.mode, game.evolving) == ("opening", None)
+    run(game, flow.SKIP_GUARD)
+    game.click()
+    assert game.mode == "title" and game.menu_labels()[0] == f"{labels.TITLE_CONTINUE} · 중간 보스"
+    saved = game.progress.tournament
+    assert saved.is_boss and saved.stage == 5 and saves.calls                # 보스 회전 그대로 저장돼 있다
+    choose(game, labels.TITLE_CONTINUE)
+    assert (game.mode, game.evolving) == ("versus", None)

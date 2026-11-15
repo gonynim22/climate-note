@@ -9,7 +9,7 @@
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-from ministry_fighter import hud, opening_scenes, screens
+from ministry_fighter import evolution, hud, opening_scenes, screens
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x
@@ -501,10 +501,15 @@ class GamePainter:
     def frame(self, game, k: int, *, motion: bool = True) -> QImage:
         """motion이 거짓이면(Windows '애니메이션 효과' 끔) 무대의 꾸밈 움직임을 멈춘다. 판 화면은 game.arena 무대,
         메뉴 화면은 연도판의 메뉴 무대(없으면 임시 배경)를 화면 시계(game.clock)로 그린다. 오프닝 화면은
-        opening_scenes의 장면(무대·층·흔들림)을 그리고, 오프닝을 벗어나면 오프닝 그림을 버린다(로고 둘만 남긴다)."""
+        opening_scenes의 장면(무대·층·흔들림)을 그리고, 오프닝을 벗어나면 오프닝 그림을 버린다(로고 둘만 남긴다).
+        진화 장면은 보스전 무대를 바닥에 깔고, 장면 첫 틱들에 그림을 한 장씩 미리 읽으며, 끝나면 그 그림도 버린다."""
         if game.mode == "opening" and self.opening is not None and self.scene is not None:
             return self._opening_frame(game, k, motion)
-        if len(self._pictures) > len(LOGOS):
+        if game.mode == "evolve" and self.edition is not None:
+            wanted = evolution.pictures(self.edition, game.evolving)
+            if game.clock < len(wanted):                         # 번쩍 뒤 진화 일러스트를 처음 그리는 틱에 읽지 않게
+                self.picture(wanted[game.clock])
+        elif len(self._pictures) > len(LOGOS):
             self.forget_opening()
         match = game.match
         if self.scene is not None and match is not None and game.mode in _ON_STAGE:
@@ -513,7 +518,7 @@ class GamePainter:
             texts = self.scene.texts(match, **options)
         else:
             small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
-            menu = self.scene.backdrop(self.edition.menu_arena) if self.scene is not None else None
+            menu = self.scene.backdrop(screens.backdrop_arena(game)) if self.scene is not None else None
             backdrop = QPainter(small)
             try:
                 if menu is not None:

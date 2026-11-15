@@ -15,7 +15,7 @@
 from dataclasses import dataclass, field, replace
 import logging
 
-from ministry_fighter import inputs, labels, progress as progress_store, tournament
+from ministry_fighter import evolution, inputs, labels, progress as progress_store, tournament
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
 from ministry_fighter.match import Match
@@ -29,7 +29,7 @@ SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
 AGAIN_DELAY = 45        # 자유 대전: 판이 끝난 뒤 이만큼(틱) 지나야 Z로 다시 시작한다
 PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
-SKIP_GUARD = 10         # 오프닝이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(미니앱을 연 키를 누른 채 건너뛰지 않게)
+SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(앞 화면의 키로 건너뛰지 않게)
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
@@ -110,6 +110,7 @@ class Game:
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self._unlocked_now = False               # 이번 우승으로 보스가 열렸다(우승 화면 다음에 한 번 알린다)
+        self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
 
     # ── 보기 ──
     @property
@@ -188,6 +189,11 @@ class Game:
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
 
+    @property
+    def motion(self) -> bool:
+        """마지막 show의 Windows '애니메이션 효과'(끄면 진화 장면은 멈춘 화면)."""
+        return self._motion
+
     def move_list_lines(self) -> list:
         """지금 화면에 나와 있는 내 사람의 기술표."""
         match = self.match
@@ -265,6 +271,10 @@ class Game:
     def _key_opening(self, action: str) -> None:
         if self.clock >= SKIP_GUARD:
             self._end_opening()                  # 누른 키는 다음 화면에 넘기지 않는다(_go가 잊는다)
+
+    def _key_evolve(self, action: str) -> None:
+        if self.clock >= SKIP_GUARD:
+            self._versus()                       # 누른 키는 대진 소개에 넘기지 않는다(_go가 잊는다)
 
     def _key_title(self, action: str) -> None:
         line = self._menu_key(action)
@@ -360,7 +370,7 @@ class Game:
             return
         if self.result == "win":
             if action in _CONFIRM:
-                self._versus()
+                self._next_round()
             return
         line = self._menu_key(action)
         if line == labels.RESULT_RETRY:
@@ -405,6 +415,9 @@ class Game:
             self._idle += 1
             if self._idle >= IDLE_REPLAY and self._play_opening and self.opening is not None and self._motion:
                 self._start_opening()
+        elif self.mode == "evolve":
+            if self.clock >= (evolution.LENGTH if self._motion else evolution.STILL):
+                self._versus()
         elif self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
         elif self.mode == "fight" and self.bout is not None:
@@ -439,6 +452,8 @@ class Game:
         self.keys.clear()
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
         self._idle = 0
+        if mode != "evolve":
+            self.evolving = None
 
     def _title(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
@@ -463,6 +478,18 @@ class Game:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
         self._versus()
+
+    def _next_round(self) -> None:
+        """이긴 결과 화면 다음: 보스 회전에 막 들어섰으면 진화 장면, 아니면 대진 소개(진화 보스 설계 8절). 보스에게 진 뒤
+        다시 겨루거나 저장에서 이어 하면 진화 장면 없이 대진 소개다(_versus를 바로 부른다)."""
+        saved = self.progress.tournament
+        if saved.is_boss:
+            self.kind, self.bout, self.opponent, self.pick, self._single = "tour", None, None, None, None
+            self._bout_arena = None
+            self._go("evolve")
+            self.evolving = saved.opponent[0]
+        else:
+            self._versus()
 
     def _versus(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = "tour", None, None, None, None

@@ -828,3 +828,68 @@ def test_boss_figures_fit_the_versus_screens(edition):
             rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
             assert 21 < figure.y - origin_y + rows.min() and figure.y - origin_y + rows.max() < VIEW_H, stage
             assert 0 <= figure.x - origin_x + columns.min() and figure.x - origin_x + columns.max() < VIEW_W
+
+
+# ── 진화 장면(계획 과제 7) ──
+
+def _evolution_game(edition, shipped, stage: int = 4):
+    from ministry_fighter.flow import RESULT_DELAY, Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+    teams = (("defense", "climate", "defense"),) * 5 + (("boss_finance",), ("boss_budget",))
+    game = Game(edition, Progress(tournament=Tournament(("climate", "defense", "climate"), teams, stage)),
+                dice=SeededDice(1), opening=shipped)
+    game.key_down("main_light")                                  # 제목: 이어 하기
+    game.key_up("main_light")
+    for _ in range(5000):
+        if game.mode == "fight" and game.match.phase == "fight":
+            game.match.fighters[1].health = 0
+        if game.mode == "result":
+            break
+        game.tick()
+    for _ in range(RESULT_DELAY):
+        game.tick()
+    game.key_down("main_light")
+    game.key_up("main_light")
+    assert game.mode == "evolve"
+    return game
+
+
+def test_evolution_frames_flash_at_most_three_times_a_second(edition, shipped):
+    """실제로 그린 화면의 평균 휘도로 센다(번쩍 덮개에 burst 그림의 밝기도 더해진다)."""
+    from ministry_fighter import evolution
+    from test_ministry_fighter_evolution import _swings
+    painter, game = render.GamePainter(edition, shipped), _evolution_game(edition, shipped)
+    light = []
+    for clock in range(evolution.LENGTH):
+        game.clock = clock
+        light.append(_relative_luminance(painter.frame(game, 1)))
+    marks = _swings(light)
+    worst = max(sum(1 for mark in marks if start <= mark < start + 60) for start in range(evolution.LENGTH - 60))
+    assert marks and worst // 2 <= 3, marks
+
+
+def test_evolution_draws_within_a_tick_at_zoom_six(edition, shipped):
+    """진화 장면의 그림 넷은 장면 첫 틱들에 한 장씩 미리 읽고(오프닝처럼), 가장 무거운 틱(진화 일러스트·burst·번쩍이
+    처음 함께 나오는 틱)을 배율 6에서 16ms 안에 그린다(세 번 중 가장 빠른 값). 장면을 떠나면 그림을 버린다."""
+    import time
+    from ministry_fighter import evolution
+    painter, game = render.GamePainter(edition, shipped), _evolution_game(edition, shipped)
+    before = painter.picture_cache_size()
+    for clock in range(len(evolution.pictures(edition, "boss_finance"))):
+        game.clock = clock
+        painter.frame(game, 6)
+    assert painter.picture_cache_size() == before + 4
+    game.clock = evolution.part_start("boss")
+    spent = []
+    for _ in range(3):
+        start = time.perf_counter()
+        painter.frame(game, 6)
+        spent.append((time.perf_counter() - start) * 1000)
+    assert min(spent) < 16, spent
+    for _ in range(evolution.LENGTH):
+        game.tick()
+    assert game.mode == "versus"
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() <= 2                           # 제목 로고 둘만 남긴다

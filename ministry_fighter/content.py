@@ -212,6 +212,7 @@ class Edition:
     menu_arena: str | None = None        # 메뉴 화면 무대(없으면 임시 배경)
     bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 6·7회전, 명단 밖)
     boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
+    boss_bases: dict = field(default_factory=dict)   # 진화 보스 식별자 → 바탕 캐릭터(진화 장면의 보통 모습)
 
     @property
     def fighters(self) -> dict:
@@ -641,11 +642,11 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
         character = _character(base, entry, effects, problems)
         if character is not None:
             characters[entry["id"]] = character
-    bosses, boss_lines = _bosses(base, raw.get("bosses", []), seen, effects, problems)
+    bosses, boss_lines, boss_bases = _bosses(base, raw.get("bosses", []), seen, effects, problems)
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
-                   bosses, boss_lines)
+                   bosses, boss_lines, boss_bases)
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
@@ -653,11 +654,11 @@ BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
 
 def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[str]) -> tuple:
     """edition.json의 bosses(진화 보스 설계 6.1): 명단과 겹치지 않는 id, 명단에 있는 base, 비지 않은 글 칸. 캐릭터 자료는
-    명단과 같은 검사를 거친다. (보스 사전, 한마디 사전)."""
-    bosses, lines = {}, {}
+    명단과 같은 검사를 거친다. (보스 사전, 한마디 사전, 바탕 캐릭터 사전)."""
+    bosses, lines, bases = {}, {}, {}
     if not isinstance(raw, list):
         problems.append("edition.json: 진화 보스 목록(bosses)이 맞지 않습니다")
-        return bosses, lines
+        return bosses, lines, bases
     for entry in raw:
         ident = entry.get("id") if isinstance(entry, dict) else None
         if not (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key] for key in BOSS_KEYS)):
@@ -673,4 +674,5 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
         if character is not None:
             bosses[ident] = replace(character, tag=entry["tag"])
             lines[ident] = entry["line"]
-    return bosses, lines
+            bases[ident] = entry["base"]
+    return bosses, lines, bases

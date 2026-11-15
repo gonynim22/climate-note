@@ -9,7 +9,9 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 - 팀 안의 사람은 자리 번호로 가른다: 같은 캐릭터를 두 번 골라도 번호·주장 표시가 자리마다 붙는다.
 - 글자 폭은 Qt 없이 어림한다(text_width). 실제 폭이 화면 안에 드는지는 그림 시험이 잰다.
 """
-from ministry_fighter import labels
+import math
+
+from ministry_fighter import evolution, labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
                                   WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
@@ -40,6 +42,17 @@ PANEL_DIM_ALPHA, NAME_BAND_ALPHA, GLOW_ALPHA, STREAK_ALPHA = 120, 170, 110, 70
 GLOW_BANDS = (30, 55, 80, 95, 80, 55, 30)       # 대표색 세로 띠 7단의 알파(위에서 아래로, 한 단 18줄)
 STREAKS = ((150, 6), (176, 3), (214, 10))       # 사선 빛줄기(맨 위 줄의 왼쪽 x, 폭): 두 줄 내려갈 때 왼쪽으로 1도트
 _CONFETTI = ((30, 44), (54, 30), (170, 34), (196, 48), (24, 70), (204, 72), (60, 58), (164, 60))
+
+# ── 진화 장면 값(진화 보스 설계 8절, 계획 과제 7) ──
+EVOLVE_DIM = 150                  # 보스전 무대를 흐리게(가라앉히는 알파)
+EVOLVE_ZOOM = 1.8                 # 일러스트 배율(대전 도트 기준, 보통 모습·진화 모습 같다 → 진화하면 커 보인다)
+EVOLVE_FEET = 100                 # 일러스트 발바닥 줄(이름 띠가 다리 아래를 덮는다)
+EVOLVE_BAND = (88, 17)            # 이름 띠의 위 끝·높이(폭은 화면 전체, 가운데서 벌어진다)
+EVOLVE_BAND_PX, EVOLVE_LINE_PX = 11, 8
+EVOLVE_LINE_Y = 109
+EVOLVE_GLOW = ((150, 22), (104, 26), (62, 30))                  # 일러스트 뒤 대표색 빛기둥(폭, 알파)
+EVOLVE_GATHER = ((-10, -10), (234, -6), (-12, 96), (236, 100))  # 번쩍 앞 모여드는 반짝이의 출발점
+EVOLVE_TWINKLE = ((0.12, 0.18, 0), (0.88, 0.3, 2), (0.8, 0.72, 4), (0.2, 0.62, 6))   # 진화 뒤 반짝이(상자 비율, 위상)
 
 
 def scene_options(game) -> dict:
@@ -117,8 +130,8 @@ class _Layer:
             here = index == picked
             self.text(MIDDLE, top + 4 + index * step, f"▶ {line}" if here else line, px, color=GOLD if here else WHITE)
 
-    def picture(self, box: tuple, name: str) -> None:
-        self.pictures.append(Picture(*box, name))
+    def picture(self, box: tuple, name: str, **options) -> None:
+        self.pictures.append(Picture(*box, name, **options))
 
     def done(self) -> Layout:
         return Layout(tuple(self.boxes), tuple(self.portraits), tuple(self.texts), tuple(self.figures),
@@ -420,6 +433,87 @@ def _movelist(game) -> tuple:
     return (layer.done(),)
 
 
+# ── 진화 장면 ──
+def backdrop_arena(game) -> str | None:
+    """메뉴 화면 바닥의 무대: 진화 장면은 보스전 무대(지금 회전), 그 밖은 메뉴 무대."""
+    if game.edition is None:
+        return None
+    return game.arena if game.mode == "evolve" else game.edition.menu_arena
+
+
+def evolve_band(edition, ident: str) -> str:
+    """이름 띠: `중간 보스 · 재경부 · 진화`(최종 보스는 `최종 보스 · …`, 대진 이름의 '예산 심의'는 대진 소개에만)."""
+    order = tuple(edition.bosses).index(ident)
+    stage = labels.BOSS_STAGES[min(order, len(labels.BOSS_STAGES) - 1)].split(" · ")[0]
+    return f"{stage} · {labels.fighter_name(edition.bosses[ident])}"
+
+
+def _ease(t: float) -> float:
+    t = min(1.0, max(0.0, t))
+    return 1 - (1 - t) ** 3
+
+
+def _evolve_art(character, alpha: int = 255, pop: float = 1.0, rise: float = 0.0) -> tuple:
+    """일러스트 상자(발바닥 EVOLVE_FEET, 화면 가운데). pop은 발바닥을 축으로 키우는 배율."""
+    width, height = (size * EVOLVE_ZOOM / ART_PX_PER_DOT * pop for size in character.art_size)
+    return MIDDLE - width / 2, EVOLVE_FEET - height + rise, width, height
+
+
+def _evolve(game) -> tuple:
+    """진화 장면(evolution 시간표): 흐린 보스전 무대 위 대표색 빛기둥과 일러스트, 번쩍, 이름 띠와 한마디."""
+    edition, ident = game.edition, game.evolving
+    boss, base = edition.bosses[ident], edition.characters[edition.boss_bases[ident]]
+    clock = evolution.view_clock(game.clock, game.motion)
+    phase = evolution.part(clock)
+    evolved = phase not in ("normal", "flash")
+    back, art, flash, front = _Layer(), _Layer(), _Layer(), _Layer()
+    back.dim(EVOLVE_DIM)
+    accent = boss.accent if evolved else base.accent
+    for width, alpha in EVOLVE_GLOW:
+        back.box(MIDDLE - width // 2, 0, width, EVOLVE_BAND[0], accent, alpha)
+    if not evolved:
+        box = _evolve_art(base, rise=6 * (1 - _ease(clock / 30)))
+        art.picture(box, f"art:{base.id}", alpha=round(255 * _ease(clock / 20)))
+        gather = (clock - 90) / 45
+        if 0 <= gather <= 1:                                     # 번쩍 앞: 반짝이가 가운데로 모인다
+            target_x, target_y = MIDDLE, box[1] + box[3] * 0.4
+            for start_x, start_y in EVOLVE_GATHER:
+                x = start_x + (target_x - start_x) * _ease(gather)
+                y = start_y + (target_y - start_y) * _ease(gather)
+                size = 10 - 4 * gather
+                art.picture((x - size / 2, y - size / 2, size, size), "sparkle")
+    else:
+        start = evolution.part_start("boss")
+        burst = (clock - start) / 45
+        if burst < 1:                                            # 진화 순간의 빛 퍼짐(오프닝 그림 burst)
+            size = 60 + 140 * _ease(burst)
+            back.picture((MIDDLE - size / 2, 52 - size / 2, size, size), "burst",
+                         alpha=round(255 * (1 - burst)), angle=clock * 2)
+        box = _evolve_art(boss, pop=1 + 0.12 * (1 - _ease((clock - start) / 12)))
+        art.picture(box, f"art:{ident}")
+        if clock >= start + 15:
+            x, y, w, h = box
+            for spot_x, spot_y, phase_shift in EVOLVE_TWINKLE:
+                size = 7 + 3 * math.sin((clock + phase_shift * 5) / 6)
+                art.picture((x + w * spot_x - size / 2, y + h * spot_y - size / 2, size, size), "sparkle")
+    alpha = evolution.flash(clock)
+    if alpha:
+        flash.box(0, 0, VIEW_W, VIEW_H, WHITE, alpha)
+    if phase in ("band", "line"):
+        top, height = EVOLVE_BAND
+        width = max(2, round(VIEW_W * _ease((clock - evolution.part_start("band")) / 8)))
+        left = (VIEW_W - width) // 2
+        front.box(left, top, width, height, DIM, 220)
+        front.box(left, top, width, 1, GOLD)
+        front.box(left, top + height - 1, width, 1, GOLD)
+        front.text(MIDDLE, top + 3, evolve_band(edition, ident), EVOLVE_BAND_PX)
+    if phase == "line":
+        line = edition.boss_lines[ident]
+        shown = min(len(line), (clock - evolution.part_start("line")) // 2 + 1)    # 한 글자씩(2틱마다)
+        front.text(MIDDLE, EVOLVE_LINE_Y, line[:shown], EVOLVE_LINE_PX)
+    return back.done(), art.done(), flash.done(), front.done()
+
+
 _SCREENS = {"title": _title, "confirm_new": _confirm_new, "pick": _pick, "versus": _versus, "result": _result,
             "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist,
-            "unlocked": _unlocked}
+            "unlocked": _unlocked, "evolve": _evolve}

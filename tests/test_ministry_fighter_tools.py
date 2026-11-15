@@ -1133,3 +1133,15 @@ def test_the_last_boss_aura_is_translucent_without_a_grey_fringe():
     edge = solid & grown(~solid, 2)
     fringe = edge & (np.abs(image[:, :, :3] - np.array([222, 226, 235])).max(axis=2) <= 24)
     assert fringe.sum() <= 0.02 * edge.sum(), (fringe.sum(), edge.sum())
+
+
+def test_reel_records_the_evolution_scene(qapp, tmp_path):
+    """진화 장면 녹화(--evolve ID): 장면 6.5초와 이어지는 대진 소개 앞부분을 두 틱마다 한 장."""
+    from ministry_fighter import evolution
+    frames = reel.write_evolve("boss_budget", tmp_path, k=1)
+    assert len(list(frames.glob("*.png"))) == (evolution.LENGTH + reel.EVOLVE_TAIL) // reel.OPENING_STEP
+
+
+def test_reel_refuses_an_unknown_boss(qapp, tmp_path, capsys):
+    assert reel.main(["--evolve", "finance", "--out", str(tmp_path)]) == 2
+    assert "보스" in capsys.readouterr().out

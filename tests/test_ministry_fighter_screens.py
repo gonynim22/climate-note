@@ -151,6 +151,12 @@ def states(edition) -> dict:
     press(order, "right", "main_light")
     found["pick_order"] = order
     found["champion"] = end_bout(to_fight(game_at(edition, saved(4))))
+    for key, stage, clock in (("evolve", 4, 300), ("evolve_final", 5, 300), ("evolve_flash", 4, 135)):
+        evolve = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
+        run(evolve, RESULT_DELAY)
+        press(evolve, "main_light")
+        run(evolve, clock)
+        found[key] = evolve
     for key, notice in (("notice_unreadable", labels.NOTICE_UNREADABLE), ("notice_newer", labels.NOTICE_NEWER),
                         ("notice_keep_failed", labels.NOTICE_KEEP_FAILED)):
         found[key] = game_at(edition, notice=notice)
@@ -160,7 +166,8 @@ def states(edition) -> dict:
                 "versus_final": "versus", "fight": "fight", "paused": "paused", "movelist": "movelist",
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
                 "result_loss": "result", "result_draw": "result", "champion": "champion",
-                "versus_retry": "versus", "result_loss_left": "result"}
+                "versus_retry": "versus", "result_loss_left": "result", "evolve": "evolve", "evolve_final": "evolve",
+                "evolve_flash": "evolve"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
     return found
@@ -673,3 +680,71 @@ def test_practice_boss_cells_follow_the_roster(edition):
     assert bool(bar) == (len(game.pick.entries) <= screens.GRID_CELLS)
     assert "기획예산처" in words(layers)
     assert screens._seat(20)[1] == screens.GRID_Y + 4 * (screens.CELL + screens.GAP) < screens.HINT_Y
+
+
+# ── 진화 장면(진화 보스 설계 8절, 계획 과제 7) ──
+
+from ministry_fighter import evolution  # noqa: E402
+
+
+def _evolving(edition, stage: int = 4) -> Game:
+    game = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert game.mode == "evolve"
+    return game
+
+
+def pictures(layers) -> list:
+    return [item.name for layout in layers for item in layout.pictures]
+
+
+def test_evolution_screen_keeps_the_boss_hidden_until_the_flash(edition):
+    """정체 숨기기: 번쩍이 가장 밝아지기 전에는 보스 일러스트·이름이 없고 보통 모습(art:finance)이 서 있다. 그 뒤 진화
+    일러스트, 이름 띠 `중간 보스 · 재경부 · 진화`, 끝에 한마디."""
+    game = _evolving(edition)
+    for clock in range(0, evolution.LENGTH, 3):
+        game.clock = clock
+        layers = screens.layers(game)
+        found, names = words(layers), pictures(layers)
+        if evolution.part(clock) in ("normal", "flash"):
+            assert "art:finance" in names and not [name for name in names if name.startswith("art:boss_")], clock
+            assert not [word for word in found if "진화" in word or "재경부" in word], clock
+        else:
+            assert "art:boss_finance" in names and "art:finance" not in names, clock
+        assert ("중간 보스 · 재경부 · 진화" in found) == (evolution.part(clock) in ("band", "line")), clock
+    game.clock = evolution.LENGTH - 1
+    assert edition.boss_lines["boss_finance"] in words(screens.layers(game))
+    last = _evolving(edition, 5)
+    last.clock = evolution.LENGTH - 1
+    assert {"최종 보스 · 기획처 · 진화", edition.boss_lines["boss_budget"]} <= set(words(screens.layers(last)))
+
+
+def test_evolution_band_and_line_fit_the_screen(edition):
+    for ident in edition.bosses:
+        for words_, px in ((screens.evolve_band(edition, ident), screens.EVOLVE_BAND_PX),
+                           (edition.boss_lines[ident], screens.EVOLVE_LINE_PX)):
+            assert screens.text_width(words_, px) <= VIEW_W - 8, words_
+
+
+def test_evolution_stands_on_the_boss_arena(edition):
+    """진화 장면의 바닥은 보스전 무대(흐리게), 다른 메뉴 화면은 메뉴 무대."""
+    game = _evolving(edition)
+    assert screens.backdrop_arena(game) == edition.final_arena
+    run(game, evolution.LENGTH)
+    assert screens.backdrop_arena(game) == edition.menu_arena
+
+
+def test_evolution_illustrations_grow_and_stay_inside(edition):
+    """보통 모습과 진화 모습은 같은 배율(대전 도트 기준)이라 진화하면 커 보이고, 둘 다 화면 위·옆에서 잘리지 않는다."""
+    for stage, base, boss in ((4, "finance", "boss_finance"), (5, "budget", "boss_budget")):
+        game = _evolving(edition, stage)
+        sizes = {}
+        for clock in (60, 300):
+            game.clock = clock
+            for layout in screens.layers(game):
+                for item in layout.pictures:
+                    if item.name.startswith("art:"):
+                        assert 0 <= item.x and item.x + item.w <= VIEW_W and 0 <= item.y, (clock, item)
+                        sizes[item.name] = item.h
+        assert sizes[f"art:{boss}"] > sizes[f"art:{base}"]

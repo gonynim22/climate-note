@@ -57,4 +57,5 @@ def with_bosses(edition):
         source = edition.characters[base]
         bosses[ident] = replace(source, id=ident, tag="진화",
                                 stats=replace(source.stats, health=BOSS_HEALTH))
-    return replace(edition, bosses=bosses, boss_lines=dict(BOSS_LINES))
+    return replace(edition, bosses=bosses, boss_lines=dict(BOSS_LINES),
+                   boss_bases={"boss_finance": "finance", "boss_budget": "budget"})

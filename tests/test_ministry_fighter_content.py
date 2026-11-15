@@ -843,6 +843,7 @@ def test_an_edition_without_bosses_has_none(copy):
     _edit(copy, "edition.json", lambda raw: raw.pop("bosses", None))
     edition = content.load_edition(copy)
     assert edition.bosses == {} and edition.boss_lines == {} and edition.fighters == edition.characters
+    assert edition.boss_bases == {}
 
 
 @pytest.mark.parametrize("change, needle", [
@@ -876,3 +877,4 @@ def test_bosses_join_the_edition_with_their_moves(edition):
     assert all(last.moves[f"special_motion_{version}"].counter.toss == "special_motion_hit"
                for version in ("light", "heavy", "ex"))
     assert (middle.accent, last.accent) == ("#d9a520", "#c8202a")
+    assert edition.boss_bases == {"boss_finance": "finance", "boss_budget": "budget"}     # 진화 장면의 보통 모습
