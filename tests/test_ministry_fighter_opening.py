@@ -201,14 +201,32 @@ def _group(shot):
     return [p for layout in shot.layers for p in layout.pictures if p.name == "group"]
 
 
-def test_the_group_key_art_is_one_picture_that_rises_then_fades_to_the_menu_stage(edition, shipped):
-    """장면 6의 스무 명은 Codex 단체 그림 한 장이다(사용자 2026-11-15 "따로따로 느낌, 한 장으로"): 아래에서 올라와
-    화면을 채우고, 끝 1초 동안 옅어져 메뉴 무대가 드러난다. 따로 배치한 일러스트는 없다."""
-    rising, full, fading = scene(shipped, edition, 1520), scene(shipped, edition, 1620), scene(shipped, edition, 1770)
-    assert not any(p.name.startswith("art:") for p in _group(full) + [q for l in full.layers for q in l.pictures])
-    assert _group(rising)[0].y > _group(full)[0].y >= -1 and _group(full)[0].alpha == 255
-    picture = _group(full)[0]
-    assert picture.x <= 0 and picture.y <= 0 and picture.x + picture.w >= VIEW_W and picture.y + picture.h >= VIEW_H
+def _covers(picture) -> bool:
+    return (picture.x <= 0.001 and picture.y <= 0.001 and picture.x + picture.w >= VIEW_W - 0.001
+            and picture.y + picture.h >= VIEW_H - 0.001)
+
+
+def test_the_group_key_art_covers_the_screen_from_the_flash_until_the_fade(edition, shipped):
+    """보스 장면 다음 흰 번쩍부터 단체 그림이 화면을 꽉 채운다(사용자 2026-11-15 "뜬금없는 배경이 잠깐 나오고 집체 이미지가
+    위로 올라오는 어색한 모습"): 아래에서 올라오지 않고, 메뉴 무대는 끝에 옅어질 때만 드러난다."""
+    title = shipped.scenes[5]
+    for tick in range(title, title + 240):
+        found = _group(scene(shipped, edition, tick))
+        assert found and _covers(found[0]) and found[0].alpha == 255, tick
+
+
+def test_the_group_key_art_zooms_out_to_the_whole_cast_as_the_logo_lands(edition, shipped):
+    """번쩍 직후는 크게 당겨 보였다가 로고가 박히는 순간(1560틱) 그림 전체(화면 크기)가 된다."""
+    near, landed = _group(scene(shipped, edition, 1501))[0], _group(scene(shipped, edition, 1560))[0]
+    assert near.w > VIEW_W * 1.2 and (landed.x, landed.y, landed.w, landed.h) == pytest.approx((0, 0, VIEW_W, VIEW_H))
+
+
+def test_the_group_key_art_is_one_picture_that_fades_to_the_menu_stage(edition, shipped):
+    """장면 6의 스무 명은 Codex 단체 그림 한 장이다(사용자 2026-11-15 "따로따로 느낌, 한 장으로"): 끝 1초 동안
+    옅어져 메뉴 무대가 드러난다. 따로 배치한 일러스트는 없다."""
+    full, fading = scene(shipped, edition, 1620), scene(shipped, edition, 1770)
+    assert not any(p.name.startswith("art:") for p in [q for l in full.layers for q in l.pictures])
+    assert _covers(_group(full)[0]) and _group(full)[0].alpha == 255
     assert 0 < _group(fading)[0].alpha < 255
     assert not _group(scene(shipped, edition, 1799)) or _group(scene(shipped, edition, 1799))[0].alpha <= 10
     assert {"logo_title", "logo_year"} <= set(names(full))
