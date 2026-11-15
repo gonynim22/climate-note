@@ -109,6 +109,7 @@ class Game:
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
+        self._unlocked_now = False               # 이번 우승으로 보스가 열렸다(우승 화면 다음에 한 번 알린다)
 
     # ── 보기 ──
     @property
@@ -277,7 +278,8 @@ class Game:
             else:
                 self._pick_team()
         elif line == labels.TITLE_PRACTICE:
-            self.pick = Pick("practice", tuple(self.edition.characters), 1, False)
+            bosses = tuple(self.edition.bosses) if self.progress.bosses_open else ()    # 열린 보스는 연습에서만
+            self.pick = Pick("practice", tuple(self.edition.characters) + bosses, 1, False)
             self._go("pick")
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
@@ -370,6 +372,14 @@ class Game:
             self._title()
 
     def _key_champion(self, action: str) -> None:
+        if action in _CONFIRM and self.clock >= RESULT_DELAY:
+            if self._unlocked_now:
+                self._unlocked_now = False
+                self._go("unlocked")
+            else:
+                self._title()
+
+    def _key_unlocked(self, action: str) -> None:
         if action in _CONFIRM and self.clock >= RESULT_DELAY:
             self._title()
 
@@ -516,6 +526,10 @@ class Game:
             advanced = self.progress.tournament.won()
             if advanced.finished:
                 self.champion_team = advanced.team
+                # 보스 회전이 있는 대회를 처음 이기면 보스가 열린다(진화 보스 설계 9절, 난이도 무관)
+                if not self.progress.bosses_open and advanced.stages > tournament.TEAM_STAGES:
+                    self.progress = replace(self.progress, bosses_open=True)
+                    self._unlocked_now = True
                 advanced, self._after_bout = None, "champion"
         else:
             advanced = self.progress.tournament.lost(self.bout.knocked_out(1))

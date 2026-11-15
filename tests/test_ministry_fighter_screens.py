@@ -650,3 +650,26 @@ def test_boss_versus_shows_my_three_against_the_boss(edition):
     assert {"중간 보스", "재경부 · 진화", "기후부 · 국방부 · 기후부"} <= set(found)
     assert sorted((figure.character_id, figure.facing) for figure in figures(layers)) == sorted(
         [(ident, 1) for ident in MINE] + [("boss_finance", -1)])
+
+
+
+def test_practice_boss_cells_follow_the_roster(edition):
+    """보스가 열린 연습 고르기: 보스 두 칸은 명단 바로 뒤 자리(스무 명이면 얼굴 칸 아래 다섯째 줄 20·21, 지금 열네 명이면
+    14·15)이고 왼쪽 열·안내 줄 위에 든다. 칸이 스물을 넘으면 세 자리 판을 그리지 않는다(다섯째 줄과 겹친다). 커서를 보스에
+    두면 오른쪽 판에 보스 이름이 나온다."""
+    bossed = variants.with_bosses(edition)
+    game = game_at(bossed, Progress(bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    game.pick.cursor = len(game.pick.entries) - 1
+    layers = screens.layers(game)
+    faces = {face.character_id: face for layout in layers for face in layout.portraits
+             if face.character_id.startswith("boss_") and face.w == screens.CELL}
+    roster = len(bossed.characters)
+    for offset, ident in enumerate(("boss_finance", "boss_budget")):
+        face = faces[ident]
+        assert (face.x, face.y) == screens._seat(roster + offset), ident
+        assert face.x + face.w <= screens.PANEL_X - 2 and face.y + face.h <= screens.HINT_Y
+    bar = [box for layout in layers for box in layout.boxes if (box.x, box.y) == screens.TEAM_BAR[:2]]
+    assert bool(bar) == (len(game.pick.entries) <= screens.GRID_CELLS)
+    assert "기획예산처" in words(layers)
+    assert screens._seat(20)[1] == screens.GRID_Y + 4 * (screens.CELL + screens.GAP) < screens.HINT_Y

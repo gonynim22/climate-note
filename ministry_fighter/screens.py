@@ -224,7 +224,8 @@ def _pick(game) -> tuple:
         stacked[cell] = stacked.get(cell, 0) + 1
         marks.box(x + shift, y, 6, 6, GOLD)
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
-    _slots(board, marks, pick)
+    if seats <= GRID_CELLS:                     # 보스가 열린 연습 고르기는 다섯째 줄이 보스 칸이라 자리 판을 두지 않는다
+        _slots(board, marks, pick)
     board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT, 5)
     _panel(board, front, game, game.edition.fighters[pick.entries[pick.cursor]])
     return board.done(), front.done(), marks.done()
@@ -365,6 +366,20 @@ def _champion(game) -> tuple:
 
 
 # ── 안내 ──
+def _unlocked(game) -> tuple:
+    """첫 우승 뒤 한 번: 숨은 캐릭터(진화 보스 둘)가 연습에서 열렸다는 알림(진화 보스 설계 9절)."""
+    scene, panel = _Layer(), _Layer()
+    scene.dim(NOTICE_ALPHA)
+    for index, ident in enumerate(game.edition.bosses):
+        scene.figure(80 + index * 64, GROUND_Y, ident, "idle", _looped(game, ident, "idle", IDLE_TICKS, index * 3),
+                     1 if index == 0 else -1)
+    panel.panel(40, 8, 144, 34)
+    panel.text(MIDDLE, 12, labels.UNLOCKED, 9, color=GOLD)
+    panel.text(MIDDLE, 27, labels.UNLOCKED_HINT, 6)
+    panel.text(MIDDLE, 114, labels.TO_TITLE, 5)
+    return scene.done(), panel.done()
+
+
 def _notice(game) -> tuple:
     layer = _Layer()
     layer.dim(NOTICE_ALPHA)
@@ -406,4 +421,5 @@ def _movelist(game) -> tuple:
 
 
 _SCREENS = {"title": _title, "confirm_new": _confirm_new, "pick": _pick, "versus": _versus, "result": _result,
-            "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist}
+            "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist,
+            "unlocked": _unlocked}

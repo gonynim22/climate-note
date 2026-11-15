@@ -1108,3 +1108,53 @@ def test_bosses_come_even_when_their_base_is_on_my_team(edition):
     left, right = (fighter.character for fighter in game.match.fighters)
     assert (left.id, right.id) == ("finance", "boss_finance") and left is not right
     assert (labels.fighter_name(left), labels.fighter_name(right)) == ("재경부", "재경부 · 진화")
+
+
+# ── 진화 보스(진화 보스 설계 9절): 우승하면 연습에서 보스가 열린다 ──
+
+@pytest.mark.parametrize("level", ["easy", "hard"])
+def test_first_championship_opens_the_bosses_once(edition, level):
+    """7회전을 처음 이기면 보스 열림을 저장하고, 우승 화면 다음에 한 번 알린다(난이도 무관). 두 번째 우승에는 알림이 없다."""
+    game, saves = make(variants.with_bosses(edition), Progress(level, tournament=boss_saved(6).tournament))
+    to_fight(game)
+    end_bout(game)
+    assert game.mode == "champion" and game.progress.bosses_open and saves.last["bosses_open"] is True
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert game.mode == "unlocked"
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert (game.mode, game.kind) == ("title", None)
+    again, _ = make(variants.with_bosses(edition), Progress(level, bosses_open=True,
+                                                             tournament=boss_saved(6).tournament))
+    to_fight(again)
+    end_bout(again)
+    run(again, RESULT_DELAY)
+    press(again, "main_light")
+    assert again.mode == "title"
+
+
+def test_a_tournament_without_bosses_opens_nothing(edition):
+    """보스 자료가 없는 연도판의 다섯 판 우승은 보스를 열지 않는다(나중에 들어온 보스를 이기지 않고 열지 않게)."""
+    game, _ = make(edition, saved(4))
+    to_fight(game)
+    end_bout(game)
+    assert game.mode == "champion" and not game.progress.bosses_open
+
+
+def test_bosses_appear_only_in_practice_after_opening(edition):
+    """연습 고르기에만 보스 둘이 붙는다(명단 뒤 칸 20·21). 팀 짜기는 언제나 명단만. 보스를 고르면 보스 대 보스 연습 방."""
+    bossed = variants.with_bosses(edition)
+    roster = tuple(bossed.characters)
+    for opened, extra in ((False, ()), (True, ("boss_finance", "boss_budget"))):
+        game, _ = make(bossed, Progress(bosses_open=opened))
+        choose(game, labels.TITLE_PRACTICE)
+        assert game.pick.entries == roster + extra
+        press(game, "main_heavy")
+        choose(game, labels.TITLE_NEW)
+        assert game.pick.entries == roster
+    game, _ = make(bossed, Progress(bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    game.pick.cursor = len(roster) + 1
+    press(game, "main_light", "main_light")
+    assert [fighter.character.id for fighter in game.match.fighters] == ["boss_budget", "boss_budget"]

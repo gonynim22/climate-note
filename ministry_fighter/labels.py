@@ -17,6 +17,7 @@ LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 
 STAGE_NUMBERS = range(5)                                   # 세 명 팀과 겨루는 1~5회전
 BOSS_STAGES = ("중간 보스", "최종 보스 · 예산 심의")      # 6·7회전(진화 보스 설계 5절. '예산 심의'는 최종 보스전으로)
 HIDDEN_RIVAL = "???"                                       # 진화 장면 전에는 보스를 밝히지 않는다(다음 상대)
+UNLOCKED, UNLOCKED_HINT = "숨은 캐릭터가 열렸습니다", "연습에서 고를 수 있습니다"    # 첫 우승 뒤 한 번(진화 보스 설계 9절)
 
 # ── 화면 흐름(flow.Game)과 화면 배치의 글 ──
 TITLE_CONTINUE, TITLE_NEW, TITLE_PRACTICE = "이어 하기", "새 대회", "연습"

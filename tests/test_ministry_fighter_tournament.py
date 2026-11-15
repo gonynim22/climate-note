@@ -280,3 +280,16 @@ def test_unknown_arenas_in_a_save_fall_back_round_by_round():
     assert tournament.arena_of(Tournament(t.team, t.opponents, 4), ARENAS, None) == "gym"
     assert tournament.arena_of(Tournament(t.team, t.opponents, 5), ARENAS, None) == "assembly"   # 보스전 무대가 없으면
     assert tournament.arena_of(Tournament(t.team, t.opponents, 6), ARENAS, "cyber") == "cyber"
+
+
+def test_saves_without_the_boss_flag_read_closed():
+    """진화 보스 설계 13절: '보스 열림'이 없는 저장은 닫힘, 참·거짓이 아니면 모양이 틀린 저장이다."""
+    data = _good()
+    data.pop("bosses_open", None)
+    assert progress.from_dict(data, NOW, 2026)[0].bosses_open is False
+    opened = progress.to_dict(Progress(bosses_open=True), 2026)
+    assert opened["bosses_open"] is True and progress.from_dict(opened, NOW, 2026) == (Progress(bosses_open=True), False)
+    for wrong in ("yes", 1, None):
+        bad = dict(opened, bosses_open=wrong)
+        with pytest.raises(ProgressError):
+            progress.from_dict(bad, NOW, 2026)
