@@ -1,6 +1,7 @@
 {
  "id": "finance",
  "stance": "equipped",
+ "accent": "#b5733c",
  "stats": {
   "health": 300,
   "walk_forward": 23,

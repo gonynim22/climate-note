@@ -730,3 +730,32 @@ def test_climate_has_its_select_art_and_others_do_not_yet(edition):
 def test_a_broken_art_file_is_reported(copy):
     (copy / "2026" / "art" / "climate.png").write_bytes(b"not a png")
     assert "art/climate.png" in _problems(copy)
+
+
+# ── 선택 화면 대표색·일러스트 크기(2026-11-15 선택 화면 다시 짜기) ──
+
+def test_every_character_has_an_accent_color(edition):
+    accents = [character.accent for character in edition.characters.values()]
+    assert all(content._is_color(accent) for accent in accents), accents
+    assert edition.characters["climate"].accent == "#25a797"
+    assert len(set(accents)) == len(accents)
+
+
+@pytest.mark.parametrize("value", [None, "teal", "#12345"])
+def test_a_missing_or_bad_accent_is_reported(copy, value):
+    def change(data):
+        if value is None:
+            data.pop("accent", None)
+        else:
+            data["accent"] = value
+    _edit(copy, "characters/climate.json", change)
+    problems = _problems(copy)
+    assert any(line.startswith("climate:") and "accent" in line for line in problems.splitlines()), problems
+
+
+def test_art_size_comes_from_the_png_header(edition):
+    from PIL import Image
+    climate = edition.characters["climate"]
+    with Image.open(climate.art) as image:
+        assert climate.art_size == image.size
+    assert all(character.art_size is None for character in edition.characters.values() if character.art is None)

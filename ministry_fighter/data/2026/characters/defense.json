@@ -1,6 +1,7 @@
 {
  "id": "defense",
  "stance": "bare",
+ "accent": "#6f8a3c",
  "stats": {
   "health": 300,
   "walk_forward": 26,

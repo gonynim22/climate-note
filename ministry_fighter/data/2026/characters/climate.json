@@ -1,6 +1,7 @@
 {
  "id": "climate",
  "stance": "equipped",
+ "accent": "#25a797",
  "stats": {
   "health": 300,
   "walk_forward": 20, "walk_back": 16,

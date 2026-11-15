@@ -1,6 +1,7 @@
 {
  "id": "culture",
  "stance": "bare",
+ "accent": "#7a4fc4",
  "stats": {
   "health": 300,
   "walk_forward": 24,

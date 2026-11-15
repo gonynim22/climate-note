@@ -1,6 +1,7 @@
 {
  "id": "veterans",
  "stance": "bare",
+ "accent": "#a08a5c",
  "stats": {
   "health": 300,
   "walk_forward": 22,

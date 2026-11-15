@@ -1,6 +1,7 @@
 {
  "id": "budget",
  "stance": "equipped",
+ "accent": "#e0453a",
  "stats": {
   "health": 300,
   "walk_forward": 18,

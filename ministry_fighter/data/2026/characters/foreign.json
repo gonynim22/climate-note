@@ -1,6 +1,7 @@
 {
  "id": "foreign",
  "stance": "bare",
+ "accent": "#5aa8e0",
  "stats": {
   "health": 300,
   "walk_forward": 24,

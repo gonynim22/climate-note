@@ -1,6 +1,7 @@
 {
  "id": "science",
  "stance": "equipped",
+ "accent": "#f08a2c",
  "stats": {
   "health": 300,
   "walk_forward": 20,

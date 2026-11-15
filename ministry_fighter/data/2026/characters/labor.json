@@ -1,6 +1,7 @@
 {
  "id": "labor",
  "stance": "bare",
+ "accent": "#9ed43a",
  "stats": {
   "health": 300,
   "walk_forward": 21,
