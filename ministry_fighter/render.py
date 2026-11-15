@@ -502,10 +502,12 @@ class GamePainter:
     키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
     """
 
-    def __init__(self, edition: Edition | None, opening=None):
-        """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다)."""
+    def __init__(self, edition: Edition | None, opening=None, ending=None):
+        """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다), ending은 엔딩
+        자료(ending.Ending, 없으면 None)."""
         self.edition = edition
         self.opening = opening if edition is not None else None
+        self.ending = ending if edition is not None else None
         self.scene = ScenePainter(edition) if edition is not None else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다

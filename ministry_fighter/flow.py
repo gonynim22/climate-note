@@ -11,6 +11,9 @@
 - 멈춤 메뉴는 Esc로 멈춘 동안 누르고 있던 방향을 계속하기에서 이어 준다. 창이 초점을 잃으면 모두 잊는다.
 - 연습 방은 끝나지 않는 판(match practice)과 연습 상대(controllers.Dummy)다. 자유 대전(free_match)은 개발
   미리보기 전용 1대1이다(배포 창은 늘 제목에서 시작한다).
+- 엔딩(엔딩 설계 7절): 보스 회전이 있는 대회를 우승하면 우승 화면 앞에 엔딩(약 65초)이 나온다. 본 엔딩(주장)은 겨루기가
+  정해진 틱에 저장한다. 건너뛰기는 Esc만, ENDING_SKIP_GUARD틱부터다(마지막 타격의 공격 키로 넘어가지 않게). 보스가 처음
+  열리면 알림(unlock_notice)을 저장해 두고 우승 화면 다음, 또는 다음 오프닝 다음에 한 번 보인다.
 """
 from dataclasses import dataclass, field, replace
 import logging
@@ -31,6 +34,8 @@ AGAIN_DELAY = 45        # 자유 대전: 판이 끝난 뒤 이만큼(틱) 지나
 PICK_COLUMNS = 5        # 선택판의 열 수(위아래로 옮기면 이만큼 간다)
 SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(앞 화면의 키로 건너뛰지 않게)
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
+ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
+SKIP_HINT_TICKS = 120   # 엔딩에서 Esc 아닌 키를 누르면 이만큼(틱) 'Esc: 건너뛰기'를 보인다
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
@@ -68,13 +73,15 @@ class Pick:
 
 class Game:
     def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
-                 notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False):
+                 notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False,
+                 ending=None):
         """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
 
         save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
         옮기고 새로 시작해도 되는가. autoplay는 개발 도구·시험용 조종기로, 있으면 대전에서 내 쪽 입력을 낸다.
         opening은 오프닝 자료(opening.Opening, 없으면 None)이고, play_opening이면 창이 보일 때(show) 오프닝 규칙을
         쓴다(오프닝 설계 7절). play_opening이 거짓이면 지금과 똑같다(시험·개발 미리보기의 title·match 시작).
+        ending은 엔딩 자료(ending.Ending, 없으면 None: 우승하면 바로 우승 화면)다.
         """
         if edition is None and notice is None:
             raise ValueError("게임 자료가 없으면 안내 글이 있어야 합니다")
@@ -109,7 +116,9 @@ class Game:
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
-        self._unlocked_now = False               # 이번 우승으로 보스가 열렸다(우승 화면 다음에 한 번 알린다)
+        self.ending = ending if edition is not None else None
+        self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
+        self._hint_until = 0                     # 엔딩에서 이 틱 전까지 건너뛰기 안내를 보인다
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
 
     # ── 보기 ──
@@ -190,6 +199,11 @@ class Game:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
 
     @property
+    def skip_hint(self) -> bool:
+        """엔딩에서 Esc 아닌 키를 누른 뒤 SKIP_HINT_TICKS틱 동안 참('Esc: 건너뛰기')."""
+        return self.mode == "ending" and self.clock < self._hint_until
+
+    @property
     def motion(self) -> bool:
         """마지막 show의 Windows '애니메이션 효과'(끄면 진화 장면은 멈춘 화면)."""
         return self._motion
@@ -227,9 +241,12 @@ class Game:
         self._go("opening")
 
     def _end_opening(self) -> None:
-        """오프닝이 끝났다: 안내가 남았으면 안내, 아니면 제목."""
+        """오프닝이 끝났다: 안내가 남았으면 안내, 보스 열림 알림이 남았으면 알림, 아니면 제목."""
         if self.notice is not None:
             self._go("notice")
+        elif self.progress.unlock_notice:
+            self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
+            self._go("unlocked")
         else:
             self._title()
 
@@ -271,6 +288,13 @@ class Game:
     def _key_opening(self, action: str) -> None:
         if self.clock >= SKIP_GUARD:
             self._end_opening()                  # 누른 키는 다음 화면에 넘기지 않는다(_go가 잊는다)
+
+    def _key_ending(self, action: str) -> None:
+        if action == "menu":
+            if self.clock >= ENDING_SKIP_GUARD:
+                self._after_ending()
+        else:
+            self._hint_until = self.clock + SKIP_HINT_TICKS
 
     def _key_evolve(self, action: str) -> None:
         if self.clock >= SKIP_GUARD:
@@ -383,14 +407,15 @@ class Game:
 
     def _key_champion(self, action: str) -> None:
         if action in _CONFIRM and self.clock >= RESULT_DELAY:
-            if self._unlocked_now:
-                self._unlocked_now = False
+            if self.progress.unlock_notice:
                 self._go("unlocked")
             else:
                 self._title()
 
     def _key_unlocked(self, action: str) -> None:
         if action in _CONFIRM and self.clock >= RESULT_DELAY:
+            self.progress = replace(self.progress, unlock_notice=False)
+            self.save_now()
             self._title()
 
     def _key_notice(self, action: str) -> None:
@@ -418,6 +443,9 @@ class Game:
         elif self.mode == "evolve":
             if self.clock >= (evolution.LENGTH if self._motion else evolution.STILL):
                 self._versus()
+        elif self.mode == "ending":
+            if self.clock >= self.ending.length:
+                self._after_ending()
         elif self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
         elif self.mode == "fight" and self.bout is not None:
@@ -478,6 +506,10 @@ class Game:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
         self._versus()
+
+    def _after_ending(self) -> None:
+        """엔딩이 끝났거나 건너뛰었다: 우승 화면."""
+        self._go("champion")
 
     def _next_round(self) -> None:
         """이긴 결과 화면 다음: 보스 회전에 막 들어섰으면 진화 장면, 아니면 대진 소개(진화 보스 설계 8절). 보스에게 진 뒤
@@ -553,11 +585,17 @@ class Game:
             advanced = self.progress.tournament.won()
             if advanced.finished:
                 self.champion_team = advanced.team
-                # 보스 회전이 있는 대회를 처음 이기면 보스가 열린다(진화 보스 설계 9절, 난이도 무관)
-                if not self.progress.bosses_open and advanced.stages > tournament.TEAM_STAGES:
-                    self.progress = replace(self.progress, bosses_open=True)
-                    self._unlocked_now = True
-                advanced, self._after_bout = None, "champion"
+                bossed = advanced.stages > tournament.TEAM_STAGES
+                # 보스 회전이 있는 대회를 처음 이기면 보스가 열린다(진화 보스 설계 9절, 난이도 무관). 알림은 보일 때까지 남긴다
+                if bossed and not self.progress.bosses_open:
+                    self.progress = replace(self.progress, bosses_open=True, unlock_notice=True)
+                captain = advanced.team[0]
+                if bossed and self.ending is not None and captain in self.ending.captains:     # 엔딩 설계 7.1·7.2
+                    self.progress = progress_store.with_ending(self.progress, captain)
+                    self.ending_captain, after = captain, "ending"
+                else:
+                    self.ending_captain, after = None, "champion"
+                advanced, self._after_bout = None, after
         else:
             advanced = self.progress.tournament.lost(self.bout.knocked_out(1))
         self.progress = replace(self.progress, tournament=advanced)

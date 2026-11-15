@@ -25,6 +25,7 @@ from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ministry_fighter import content as game_content
+from ministry_fighter import ending as game_ending
 from ministry_fighter import opening as game_opening
 from ministry_fighter import inputs, labels, render, savefile, view_math
 from ministry_fighter import progress as progress_store
@@ -223,8 +224,9 @@ class MinistryFighterWindow(QWidget):
             self.game, self._painter = Game(None, notice=labels.NOTICE_CONTENT), render.GamePainter(None)
             return
         self._opening = self._read_opening(edition)
+        self._ending = self._read_ending(edition, self._opening)
         self._plays_opening = start == "opening"
-        self._painter = render.GamePainter(edition, self._opening)
+        self._painter = render.GamePainter(edition, self._opening, self._ending)
         self.game = self._open_save(edition)
         if start == "match":
             self.game.free_match(player, rival, opponent, level, arena=arena)
@@ -237,8 +239,20 @@ class MinistryFighterWindow(QWidget):
             _logger.error("정부대전 오프닝 자료 오류: %s건", len(error.problems))
             return None
 
+    def _read_ending(self, edition, opening):
+        """엔딩 자료(이름·대표색은 오프닝 출전 순서에서). 오프닝이 없으면 None, 읽지 못하면 오류 로그 한 줄을 남기고
+        None(우승하면 바로 우승 화면, 게임은 그대로 열린다)."""
+        if opening is None:
+            return None
+        try:
+            return game_ending.load_ending(self.content_folder, edition, opening.roll_call)
+        except ContentError as error:
+            _logger.error("정부대전 엔딩 자료 오류: %s건", len(error.problems))
+            return None
+
     def _new_game(self, edition, progress=None, **options) -> Game:
-        return Game(edition, progress, opening=self._opening, play_opening=self._plays_opening, **options)
+        return Game(edition, progress, opening=self._opening, play_opening=self._plays_opening, ending=self._ending,
+                    **options)
 
     def _open_save(self, edition) -> Game:
         """저장을 한 번 읽는다. 더 새로운 판이면 안내만(아무것도 쓰지 않는다), 읽지 못하면 안내 + 새로 시작."""

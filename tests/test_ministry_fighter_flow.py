@@ -1120,12 +1120,13 @@ def test_first_championship_opens_the_bosses_once(edition, level):
     to_fight(game)
     end_bout(game)
     assert game.mode == "champion" and game.progress.bosses_open and saves.last["bosses_open"] is True
+    assert saves.last["unlock_notice"] is True                       # 알림을 보이기 전에 닫아도 남는다(엔딩 설계 7.4)
     run(game, RESULT_DELAY)
     press(game, "main_light")
     assert game.mode == "unlocked"
     run(game, RESULT_DELAY)
     press(game, "main_light")
-    assert (game.mode, game.kind) == ("title", None)
+    assert (game.mode, game.kind) == ("title", None) and saves.last["unlock_notice"] is False
     again, _ = make(variants.with_bosses(edition), Progress(level, bosses_open=True,
                                                              tournament=boss_saved(6).tournament))
     to_fight(again)
@@ -1254,3 +1255,133 @@ def test_hiding_during_evolution_continues_at_the_boss_round(edition):
     assert saved.is_boss and saved.stage == 5 and saves.calls                # 보스 회전 그대로 저장돼 있다
     choose(game, labels.TITLE_CONTINUE)
     assert (game.mode, game.evolving) == ("versus", None)
+
+
+# ── 엔딩(엔딩 설계 7절, 엔딩 계획 과제 7) ──
+from ministry_fighter import ending as ending_data  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shipped_ending(edition, shipped):
+    return ending_data.load_ending(DATA, edition, shipped.roll_call)
+
+
+def ending_game(edition, shipped_ending, start: Progress | None = None, **options):
+    """최종 보스(7회전)를 앞둔 저장, 엔딩 자료가 있는 게임(내 팀 기후부·국방부·기후부, 주장 기후부)."""
+    return make(variants.with_bosses(edition), start if start is not None else boss_saved(6), ending=shipped_ending,
+                **options)
+
+
+def win_final(game: Game) -> None:
+    to_fight(game)
+    end_bout(game)
+
+
+def test_beating_the_final_boss_plays_the_ending_then_the_champion(edition, shipped_ending):
+    game, saves = ending_game(edition, shipped_ending)
+    win_final(game)
+    assert game.mode == "ending" and game.ending_captain == "climate"
+    assert saves.last["endings"] == ["climate"] and saves.last["tournament"] is None
+    run(game, shipped_ending.length - 1)
+    assert game.mode == "ending"
+    run(game, 1)
+    assert game.mode == "champion" and game.champion_team == MINE
+
+
+def test_the_ending_is_recorded_once_per_captain(edition, shipped_ending):
+    start = Progress(endings=("climate",), bosses_open=True, tournament=boss_saved(6).tournament)
+    game, saves = ending_game(edition, shipped_ending, start)
+    win_final(game)
+    assert game.mode == "ending" and saves.last["endings"] == ["climate"]
+
+
+def test_only_escape_skips_the_ending_after_one_second(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 30)
+    press(game, "menu")                                           # 1초 전 Esc는 받지 않는다
+    assert game.mode == "ending" and not game.skip_hint
+    run(game, 70)
+    press(game, "main_light", "main_heavy", "confirm")
+    assert game.mode == "ending" and game.skip_hint              # 다른 키는 안내만
+    run(game, flow.SKIP_HINT_TICKS)
+    assert not game.skip_hint
+    press(game, "menu")
+    assert game.mode == "champion"
+
+
+def test_attack_keys_held_through_the_ko_do_not_skip_the_ending(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    to_fight(game)
+    game.key_down("main_light")                                  # 마지막 타격 내내 누르고 있다
+    end_bout(game)
+    run(game, 120)
+    assert game.mode == "ending"
+
+
+def test_hiding_during_the_ending_brings_the_notice_after_the_opening(edition, shipped, shipped_ending):
+    game, saves = opened(variants.with_bosses(edition), shipped, boss_saved(6), ending=shipped_ending)
+    skip(game)
+    win_final(game)
+    assert game.mode == "ending" and saves.last["unlock_notice"] is True
+    game.hidden()
+    game.show(True)
+    assert game.mode == "opening"
+    run(game, shipped.length)
+    assert game.mode == "unlocked"
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert game.mode == "title" and saves.last["unlock_notice"] is False and "climate" in saves.last["endings"]
+
+
+def test_the_notice_survives_a_restart(edition, shipped, shipped_ending):
+    game, _ = opened(variants.with_bosses(edition), shipped, Progress(bosses_open=True, unlock_notice=True),
+                     ending=shipped_ending)
+    assert game.mode == "opening"
+    run(game, shipped.length)
+    assert game.mode == "unlocked"
+
+
+def test_a_second_win_shows_no_stale_notice(edition, shipped_ending):
+    game, saves = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, shipped_ending.length)
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert game.mode == "unlocked"
+    run(game, RESULT_DELAY)
+    press(game, "main_light")
+    assert game.mode == "title"
+    again, _ = ending_game(edition, shipped_ending, Progress(endings=tuple(saves.last["endings"]), bosses_open=True,
+                                                             unlock_notice=saves.last["unlock_notice"],
+                                                             tournament=boss_saved(6).tournament))
+    win_final(again)
+    assert again.mode == "ending"
+    run(again, shipped_ending.length + RESULT_DELAY)
+    press(again, "main_light")
+    assert again.mode == "title"
+
+
+def test_without_ending_data_the_champion_comes_straight(edition):
+    game, saves = make(variants.with_bosses(edition), boss_saved(6))
+    win_final(game)
+    assert game.mode == "champion" and game.ending_captain is None and saves.last["endings"] == []
+
+
+def test_five_round_tournaments_skip_the_ending(edition, shipped_ending):
+    game, saves = make(edition, saved(4), ending=shipped_ending)
+    win_final(game)
+    assert game.mode == "champion" and saves.last["endings"] == []
+
+
+def test_the_ending_plays_with_motion_off(edition, shipped, shipped_ending):
+    game, _ = make(variants.with_bosses(edition), boss_saved(6), ending=shipped_ending, opening=shipped,
+                   play_opening=True)
+    game.show(False)
+    assert game.mode == "title"
+    win_final(game)
+    assert game.mode == "ending" and not game.motion
+    run(game, shipped_ending.length - 1)
+    assert game.mode == "ending"
+    run(game, 1)
+    assert game.mode == "champion"

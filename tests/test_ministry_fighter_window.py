@@ -948,3 +948,21 @@ def test_hiding_mid_opening_drops_the_opening_pictures(make, tmp_path, moving): 
     assert win._painter.picture_cache_size() > 2
     win.hide()
     assert win._painter.picture_cache_size() <= 2
+
+
+# ── 엔딩 자료(엔딩 계획 과제 7) ──
+
+def test_window_reads_the_ending_with_the_opening(make, tmp_path, moving):
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    assert win.game.ending is not None and set(win.game.ending.captains) == {e.id for e in win.game.opening.roll_call}
+    assert win._painter.ending is win.game.ending
+
+
+def test_a_broken_ending_still_opens_the_game(make, tmp_path, caplog, moving):
+    copy = tmp_path / "data"
+    shutil.copytree(DATA, copy)
+    (copy / "2026" / "ending" / "ending.json").write_text("{", encoding="utf-8")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        win = shown(make(start="opening", content_folder=copy, save_folder=tmp_path / "save"))
+    assert win.mode == "opening" and win.game.opening is not None and win.game.ending is None
+    assert caplog.text.count("정부대전 엔딩 자료 오류") == 1
