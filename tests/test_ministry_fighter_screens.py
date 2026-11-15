@@ -216,41 +216,41 @@ def test_pick_numbers_follow_the_slots(edition):
     slots = [face for layout in layers for face in layout.portraits if face.y == screens.TEAM_SLOT_Y]
     assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], "climate"),
                                                                (screens.TEAM_SLOT_X[1], "defense")]
-    numbers = {text.text: text.x for text in texts if text.y == screens.TEAM_SLOT_Y + 3 and text.text.isdigit()}
-    assert numbers == {str(slot + 1): screens.TEAM_SLOT_X[slot] + 23 for slot in range(3)}
+    numbers = {text.text: text.x for text in texts if text.y == screens.TEAM_SLOT_Y + 5 and text.text.isdigit()}
+    assert numbers == {str(slot + 1): screens.TEAM_SLOT_X[slot] - 6 for slot in range(3)}
     captain = [text for text in texts if text.text == labels.CAPTAIN]
-    assert len(captain) == 1 and captain[0].x == screens.TEAM_SLOT_X[0] + 10
-    assert "?" in [text.text for text in texts]                  # 아직 비어 있는 셋째 자리
-    badges = sorted((text.x, text.text) for text in texts if text.text.isdigit() and text.y < screens.GRID_Y)
+    assert len(captain) == 1 and captain[0].x == screens.TEAM_SLOT_X[0] + screens.CELL // 2
+    assert labels.EMPTY_SEAT in [text.text for text in texts]       # 아직 비어 있는 셋째 자리
+    badges = sorted((text.x, text.text) for text in texts
+                    if text.text.isdigit() and text.y < screens.GRID_Y + screens.CELL)
     assert [number for _x, number in badges] == ["1", "2"] and badges[0][0] != badges[1][0]   # 한 칸에 따로 붙는다
-    assert f"{labels.PICK_HEADINGS['team']} · {labels.PICK_TEAM}" in words(layers)
-    assert labels.PICK_HINT in words(layers)
+    found = words(layers)
+    assert labels.PICK_HEADINGS["team"] in found and not [word for word in found if labels.PICK_TEAM in word]
+    assert labels.PICK_HINT in found
     press(game, "right", "main_light")                          # 셋째(기획예산처)
     assert labels.PICK_HINT_FULL in words(screens.layers(game))  # 다 차면 Z로 확정
 
 
 def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(states, edition):
+    """명단의 얼굴 칸(지금 열 명)과 아직 없는 자리 `?`, 오른쪽 판의 정식 이름·형 줄(기술 이름은 쓰지 않는다)."""
     layers = screens.layers(states["pick_empty"])
-    seats = [face for layout in layers for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 4]
-    assert len(seats) == screens.GRID_CELLS == 20
+    seats = [face for layout in layers for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 2]
     roster = list(edition.characters)
-    assert [face.character_id for face in seats[:len(roster)]] == roster and seats[0].shade is None
-    assert all(face.shade == screens.LOCKED_FACE for face in seats[len(roster):])  # 4단계에 채울 빈 자리
+    assert [face.character_id for face in seats] == roster and all(face.shade is None for face in seats)
     found = words(layers)
+    assert found.count(labels.EMPTY_SEAT) == screens.GRID_CELLS - len(roster) + 3      # 빈 칸 + 빈 자리 셋
     assert "기후에너지환경부" in found and "장비형 · 바람개비 봉" in found
-    assert ["바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050"] == [word for word in found if word in (
-        "바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050")]
-    # 기후부는 일러스트가 있어 서 있는 도트 대신 일러스트 상자로 보인다(2026-11-15)
-    assert [item.character_id for layout in layers for item in layout.arts] == ["climate"] and not figures(layers)
+    assert not set(edition.characters["climate"].command_names.values()) & set(found)
     game = game_at(edition)
     press(game, "main_light", "right")
     assert "맨몸형 · 특공무술" in words(screens.layers(game))
     practice = words(screens.layers(states["pick_practice"]))
-    assert f"{labels.PICK_HEADINGS['practice']} · {labels.PICK_PRACTICE}" in practice
+    assert labels.PICK_HEADINGS["practice"] in practice and not [word for word in practice
+                                                                 if labels.PICK_PRACTICE in word]
     assert labels.CAPTAIN not in practice and "1" not in practice                # 한 명만 고른다
     order = screens.layers(states["pick_order"])
-    assert f"{labels.PICK_HEADINGS['order']} · {labels.PICK_ORDER}" in words(order)
-    assert len([face for layout in order for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 4]) == 3
+    assert labels.PICK_HEADINGS["order"] in words(order)
+    assert len([face for layout in order for face in layout.portraits if face.y < screens.TEAM_SLOT_Y - 2]) == 3
 
 
 def test_versus_shows_both_teams_and_the_stage_name(states, edition):
@@ -454,16 +454,6 @@ def _width(text: str, px: int, bold: bool = True, k: int = 3) -> float:
     return QFontMetrics(font).horizontalAdvance(text) / k
 
 
-def test_every_profile_fits_the_pick_panel(qapp, edition):
-    """팀 짜기 소개 판(113~221도트): 정식 이름·형과 무기(가운데 170)와 기술 넷(PROFILE_MOVES_X부터)이 판 안에 든다."""
-    for character in edition.characters.values():
-        style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
-        for text, px in ((character.name, 6), (style, 5)):
-            assert _width(text, px) <= 2 * (221 - 170), (character.id, text)
-        for name in character.command_names.values():
-            assert screens.PROFILE_MOVES_X + _width(name, 5, bold=False) <= 221, (character.id, name)
-
-
 def test_every_short_name_fits_the_health_plate(qapp, edition):
     """상태 표시 이름판(폭 34도트, 글자 6px·테두리 1도트): 약칭이 판 안에 든다."""
     for character in edition.characters.values():
@@ -471,11 +461,17 @@ def test_every_short_name_fits_the_health_plate(qapp, edition):
 
 
 
-# ── 캐릭터 일러스트(팀 짜기 소개 판, 2026-11-15) ──
+# ── 선택 화면(2026-11-15 다시 짜기: 왼쪽 선택판·세 자리, 오른쪽 일러스트) ──
 
-def _profile_layers(edition, ident):
+OFFICIAL_NAMES = ("재정경제부", "과학기술정보통신부", "교육부", "외교부", "통일부", "법무부", "국방부", "행정안전부",
+                  "국가보훈부", "문화체육관광부", "농림축산식품부", "산업통상부", "보건복지부", "기후에너지환경부",
+                  "고용노동부", "성평등가족부", "국토교통부", "해양수산부", "중소벤처기업부", "기획예산처")
+
+
+def _pick_layers(edition, ident, *presses):
+    """팀 짜기에서 커서를 ident에 둔 화면의 층. presses는 커서를 옮기기 전에 누를 단추들."""
     game = game_at(edition)
-    press(game, "main_light")
+    press(game, "main_light", *presses)
     for _ in range(len(game.pick.entries)):
         if game.pick.entries[game.pick.cursor] == ident:
             break
@@ -484,19 +480,105 @@ def _profile_layers(edition, ident):
     return screens.layers(game)
 
 
-def test_the_profile_shows_the_art_instead_of_the_dot_figure(edition):
-    """일러스트가 있는 캐릭터(기후부)는 소개 판에 일러스트 상자 하나를 그리고 서 있는 도트는 그리지 않는다. 상자는 소개 판
-    (113~221 × 19~83) 안이다. 일러스트가 없는 캐릭터(국방부)는 지금처럼 도트다."""
-    from ministry_fighter.hud import Art
-    layers = _profile_layers(edition, "climate")
-    arts = [item for layout in layers for item in layout.arts]
-    assert arts and all(isinstance(item, Art) for item in arts) and [item.character_id for item in arts] == ["climate"]
-    box = arts[0]
-    assert 113 <= box.x and box.x + box.w <= 221 and 19 <= box.y and box.y + box.h <= 83
-    assert not [figure for layout in layers for figure in layout.figures if figure.character_id == "climate"]
-    plain = _profile_layers(edition, "defense")
-    assert not [item for layout in plain for item in layout.arts]
-    assert [figure.character_id for layout in plain for figure in layout.figures] == ["defense"]
+def _arts(layers) -> list:
+    return [item for layout in layers for item in layout.arts]
+
+
+def test_every_official_name_fits_the_name_band(qapp, edition):
+    """오른쪽 판 이름 띠(폭 PANEL_W): 스무 정식 이름(11도트)과 열 명의 형 줄(6도트)이 좌우 3도트 안쪽에 든다."""
+    assert len(OFFICIAL_NAMES) == 20
+    for name in OFFICIAL_NAMES:
+        assert _width(name, screens.NAME_PX) <= screens.PANEL_W - 6, name
+    for character in edition.characters.values():
+        style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
+        assert _width(style, screens.STYLE_PX) <= screens.PANEL_W - 6, (character.id, style)
+
+
+@pytest.mark.parametrize("state", ["pick_empty", "pick_full", "pick_practice", "pick_order"])
+def test_the_pick_layout_keeps_left_and_right_apart(qapp, states, state):
+    """왼쪽 열(선택판·세 자리·제목·안내)은 x 104 왼쪽, 오른쪽 판(바탕 빛·이름 띠·글자)은 104부터다. 일러스트는 판에서
+    잘린다. 화면 전체를 가라앉히는 상자만 예외."""
+    layers = screens.layers(states[state])
+    for layout in layers:
+        for box in layout.boxes:
+            if box.w == VIEW_W:
+                continue
+            if box.x < screens.PANEL_X - 2:
+                assert box.x + box.w <= screens.PANEL_X - 2, (state, box)
+            else:
+                assert box.x + box.w <= VIEW_W, (state, box)
+        for face in layout.portraits:
+            assert face.x + face.w <= screens.PANEL_X - 2, (state, face)
+        for text in layout.texts:
+            width = _width(text.text, text.px, text.bold)
+            left = {"left": text.x, "center": text.x - width / 2, "right": text.x - width}[text.align]
+            if text.x < screens.PANEL_X:
+                assert 0 <= left and left + width <= screens.PANEL_X - 2, (state, text.text, left, width)
+            else:
+                assert screens.PANEL_X <= left and left + width <= VIEW_W, (state, text.text, left, width)
+        for item in layout.arts:
+            assert item.clip == (screens.PANEL_X, 0, screens.PANEL_W, VIEW_H), (state, item)
+
+
+def test_the_backdrop_takes_the_cursor_characters_accent(edition):
+    climate, defense = edition.characters["climate"].accent, edition.characters["defense"].accent
+    colors = {box.color for layout in _pick_layers(edition, "climate") for box in layout.boxes}
+    assert climate in colors and defense not in colors
+    colors = {box.color for layout in _pick_layers(edition, "defense") for box in layout.boxes}
+    assert defense in colors and climate not in colors
+
+
+def test_the_art_stands_on_the_feet_line_at_one_scale(edition):
+    """일러스트는 열 명이 같은 배율(ART_ZOOM / ART_PX_PER_DOT)이고, 발바닥이 ART_FEET_Y, 그림 가운데가 판 가운데다.
+    일러스트를 그리면 서 있는 도트는 그리지 않는다."""
+    drawn = [ident for ident, character in edition.characters.items() if character.art is not None]
+    assert drawn
+    for ident in drawn:
+        layers = _pick_layers(edition, ident)
+        arts = _arts(layers)
+        assert [item.character_id for item in arts] == [ident]
+        item, (_width_px, height_px) = arts[0], edition.characters[ident].art_size
+        assert item.y + item.h == screens.ART_FEET_Y, ident
+        assert abs(item.x + item.w / 2 - screens.PANEL_MIDDLE) <= 1, ident
+        assert abs(item.h - height_px * screens.ART_ZOOM / screens.ART_PX_PER_DOT) <= 1, ident
+        assert not [figure for figure in figures(layers) if figure.character_id == ident]
+
+
+def test_a_character_without_art_stands_as_a_dot(edition):
+    """일러스트가 없는 캐릭터(3묶음 새 캐릭터가 그림보다 먼저 올 때)는 대표색 빛 위에 서 있는 도트로 선다."""
+    plain = {**edition.characters, "climate": replace(edition.characters["climate"], art=None, art_size=None)}
+    layers = _pick_layers(replace(edition, characters=plain), "climate")
+    assert not _arts(layers)
+    assert [(figure.character_id, figure.x) for figure in figures(layers)] == [("climate", screens.PANEL_MIDDLE)]
+    assert edition.characters["climate"].accent in {box.color for layout in layers for box in layout.boxes}
+
+
+def test_repeated_picks_show_twice(edition):
+    """같은 캐릭터를 두 번 고르면(명단이 셋보다 적어 겹쳐 고를 수 있을 때) 세 자리 첫·둘째가 모두 그 얼굴이고 얼굴 칸에는
+    번호 딱지 둘이 옆으로 붙는다."""
+    two = {ident: edition.characters[ident] for ident in ("climate", "defense")}
+    game = game_at(replace(edition, characters=two))
+    press(game, "main_light", "main_light", "main_light")
+    assert not game.pick.consume
+    layers = screens.layers(game)
+    slots = [face for layout in layers for face in layout.portraits if face.y == screens.TEAM_SLOT_Y]
+    assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], "climate"),
+                                                               (screens.TEAM_SLOT_X[1], "climate")]
+    badges = [(text.x, text.text) for layout in layers for text in layout.texts
+              if text.text.isdigit() and text.y < screens.GRID_Y + screens.CELL]
+    assert sorted(number for _x, number in badges) == ["1", "2"] and badges[0][0] != badges[1][0]
+
+
+def test_the_panel_follows_the_cursor_even_when_full(edition):
+    game = game_at(edition)
+    press(game, "main_light", "main_light", "right", "main_light", "right", "main_light")    # 기후부·국방부·기획처
+    assert game.pick.full
+    press(game, "right")
+    layers = screens.layers(game)
+    finance = edition.characters["finance"]
+    assert finance.name in words(layers)
+    shown = [item.character_id for item in _arts(layers)] + [figure.character_id for figure in figures(layers)]
+    assert shown == ["finance"]
 
 
 def test_the_art_is_painted_smoothly_inside_its_box(qapp, edition):
@@ -509,6 +591,8 @@ def test_the_art_is_painted_smoothly_inside_its_box(qapp, edition):
     k = 4
     image = rgb(painter.frame(game, k))
     box = next(item for layout in screens.layers(game) for item in layout.arts)
-    inside = image[box.y * k:(box.y + box.h) * k, box.x * k:(box.x + box.w) * k].reshape(-1, 3)
+    left, top = max(box.x, box.clip[0]), max(box.y, box.clip[1])                  # 판에서 잘린 일러스트 상자
+    right, bottom = min(box.x + box.w, box.clip[0] + box.clip[2]), min(box.y + box.h, box.clip[1] + box.clip[3])
+    inside = image[top * k:bottom * k, left * k:right * k].reshape(-1, 3)
     assert len(np.unique(inside, axis=0)) > 300
     assert isinstance(box, Art)

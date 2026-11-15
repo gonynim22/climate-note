@@ -13,17 +13,31 @@ from ministry_fighter import labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
                                   WHITE, Art, Box, Figure, Layout, Portrait, Text, frame_boxes)
-from ministry_fighter.view_math import GROUND_Y, VIEW_H, VIEW_W
+from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
-LOCKED, LOCKED_SHAPE, LOCKED_FACE = "#2f3552", "#4a5275", "#5b6489"   # 아직 없는 자리(4단계에 채운다)
-GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 7, 21, 18, 3, 20                # 팀 짜기 선택판: 20칸, PICK_COLUMNS열
+LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 자리(`?`)
 TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
-TEAM_SLOT_X, TEAM_SLOT_Y = (121, 154, 187), 89                          # 팀 세 자리
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
-_COMMANDS = ("qcf", "qcb", "charge_up", "super")  # 소개 판의 기술 차례(기술표와 같다)
+
+# ── 선택 화면 값(선택 화면 설계 5·6절, 2026-11-15 다시 짜기): 왼쪽 열은 x 104 왼쪽, 오른쪽 판은 106부터 ──
+GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 15, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
+TITLE_Y = 1                                                             # 제목 판 위 끝(높이 12, 폭은 글자 폭 + 12, 최소 40)
+TEAM_BAR = (3, 95, 100, 23)                                             # 세 자리 판
+TEAM_SLOT_X, TEAM_SLOT_Y = (15, 48, 81), 97                             # 자리 칸. 번호는 x − 6 가운데·y + 5
+CAPTAIN_TAG = (TEAM_SLOT_X[0], 112, CELL, 5)                            # 1번 자리 아래쪽에 걸친 금색 `주장` 딱지
+HINT_Y = 119                                                            # 조작 안내(5도트)
+PANEL_X, PANEL_W = 106, VIEW_W - 106                                    # 오른쪽 판(x 106~223). 경계선은 104·105
+PANEL_MIDDLE = PANEL_X + PANEL_W // 2
+ART_ZOOM = 3.1                    # 오른쪽 판 도트 ÷ 대전 도트(열 명 같은 배율, 노동부 40칸 → 몸 124도트)
+ART_FEET_Y = 130                  # 일러스트 발바닥 줄(화면 아래 끝보다 4도트 밑이라 발끝이 살짝 잘린다)
+NAME_BAND = (PANEL_X, 97, PANEL_W, 23)                                  # 이름 띠
+NAME_PX, STYLE_PX = 11, 6                                               # 정식 이름·형 줄 글자 크기
+PANEL_DIM_ALPHA, NAME_BAND_ALPHA, GLOW_ALPHA, STREAK_ALPHA = 120, 170, 110, 70
+GLOW_BANDS = (30, 55, 80, 95, 80, 55, 30)       # 대표색 세로 띠 7단의 알파(위에서 아래로, 한 단 18줄)
+STREAKS = ((150, 6), (176, 3), (214, 10))       # 사선 빛줄기(맨 위 줄의 왼쪽 x, 폭): 두 줄 내려갈 때 왼쪽으로 1도트
 _CONFETTI = ((30, 44), (54, 30), (170, 34), (196, 48), (24, 70), (204, 72), (60, 58), (164, 60))
 
 
@@ -68,13 +82,23 @@ class _Layer:
     def figure(self, x: int, y: int, ident: str, anim: str, frame: int, facing: int) -> None:
         self.figures.append(Figure(x, y, ident, anim, frame, facing))
 
-    def art(self, x: int, y: int, w: int, h: int, ident: str) -> None:
-        self.arts.append(Art(x, y, w, h, ident))
+    def art(self, x: int, y: int, w: int, h: int, ident: str, clip: tuple | None = None) -> None:
+        self.arts.append(Art(x, y, w, h, ident, clip))
 
-    def face(self, x: int, y: int, ident: str, *, locked: bool = False) -> None:
-        self.box(x, y, CELL, CELL, LOCKED if locked else FACE_BG)
-        self.box(x, y, CELL, CELL * 4 // 9, LOCKED_SHAPE if locked else FACE_BG_TOP)
-        self.portraits.append(Portrait(x, y, CELL, CELL, ident, 1, LOCKED_FACE if locked else None))
+    def face(self, x: int, y: int, ident: str) -> None:
+        self.box(x, y, CELL, CELL, FACE_BG)
+        self.box(x, y, CELL, CELL * 4 // 9, FACE_BG_TOP)
+        self.portraits.append(Portrait(x, y, CELL, CELL, ident, 1))
+
+    def empty(self, x: int, y: int) -> None:
+        """아직 없는 자리·빈 자리: 어두운 칸에 `?`."""
+        self.box(x, y, CELL, CELL, LOCKED)
+        self.text(x + CELL // 2, y + 3, labels.EMPTY_SEAT, 8, color=LOCKED_SHAPE, outline=None)
+
+    def frame(self, x: int, y: int, w: int, h: int, color: str, alpha: int = 255) -> None:
+        """1도트 테두리."""
+        for left, top, width, height in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)):
+            self.box(left, top, width, height, color, alpha)
 
     def menu(self, lines: list, picked: int, *, top: int, px: int, step: int, minimum: int) -> None:
         """가운데 판에 줄을 세운다. 고른 줄은 ▶와 금색."""
@@ -156,24 +180,27 @@ def _confirm_new(game) -> tuple:
     return _title(game) + (ask.done(),)
 
 
-# ── 팀 짜기·순서 바꾸기·연습 캐릭터 고르기 ──
+# ── 팀 짜기·순서 바꾸기·연습 캐릭터 고르기(선택 화면 설계, 2026-11-15) ──
 def _pick(game) -> tuple:
+    """층 셋: board(가라앉힘·왼쪽 열·오른쪽 판 바탕 빛·일러스트·얼굴 칸), front(이름 띠), marks(커서·번호·주장)."""
     pick = game.pick
-    board, marks = _Layer(), _Layer()
+    board, front, marks = _Layer(), _Layer(), _Layer()
     board.dim(PICK_ALPHA)
-    board.panel(3, 2, 218, 14)
-    instruction = {"team": labels.PICK_TEAM, "order": labels.PICK_ORDER, "practice": labels.PICK_PRACTICE}
-    board.text(MIDDLE, 4, f"{labels.PICK_HEADINGS[pick.purpose]} · {instruction[pick.purpose]}", 6)
+    heading = labels.PICK_HEADINGS[pick.purpose]
+    width = max(40, text_width(heading, 6) + 12)
+    board.panel(3, TITLE_Y, width, 12)
+    board.text(3 + width // 2, TITLE_Y + 2, heading, 6)
     seats = len(pick.entries) if pick.purpose == "order" else max(GRID_CELLS, len(pick.entries))
     for cell in range(seats):
         x, y = _seat(cell)
         board.box(x - 1, y - 1, CELL + 2, CELL + 2, INK)
-        known = cell < len(pick.entries)
-        board.face(x, y, pick.entries[cell] if known else pick.entries[0], locked=not known)
+        if cell < len(pick.entries):
+            board.face(x, y, pick.entries[cell])
+        else:
+            board.empty(x, y)
     x, y = _seat(pick.cursor)
-    for left, top, w, h in ((x - 2, y - 2, CELL + 4, 1), (x - 2, y + CELL + 1, CELL + 4, 1),
-                            (x - 2, y - 2, 1, CELL + 4), (x + CELL + 1, y - 2, 1, CELL + 4)):
-        marks.box(left, top, w, h, GOLD)
+    marks.frame(x - 2, y - 2, CELL + 4, CELL + 4, GOLD)
+    marks.frame(x - 3, y - 3, CELL + 6, CELL + 6, GOLD, GLOW_ALPHA)
     stacked: dict = {}
     for order, cell in enumerate(pick.chosen):                  # 같은 칸을 또 골랐으면 번호를 옆에 붙인다
         x, y = _seat(cell)
@@ -181,46 +208,67 @@ def _pick(game) -> tuple:
         stacked[cell] = stacked.get(cell, 0) + 1
         marks.box(x + shift, y, 6, 6, GOLD)
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
-    _profile(board, game, game.edition.characters[pick.entries[pick.cursor]])
-    _slots(board, pick)
-    board.text(MIDDLE, 116, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT, 5)
-    return board.done(), marks.done()
+    _slots(board, marks, pick)
+    board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT, 5)
+    _panel(board, front, game, game.edition.characters[pick.entries[pick.cursor]])
+    return board.done(), front.done(), marks.done()
 
 
-PROFILE_ART = (115, 37, 47, 45)          # 소개 판 일러스트 상자(도트 x·y·폭·높이): 형 · 무기 줄 아래, 기술 왼쪽
-PROFILE_MOVES_X = 164                    # 기술 넷의 왼쪽 끝(가장 긴 '마지막 구호는 생략'이 214에서 끝난다)
-
-
-def _profile(layer: _Layer, game, character) -> None:
-    """커서가 가리키는 캐릭터의 소개: 일러스트(없으면 서 있는 도트), 부처 이름, 형 · 무기, 기술 넷."""
-    layer.panel(113, 19, 108, 64)
-    if character.art is not None:
-        layer.art(*PROFILE_ART, character.id)
-    else:
-        layer.figure(127, 79, character.id, "idle", _looped(game, character.id, "idle", IDLE_TICKS), 1)
-    layer.text(170, 22, character.name, 6)
-    style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
-    layer.text(170, 31, style, 5, color=GOLD)
-    moves = [character.command_names[motion] for motion in _COMMANDS if motion in character.command_names]
-    for index, name in enumerate(moves):
-        layer.text(PROFILE_MOVES_X, 41 + index * 9, name, 5, "left", bold=False)
-
-
-def _slots(layer: _Layer, pick) -> None:
-    """고른 사람의 자리: 팀이면 세 자리(1·2·3, 첫째 아래 '주장'), 연습이면 한 자리."""
-    layer.panel(113, 86, 108, 24)
+def _slots(layer: _Layer, marks: _Layer, pick) -> None:
+    """고른 사람의 자리: 팀이면 세 자리(왼쪽에 1·2·3, 1번 아래쪽에 `주장` 딱지), 연습이면 가운데 한 자리."""
+    layer.panel(*TEAM_BAR)
     team = pick.count > 1
     for slot, x in enumerate(TEAM_SLOT_X[:pick.count] if team else TEAM_SLOT_X[1:2]):
         layer.box(x - 1, TEAM_SLOT_Y - 1, CELL + 2, CELL + 2, INK)
         if slot < len(pick.chosen):
             layer.face(x, TEAM_SLOT_Y, pick.entries[pick.chosen[slot]])
         else:
-            layer.box(x, TEAM_SLOT_Y, CELL, CELL, LOCKED)
-            layer.text(x + CELL // 2, TEAM_SLOT_Y + 3, labels.EMPTY_SEAT, 8, color=LOCKED_SHAPE, outline=None)
+            layer.empty(x, TEAM_SLOT_Y)
         if team:
-            layer.text(x + 23, TEAM_SLOT_Y + 3, str(slot + 1), 6, color=GOLD)
+            layer.text(x - 6, TEAM_SLOT_Y + 5, str(slot + 1), 6, color=GOLD)
     if team:
-        layer.text(TEAM_SLOT_X[0] + 10, 109, labels.CAPTAIN, 4, color=GOLD)
+        marks.box(*CAPTAIN_TAG, GOLD)
+        marks.text(CAPTAIN_TAG[0] + CELL // 2, CAPTAIN_TAG[1], labels.CAPTAIN, 4, color=INK, outline=None)
+
+
+def _mix(color: str, other: str, share: float) -> str:
+    """두 색(#rrggbb)을 섞는다: share는 other의 몫(0~1)."""
+    channels = [round(int(color[i:i + 2], 16) * (1 - share) + int(other[i:i + 2], 16) * share) for i in (1, 3, 5)]
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+
+def _backdrop(layer: _Layer, accent: str) -> None:
+    """오른쪽 판의 바탕 빛: 경계선, 반투명 가라앉힘(무대가 흐리게 비친다), 대표색 세로 띠, 계단진 사선 빛줄기."""
+    layer.box(PANEL_X - 2, 0, 1, VIEW_H, INK)
+    layer.box(PANEL_X - 1, 0, 1, VIEW_H, PLATE_LIGHT)
+    layer.box(PANEL_X, 0, PANEL_W, VIEW_H, DIM, PANEL_DIM_ALPHA)
+    step = VIEW_H // len(GLOW_BANDS)
+    for index, alpha in enumerate(GLOW_BANDS):
+        layer.box(PANEL_X, index * step, PANEL_W, step, accent, alpha)
+    light = _mix(accent, WHITE, 0.5)
+    for start, width in STREAKS:
+        for row in range(VIEW_H):
+            left = max(PANEL_X, start - row // 2)
+            right = min(VIEW_W, start - row // 2 + width)
+            if right > left:
+                layer.box(left, row, right - left, 1, light, STREAK_ALPHA)
+
+
+def _panel(board: _Layer, front: _Layer, game, character) -> None:
+    """커서 캐릭터: 대표색 빛 위에 일러스트(열 명 같은 배율, 발바닥 ART_FEET_Y, 그림 가운데 = 판 가운데, 판에서 자름).
+    일러스트가 없으면 서 있는 도트. 그 위에 이름 띠(정식 이름, 형 · 무기). 기술 이름은 쓰지 않는다."""
+    _backdrop(board, character.accent)
+    if character.art is not None and character.art_size is not None:
+        width, height = (round(size * ART_ZOOM / ART_PX_PER_DOT) for size in character.art_size)
+        board.art(PANEL_MIDDLE - width // 2, ART_FEET_Y - height, width, height, character.id,
+                  (PANEL_X, 0, PANEL_W, VIEW_H))
+    else:
+        board.figure(PANEL_MIDDLE, NAME_BAND[1] - 1, character.id, "idle",
+                     _looped(game, character.id, "idle", IDLE_TICKS), 1)
+    front.box(*NAME_BAND, DIM, NAME_BAND_ALPHA)
+    front.text(PANEL_MIDDLE, NAME_BAND[1] + 2, character.name, NAME_PX)
+    style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
+    front.text(PANEL_MIDDLE, NAME_BAND[1] + 15, style, STYLE_PX, color=GOLD)
 
 
 # ── 대진 소개 ──
