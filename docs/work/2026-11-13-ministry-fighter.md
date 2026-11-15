@@ -667,6 +667,7 @@
 | `tools/verify.py quick --tests`(같은 범위, 단체 그림 이어짐 고침 뒤, 커밋 `83c4b78`, Git Bash) | 통과 | `20261115-165555-c66b4e59e2` / `output/harness/20261115-165555-c66b4e59e2/summary.md` | 오프닝 묶음의 마지막 근거 |
 | pytest 직접 실행 `test_ministry_fighter_tools·content·art·screens·render·opening`(기획처 그림 교체 뒤, 커밋 전, Git Bash) | 통과 | 1,160 통과(하네스 아님, 실행 ID 없음) | 얼굴 상자를 바꾸기 전에 돈 것 |
 | pytest 직접 실행 `test_ministry_fighter_opening`·`test_source_layout`(얼굴 상자 x 238→248 뒤) | 통과 | 66 통과(하네스 아님) | 묶음 끝 quick은 3묶음 끝에 함께 |
+| pytest 직접 실행 `test_ministry_fighter_tools`·`test_source_layout`(진화 보스 그림 커밋 `558ec09` 뒤) | 실패 2 → 고친 뒤 통과 | 처음 96 통과·2 실패, 고친 뒤 99 통과(하네스 아님) | 대표 그림 폴더의 PNG를 모두 '스무 명'으로 세던 시험 둘이 `boss_*`를 셌다. 명령을 `pytest … \| tail && git commit`으로 이어 실패한 채 커밋이 먼저 들어갔다(파이프 끝의 종료 코드만 봤다). 보스는 따로 세고(`_roster_canon`) 두 보스만 있는지 보는 시험을 더했다 |
 
 ## 미해결과 인계
 

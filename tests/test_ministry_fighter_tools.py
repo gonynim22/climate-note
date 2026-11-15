@@ -856,6 +856,22 @@ def test_committed_select_arts_keep_the_battle_scale():
 
 # ── 대표 일러스트 스무 장(오프닝, 2026-11-15) ──
 CANON = ROOT / "tools" / "ministry_fighter_art" / "reference"
+BOSSES = ("boss_budget", "boss_finance")   # 진화 보스 대표 그림(숨은 캐릭터, 명단·선택 화면 밖, README '진화 보스 두 장')
+
+
+def _roster_canon() -> list[str]:
+    """대표 그림 폴더의 스무 명 식별자(모음 그림 roster와 진화 보스 boss_*는 뺀다)."""
+    return sorted(path.stem for path in CANON.glob("*.png")
+                  if path.stem != "roster" and not path.stem.startswith("boss_"))
+
+
+def test_evolved_boss_references_are_the_two_bosses():
+    """진화 보스 대표 그림은 재경부·기획처 둘뿐이고 다른 대표 그림과 같은 768 정사각이다."""
+    from PIL import Image
+    assert sorted(path.stem for path in CANON.glob("boss_*.png")) == list(BOSSES)
+    for ident in BOSSES:
+        with Image.open(CANON / f"{ident}.png") as image:
+            assert image.size == (768, 768), ident
 
 
 def test_art_card_takes_dots_for_a_character_without_a_sheet(tmp_path):
@@ -877,7 +893,7 @@ def test_twenty_canon_illustrations_are_in_the_game_data():
     """대표 일러스트 스무 명 모두 게임 자료에 일러스트가 있다(오프닝 출전 선수·단체 그림, 명단에 아직 없는 열 명 포함)."""
     from ministry_fighter import content
     art = ROOT / "ministry_fighter" / "data" / "2026" / "art"
-    canon = sorted(path.stem for path in CANON.glob("*.png") if path.stem != "roster")
+    canon = _roster_canon()
     assert len(canon) == 20
     assert sorted(path.stem for path in art.glob("*.png")) == canon
     assert all(content._png_size(art / f"{ident}.png") for ident in canon)
@@ -888,7 +904,7 @@ def test_canon_art_table_has_dots_for_characters_without_a_sheet():
     from tools import dev_ministry_fighter_art_card as card
     from tools.ministry_fighter_art import sheet
     table = json.loads(card.TABLE.read_text(encoding="utf-8"))
-    canon = {path.stem for path in CANON.glob("*.png") if path.stem != "roster"}
+    canon = set(_roster_canon())
     assert set(table) == canon
     for ident in canon - set(sheet.CHARACTERS):
         assert 33 <= table[ident]["dots"] <= 40, ident
