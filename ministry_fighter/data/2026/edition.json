@@ -1,7 +1,6 @@
 {
  "year": 2026,
  "title": "정부대전 2026",
- "final_captains": ["budget", "finance"],
  "arenas": {"regular": ["assembly", "sejong", "parade", "river", "gym"], "final": "cyber", "menu": "sejong"},
  "characters": [
   {"id": "climate", "name": "기후에너지환경부", "short_name": "기후부", "gear": "바람개비 봉", "lineage": []},

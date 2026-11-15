@@ -15,6 +15,7 @@ from ministry_fighter.flow import RESULT_DELAY, SKIP_AFTER, VERSUS_TICKS, Game
 from ministry_fighter.progress import Progress
 from ministry_fighter.tournament import Tournament
 from tools.dev_ministry_fighter_balance import SeededDice
+import ministry_fighter_variants as variants  # noqa: E402  (시험용 합성 보스)
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 MINE = ("climate", "defense", "climate")
@@ -45,6 +46,14 @@ class Saves:
 
 def saved(stage: int = 0, mine: tuple = MINE) -> Progress:
     return Progress(tournament=Tournament(mine, THEIRS, stage))
+
+
+BOSS_ROUNDS = (("boss_finance",), ("boss_budget",))
+
+
+def boss_saved(stage: int = 5, mine: tuple = MINE) -> Progress:
+    """보스 둘이 붙은 일곱 판 대회(variants.with_bosses 연도판과 함께 쓴다)."""
+    return Progress(tournament=Tournament(mine, THEIRS + BOSS_ROUNDS, stage))
 
 
 def make(edition, start: Progress | None = None, *, saves: Saves | None = None, seed: int = 1, **options):
@@ -123,7 +132,7 @@ def test_title_offers_to_continue_a_saved_tournament(edition):
     game, _ = make(edition, saved())
     assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
     final, _ = make(edition, saved(4))
-    assert final.menu_labels()[0] == "이어 하기 · 결승"          # 결승 주장 후보가 명단에 없으면 '예산 심의'가 아니다
+    assert final.menu_labels()[0] == "이어 하기 · 5회전"         # 5회전은 보통 팀전이다(진화 보스 설계 5절)
     press(game, "main_light")
     assert (game.mode, game.kind) == ("versus", "tour")
 
@@ -430,12 +439,14 @@ def test_level_line_cycles_and_is_saved(edition):
     assert game.progress.level == "normal" and [call["level"] for call in saves.calls] == ["hard", "easy", "normal"]
 
 
-def test_the_final_computer_is_boosted(edition):
-    for stage in range(5):
-        game, _ = make(edition, saved(stage))
+def test_only_the_boss_computer_is_boosted(edition):
+    """결승 보정(+5%p)은 보스 회전(6·7회전)에만 씌운다. 5회전은 보통 회전이다(진화 보스 설계 5절)."""
+    bossed = variants.with_bosses(edition)
+    for stage in range(7):
+        game, _ = make(bossed, boss_saved(stage))
         to_fight(game)
-        assert (game.opponent.final, game.opponent.level) == (stage == 4, "normal")
-    easy, _ = make(edition, Progress("easy", tournament=saved(4).tournament))
+        assert (game.opponent.final, game.opponent.level) == (stage >= 5, "normal")
+    easy, _ = make(bossed, Progress("easy", tournament=boss_saved(5).tournament))
     to_fight(easy)
     assert (easy.opponent.final, easy.opponent.level) == (True, "easy")
 
@@ -676,7 +687,7 @@ def test_move_list_follows_the_fighter_now_on_screen(edition):
 
 
 def test_changing_the_level_mid_bout_reaches_this_and_the_next_round(edition):
-    game, saves = make(edition, saved(4))
+    game, saves = make(variants.with_bosses(edition), boss_saved(5, mine=("climate", "defense", "climate")))
     to_fight(game)
     computer = game.opponent
     press(game, "menu")
@@ -685,7 +696,7 @@ def test_changing_the_level_mid_bout_reaches_this_and_the_next_round(edition):
     assert (computer.level, computer.final) == ("hard", True)                  # 결승 보정은 그대로 이어진다
     assert game.progress.level == "hard" and saves.last["level"] == "hard"
     press(game, "menu")
-    finish_round(game, 1)                                     # 상대 첫 사람이 졌다: 같은 컴퓨터가 다음 사람을 맡는다
+    finish_round(game, 0)                                     # 내 첫 사람이 졌다: 같은 컴퓨터(보스)가 다음 판을 맡는다
     assert game.bout.round == 1 and game.opponent is computer
     assert (computer.level, computer.final) == ("hard", True)
 
@@ -830,7 +841,12 @@ def test_a_new_tournament_in_the_game_draws_its_arenas(edition):
     choose(game, labels.TITLE_NEW)
     pick_team(game, "climate", "defense", "budget")
     arenas = game.progress.tournament.arenas
-    assert len(arenas) == tournament.STAGES and arenas[-1] == "cyber" and set(arenas[:-1]) == {"a", "b"}
+    assert len(arenas) == tournament.TEAM_STAGES and set(arenas) == {"a", "b"}            # 보스 자료가 없으면 다섯 판
+    bossed, _ = make(variants.with_bosses(with_arenas(edition)))
+    choose(bossed, labels.TITLE_NEW)
+    pick_team(bossed, "climate", "defense", "budget")
+    arenas = bossed.progress.tournament.arenas
+    assert len(arenas) == 7 and arenas[5:] == ("cyber", "cyber") and set(arenas[:5]) == {"a", "b"}
 
 
 def test_game_arena_follows_the_tournament_round(edition):
@@ -839,9 +855,9 @@ def test_game_arena_follows_the_tournament_round(edition):
     assert game.arena is None                                  # 제목 화면
     to_fight(game)
     assert game.arena == "b"
-    old, _ = make(staged, Progress(tournament=Tournament(MINE, THEIRS, 4)))
+    old, _ = make(variants.with_bosses(staged), boss_saved(5))
     to_fight(old)
-    assert old.arena == "cyber"
+    assert old.arena == "cyber"                                # 보스 회전은 보스전 무대
 
 
 def test_practice_menu_cycles_arenas_without_restarting_the_match(edition):
@@ -1068,3 +1084,27 @@ def test_a_pending_notice_shows_first_when_motion_is_off_from_the_start(edition,
     game, _ = make(edition, opening=shipped, play_opening=True, notice=labels.NOTICE_NEWER)
     game.show(False)
     assert game.mode == "notice"
+
+
+# ── 진화 보스(진화 보스 설계 5·7절): 보스 회전 ──
+
+def test_a_boss_round_uses_the_boss_computer_and_keeps_boss_damage(edition):
+    """6회전: 상대는 보스 혼자, 컴퓨터는 결승 보정, 보스는 판을 이겨도 체력을 되찾지 않는다."""
+    game, _ = make(variants.with_bosses(edition), boss_saved(5))
+    to_fight(game)
+    assert (game.bout.teams[1], game.opponent.final) == (("boss_finance",), True)
+    game.match.fighters[1].health = 300
+    finish_round(game, 0)                                     # 내 첫 사람이 졌다: 보스는 600 중 300 그대로
+    assert (game.bout.round, game.match.fighters[1].health) == (1, 300)
+    plain, _ = make(variants.with_bosses(edition), boss_saved(4))
+    to_fight(plain)
+    assert (len(plain.bout.teams[1]), plain.opponent.final) == (3, False)
+
+
+def test_bosses_come_even_when_their_base_is_on_my_team(edition):
+    """검토 초점 5: 내 팀에 재경부가 있어도 6회전은 재경부·진화다. 두 사람은 다른 캐릭터이고 이름도 갈린다."""
+    game, _ = make(variants.with_bosses(edition), boss_saved(5, mine=("finance", "budget", "climate")))
+    to_fight(game)
+    left, right = (fighter.character for fighter in game.match.fighters)
+    assert (left.id, right.id) == ("finance", "boss_finance") and left is not right
+    assert (labels.fighter_name(left), labels.fighter_name(right)) == ("재경부", "재경부 · 진화")

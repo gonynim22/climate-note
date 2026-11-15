@@ -301,7 +301,7 @@ def wade_fighter(painter: QPainter, frame: QImage, left: int, top: int, wade: Wa
 class ScenePainter:
     def __init__(self, edition: Edition):
         self.edition = edition
-        self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.characters.items()}
+        self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.fighters.items()}
         self.effects = Atlas(edition.effects)
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
         self._backdrops: dict = {}               # 무대 식별자 → Backdrop(무대마다 한 번 읽는다)
@@ -456,7 +456,7 @@ class GamePainter:
             return None
         if name.startswith("art:"):
             ident = name[len("art:"):]
-            character = self.edition.characters.get(ident)
+            character = self.edition.fighters.get(ident)
             if character is not None:
                 return character.art
             entries = self.opening.roll_call if self.opening is not None else ()
@@ -474,7 +474,7 @@ class GamePainter:
         """캐릭터 일러스트를 width×height(화면 화소) 상자에 비율을 지켜 부드럽게 맞춘 그림. 일러스트가 없거나
         읽지 못하면 None(그 상자는 비어 보인다. 내용 검사가 PNG 머리를 먼저 본다). 창 크기가 바뀌면 앞 크기의 그림을 버리고,
         커서로 여러 캐릭터를 훑어도 최근 RECENT_ARTS 캐릭터의 그림만 남긴다(한 장이 화면 절반만 해서 쌓이면 수십 MB)."""
-        character = self.edition.characters.get(ident) if self.edition is not None else None
+        character = self.edition.fighters.get(ident) if self.edition is not None else None
         if character is None or character.art is None:
             return None
         if ident in self._arts:

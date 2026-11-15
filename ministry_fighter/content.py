@@ -206,10 +206,9 @@ class Edition:
     title: str
     characters: dict
     effects: Sheet
-    final_captains: tuple = ()           # 결승 '예산 심의' 주장 후보(차례대로). 명단에 아직 없어도 된다(4단계)
     arenas: dict = field(default_factory=dict)   # 무대 식별자 → Arena(무대 설계 7절). 없으면 임시 배경
-    regular_arenas: tuple = ()           # 대회 1~4회전 무대
-    final_arena: str | None = None       # 결승 무대(없으면 regular에서)
+    regular_arenas: tuple = ()           # 대회 1~5회전 무대
+    final_arena: str | None = None       # 보스전 무대(arenas.final, 진화 보스 설계 5절. 없으면 regular에서)
     menu_arena: str | None = None        # 메뉴 화면 무대(없으면 임시 배경)
     bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 6·7회전, 명단 밖)
     boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
@@ -628,11 +627,6 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             and isinstance(roster, list) and roster):
         raise ContentError(["edition.json: 연도·제목·명단이 맞지 않습니다"])
     effects = _sheet(base / "sprites", "effects", REQUIRED_EFFECTS, problems)
-    captains = raw.get("final_captains", [])
-    if not (isinstance(captains, list) and all(isinstance(item, str) and item for item in captains)
-            and len(set(captains)) == len(captains)):
-        problems.append("edition.json: 결승 주장 후보(final_captains)가 맞지 않습니다")
-        captains = []
     arenas, regular_arenas, final_arena, menu_arena = _arenas(base, raw.get("arenas"), problems)
     characters, seen = {}, set()
     for entry in roster:
@@ -650,8 +644,8 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
     bosses, boss_lines = _bosses(base, raw.get("bosses", []), seen, effects, problems)
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
-    return Edition(year, raw["title"], characters, effects, tuple(captains), arenas, regular_arenas, final_arena,
-                   menu_arena, bosses, boss_lines)
+    return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
+                   bosses, boss_lines)
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")

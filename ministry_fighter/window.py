@@ -250,7 +250,8 @@ class MinistryFighterWindow(QWidget):
         progress = Progress()
         if loaded.status in ("ok", "recovered"):
             try:
-                progress, dropped = progress_store.from_dict(loaded.data, tuple(edition.characters), edition.year)
+                progress, dropped = progress_store.from_dict(loaded.data, tuple(edition.characters), edition.year,
+                                                             tuple(edition.bosses))
             except ProgressError:
                 return self._unreadable(edition)
             if dropped:

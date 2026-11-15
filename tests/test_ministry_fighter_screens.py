@@ -193,7 +193,7 @@ def test_title_shows_the_name_year_and_menu(states):
     layers = screens.layers(states["title_continue"])
     found = words(layers)
     assert {labels.GAME_NAME, "2026", labels.SUBTITLE, labels.HINT_MENU} <= set(found)
-    assert ["▶ 이어 하기 · 결승", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"] == [
+    assert ["▶ 이어 하기 · 5회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"] == [
         word for word in found if word.lstrip("▶ ").startswith((labels.TITLE_CONTINUE, labels.TITLE_NEW,
                                                                 labels.TITLE_PRACTICE, labels.MENU_LEVEL))]
     assert [(figure.character_id, figure.facing) for figure in figures(layers)] == [("climate", 1), ("defense", -1)]
@@ -261,10 +261,7 @@ def test_versus_shows_both_teams_and_the_stage_name(states, edition):
     assert sorted((figure.character_id, figure.facing) for figure in figures(layers)) == sorted(
         [(ident, 1) for ident in MINE] + [(ident, -1) for ident in THEIRS[0]])
     final = words(screens.layers(states["versus_final"]))
-    assert "결승" in final and "결승 · 예산 심의" not in final
-    themed = Game(replace(edition, final_captains=("defense",)), saved(4), dice=SeededDice(1))
-    choose(themed, labels.TITLE_CONTINUE)                        # 결승 팀 주장(국방부)이 결승 주장 후보다
-    assert "결승 · 예산 심의" in words(screens.layers(themed))
+    assert "5회전" in final and not [word for word in final if "보스" in word]   # 5회전은 보통 팀전
 
 
 def test_result_shows_the_outcome_and_the_menu(states):
@@ -628,3 +625,28 @@ def test_title_without_opening_data_keeps_the_text_name(edition):
     layers = screens.layers(Game(edition))
     assert not any(layout.pictures for layout in layers)
     assert {labels.GAME_NAME, "2026"} <= set(words(layers))
+
+
+# ── 진화 보스(진화 보스 설계 5·7절) ──
+
+import ministry_fighter_variants as variants  # noqa: E402  (시험용 합성 보스)
+
+BOSS_ROUNDS = (("boss_finance",), ("boss_budget",))
+
+
+def test_the_round_before_a_boss_hides_the_next_rival(edition):
+    """정체 숨기기: 5회전을 이긴 결과 화면의 다음 상대는 `???`이고 보스 이름이 없다(진화 장면 전)."""
+    game = game_at(variants.with_bosses(edition), Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 4)))
+    found = words(screens.layers(end_bout(to_fight(game))))
+    assert f"{labels.NEXT_OPPONENT}: {labels.HIDDEN_RIVAL}" in found and "5회전 통과" in found
+    assert not [word for word in found if "진화" in word]
+
+
+def test_boss_versus_shows_my_three_against_the_boss(edition):
+    game = game_at(variants.with_bosses(edition), Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 5)))
+    choose(game, labels.TITLE_CONTINUE)
+    layers = screens.layers(game)
+    found = words(layers)
+    assert {"중간 보스", "재경부 · 진화", "기후부 · 국방부 · 기후부"} <= set(found)
+    assert sorted((figure.character_id, figure.facing) for figure in figures(layers)) == sorted(
+        [(ident, 1) for ident in MINE] + [("boss_finance", -1)])

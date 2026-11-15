@@ -289,7 +289,8 @@ def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
     run = balance.tournament_minutes(1)[0]                  # 실제로 한 번 치른다(명단 전체)
     assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
-    assert len(run.by_stage) == 5 and sum(run.by_stage) == run.bouts and all(run.by_stage)
+    assert len(run.by_stage) == 5 + len(balance.edition().bosses) and sum(run.by_stage) == run.bouts
+    assert all(run.by_stage)
     monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0, ids=None: [run] * count)
     assert balance.main(["--tournament", "1"]) == 0
     out = capsys.readouterr().out
@@ -1005,3 +1006,13 @@ def test_reel_writes_the_opening_frames(qapp, tmp_path):
 def test_opening_paint_times_cover_every_tick(qapp):
     times = reel.opening_paint_times(k=1, every=60)
     assert len(times) == 1800 // 60 and all(value > 0 for value in times)
+
+
+def test_tournament_estimate_runs_seven_rounds(monkeypatch):
+    """진화 보스 설계 14절: 보스가 있는 연도판이면 대회 어림이 일곱 판(6·7회전은 보스와 3:1)을 끝낸다."""
+    import ministry_fighter_variants as variants
+    from tools import dev_ministry_fighter_balance as balance
+    bossed = variants.with_bosses(balance.edition())
+    monkeypatch.setattr(balance, "edition", lambda: bossed)
+    run = balance.tournament_minutes(1, seed=2)[0]
+    assert run.finished and len(run.by_stage) == 7 and all(run.by_stage)

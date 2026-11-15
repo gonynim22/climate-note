@@ -176,7 +176,7 @@ class Game:
         return lines
 
     def stage_name(self, saved: tournament.Tournament) -> str:
-        return labels.stage_name(saved.stage, tournament.themed_final(saved, self.edition.final_captains))
+        return labels.stage_name(saved.stage)
 
     def hud_marks(self) -> tuple | None:
         """겨루기 중이면 양쪽 자리마다 아직 나갈 수 있는가(상태 표시의 팀 표)."""
@@ -445,9 +445,9 @@ class Game:
             return
         if pick.purpose == "team":
             team = tuple(pick.entries[index] for index in pick.chosen)
-            fresh = tournament.new_tournament(tuple(self.edition.characters), self.edition.final_captains,
-                                              team, self._dice, arenas=self.edition.regular_arenas,
-                                              final_arena=self.edition.final_arena)
+            fresh = tournament.new_tournament(tuple(self.edition.characters), team, self._dice,
+                                              bosses=tuple(self.edition.bosses), arenas=self.edition.regular_arenas,
+                                              boss_arena=self.edition.final_arena)
             self.progress = replace(self.progress, tournament=fresh)
         else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
@@ -461,7 +461,7 @@ class Game:
 
     def _practice(self, ident: str) -> None:
         """같은 캐릭터가 가만히 선 연습 방."""
-        character = self.edition.characters[ident]
+        character = self.edition.fighters[ident]
         self.kind, self.bout, self.pick = "practice", None, None
         self._single = Match(character, character, practice=True)
         self.opponent = Dummy("stand")
@@ -498,8 +498,10 @@ class Game:
     def _fight(self) -> None:
         saved = self.progress.tournament
         self._bout_arena = tournament.arena_of(saved, self.edition.regular_arenas, self.edition.final_arena)
-        self.bout = TeamBout(self.edition.characters, (saved.team, saved.opponent), start=(0, saved.beaten))
-        self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_final)
+        # 보스 회전(3:1): 보스는 판을 이겨도 체력을 되찾지 않고, 컴퓨터는 결승 보정을 쓴다(진화 보스 설계 5·7절)
+        self.bout = TeamBout(self.edition.fighters, (saved.team, saved.opponent), start=(0, saved.beaten),
+                             recover=(True, not saved.is_boss))
+        self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_boss)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")
 

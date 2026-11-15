@@ -126,7 +126,7 @@ class _Layer:
 
 
 def _frames(game, ident: str, anim: str) -> int:
-    return len(game.edition.characters[ident].sheet.animations[anim])
+    return len(game.edition.fighters[ident].sheet.animations[anim])
 
 
 def _looped(game, ident: str, anim: str, ticks: int, offset: int = 0) -> int:
@@ -144,7 +144,7 @@ def _pose(game, ident: str, anim: str) -> int:
 
 
 def _names(game, team: tuple) -> str:
-    return " · ".join(game.edition.characters[ident].short_name for ident in team)
+    return " · ".join(labels.fighter_name(game.edition.fighters[ident]) for ident in team)
 
 
 def _seat(cell: int) -> tuple:
@@ -226,7 +226,7 @@ def _pick(game) -> tuple:
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
     _slots(board, marks, pick)
     board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT, 5)
-    _panel(board, front, game, game.edition.characters[pick.entries[pick.cursor]])
+    _panel(board, front, game, game.edition.fighters[pick.entries[pick.cursor]])
     return board.done(), front.done(), marks.done()
 
 
@@ -294,12 +294,15 @@ def _versus(game) -> tuple:
     stage, plates = _Layer(), _Layer()
     stage.dim(VERSUS_ALPHA)
     for index in (2, 1, 0):                                      # 뒤에서 앞으로(맨 앞이 첫째)
-        mine, theirs = saved.team[index], saved.opponent[index]
+        mine = saved.team[index]
         stage.figure(56 - index * 17, 97, mine, "idle", _looped(game, mine, "idle", IDLE_TICKS, index * 3), 1)
+    alone = len(saved.opponent) == 1                             # 보스 회전(3:1): 보스 혼자 가운데 자리에
+    for index in reversed(range(len(saved.opponent))):
+        theirs, x = saved.opponent[index], 185 if alone else 168 + index * 17
         if index < saved.beaten:
-            stage.figure(168 + index * 17, 97, theirs, "exhausted", _resting(game, theirs), -1)
+            stage.figure(x, 97, theirs, "exhausted", _resting(game, theirs), -1)
         else:
-            stage.figure(168 + index * 17, 97, theirs, "idle", _looped(game, theirs, "idle", IDLE_TICKS, index * 3), -1)
+            stage.figure(x, 97, theirs, "idle", _looped(game, theirs, "idle", IDLE_TICKS, index * 3), -1)
     name = game.stage_name(saved)
     plates.centered_panel(3, max(76, text_width(name, 9) + 16), 18)
     plates.text(MIDDLE, 6, name, 9, color=GOLD)
@@ -325,11 +328,12 @@ def _result(game) -> tuple:
     if won:
         panel.panel(50, 4, 124, 56)
         panel.text(MIDDLE, 7, TEXT_WIN, 14, color=GOLD)
-        panel.text(MIDDLE, 26, f"{labels.stage_name(saved.stage - 1, False)} {labels.CLEARED}", 6)
-        panel.text(MIDDLE, 36, f"{labels.NEXT_OPPONENT}: {_names(game, saved.opponent)}", 5, bold=False)
+        panel.text(MIDDLE, 26, f"{labels.stage_name(saved.stage - 1)} {labels.CLEARED}", 6)
+        rival = labels.HIDDEN_RIVAL if saved.is_boss else _names(game, saved.opponent)   # 진화 장면 전에는 숨긴다
+        panel.text(MIDDLE, 36, f"{labels.NEXT_OPPONENT}: {rival}", 5, bold=False)
         panel.text(MIDDLE, 47, labels.RESULT_NEXT, 6, color=GOLD)
         return scene.done(), panel.done()
-    rival = game.edition.characters[saved.opponent[0]].short_name
+    rival = labels.fighter_name(game.edition.fighters[saved.opponent[0]])
     left = [f"{labels.RIVALS_LEFT}: {_names(game, saved.remaining)}"] if saved.beaten else []   # 다시 겨룰 상대
     panel.panel(56, 3, 112, 64 + 8 * len(left))
     panel.text(MIDDLE, 6, TEXT_DRAW if drawn else TEXT_LOSE, 14)

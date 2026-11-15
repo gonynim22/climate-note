@@ -14,7 +14,9 @@ KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
-FINAL_STAGE, FINAL_THEME = "결승", "예산 심의"
+STAGE_NUMBERS = range(5)                                   # 세 명 팀과 겨루는 1~5회전
+BOSS_STAGES = ("중간 보스", "최종 보스 · 예산 심의")      # 6·7회전(진화 보스 설계 5절. '예산 심의'는 최종 보스전으로)
+HIDDEN_RIVAL = "???"                                       # 진화 장면 전에는 보스를 밝히지 않는다(다음 상대)
 
 # ── 화면 흐름(flow.Game)과 화면 배치의 글 ──
 TITLE_CONTINUE, TITLE_NEW, TITLE_PRACTICE = "이어 하기", "새 대회", "연습"
@@ -66,11 +68,9 @@ def fighter_name(character) -> str:
     return f"{character.short_name} · {character.tag}" if character.tag else character.short_name
 
 
-def stage_name(stage: int, themed: bool) -> str:
-    """대진 이름: 1회전~4회전, 결승(주장이 결승 주장 후보면 '결승 · 예산 심의')."""
-    if stage < 4:
-        return f"{stage + 1}회전"
-    return f"{FINAL_STAGE} · {FINAL_THEME}" if themed else FINAL_STAGE
+def stage_name(stage: int) -> str:
+    """대진 이름: 1회전~5회전, 중간 보스, 최종 보스 · 예산 심의."""
+    return f"{stage + 1}회전" if stage < len(STAGE_NUMBERS) else BOSS_STAGES[min(stage - len(STAGE_NUMBERS), 1)]
 
 
 def button_label(stance: str, button: str) -> str:

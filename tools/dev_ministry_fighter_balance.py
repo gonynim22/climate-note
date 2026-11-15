@@ -291,7 +291,7 @@ class TournamentRun:
     minutes: float                       # 어림 시간(분). 끝내지 못했으면 멈출 때까지의 시간
     bouts: int                           # 치른 겨루기(다시 겨루기 포함)
     finished: bool                       # 우승까지 갔는가(겨루기 상한에 닿으면 거짓)
-    by_stage: tuple                      # 회전마다 치른 겨루기(1회전 … 결승)
+    by_stage: tuple                      # 회전마다 치른 겨루기(1회전 … 5회전, 중간 보스, 최종 보스)
 
 
 def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
@@ -305,7 +305,7 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import RESULT_DELAY, Game
     from ministry_fighter.match import TICKS_PER_SECOND
-    from ministry_fighter.tournament import STAGES, TEAM_SIZE
+    from ministry_fighter.tournament import TEAM_SIZE
 
     names = roster(ids)
     board = replace(edition(), characters={name: edition().characters[name] for name in names})
@@ -318,7 +318,7 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
         for action in ("main_light",) + picks + ("main_light",):
             game.key_down(action)                  # 새 대회 → 팀 셋 → 확정
             game.key_up(action)
-        ticks, by_stage, seen, bout_stage = 0, [0] * STAGES, None, 0
+        ticks, by_stage, seen, bout_stage = 0, [0] * game.progress.tournament.stages, None, 0
         while game.mode != "champion" and sum(by_stage) < TOURNAMENT_BOUT_LIMIT:
             if game.mode == "result":
                 for _ in range(RESULT_DELAY):
@@ -379,7 +379,8 @@ def main(argv=None) -> int:
                   f"(최소 {min(minutes):.1f} · 최대 {max(minutes):.1f}) · "
                   f"겨루기 평균 {sum(run.bouts for run in done) / len(done):.1f}번(다시 겨루기 포함)")
         print(f"   끝내지 못함 {len(runs) - len(done)}번(겨루기 {TOURNAMENT_BOUT_LIMIT}번에 우승하지 못함)")
-        stages = ("1회전", "2회전", "3회전", "4회전", "결승")
+        from ministry_fighter import labels
+        stages = tuple(labels.stage_name(stage) for stage in range(len(runs[0].by_stage)))
         print("   단계별 겨루기 평균: " + " · ".join(
             f"{name} {sum(run.by_stage[index] for run in runs) / len(runs):.1f}" for index, name in enumerate(stages)))
         return 0
