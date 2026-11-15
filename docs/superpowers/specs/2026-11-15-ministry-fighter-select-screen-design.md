@@ -4,7 +4,7 @@
 - 브랜치: `ministry-fighter`(작업 폴더 `.claude/worktrees/ministry-fighter`, 미병합·미push)
 - 원 설계: [정부대전 2026 설계](2026-11-12-ministry-fighter-design.md) 7절(화면)·16절(결정 기록). 이 문서는 7절의 '팀 짜기' 줄을 대신한다.
 - 기준 그림: [reference.png](2026-11-15-ministry-fighter-select-screen/reference.png)(Codex 1장을 절반으로 줄인 사본. 원본 1672×941은 추적하지 않는 `output/design/ministry-fighter-chars/select-ref/select_reference.png`, SHA-256 앞 16자 `2a35efbd59d54083`, 요청서 `codex_prompt.md`가 같은 폴더에 있다)
-- 상태: 사용자 승인 대기
+- 상태: 사용자 승인(2026-11-15). 구현 계획 [2026-11-15-ministry-fighter-select-screen.md](../plans/2026-11-15-ministry-fighter-select-screen.md)
 
 ## 1. 목적과 이유
 
