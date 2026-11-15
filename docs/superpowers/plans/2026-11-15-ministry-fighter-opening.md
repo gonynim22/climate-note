@@ -10,7 +10,7 @@
 
 **Spec:** [오프닝 설계](../specs/2026-11-15-ministry-fighter-opening-design.md) (원 설계 [정부대전 2026 설계](../specs/2026-11-12-ministry-fighter-design.md) 3·7·10·16·17절, [대표 일러스트 규칙](../../../tools/ministry_fighter_art/reference/README.md))
 
-**상태:** 사용자 승인(Native, 2026-11-15), 과제 1~8 끝. 과제 7·8 관문(그림·MP4)은 한 번에 보내 사용자 확인 대기. 과제 9(기록·검토·quick) 진행.
+**상태:** 끝(2026-11-15). 과제 1~9, 최종 검토 고침, 영상을 본 사용자 의견 반영(성평등부 정령·단체 그림 한 장·이어짐) 뒤 사용자 승인("이대로 좋아").
 
 ## Global Constraints
 
