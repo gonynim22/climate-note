@@ -689,7 +689,7 @@ def _first_frame(copy: Path) -> str:
 
 
 def test_real_arena_pngs_are_binary_alpha_and_the_first_layer_is_full(edition):
-    """게임은 PNG 머리·크기만 본다. 알파 0·255, 첫 층 빈칸 없음, 무대마다 64색 이하는 실제 자료로 여기서 지킨다."""
+    """게임은 PNG 머리·크기만 본다. 알파 0·255, 첫 층 빈칸 없음, 무대마다 128색 이하는 실제 자료로 여기서 지킨다."""
     import numpy as np
     from PIL import Image
     for ident, arena in edition.arenas.items():
@@ -704,7 +704,7 @@ def test_real_arena_pngs_are_binary_alpha_and_the_first_layer_is_full(edition):
                 if index == 0:
                     assert alphas == {255}, (ident, path.name)
                 colors |= set(map(tuple, pixels[pixels[:, :, 3] == 255][:, :3].tolist()))
-        assert len(colors) <= 64, (ident, len(colors))
+        assert len(colors) <= 128, (ident, len(colors))
 
 
 def test_the_six_arenas_are_listed(edition):

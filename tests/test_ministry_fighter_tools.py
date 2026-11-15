@@ -562,7 +562,7 @@ def _keyed_rectangle(size=(640, 252), box=(60, 120, 180, 200), color=(40, 160, 9
 
 
 def test_arena_tool_keys_out_magenta_and_keeps_a_shared_palette(tmp_path):
-    """분홍 바탕은 투명, 사각형 칸만 불투명이다. 두 층의 색을 합쳐도 64색 이하다."""
+    """분홍 바탕은 투명, 사각형 칸만 불투명이다. 두 층의 색을 합쳐도 도구의 상한(COLORS) 이하다."""
     from PIL import Image
     from tools import dev_ministry_fighter_arena as arena_tool
     source = _arena_source(tmp_path / "src" / "test", {"sky.png": (_gradient((640, 252)), 100),
@@ -580,7 +580,47 @@ def test_arena_tool_keys_out_magenta_and_keeps_a_shared_palette(tmp_path):
     for image in (sky, near):
         pixels = np.asarray(image)
         colors |= set(map(tuple, pixels[pixels[:, :, 3] == 255][:, :3].tolist()))
-    assert len(colors) <= 64
+    assert len(colors) <= arena_tool.COLORS
+
+
+def test_arena_tool_drops_the_magenta_fringe(tmp_path):
+    """Codex가 분홍 빈자리와 섞어 그린 가장자리(보라빛 화소)도 빈자리다: 남은 칸에 분홍빛(빨강·파랑이 초록보다 60 넘게
+    높은 색)이 없다. 연분홍(벚꽃)은 남는다."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_arena as arena_tool
+    near = Image.new("RGB", (640, 252), (255, 0, 255))
+    draw = ImageDraw.Draw(near)
+    draw.rectangle((40, 80, 200, 200), fill=(170, 60, 180))          # 보라 테두리
+    draw.rectangle((52, 92, 188, 188), fill=(60, 150, 70))           # 잎
+    draw.rectangle((300, 80, 400, 200), fill=(244, 196, 210))        # 벚꽃 연분홍
+    source = _arena_source(tmp_path / "src" / "fringe", {"sky.png": (_gradient((640, 252)), 100), "near.png": (near, 600)})
+    folder = arena_tool.build_arena(source, tmp_path / "out")
+    spec = json.loads((folder / "arena.json").read_text(encoding="utf-8"))
+    pixels = np.asarray(Image.open(folder / spec["layers"][1]["frames"][0])).astype(int)
+    opaque = pixels[pixels[:, :, 3] == 255][:, :3]
+    assert not np.any(np.minimum(opaque[:, 0], opaque[:, 2]) - opaque[:, 1] > 60)
+    assert pixels[70, 175, 3] == 255                                  # 벚꽃 칸(원본 350, 140)은 남는다
+    assert pixels[60, 60, 3] == 255 and pixels[45, 21, 3] == 0        # 잎은 남고 테두리 칸은 빈다
+
+
+def test_arena_tool_extends_the_floor_up_to_close_the_seam(tmp_path):
+    """바닥 층(speed 1000)은 위 끝을 2도트 늘려, 앞 층과 바닥 사이 1~2도트 틈으로 뒤 하늘이 비치지 않게 한다."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from tools import dev_ministry_fighter_arena as arena_tool
+    floor = Image.new("RGB", (640, 252), (255, 0, 255))
+    ImageDraw.Draw(floor).rectangle((0, 200, 639, 251), fill=(120, 110, 90))      # 도트 100줄부터
+    wall = Image.new("RGB", (640, 252), (255, 0, 255))
+    ImageDraw.Draw(wall).rectangle((0, 180, 319, 199), fill=(200, 200, 190))      # 왼쪽 절반만 바닥 바로 위까지 담장
+    source = _arena_source(tmp_path / "src" / "seam", {"sky.png": (_gradient((640, 252)), 100),
+                                                      "wall.png": (wall, 600), "floor.png": (floor, 1000)})
+    folder = arena_tool.build_arena(source, tmp_path / "out")
+    spec = json.loads((folder / "arena.json").read_text(encoding="utf-8"))
+    pixels = np.asarray(Image.open(folder / spec["layers"][2]["frames"][0]))
+    assert pixels[98, 240, 3] == 255 and pixels[97, 240, 3] == 0                  # 빈 틈(오른쪽)은 2도트 채운다
+    assert np.array_equal(pixels[98, 240, :3], pixels[100, 240, :3])
+    assert pixels[98, 80, 3] == 0 and pixels[99, 80, 3] == 0                      # 담장이 칠한 자리(왼쪽)는 덮지 않는다
 
 
 def test_arena_tool_crops_to_the_stage_ratio_keeping_the_bottom(tmp_path):

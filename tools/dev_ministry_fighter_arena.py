@@ -7,7 +7,12 @@
   {"name": 이름, "layers": [{"files": [원본 PNG, ...], "speed": 0~1000, "every"?: 틱, "drift"?: 도트}, ...], "wade"?: {...}}
 - 층 원본은 비율을 320:126에 맞춘다(넓으면 가운데, 높으면 위를 자른다) → 1920×756 최근접 → 6×6 칸마다 분홍(#FF00FF,
   세 채널 차이 합 120 미만)이 아닌 화소만 평균한다. 분홍이 절반 넘는 칸은 투명이다. 첫 층은 분홍을 보지 않는다(빈칸 없음).
-- 무대의 모든 층 화소로 64색(MEDIANCUT, 번짐 없음) 한 팔레트를 만들어 모든 층을 그 색으로 맞춘다. 같은 원본이면 같은 결과다.
+  Codex가 분홍 빈자리와 섞어 그린 가장자리(빨강·파랑이 둘 다 초록보다 60 넘게 높은 보라빛 화소)도 분홍으로 본다
+  (2026-11-15 다시 그린 버드나무·나무 가장자리에 보라 테두리가 남았다). 연분홍(벚꽃)은 남는다.
+- 바닥 층(speed 1000, 첫 층 아님)은 칸마다 위 끝을 2도트까지 늘린다. 앞 층과 바닥 사이 1~2도트 틈으로 뒤 하늘이 비치지 않게.
+  다른 층(첫 층 빼고)이 이미 칠한 칸은 덮지 않는다(담장 밑동을 바닥 무늬로 덮어 줄무늬가 생겼다).
+- 무대의 모든 층 화소로 128색(MEDIANCUT, 번짐 없음) 한 팔레트를 만들어 모든 층을 그 색으로 맞춘다. 같은 원본이면 같은 결과다.
+  (2026-11-15 세밀한 그림으로 다시 그리며 64 → 128: 64색은 하늘 그러데이션에 띠가 보였다.)
 - 결과: <out>/<식별자>/arena.json(층 frames는 layer<번호>_<장>.png)과 그 PNG들. 확인용 겹친 그림 stacked_x4.png는 원본 폴더에.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다). Pillow·numpy는 개발 환경에만 있다.
 """
@@ -29,7 +34,9 @@ ARENAS = ROOT / "ministry_fighter" / "data" / "2026" / "arenas"
 BLOCK = 6
 KEY = np.array([255, 0, 255])
 KEY_DISTANCE = 120
-COLORS = 64
+FRINGE = 60                 # min(빨강, 파랑) − 초록이 이보다 크면 분홍과 섞인 가장자리
+SEAM = 2                    # 바닥 층 위 끝을 늘리는 도트 수
+COLORS = 128
 
 
 def _fit(source: Image.Image) -> Image.Image:
@@ -49,12 +56,27 @@ def shrink(source: Image.Image, keyed: bool) -> tuple:
     blocks = (np.asarray(image, dtype=float).reshape(VIEW_H, BLOCK, STAGE_W, BLOCK, 3)
               .transpose(0, 2, 1, 3, 4).reshape(VIEW_H, STAGE_W, BLOCK * BLOCK, 3))
     if keyed:
-        keep = np.abs(blocks - KEY).sum(axis=3) >= KEY_DISTANCE
+        fringe = np.minimum(blocks[..., 0], blocks[..., 2]) - blocks[..., 1] > FRINGE
+        keep = (np.abs(blocks - KEY).sum(axis=3) >= KEY_DISTANCE) & ~fringe
     else:
         keep = np.ones(blocks.shape[:3], bool)
     count = keep.sum(axis=2)
     color = (blocks * keep[..., None]).sum(axis=2) / np.maximum(count, 1)[..., None]
     return color, count * 2 > BLOCK * BLOCK
+
+
+def _extend_top(color: np.ndarray, opaque: np.ndarray, covered: np.ndarray, rows: int = SEAM) -> tuple:
+    """열마다 가장 위 불투명 칸의 색을 위로 rows칸까지 늘린 (색, 불투명) 새 배열. covered(다른 층이 칠한 칸)를 만나면 멈춘다."""
+    color, opaque = color.copy(), opaque.copy()
+    for x in range(opaque.shape[1]):
+        filled = np.flatnonzero(opaque[:, x])
+        if filled.size:
+            top = filled[0]
+            for y in range(top - 1, max(-1, top - rows - 1), -1):
+                if covered[y, x]:
+                    break
+                color[y, x], opaque[y, x] = color[top, x], True
+    return color, opaque
 
 
 def _palette(shrunk: list, colors: int) -> Image.Image:
@@ -82,7 +104,7 @@ def build_arena(source: Path, out: Path, colors: int = COLORS) -> Path:
     if not (isinstance(layers, list) and layers and all(isinstance(layer.get("files"), list) and layer["files"]
                                                          for layer in layers)):
         raise ValueError(f"{source.name}: arena_source.json의 layers가 맞지 않습니다")
-    shrunk, names = [], []
+    shrunk, names, floors = [], [], []
     for index, layer in enumerate(layers):
         for frame, name in enumerate(layer["files"]):
             path = source / name
@@ -91,6 +113,13 @@ def build_arena(source: Path, out: Path, colors: int = COLORS) -> Path:
             with Image.open(path) as opened:
                 shrunk.append(shrink(opened, keyed=index > 0))
             names.append(f"layer{index}_{frame}.png")
+            floors.append(index > 0 and layer.get("speed") == 1000)
+    covered = np.zeros(shrunk[0][1].shape, bool)                  # 바닥이 아닌 층(첫 층 빼고)이 칠한 칸
+    for position, (_color, opaque) in enumerate(shrunk):
+        if position > 0 and not floors[position] and not names[position].startswith("layer0_"):
+            covered |= opaque
+    shrunk = [_extend_top(color, opaque, covered) if floors[position] else (color, opaque)
+              for position, (color, opaque) in enumerate(shrunk)]
     palette = _palette(shrunk, colors)
     folder = out / source.name
     folder.mkdir(parents=True, exist_ok=True)

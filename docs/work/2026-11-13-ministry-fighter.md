@@ -491,6 +491,27 @@
   - 미룬 사소: `"wade": null`이면 무대가 문제 없이 빠짐(지금 자료에는 없음), 물결선 폭을 수면 아래 전체에서 재고 장마다 화소를 하나씩 읽음(강물 0.86ms/장), `GamePainter`의 `getattr(game, "arena", None)`, 정리 도구의 오류 처리(일부만 쓴 채 멈춤·옛 층 파일이 남음), 화면이 바뀌면 흐르는 구름이 처음 자리로, motion=False에서 카메라 따라 층이 움직이는지·`showEvent`에서 다시 읽는지 시험 없음, 그림을 못 읽어 임시 배경일 때 로그 없음, `progress.py` 머리 주석에 `arenas` 없음, 분홍이 정확히 절반인 칸도 투명.
   - 검토자가 판단하지 않은 것(모두 그대로): 무대 그림 승인(사용자 확인 목록), PNG 머리가 깨진 무대 하나로 게임 전체가 안내 화면(설계 7절), 개발 중 강물뿐인 저장(배포 전 브랜치에만), 창을 연 채 Windows 설정을 바꾸면 다시 보일 때 반영(설계 8절).
 
+## 무대 다시 그리기 (2026-11-15, 사용자 "퀄리티가 너무 낮아")
+
+- 사용자: "배경 전체적으로 다시 그려서 구현해줘. 지금 너무 퀄리티가 낮아. 처음 임시 배경 정도의 퀄리티가 되어야 해. 캐릭터는 러프한 도트라도 배경은 좀 좋아야 해."
+- 원인: 요청서가 '6×6 칸 격자·48색·몸이 있는 띠는 차분하고 단순하게'를 요구해 Codex가 평평한 그림을 그렸다.
+- 요청서 틀(`tools/ministry_fighter_art/arena_prompt.md`)을 고쳤다: 격자·색 수·'단순하게'를 빼고, 사용자가 만든 청사 앞마당 그림 v2(다운로드 `stage_bg_plaza_v2.png`, SHA-256 앞 16자 `314547b8b5e3a43b`)를 **품질 기준 그림**(`quality_reference.png`, '내용·구도는 따르지 말고 세밀함·빛·질감만')으로 함께 붙인다. 장면 설명도 무대마다 소품·빛을 더해 다시 썼다. 사이버 공간은 `₩`를 쓰면 아주 크게(작게 줄면 W처럼 보였다).
+- 만든 곳: 추적하지 않는 `output/design/ministry-fighter-arenas-v2/<id>/`. Codex 사용 한도(오전 11시 14분까지)에 한 번 걸려 국회·세종·강물은 전체 그림만 먼저 나왔고, 사용자가 한도를 다시 채운 뒤 그 전체 그림을 그대로 두고 층만 만들게 했다(`codex_prompt_layers.md`). Codex 그림 31장, 다시 만든 무대 없음.
+- 정리 도구(`tools/dev_ministry_fighter_arena.py`) 고침: 색 상한 64 → **128**(64색은 하늘 그러데이션에 띠가 보였다), 분홍과 섞인 보라빛 가장자리 화소(빨강·파랑이 초록보다 60 넘게 높음)도 빈자리로(버드나무·나무 가장자리에 보라 테두리가 남았다), 바닥 층 위 끝을 2도트까지 늘려 앞 층과의 틈을 닫되 다른 층이 칠한 칸은 덮지 않음(강물 둑과 물 사이로 하늘색 실선이 비쳤고, 처음에는 담장 밑동까지 덮어 줄무늬가 생겼다). 시험 `test_arena_tool_drops_the_magenta_fringe`·`test_arena_tool_extends_the_floor_up_to_close_the_seam`(앞 것은 실패를 본 뒤 고쳤고, 뒤 것의 '다른 층이 칠한 칸' 단언은 고치는 코드와 함께 넣었다).
+- 무대 자료 크기: 여섯 합 약 580KB(강물 129·사이버 109·연병장 101·국회 85·세종 81·체육관 77KB).
+- Codex 원본(SHA-256 앞 16자)
+
+  | 무대 | 원본 |
+  |---|---|
+  | assembly | full c666305b40aa80e3, layer0_sky d533a71566bee52b, layer1_clouds 29ac37d1822b8854, layer2_far 2e587bf4eb82def8, layer3_mid d077136369149dc4, layer4_floor fa07a3e1a4021456 |
+  | sejong | full af9d48f58407e70c, layer0_sky 68d3073075d80163, layer1_clouds 5c6081abe41ee66e, layer2_far 775ab1e470a906d9, layer3_mid 109f93929e98ba71, layer4_floor 69f780effd2932f8 |
+  | parade | full d792bfbe7a80c13f, layer0_sky f4bc3e5637b6b11a, layer1_clouds 208ebc291e5d8499, layer2_far bc9c09dab9a34b23, layer3_mid 43f09805907299e2, layer4_floor e8874ccecc73a270 |
+  | river | full b6652953bb273552, layer0_sky fec74e16e0a24bbc, layer1_far c6aa46581057ce53, layer2_mid ff2bf963677b5e9d, layer3_floor 0aaf62d5fd9c88e7, layer3_floor_b c5cff15f1d66a84c |
+  | gym | full e191d3053dd3f23a, layer0_wall 0ae6681615c98fb6, layer1_stands 43cf2dfd6d04f802, layer2_near ef2620b769b5ead3, layer3_floor eb2fa4d6ba7eb826 |
+  | cyber | full 10cd8814da360b4e, layer0_back f1b05073e7ed1630, layer1_graphs 4849b2f7291f1fc7, layer2_numbers aefa5d01fd447b00, layer3_floor b3a010c21acac008 |
+
+- 앞 절 '무대(배경)'의 원본 표(첫 그림)는 쓰지 않는다. 그 그림은 `output/design/ministry-fighter-arenas/`에 비교용으로 남아 있다.
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
