@@ -650,6 +650,7 @@
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(팀 짜기 소개 판 일러스트, 커밋 전 작업 폴더, Git Bash) | 통과 | `20261115-095857-490906908e` / `output/harness/20261115-095857-490906908e/summary.md` | 2,005개 통과·실패 0(300초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 일러스트 작업의 근거는 이 실행이다(그 뒤 바뀐 것은 이 기록 줄뿐) |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(캐릭터 선택 화면 다시 짜기·최종 검토 고침 뒤, 커밋 `ad6ca79` 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-124235-abf3cb8fd1` / `output/harness/20261115-124235-abf3cb8fd1/summary.md` | 2,029개 통과·실패 0(293초). 경고 1건은 qfluentwidgets의 scipy 경로 안내(전부터 있음). 선택 화면 작업의 근거는 이 실행이다 |
 | `tools/verify.py quick --tests`(게임 시험 19개 + 지킴 셋, 오프닝 묶음 끝, 최종 검토 고침·성평등부 정령·단체 그림 뒤, 커밋 `9d5998b`, Git Bash) | 통과 | `20261115-164440-df62f2548a` / `output/harness/20261115-164440-df62f2548a/summary.md` | 2,144개 통과·실패 0. 같은 묶음의 첫 quick은 `20261115-162044-b78d1c5b9a`(2,140, `dec0400`) |
+| `tools/verify.py quick --tests`(같은 범위, 단체 그림 이어짐 고침 뒤, 커밋 `83c4b78`, Git Bash) | 통과 | `20261115-165555-c66b4e59e2` / `output/harness/20261115-165555-c66b4e59e2/summary.md` | 오프닝 묶음의 마지막 근거 |
 
 ## 미해결과 인계
 
