@@ -1082,3 +1082,96 @@ def test_every_game_string_is_in_the_font(qapp):
     missing = sorted({letter for text in texts for letter in text if not raw.supportsCharacter(ord(letter))}
                      - render.FALLBACK_OK)
     assert not missing, " ".join(f"{letter}(U+{ord(letter):04X})" for letter in missing)
+
+
+# ── 엔딩 장면 그리기(엔딩 계획 과제 8) ──
+
+@pytest.fixture(scope="module")
+def shipped_ending(edition, shipped):
+    from ministry_fighter import ending
+    return ending.load_ending(DATA, edition, shipped.roll_call)
+
+
+def _ending_game(edition, shipped, shipped_ending, captain="climate"):
+    from ministry_fighter.flow import Game
+    game = Game(edition, opening=shipped, ending=shipped_ending)
+    game.ending_captain = captain
+    game._go("ending")
+    return game
+
+
+def test_ending_has_no_white_flash(edition, shipped, shipped_ending):
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    light = []
+    for tick in range(shipped_ending.length):
+        game.clock = tick
+        light.append(_relative_luminance(painter.frame(game, 1)))
+    marks = _transitions(light)
+    worst = max(sum(1 for mark in marks if start <= mark < start + 60) for start in range(shipped_ending.length - 60))
+    assert worst <= 6, worst
+
+
+def _ending_lines(shipped_ending) -> list:
+    """한 줄로 보이는 모든 글: 대사는 말하는 사람 약칭을 앞에, 크레딧은 '역할 · 이름'."""
+    lines = []
+    for key in shipped_ending.lines:
+        for line in shipped_ending.lines[key]:
+            who = shipped_ending.names[line.who][0] + " " if line.who else ""
+            lines.append(who + line.text)
+    for captain in shipped_ending.captains.values():
+        lines.extend(captain.lines)
+    lines.extend(f"{role} · {name}" for role, name in shipped_ending.credits)
+    return lines + list(shipped_ending.farewell)
+
+
+def test_every_ending_line_fits_at_scales_3_to_6(edition, shipped, shipped_ending):
+    from ministry_fighter import ending_scenes
+    for k in (3, 4, 5, 6):
+        for words in _ending_lines(shipped_ending):
+            _, _, width, _ = render.text_rect(hud.Text(VIEW_W // 2, 100, words, ending_scenes.TEXT_PX, "center"), k)
+            assert width <= (VIEW_W - 8) * k, (k, words)
+        for captain in ("climate", "labor"):
+            for number in range(5):
+                for start, end in ending_scenes.slots(shipped_ending, number):
+                    shot = ending_scenes.scene(shipped_ending, edition, captain, (start + end) // 2)
+                    for text in (t for layout in shot.layers for t in layout.texts):
+                        x, _, width, _ = render.text_rect(text, k)
+                        assert 0 <= x and x + width <= VIEW_W * k, (k, text.text)
+
+
+def test_ending_pictures_are_dropped_after_the_ending(edition, shipped, shipped_ending):
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    for tick in range(4):                                                          # 첫 네 틱에 그림 넷을 미리 읽는다
+        game.clock = tick
+        painter.frame(game, 1)
+    assert painter.picture_cache_size() >= 4
+    for tick in list(range(4, shipped_ending.length, 97)) + [shipped_ending.length - 1]:
+        game.clock = tick
+        painter.frame(game, 2)
+    assert painter.picture_cache_size() > 2
+    game._go("title")
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만
+
+
+def test_ending_frame_paints_the_scene_picture(edition, shipped, shipped_ending):
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    game.clock = 1000                                                              # 장면 ② 노을
+    dusk = painter.frame(game, 2)
+    game.clock = 1800                                                              # 장면 ③ 겨울밤
+    night = painter.frame(game, 2)
+    assert (dusk.width(), dusk.height()) == (VIEW_W * 2, VIEW_H * 2)
+    assert np.abs(rgb(dusk).astype(int) - rgb(night).astype(int)).mean() > 20       # 장면마다 제 그림이다
+
+
+def test_ending_decodes_its_pictures_off_the_painting_thread(edition, shipped, shipped_ending):
+    """엔딩 첫 틱에 장면 그림 넷을 다른 스레드에서 풀기 시작한다: 1344×756 WebP 한 장을 푸는 데 20ms 남짓이라 그리는
+    틱에 풀면 배율 6에서 16ms를 넘었다(2026-11-16 측정 28ms). 처음 쓰는 장면 ②는 9초 뒤다."""
+    from ministry_fighter import ending_scenes
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    game.clock = 0
+    painter.frame(game, 1)
+    assert set(painter.loading()) == set(ending_scenes.pictures("climate"))
+    game.clock = shipped_ending.scenes[1] + 100                                    # 장면 ②에서 받아 쓴다
+    painter.frame(game, 1)
+    assert "ending:dusk" not in painter.loading() and painter.picture("ending:dusk") is not None

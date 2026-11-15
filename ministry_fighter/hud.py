@@ -90,6 +90,7 @@ class Text:
     color: str = INK
     bold: bool = True
     outline: str | None = None
+    alpha: int = 255                             # 투명도(엔딩 글 띠가 떠오르고 옅어진다)
 
 
 @dataclass(frozen=True)

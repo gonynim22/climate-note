@@ -125,3 +125,127 @@ def test_ending_pictures_fit_the_size_limit():
     pictures = sorted(ENDING.glob("*.webp"))
     assert len(pictures) == 23
     assert sum(path.stat().st_size for path in pictures) <= ending.LIMIT_BYTES
+
+
+# ── 엔딩 장면(계획 과제 8) ──
+
+from ministry_fighter import ending_scenes, screens  # noqa: E402
+from ministry_fighter.hud import GOLD, WHITE  # noqa: E402
+from ministry_fighter.view_math import VIEW_H, VIEW_W  # noqa: E402
+
+
+def _shot(shipped, edition, captain, tick, motion=True, sizes=None):
+    return ending_scenes.scene(shipped, edition, captain, tick, motion, sizes=sizes)
+
+
+def _all(shot, kind):
+    return [item for layout in shot.layers for item in getattr(layout, kind)]
+
+
+def _band(shot):
+    """글 띠의 글자(화면 아래 절반)."""
+    return [text for text in _all(shot, "texts") if text.y > VIEW_H // 2]
+
+
+def _checkpoints(shipped):
+    starts = shipped.scenes + (shipped.length,)
+    for start, end in zip(starts, starts[1:]):
+        yield start
+        yield (start + end) // 2
+    yield shipped.length - 1
+
+
+def test_every_ending_tick_stays_on_screen(edition, shipped, shipped_opening):
+    for captain in ("climate", "labor", "budget"):
+        for tick in _checkpoints(shipped):
+            shot = _shot(shipped, edition, captain, tick, sizes=shipped_opening.sizes)
+            for box in _all(shot, "boxes"):
+                assert 0 <= box.x and box.x + box.w <= VIEW_W and 0 <= box.y and box.y + box.h <= VIEW_H, (tick, box)
+            for item in _all(shot, "pictures"):
+                inside = 0 <= item.x and item.x + item.w <= VIEW_W and 0 <= item.y and item.y + item.h <= VIEW_H
+                covers = item.x <= 0 and item.y <= 0 and item.x + item.w >= VIEW_W and item.y + item.h >= VIEW_H
+                assert inside or covers, (tick, item)
+            for text in _all(shot, "texts"):
+                assert 0 <= text.x <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, (tick, text.text)
+            for figure in _all(shot, "figures"):
+                assert 0 <= figure.x <= VIEW_W and 0 <= figure.y <= VIEW_H, (tick, figure)
+
+
+def test_only_the_captain_scene_changes_with_the_captain(edition, shipped):
+    captain_start, spring_start = shipped.scenes[3], shipped.scenes[4]
+    outside = (100, 600, 1500, captain_start - 1, spring_start + 40, 3500, shipped.length - 1)
+    inside = (captain_start + 50, (captain_start + spring_start) // 2, spring_start - 30)
+    for tick in outside:
+        shots = [_shot(shipped, edition, who, tick) for who in ("climate", "defense", "budget")]
+        assert shots[0] == shots[1] == shots[2], tick
+    for tick in inside:
+        shots = [_shot(shipped, edition, who, tick) for who in ("climate", "defense", "budget")]
+        assert shots[0] != shots[1] and shots[1] != shots[2] and shots[0] != shots[2], tick
+
+
+def test_the_wake_scene_shows_only_the_two_bosses(edition, shipped):
+    for captain in ("climate", "budget"):
+        def bodies(tick):
+            return sorted(figure.character_id for figure in _all(_shot(shipped, edition, captain, tick), "figures"))
+        assert bodies(149) == ["boss_budget", "boss_finance"]
+        assert bodies(151) == ["budget", "finance"]
+        for tick in range(0, shipped.scenes[1], 30):
+            assert len(bodies(tick)) == 2 and set(bodies(tick)) <= {"boss_budget", "boss_finance", "budget", "finance"}
+
+
+def test_the_captain_tag_names_both_ministries(edition, shipped):
+    shot = _shot(shipped, edition, "labor", (shipped.scenes[3] + shipped.scenes[4]) // 2)
+    words = [text.text for text in _all(shot, "texts")]
+    assert "노동부" in words and "성평등부" in words
+    colours = {box.color.lower() for box in _all(shot, "boxes")}
+    assert shipped.names["labor"][1].lower() in colours and shipped.names["family"][1].lower() in colours
+
+
+def _middles(shipped, number):
+    return [(start + end) // 2 for start, end in ending_scenes.slots(shipped, number)]
+
+
+def test_one_line_at_a_time_in_the_right_colours(edition, shipped):
+    for index, tick in enumerate(_middles(shipped, 1)):                      # ② 대사: 말하는 사람 색 + 흰 글
+        band, line = _band(_shot(shipped, edition, "climate", tick)), shipped.lines["dusk"][index]
+        speaker = [text for text in band if text.text == shipped.names[line.who][0]]
+        assert len(speaker) == 1 and speaker[0].color == ending_scenes.speaker_color(shipped.names[line.who][1])
+        assert speaker[0].color != GOLD
+        assert [text.text for text in band if text.color == WHITE] == [line.text]
+    for tick in _middles(shipped, 2):                                          # ③ 겨울밤
+        assert {text.color for text in _band(_shot(shipped, edition, "climate", tick))} == {ending_scenes.NIGHT}
+    last = _band(_shot(shipped, edition, "climate", _middles(shipped, 4)[-1]))  # ⑤ 마지막 줄
+    assert [(text.text, text.color) for text in last] == [(shipped.lines["spring"][-1].text, ending_scenes.BLOSSOM)]
+    roles = {text.text: text.color for text in _all(_shot(shipped, edition, "climate", shipped.scenes[5] + 200),
+                                                      "texts")}
+    assert any(word.startswith(shipped.credits[0][0]) and colour == ending_scenes.ROLE for word, colour in roles.items())
+    for tick in range(0, shipped.length, 15):
+        shot = _shot(shipped, edition, "climate", tick)
+        assert len({text.color for text in _all(shot, "texts")}) <= 3, tick
+        if tick < shipped.scenes[5]:
+            assert len({text.y for text in _band(shot)}) <= 1, tick                # 한 번에 한 줄
+
+
+def _luminance(colour: str) -> float:
+    def channel(value):
+        value /= 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+    red, green, blue = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+
+
+def test_speaker_colours_are_readable(shipped):
+    for _, accent in shipped.names.values():
+        assert _luminance(ending_scenes.speaker_color(accent)) >= 0.45, accent
+
+
+def test_motion_off_holds_still_within_a_line(edition, shipped):
+    for number in range(5):
+        for start, end in ending_scenes.slots(shipped, number):
+            first = _shot(shipped, edition, "climate", start + 30, motion=False)
+            assert first == _shot(shipped, edition, "climate", end - 30, motion=False), (number, start)
+            assert not [box for box in _all(first, "boxes") if box.w * box.h <= 4], (number, start)    # 눈송이·꽃잎 없음
+
+
+def test_ending_pictures_are_the_four_scene_pictures():
+    assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:captain_labor", "ending:spring")

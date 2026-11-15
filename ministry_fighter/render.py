@@ -6,12 +6,13 @@
 
 메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
 """
+from concurrent.futures import ThreadPoolExecutor
 import logging
 
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter
 
-from ministry_fighter import content, evolution, hud, opening_scenes, screens
+from ministry_fighter import content, ending_scenes, evolution, hud, opening_scenes, screens
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GLYPH, GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, glyph_pixels
@@ -125,6 +126,9 @@ def draw_text(painter: QPainter, text: Text, k: int) -> None:
     smooth = painter.testRenderHint(QPainter.TextAntialiasing)
     if pixel:
         painter.setRenderHint(QPainter.TextAntialiasing, False)
+    opacity = painter.opacity()
+    if text.alpha < 255:
+        painter.setOpacity(opacity * text.alpha / 255)
     try:
         if text.outline:
             painter.setPen(QColor(text.outline))
@@ -134,6 +138,7 @@ def draw_text(painter: QPainter, text: Text, k: int) -> None:
         painter.setPen(QColor(text.color))
         painter.drawText(left, top, text.text)
     finally:
+        painter.setOpacity(opacity)
         if pixel:
             painter.setRenderHint(QPainter.TextAntialiasing, smooth)
 
@@ -495,6 +500,12 @@ RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스
 LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
 
 
+def _decoded(path) -> QImage | None:
+    """그림 파일을 칠하기 좋은 형식(미리 곱한 알파)으로 푼다. 읽지 못하면 None."""
+    image = QImage(str(path))
+    return None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+
+
 class GamePainter:
     """flow.Game의 지금 화면을 k배 그림으로(앱 창과 녹화 도구가 같이 쓴다).
 
@@ -513,6 +524,8 @@ class GamePainter:
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
         self._pictures: dict = {}            # 그림 이름 → 읽은 원본(못 읽으면 None). 오프닝이 끝나면 로고 둘만 남긴다
         self._preload: tuple = ()            # 오프닝 첫 틱들에 한 장씩 미리 읽을 그림(장면 2에서 스무 장을 한꺼번에 읽지 않게)
+        self._loading: dict = {}             # 그림 이름 → 다른 스레드에서 풀고 있는 원본(Future). 처음 쓸 때 받는다
+        self._loader: ThreadPoolExecutor | None = None
         if self.opening is not None:
             self._preload = tuple(self.opening.pictures) + tuple(f"art:{entry.id}" for entry in self.opening.roll_call)
             _warm_text()
@@ -522,12 +535,31 @@ class GamePainter:
         오프닝 그림. 없거나 읽지 못하면 None(그 그림은 비어 보인다)."""
         if name in self._pictures:
             return self._pictures[name]
+        if name in self._loading:                                    # 다른 스레드가 풀고 있으면 받는다(아직이면 기다린다)
+            self._pictures[name] = self._loading.pop(name).result()
+            return self._pictures[name]
         path = self._picture_path(name)
         if path is None:
             return None
-        image = QImage(str(path))
-        self._pictures[name] = None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        self._pictures[name] = _decoded(path)
         return self._pictures[name]
+
+    def load_ahead(self, names) -> None:
+        """그림들을 다른 스레드에서 미리 푼다(QImage는 스레드에서 읽어도 되고 푸는 동안 GIL을 놓는다). 엔딩 장면 그림은
+        1344×756 WebP라 한 장에 20ms 남짓이어서 그리는 틱에 풀면 16ms를 넘는다."""
+        for name in names:
+            if name in self._pictures or name in self._loading:
+                continue
+            path = self._picture_path(name)
+            if path is None:
+                continue
+            if self._loader is None:
+                self._loader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ministry-fighter-pictures")
+            self._loading[name] = self._loader.submit(_decoded, path)
+
+    def loading(self) -> tuple:
+        """다른 스레드에서 풀고 있는(아직 받지 않은) 그림 이름."""
+        return tuple(self._loading)
 
     def _picture_path(self, name: str):
         if self.edition is None:
@@ -539,14 +571,19 @@ class GamePainter:
                 return character.art
             entries = self.opening.roll_call if self.opening is not None else ()
             return next((entry.art for entry in entries if entry.id == ident), None)
+        if name.startswith("ending:"):
+            return self.ending.pictures.get(name[len("ending:"):]) if self.ending is not None else None
         return self.opening.pictures.get(name) if self.opening is not None else None
 
     def forget_opening(self) -> None:
         """오프닝 그림을 버린다(제목 화면이 쓰는 로고 둘만 남긴다)."""
         self._pictures = {name: image for name, image in self._pictures.items() if name in LOGOS}
+        for future in self._loading.values():
+            future.cancel()                                          # 이미 풀고 있는 것은 끝난 뒤 버려진다
+        self._loading = {}
 
     def picture_cache_size(self) -> int:
-        return len(self._pictures)
+        return len(self._pictures) + len(self._loading)
 
     def art(self, ident: str, width: int, height: int) -> QImage | None:
         """캐릭터 일러스트를 width×height(화면 화소) 상자에 비율을 지켜 부드럽게 맞춘 그림. 일러스트가 없거나
@@ -583,11 +620,14 @@ class GamePainter:
         진화 장면은 보스전 무대를 바닥에 깔고, 장면 첫 틱들에 그림을 한 장씩 미리 읽으며, 끝나면 그 그림도 버린다."""
         if game.mode == "opening" and self.opening is not None and self.scene is not None:
             return self._opening_frame(game, k, motion)
+        if (game.mode == "ending" and self.ending is not None and self.scene is not None
+                and getattr(game, "ending_captain", None) in self.ending.captains):
+            return self._ending_frame(game, k, motion)
         if game.mode == "evolve" and self.edition is not None:
             wanted = evolution.pictures(self.edition, game.evolving)
             if game.clock < len(wanted):                         # 번쩍 뒤 진화 일러스트를 처음 그리는 틱에 읽지 않게
                 self.picture(wanted[game.clock])
-        elif len(self._pictures) > len(LOGOS):
+        elif game.mode != "endings" and self.picture_cache_size() > len(LOGOS):   # 엔딩 모음에서는 다시 볼 그림을 둔다
             self.forget_opening()
         match = game.match
         if self.scene is not None and match is not None and game.mode in _ON_STAGE:
@@ -621,6 +661,24 @@ class GamePainter:
         if game.clock < len(self._preload):                  # 장면 1 동안 한 틱에 한 장씩 미리 읽는다
             self.picture(self._preload[game.clock])
         shot = opening_scenes.scene(self.opening, self.edition, game.clock)
+        return self._scene_frame(game, k, motion, shot)
+
+    def _ending_frame(self, game, k: int, motion: bool) -> QImage:
+        """엔딩 한 장: 장면 그림 넷을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
+        screens의 층(건너뛰기 안내)을 칠한다."""
+        self.load_ahead(ending_scenes.pictures(game.ending_captain))
+        sizes = self.opening.sizes if self.opening is not None else None
+        shot = ending_scenes.scene(self.ending, self.edition, game.ending_captain, game.clock, motion, sizes=sizes)
+        image = self._scene_frame(game, k, motion, shot)
+        painter = QPainter(image)
+        try:
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture)
+        finally:
+            painter.end()
+        return image
+
+    def _scene_frame(self, game, k: int, motion: bool, shot) -> QImage:
+        """장면(opening_scenes.Scene) 한 장: 무대를 도트 크기로 그려 키우고 가라앉힌 뒤 층을 칠한다."""
         small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
         small.fill(QColor("#000000"))
         if shot.stage is not None:

@@ -20,6 +20,8 @@
   낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
 - `--evolve boss_finance|boss_budget`: 그 보스의 진화 장면(6.5초)과 이어지는 대진 소개 앞부분을 게임 창과 같은 그림으로
   `<out>/evolve_frames/`와 `evolve.mp4`(초당 30장)에 낸다. `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
+- `--ending <주장>`: 그 주장의 엔딩 65초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
+  낸다. `--still`이면 움직임 끄기로, `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
 - `--screens`: 제목·팀 짜기·대진 소개·겨루기·이긴/진 결과·멈춤·기술표·우승 화면을 배율 3으로 `<out>/screens/`에
   한 장씩 쓴다(글꼴을 바꾸기 전·뒤 비교, 엔딩 계획 관문 0).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
@@ -68,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--time", action="store_true",
                         help="--opening·--evolve: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
     parser.add_argument("--evolve", metavar="ID", help="진화 장면을 녹화한다(보스 식별자, evolve_frames/, evolve.mp4).")
+    parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 65초를 녹화한다(ending_frames/, ending.mp4).")
+    parser.add_argument("--still", action="store_true", help="--ending: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
     parser.add_argument("--screens", action="store_true", help="메뉴 화면 사진 아홉 장을 쓴다(screens/, 배율 3).")
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
@@ -728,6 +732,48 @@ def evolve_paint_times(ident: str, k: int = 6) -> list:
     return times
 
 
+def _ending_game(captain: str):
+    """실제 자료로 그 주장의 엔딩을 막 시작한 (그리기, 게임, 엔딩 자료)."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, ending, opening, render
+    from ministry_fighter.flow import Game
+
+    edition = content.load_edition(content.data_folder())
+    shipped = opening.load_opening(content.data_folder(), edition)
+    story = ending.load_ending(content.data_folder(), edition, shipped.roll_call)
+    game = Game(edition, opening=shipped, ending=story)
+    game.ending_captain = captain
+    game._go("ending")
+    return render.GamePainter(edition, shipped, story), game, story
+
+
+def write_ending(captain: str, out: Path, k: int = 4, motion: bool = True) -> Path:
+    """엔딩 65초(엔딩 설계 5절)를 OPENING_STEP 틱마다 앱 그리기(k배)로 ending_frames/에 쓴다."""
+    painter, game, story = _ending_game(captain)
+    folder = out / "ending_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    for index, tick in enumerate(range(0, story.length, OPENING_STEP)):
+        game.clock = tick
+        if not painter.frame(game, k, motion=motion).save(str(folder / f"{index:04d}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
+    return folder
+
+
+def ending_paint_times(captain: str, k: int = 6) -> list:
+    """엔딩 틱마다 한 장 그리는 데 걸린 ms(창은 60틱이라 16ms 안이어야 한다)."""
+    painter, game, story = _ending_game(captain)
+    times = []
+    for tick in range(story.length):
+        game.clock = tick
+        start = time.perf_counter()
+        painter.frame(game, k)
+        times.append((time.perf_counter() - start) * 1000)
+    return times
+
+
 SCREEN_MINE = ("climate", "defense", "budget")         # --screens: 내 팀과 다섯 회전 상대(보스 없는 대회)
 SCREEN_THEIRS = (("defense", "climate", "defense"), ("climate", "defense", "defense"),
                  ("defense", "defense", "climate"), ("climate", "climate", "defense"), ("defense", "climate", "climate"))
@@ -847,7 +893,7 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
     if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
-            or args.evolve or args.screens):
+            or args.evolve or args.screens or args.ending):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
               " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화), --evolve(진화 장면)"
               " 또는 --screens(메뉴 화면 사진)")
@@ -869,6 +915,14 @@ def main(argv=None) -> int:
         frames = write_evolve(args.evolve, out)
         print(f"진화 장면 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "evolve.mp4", 60 // OPENING_STEP):
+            return 1
+    if args.ending:
+        if args.time:
+            times = sorted(ending_paint_times(args.ending))
+            print(f"엔딩 그리기(배율 6): 가장 느림 {times[-1]:.1f}ms, 95% {times[len(times) * 95 // 100]:.1f}ms")
+        frames = write_ending(args.ending, out, motion=not args.still)
+        print(f"엔딩 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "ending.mp4", 60 // OPENING_STEP):
             return 1
     if args.opening:
         if args.time:
