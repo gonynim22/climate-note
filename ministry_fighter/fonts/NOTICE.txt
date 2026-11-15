@@ -1,0 +1,17 @@
+정부대전 2026 게임 글꼴
+
+글꼴: Neo둥근모(NeoDunggeunmo) v1.600 기본 판
+출처: https://neodgm.dalgona.dev/
+  neodgm.ttf  https://github.com/neodgm/neodgm/releases/download/v1.600/neodgm.ttf
+  LICENSE.txt https://github.com/neodgm/neodgm/blob/v1.600/LICENSE.txt
+라이선스: SIL Open Font License 1.1 (LICENSE.txt 원문)
+
+SHA-256
+  neodgm.ttf  d61b60eccb731f8ca9c7da582e4a05a94db66b570471809950aa9a7261b941d6
+  LICENSE.txt c1997f54b659ff8bbe2addf4e7f03fb823db7d1b81b043fb2633183b1fc0c2f0
+
+저작권 고지(LICENSE.txt 첫머리 그대로)
+  Copyright (c) 2017-2021, Eunbin Jeong (Dalgona.) <project-neodgm@dalgona.dev>
+  with Reserved Font Name "Neo둥근모", "Neo둥근모 Code", "NeoDunggeunmo", and "NeoDunggeunmo Code".
+
+글꼴 파일은 고치지 않고 그대로 넣는다. 원래 글꼴은 김중태 님이 1990년대에 공개한 둥근모꼴이다.

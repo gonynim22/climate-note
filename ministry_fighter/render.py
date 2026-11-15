@@ -6,13 +6,17 @@
 
 메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
 """
-from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter
+import logging
 
-from ministry_fighter import evolution, hud, opening_scenes, screens
+from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter
+
+from ministry_fighter import content, evolution, hud, opening_scenes, screens
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
-from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x
+from ministry_fighter.view_math import GLYPH, GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, glyph_pixels
+
+_logger = logging.getLogger("app_error")
 
 LINE = HUD_INK = hud.INK
 SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff", "#8cc7a1"
@@ -37,30 +41,97 @@ def upscale(image: QImage, k: int) -> QImage:
     return image.scaled(image.width() * k, image.height() * k, Qt.IgnoreAspectRatio, Qt.FastTransformation)
 
 
+SYSTEM_FAMILIES = ["Malgun Gothic", "Segoe UI Symbol"]    # 게임 글꼴이 없거나 화면이 아주 작을 때, 없는 글자를 대신 그릴 때
+_game_font: dict = {}                                       # "family": 읽은 게임 글꼴 가족(못 읽었으면 None). 비면 아직 안 읽음
+
+
+def game_family() -> str | None:
+    """게임 글꼴(Neo둥근모)의 가족 이름. 처음 부를 때 한 번 읽고, 없거나 못 읽으면 None이며 app_error에 한 줄 남긴다."""
+    if "family" not in _game_font:
+        path = content.font_file()
+        ident = QFontDatabase.addApplicationFont(str(path)) if path.is_file() else -1
+        families = QFontDatabase.applicationFontFamilies(ident) if ident >= 0 else []
+        _game_font["family"] = families[0] if families else None
+        if _game_font["family"] is None:
+            _logger.error("정부대전 글꼴을 읽지 못했습니다")
+    return _game_font["family"]
+
+
+def reset_game_family() -> None:
+    """시험용: 다음 game_family()가 글꼴을 다시 읽게 한다."""
+    _game_font.clear()
+
+
 def text_font(text: Text, k: int) -> QFont:
-    """k배 화면에서 이 글자를 그리는 글꼴."""
+    """k배 화면에서 이 글자를 그리는 글꼴. 게임 글꼴은 16화소 배수·안티에일리어싱 없이 또렷하게(굵게 흉내 없음), 그
+    크기가 너무 커지는 작은 배율과 글꼴이 없을 때는 시스템 글꼴이다."""
+    family = game_family()
+    size = glyph_pixels(text.px, k) if family is not None else None
     font = QFont()
-    font.setFamilies(["Malgun Gothic", "Segoe UI Symbol"])
+    if size is not None:
+        font.setFamilies([family, *SYSTEM_FAMILIES])
+        font.setPixelSize(size)
+        font.setStyleStrategy(QFont.NoAntialias)
+        font.setHintingPreference(QFont.PreferNoHinting)
+        font.setBold(False)
+        return font
+    font.setFamilies(SYSTEM_FAMILIES)
     font.setStyleStrategy(QFont.NoSubpixelAntialias)          # 그림 위에 그리므로 색 번짐(ClearType) 없이 그린다
     font.setPixelSize(max(8, text.px * k))
     font.setBold(text.bold)
     return font
 
 
-def draw_text(painter: QPainter, text: Text, k: int) -> None:
-    """도트 좌표의 글자를 k배 키운 그림 위에 시스템 글꼴로 그린다. outline이 있으면 둘레를 그 색으로 두른다."""
-    painter.setFont(text_font(text, k))
-    metrics = painter.fontMetrics()
+def _is_pixel(font: QFont) -> bool:
+    return bool(font.styleStrategy() & QFont.NoAntialias)
+
+
+def _outline_step(font: QFont, k: int) -> int:
+    """테두리 칸(화소): 게임 글꼴은 글꼴 한 칸(size // 16), 시스템 글꼴은 배율의 절반."""
+    return font.pixelSize() // GLYPH if _is_pixel(font) else max(1, k // 2)
+
+
+def _origin(text: Text, k: int, metrics: QFontMetrics) -> tuple:
+    """글자를 그리는 기준점(왼쪽 x, 글줄 y)과 진행 폭(화면 화소)."""
     width = metrics.horizontalAdvance(text.text)
     left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
-    top = text.y * k + metrics.ascent()
-    if text.outline:
-        painter.setPen(QColor(text.outline))
-        step = max(1, k // 2)
-        for dx, dy in ((-step, 0), (step, 0), (0, -step), (0, step), (step, step)):
-            painter.drawText(left + dx, top + dy, text.text)
-    painter.setPen(QColor(text.color))
-    painter.drawText(left, top, text.text)
+    return left, text.y * k + metrics.ascent(), width
+
+
+def text_rect(text: Text, k: int) -> tuple:
+    """draw_text가 이 글자를 칠하는 자리(화면 화소 x, y, 폭, 높이): 글줄 상자와 글자 모양 상자를 합치고 테두리만큼 넓힌다."""
+    font = text_font(text, k)
+    metrics = QFontMetrics(font)
+    left, base, width = _origin(text, k, metrics)
+    shape = metrics.boundingRect(text.text)
+    x0 = min(left, left + shape.x())
+    y0 = min(text.y * k, base + shape.y())
+    x1 = max(left + width, left + shape.x() + shape.width())
+    y1 = max(text.y * k + metrics.height(), base + shape.y() + shape.height())
+    pad = _outline_step(font, k) if text.outline else 0
+    return x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad
+
+
+def draw_text(painter: QPainter, text: Text, k: int) -> None:
+    """도트 좌표의 글자를 k배 키운 그림 위에 그린다(text_font). outline이 있으면 둘레를 그 색으로 두른다."""
+    font = text_font(text, k)
+    painter.setFont(font)
+    left, top, _ = _origin(text, k, painter.fontMetrics())
+    pixel = _is_pixel(font)
+    smooth = painter.testRenderHint(QPainter.TextAntialiasing)
+    if pixel:
+        painter.setRenderHint(QPainter.TextAntialiasing, False)
+    try:
+        if text.outline:
+            painter.setPen(QColor(text.outline))
+            step = _outline_step(font, k)
+            for dx, dy in ((-step, 0), (step, 0), (0, -step), (0, step), (step, step)):
+                painter.drawText(left + dx, top + dy, text.text)
+        painter.setPen(QColor(text.color))
+        painter.drawText(left, top, text.text)
+    finally:
+        if pixel:
+            painter.setRenderHint(QPainter.TextAntialiasing, smooth)
 
 
 def paint_backdrop(painter: QPainter, camera: int) -> None:
@@ -410,7 +481,8 @@ def _warm_text() -> None:
     image.fill(Qt.transparent)
     painter = QPainter(image)
     try:
-        draw_text(painter, Text(0, 0, "가", 8, "left", hud.WHITE, True, hud.INK), 1)
+        for k in (1, 3):                                         # 시스템 글꼴(작은 배율)과 게임 글꼴 둘 다
+            draw_text(painter, Text(0, 0, "가", 8, "left", hud.WHITE, True, hud.INK), k)
     finally:
         painter.end()
 

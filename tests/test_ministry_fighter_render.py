@@ -981,3 +981,74 @@ def test_boss_figures_fit_the_result_screens(edition, stage, outcome):
         x0, x1 = figure.x - origin_x + columns.min(), figure.x - origin_x + columns.max()
         assert 0 <= y0 and y1 < VIEW_H and 0 <= x0 and x1 < VIEW_W, (figure, x0, x1, y0, y1)
         assert x1 < left or x0 >= right or y0 >= bottom or y1 < top, (figure, (x0, x1, y0, y1), (left, right, top, bottom))
+
+
+# ── 게임 글꼴 Neo둥근모(엔딩 설계 9절) ──
+from tests.test_ministry_fighter_view_math import GLYPH_TABLE  # noqa: E402
+
+
+def _painted_box(text: hud.Text, k: int) -> tuple | None:
+    """검은 바탕에 흰 글자를 그려 칠한 화소의 경계 상자 (x0, y0, x1, y1)(끝 포함). 아무것도 안 칠했으면 None."""
+    image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_RGB32)
+    image.fill(QColor("#000000"))
+    canvas = QPainter(image)
+    try:
+        render.draw_text(canvas, text, k)
+    finally:
+        canvas.end()
+    lit = rgb(image).sum(axis=2) > 0
+    rows, columns = np.flatnonzero(lit.any(axis=1)), np.flatnonzero(lit.any(axis=0))
+    if not len(rows):
+        return None
+    return columns.min(), rows.min(), columns.max(), rows.max()
+
+
+def test_game_text_uses_neodgm_at_multiples_of_16(qapp):
+    family = render.game_family()
+    assert family is not None
+    for (px, k), size in GLYPH_TABLE:
+        if size is None:
+            continue
+        font = render.text_font(hud.Text(0, 0, "가", px), k)
+        assert font.families()[0] == family and font.pixelSize() % 16 == 0 and not font.bold(), (px, k)
+        assert font.pixelSize() == size
+
+
+def test_pixel_text_has_no_soft_edges(qapp):
+    """안티에일리어싱을 끄면 흰 글자를 검은 바탕에 그린 그림의 색이 검정·흰색 둘뿐이다."""
+    image = QImage(VIEW_W * 3, VIEW_H * 3, QImage.Format_RGB32)
+    image.fill(QColor("#000000"))
+    canvas = QPainter(image)
+    try:
+        render.draw_text(canvas, hud.Text(2, 2, "가나A", 5, color=hud.WHITE, outline=None), 3)
+    finally:
+        canvas.end()
+    colours = {tuple(value) for value in rgb(image).reshape(-1, 3)}
+    assert colours == {(0, 0, 0), color(hud.WHITE)}
+
+
+def test_tiny_scales_fall_back_to_the_system_font(qapp):
+    for k in (1, 2):
+        assert render.text_font(hud.Text(0, 0, "가", 5), k).families()[0] == "Malgun Gothic"
+
+
+def test_a_missing_font_falls_back_once(qapp, monkeypatch, caplog, tmp_path):
+    monkeypatch.setattr(content, "font_file", lambda: tmp_path / "없는" / "neodgm.ttf")
+    render.reset_game_family()
+    try:
+        with caplog.at_level("ERROR", logger="app_error"):
+            assert render.game_family() is None
+            assert render.game_family() is None
+        assert render.text_font(hud.Text(0, 0, "가", 5), 3).families()[0] == "Malgun Gothic"
+        assert [record.getMessage() for record in caplog.records].count("정부대전 글꼴을 읽지 못했습니다") == 1
+    finally:
+        render.reset_game_family()
+
+
+@pytest.mark.parametrize("k", [3, 5])
+@pytest.mark.parametrize("align", ["left", "center", "right"])
+def test_text_rect_matches_where_draw_text_paints(qapp, k, align):
+    text = hud.Text(112, 40, "정부대전 2026 기후부", 6, align=align, color=hud.WHITE, outline=hud.INK)
+    x, y, w, h = render.text_rect(text, k)
+    x0, y0, x1, y1 = _painted_box(text, k)
+    assert x <= x0 and y <= y0 and x1 < x + w and y1 < y + h, ((x, y, w, h), (x0, y0, x1, y1))

@@ -224,6 +224,11 @@ def data_folder() -> Path:
     return resource_root() / "ministry_fighter" / "data"
 
 
+def font_file() -> Path:
+    """게임 글꼴 Neo둥근모(SIL OFL 1.1, 같은 폴더의 LICENSE.txt·NOTICE.txt)."""
+    return resource_root() / "ministry_fighter" / "fonts" / "neodgm.ttf"
+
+
 def _read(path: Path, problems: list[str]):
     try:
         with open(path, encoding="utf-8") as handle:

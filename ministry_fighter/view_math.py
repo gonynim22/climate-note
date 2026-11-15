@@ -10,6 +10,8 @@ GROUND_Y = 104          # 발이 닿는 화면 y(도트)
 STAGE_W = 320           # 무대 폭(도트)
 SUB = 16                # 도트 하나를 나눈 수(대전 좌표 단위)
 ART_PX_PER_DOT = 19     # 선택 화면 일러스트 파일에서 대전 도트 한 칸의 화소 수(배율 6에서도 키우지 않고 줄여 그린다)
+GLYPH = 16              # 게임 글꼴(Neo둥근모)의 한 칸: 이 화소의 배수에서만 도트가 또렷하다(엔딩 설계 9절)
+LAYOUT_SCALES = (3, 4, 5, 6)   # 판 짜기가 맞추는 배율(100%~200% 화면)
 
 
 def dot_scale(dpr: float, max_w_px: int, max_h_px: int) -> int:
@@ -18,6 +20,22 @@ def dot_scale(dpr: float, max_w_px: int, max_h_px: int) -> int:
     while k > 1 and (VIEW_W * k > max_w_px or VIEW_H * k > max_h_px):
         k -= 1
     return k
+
+
+def glyph_pixels(px: int, k: int) -> int | None:
+    """글자 높이 px도트를 배율 k에서 그릴 게임 글꼴 화소: px·k에 가장 가까운 GLYPH 배수(같으면 작은 쪽, 최소 GLYPH).
+    GLYPH가 px·k의 1.5배를 넘으면 None(글자가 너무 커지므로 시스템 글꼴로 그린다)."""
+    want = px * k
+    if GLYPH > 1.5 * want:
+        return None
+    lower = want // GLYPH * GLYPH
+    size = lower + GLYPH if want - lower > lower + GLYPH - want else lower
+    return max(GLYPH, size)
+
+
+def glyph_dots(px: int) -> float:
+    """글자 높이 px의 게임 글꼴이 판에서 차지하는 높이(도트): LAYOUT_SCALES 가운데 가장 큰 값(배율 5에서 5·6은 6.4)."""
+    return max((size / k if (size := glyph_pixels(px, k)) is not None else px) for k in LAYOUT_SCALES)
 
 
 def camera_x(a_x: int, b_x: int) -> int:

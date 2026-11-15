@@ -17,3 +17,6 @@ licenses/colorthief-LICENSE.txt -text
 licenses/OpenSSL-LICENSE.txt -text
 licenses/OpenSSL-4.0.1-AUTHORS.txt -text
 licenses/Qt-THIRD-PARTY-NOTICES.txt -text
+
+# 정부대전 글꼴(Neo둥근모)은 바이트 그대로 둔다 (NOTICE.txt SHA-256 고정)
+ministry_fighter/fonts/* -text
