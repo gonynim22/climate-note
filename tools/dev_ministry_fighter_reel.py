@@ -13,6 +13,8 @@
 - `--tour --seed S [--seconds N] [--clip N]`: 대회 흐름(제목 → 팀 짜기 → 대진 소개 → 3대3 겨루기 → 결과)을 정해 둔
   키로 지나가며 게임 창과 같은 그림(render.GamePainter)으로 `<out>/tour_frames/`와 `<out>/tour.mp4`에 낸다. 내 쪽은
   보통 컴퓨터가 대신 친다. `--clip N`이면 판마다 겨루는 장면은 처음 N초만 담는다(등장·판 끝·메뉴 화면은 모두).
+  `--stage N`이면 같은 팀의 대회를 N번째 회전(0부터)에 저장해 두고 '이어 하기'로 시작해 우승·보스 열림 알림까지 담는다
+  (`--stage 4`: 5회전 → 진화 장면 → 중간 보스 → 진화 장면 → 최종 보스). 진 겨루기는 다시 겨룬다.
 - `--lineup budget,finance,…`: 새 캐릭터 겉모습을 기준 캐릭터(기후부·국방부) 옆에 3칸씩 줄 세워 같은 공통 동작
   (서기·걷기·기본기 넷·앉기·점프·막기·맞기·지침·이김)을 함께 하는 `<out>/lineup_frames/`와 `lineup.mp4`(초당 12장)를
   낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
@@ -67,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
     parser.add_argument("--clip", type=int, metavar="N", help="--tour: 판마다 겨루는 장면은 처음 N초만 담는다.")
+    parser.add_argument("--stage", type=int, metavar="N",
+                        help="--tour: 대회를 N번째 회전(0부터)에 저장해 두고 이어 하기로 우승까지 녹화한다.")
     parser.add_argument("--seconds", type=int, metavar="N", help="--match·--tour: 처음 N초만 녹화한다.")
     parser.add_argument("--lineup", metavar="IDS",
                         help="겉모습 승인 영상: 쉼표로 적은 캐릭터를 기후부·국방부 옆에 줄 세워 공통 동작을 함께 한다.")
@@ -489,18 +493,38 @@ def tour_keeps(mode: str, phase: str | None, fought: int, clip: int | None) -> b
     return clip is None or mode != "fight" or phase != "fight" or fought <= clip * TICKS_PER_SECOND
 
 
-def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None) -> Path:
-    """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과."""
+TOUR_TEAM = ("climate", "defense", "budget")          # --tour --stage의 팀(보스와 바탕이 같은 기획처도 든다)
+TOUR_TICK_LIMIT = 60 * 60 * 30                         # --tour --stage: 이만큼(30분) 지나도 우승하지 못하면 멈춘다
+
+
+def tour_progress(edition, seed: int, stage: int):
+    """--tour --stage: TOUR_TEAM의 새 대회(보스 회전 포함)를 stage번째 회전에 둔 진행."""
+    from dataclasses import replace
+
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import new_tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    fresh = new_tournament(tuple(edition.characters), TOUR_TEAM, SeededDice(seed), bosses=tuple(edition.bosses),
+                           arenas=edition.regular_arenas, boss_arena=edition.final_arena)
+    return Progress(tournament=replace(fresh, stage=stage))
+
+
+def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None,
+               stage: int | None = None) -> Path:
+    """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과.
+    stage를 주면 그 회전에 저장된 대회를 이어 해 우승(과 보스 열림 알림)까지."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
-    from ministry_fighter import content, render
+    from ministry_fighter import content, opening, render
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import RESULT_DELAY, Game
     from tools.dev_ministry_fighter_balance import SeededDice
 
     edition = content.load_edition(content.data_folder())
-    painter = render.GamePainter(edition)
-    game = Game(edition, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)))
+    painter = render.GamePainter(edition, opening.load_opening(content.data_folder(), edition))   # 진화 장면의 빛 그림
+    start = tour_progress(edition, seed, stage) if stage is not None else None
+    game = Game(edition, start, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)))
     folder = out / "tour_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):
@@ -534,6 +558,21 @@ def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int |
         tick(wait)
 
     try:
+        if stage is not None:
+            tick(60)                                                 # 제목(첫 줄 '이어 하기')
+            tap("main_light", 1)
+            while game.mode != "champion":
+                if count["ticks"] > TOUR_TICK_LIMIT:
+                    raise RuntimeError("우승하지 못했습니다(녹화 상한)")
+                if game.mode == "result":                            # 이겼으면 다음, 졌으면 첫 줄 '다시 겨루기'
+                    tick(RESULT_DELAY + 75)
+                    tap("main_light", 1)
+                else:
+                    tick()
+            for _ in range(2):                                       # 우승 → 보스 열림 알림(처음이면)
+                tick(RESULT_DELAY + 75)
+                tap("main_light", 1)
+            raise Done
         tick(60)                                                     # 제목
         tap("main_light", 30)                                        # 새 대회
         for action in ("main_light", "right", "main_light", "left", "main_light"):
@@ -763,7 +802,7 @@ def main(argv=None) -> int:
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "select.mp4", MATCH_FPS):
             return 1
     if args.tour:
-        frames = write_tour(out, args.seconds, args.seed, args.clip)
+        frames = write_tour(out, args.seconds, args.seed, args.clip, args.stage)
         print(f"대회 흐름 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "tour.mp4", MATCH_FPS):
             return 1

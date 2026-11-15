@@ -1145,3 +1145,13 @@ def test_reel_records_the_evolution_scene(qapp, tmp_path):
 def test_reel_refuses_an_unknown_boss(qapp, tmp_path, capsys):
     assert reel.main(["--evolve", "finance", "--out", str(tmp_path)]) == 2
     assert "보스" in capsys.readouterr().out
+
+
+def test_reel_tour_can_start_from_a_saved_round():
+    """--tour --stage N: 저장된 대회의 N번째 회전(0부터)에서 '이어 하기'로 시작해 우승까지 담는다(6·7회전과 진화 장면 영상)."""
+    from ministry_fighter import content
+    edition = content.load_edition(content.data_folder())
+    saved = reel.tour_progress(edition, seed=3, stage=4).tournament
+    assert (saved.stage, saved.stages, saved.team) == (4, 7, ("climate", "defense", "budget"))
+    assert saved.opponents[5:] == (("boss_finance",), ("boss_budget",))
+    assert reel.build_parser().parse_args(["--tour", "--stage", "4", "--out", "x"]).stage == 4
