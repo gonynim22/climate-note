@@ -1,6 +1,6 @@
 # 「정부대전 2026」 4단계 3묶음 구현 계획: 통일부·국토교통부·산업통상부·행정안전부
 
-> **상태(2026-11-14):** 사용자 승인("3묶음 계획은 승인하고 개발하지는 마. 그 전에 배경부터 해결해야 할 것 같아"). **실행은 배경(무대) 작업이 끝난 뒤** 시작한다.
+> **상태(2026-11-14):** 사용자 승인("3묶음 계획은 승인하고 개발하지는 마. 그 전에 배경부터 해결해야 할 것 같아"). **실행은 배경(무대) 작업이 끝난 뒤** 시작한다. (2026-11-15: 무대·선택 화면·대표 일러스트 스무 장 끝. 과제 3은 대표 일러스트를 기준으로 한다, 과제 3 머리말.)
 >
 > **작업자에게:** 필수 하위 기술: superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans로 과제 순서대로 실행한다. 단계는 체크박스(`- [ ]`)로 추적한다. **과제 3 끝에서 네 명의 겉모습·대기 동작 승인을 받은 뒤에만 과제 4·5를 시작한다.**
 
@@ -138,6 +138,8 @@
 - [ ] 커밋한다: `test: 정부대전 얼굴 칸·두 눈 폭·판 시험을 모든 캐릭터·제 칸 수로`.
 
 ### 과제 3: 3묶음 겉모습과 줄 세운 영상 (사용자 승인)
+
+> **2026-11-15 바뀜:** 넷의 대표 일러스트가 먼저 그려져 승인됐다(`tools/ministry_fighter_art/reference/{unification,land,industry,interior}.png`, README 표). 겉모습(`PAL`·`PARTS`·`FACE`·안경류·소품)은 아래 '겉모습 초안'이 아니라 **그 일러스트의 옷·색·머리·장비·실루엣**을 따른다(초안과 다르면 일러스트가 이긴다). 맨 아래 '선택 화면 일러스트' 단계에서는 새로 그리지 않고 그 원본(`output/design/ministry-fighter-canon/<id>.png`)을 잰 값과 정리 도구로 넣는다. 대표색 `accent`는 일러스트의 옷 주색이다.
 
 **파일:** 만들기 `tools/ministry_fighter_art/looks/{unification,land,industry,interior}.py`, `poses/{unification,land,industry,interior}.json`(`idle`만). 고치기 `sheet.py`(`CHARACTERS`), `tests/test_ministry_fighter_art.py`(`HEIGHTS`·`BATCHES`), 몸 다양화 설계 6절 표. 시트(굽기).
 
