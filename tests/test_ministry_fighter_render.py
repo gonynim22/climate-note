@@ -292,6 +292,32 @@ def test_family_tail_reaches_its_kicks(edition):
         assert columns.size and columns.max() >= origin_x + right - 3, (name, frame, columns.max(), origin_x + right)
 
 
+def _drawn_front(character, move, hit) -> tuple[int, int]:
+    """첫 타격 장에서 타격 상자 세로 범위 안의 가장 앞 불투명 칸과 상자 앞끝(둘 다 기준 x에서 도트)."""
+    atlas = render.Atlas(character.sheet)
+    origin_x, feet = character.sheet.origin
+    ticks, frame = 0, 0
+    for frame, length in enumerate(move.ticks):
+        if ticks + length > hit.active[0]:
+            break
+        ticks += length
+    left, bottom, right, top = hit.box
+    rows = _alpha(atlas, move.anim, frame)[max(0, feet - top):feet - bottom + 1]
+    columns = np.flatnonzero(rows.any(axis=0))
+    return (int(columns.max()) - origin_x if columns.size else -99), right
+
+
+def test_sme_laptop_reaches_its_main_normals(edition):
+    """4묶음 최종 검토 I2: 중기부의 손 단추 기본기 여섯(노트북)은 판정 앞끝이 그려진 노트북 끝에서 3칸 안이다(기후부 봉
+    길이를 환산한 판정이 그림보다 9~12도트 먼 허공을 쳤다)."""
+    sme = edition.characters["sme"]
+    for name in (f"{posture}_main_{strength}" for posture in ("stand", "crouch", "jump") for strength in ("light", "heavy")):
+        move = sme.moves[name]
+        for hit in move.hits:
+            front, right = _drawn_front(sme, move, hit)
+            assert right - front <= 3, (name, front, right)
+
+
 def test_big_builds_have_wider_bodies_than_their_height_alone_gives(edition):
     """설계 5.2: 덩치가 큰 캐릭터는 칸 수 비율로 다시 적은 몸 상자 폭보다 1~2도트 넓다. 나머지는 비율 그대로다."""
     base = edition.characters["climate"].stats.hurt_stand

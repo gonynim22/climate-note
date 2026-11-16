@@ -20,6 +20,7 @@ BACKSTEP_RECOVERY = 4   # 뒤로 빠지기 끝의 멈춰 있는 틱
 RUN_FRAME_TICKS = 4     # 달리기 그림 한 장의 틱
 FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
 DOWN_TICKS, GETUP_TICKS = 30, 20
+GRAB_GUARD_TICKS = 8    # 경직(맞음·막음)·일어서기가 끝난 뒤 잡히지 않는 틱(설계 4절 '직후', 4묶음 최종 검토 I1)
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력(최대 체력 100일 때. 최대 체력에 대한 비율로 번다)
 MAX_METER = 100
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
@@ -59,6 +60,7 @@ class Fighter:
         self._spark: str | None = None
         self._late_dash: str | None = None       # 화면이 멈춘 틱에 끝난 두 번 누르기(멈춤이 풀린 첫 틱에 쓴다)
         self._held_left = 0
+        self._grab_guard = 0                     # 경직·일어서기 직후 잡히지 않는 남은 틱(grab_safe)
         self._fall_tick = self._fall_from = self._fall_dir = 0
         self._projectile = None
         self._freeze = 0
@@ -74,6 +76,8 @@ class Fighter:
             frame = InputFrame()
         self.history.push(frame)
         self.direction = frame.direction
+        if self._grab_guard:
+            self._grab_guard -= 1
         handler = getattr(self, f"_in_{self.state}", None) or self._in_neutral
         handler(frame, throwable, projectile_free)
         self._late_dash = None
@@ -222,6 +226,7 @@ class Fighter:
     def _in_stun(self, frame, throwable, projectile_free) -> None:
         self._stun -= 1
         if self._stun <= 0:
+            self._grab_guard = GRAB_GUARD_TICKS
             self._back_to_neutral(frame, throwable, projectile_free)
         else:
             self.state_tick += 1
@@ -255,6 +260,7 @@ class Fighter:
         self.state_tick += 1
         if self.state_tick >= GETUP_TICKS:
             self.state, self.state_tick = "idle", 0
+            self._grab_guard = GRAB_GUARD_TICKS
 
     def _in_exhausted(self, frame, throwable, projectile_free) -> None:
         self.state_tick += 1
@@ -348,6 +354,10 @@ class Fighter:
     # ── 판정에 쓰는 것 ──
     def actionable(self) -> bool:
         return self.state in NEUTRAL
+
+    def grab_safe(self) -> bool:
+        """경직·일어서기가 막 끝나 잡히지 않는가(설계 4절: 이어 넣은 잡기가 경직이 풀리는 틱에 들어가지 않게)."""
+        return self._grab_guard > 0
 
     def catching(self) -> bool:
         """받는 자세의 창 안인가(받아넘기기). 이때 닿는 상대 타격은 받는다(match가 판정한다)."""

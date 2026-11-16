@@ -179,7 +179,7 @@ class Match:
 
     def _throwable(self, me: Fighter, other: Fighter) -> bool:
         return (other.grounded() and other.hurtbox() is not None and other.state not in _STUNNED
-                and abs(other.x - me.x) <= me.stats.throw_range * SUB
+                and not other.grab_safe() and abs(other.x - me.x) <= me.stats.throw_range * SUB
                 and (other.x - me.x) * me.facing > 0)
 
     # ── 자리 ──
@@ -234,7 +234,7 @@ class Match:
                 if not grab and defender.catching():             # 받는 창에 닿은 타격: 받아넘긴다(잡기는 받지 못한다)
                     caught.append((attacker, defender, index, box, body))
                     break
-                if grab and not (defender.grounded() and defender.state not in _STUNNED):
+                if grab and not (defender.grounded() and defender.state not in _STUNNED and not defender.grab_safe()):
                     continue
                 landed.append((attacker, defender, index, box, body, hit, grab))
                 break

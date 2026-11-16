@@ -2486,3 +2486,54 @@ def test_ocean_spin_hits_front_above_and_behind(climate, ocean):
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
     assert right.health < FULL
+
+
+# ── 4묶음 최종 검토 I1: 경직이 풀린 직후에는 잡히지 않는다(설계 4절 '맞거나 막은 직후') ──
+
+def _linked_grab(attacker, climate, follow, prefix: str, gap: int, meter: int, defend, after) -> tuple:
+    """오른쪽 벽에 선 기후부에게 서서 약을 닿게 한 뒤 붙잡기(follow)를 이어 넣는다. (기술이 나갔나, 잡혔나)."""
+    game = Match(attacker, climate, intro=False)
+    left, right = game.fighters
+    left.meter = meter
+    _against_right_wall(game, gap)
+    game.step(tap(5, "main_light"), defend)
+    for _ in range(12):
+        if left.connected:
+            break
+        game.step(NEUTRAL, defend)
+    assert left.connected and right.state in ("block_stand", "hit_high"), right.state
+    frames, started, held = list(follow), False, False
+    for _ in range(120):
+        game.step(frames.pop(0) if frames else NEUTRAL, after if started else defend)
+        started = started or (left.move is not None and left.move.name.startswith(prefix))
+        held = held or right.state == "held"
+        if started and left.state != "attack":
+            break
+    return started, held
+
+
+QCF_HEAVY = (hold(2), hold(3), tap(6, "main_heavy"))
+
+
+@pytest.mark.parametrize("who, follow, prefix, gap, meter", [
+    ("ocean", SUPER_INPUT, "super", 20, 100), ("ocean", QCF_HEAVY, "special_net_heavy", 20, 0),
+    ("unification", QCF_HEAVY, "special_hold_heavy", 16, 0)])
+@pytest.mark.parametrize("defend, after", [(hold(4), hold(4)), (hold(4), hold(7)), (NEUTRAL, hold(8))],
+                         ids=["block-keep", "block-jump", "hit-jump"])
+def test_a_grab_linked_after_a_normal_does_not_catch_as_stun_ends(climate, who, follow, prefix, gap, meter, defend,
+                                                                    after):
+    """최종 검토 I1: 막히거나 맞은 약 기본기에서 이어 넣은 붙잡기(만선 귀항·그물 한가득 강·교류 협력 강)는 경직이 풀리는
+    첫 틱에 잡지 못한다. 경직이 끝난 뒤 잠깐(GRAB_GUARD_TICKS) 잡히지 않아, 막고 있든 뛰어 빠지든 잡히지 않는다."""
+    character = content.load_edition(DATA).characters[who]
+    started, held = _linked_grab(character, climate, follow, prefix, gap, meter, defend, after)
+    assert started and not held
+
+
+def test_a_standing_blocker_is_still_grabbed_after_the_guard(climate, ocean):
+    """설계 4절 그대로: 경직 없이 막기 자세로 서 있기만 한 상대는 붙잡기 특수기에 잡힌다(보호는 경직 직후에만)."""
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 20)
+    run(game, 20, NEUTRAL, hold(4))
+    _command(game, QCF_HEAVY, hold(4))
+    until(game, lambda: right.state == "held", limit=30, right=hold(4))
