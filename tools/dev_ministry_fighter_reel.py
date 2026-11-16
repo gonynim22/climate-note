@@ -541,9 +541,9 @@ def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int |
     """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과.
     stage를 주면 그 회전에 저장된 대회를 이어 해 우승(최종 보스를 이기면 주장의 엔딩 65초를 거쳐)과 보스 열림
     알림까지."""
+    painter, game = tour_game(seed, stage)                   # 앱 모듈 경로(src)를 여기서 넣는다
     from ministry_fighter.flow import RESULT_DELAY
 
-    painter, game = tour_game(seed, stage)
     folder = out / "tour_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):

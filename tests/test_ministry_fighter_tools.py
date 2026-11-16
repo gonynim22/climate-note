@@ -1235,3 +1235,13 @@ def test_tour_game_carries_the_ending(qapp):
     painter, game = reel.tour_game(seed=0, stage=6)
     assert game.ending is not None and painter.ending is game.ending
     assert game.progress.tournament.stage == 6
+
+
+def test_reel_tour_runs_as_a_script(tmp_path):
+    """--tour는 스크립트로 바로 실행해도(앱 모듈 경로를 도구가 넣는다) 장을 쓴다."""
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_reel.py"), "--tour",
+                           "--seconds", "1", "--out", str(tmp_path)],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "QT_QPA_PLATFORM": "offscreen"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert list((tmp_path / "tour_frames").glob("*.png"))
