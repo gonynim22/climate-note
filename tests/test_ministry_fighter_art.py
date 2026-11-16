@@ -192,11 +192,13 @@ SECOND_LOOKS = {"veterans": ("bare", "보훈부"), "science": ("equipped", "과�
                 "labor": ("bare", "노동부"), "education": ("equipped", "교육부")}          # (자세 벌, 약칭)
 THIRD_LOOKS = {"unification": ("bare", "통일부"), "land": ("equipped", "국토부"),             # 4단계 3묶음:
                "industry": ("equipped", "산업부"), "interior": ("equipped", "행안부")}          # (자세 벌, 약칭)
-ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
+FOURTH_LOOKS = {"family": ("bare", "성평등부"), "sme": ("equipped", "중기부"),                  # 4단계 4묶음:
+                "ocean": ("equipped", "해수부")}                                                # (자세 벌, 약칭)
+ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS) + tuple(FOURTH_LOOKS)
 BOSS_HEIGHTS = {"boss_finance": 44, "boss_budget": 46}           # 진화 보스(진화 보스 설계 6.2, 명단 밖)
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
                    + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
-                      + tuple(boss for boss in BOSS_HEIGHTS if boss in sheet.CHARACTERS)
+                      + tuple(FOURTH_LOOKS) + tuple(boss for boss in BOSS_HEIGHTS if boss in sheet.CHARACTERS)
                       for name in sorted(sheet.animations(character))])
 
 
@@ -304,6 +306,79 @@ def test_land_wears_the_sunglasses():
     assert "lens" in look.palette and look.palette["lens"] != look.palette["line"]
 
 
+def test_fourth_batch_looks_use_only_their_stance_poses_and_idle():
+    """4묶음 계획 과제 2: 겉모습 승인 전에는 고유 자세 파일이 대기만 갖는다(설계 13절). 동작 이름은 자세 벌 공통과 같다."""
+    for character, (stance, _label) in FOURTH_LOOKS.items():
+        own = poses.load(character, sheet.STANCE_POSES[stance])
+        assert set(own) == {"idle"}, character
+        assert sheet.CHARACTERS[character].pose_files == (stance, character)
+        assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON), character
+
+
+def test_fourth_batch_labels_follow_the_official_short_names():
+    """설계 5절 약칭 표: 성평등부·중기부·해수부."""
+    assert {character: sheet.CHARACTERS[character].label for character in FOURTH_LOOKS} == {
+        "family": "성평등부", "sme": "중기부", "ocean": "해수부"}
+
+
+def test_ocean_wears_the_eyepatch():
+    """설계 결정: 안대는 해수부 한 명(흉터 없음, 4묶음 계획 과제 2)."""
+    assert sheet.CHARACTERS["ocean"].look.face.eyewear == "eyepatch"
+
+
+def _lift(alpha: np.ndarray, feet: int, origin_x: int, box: tuple) -> int:
+    """땅 줄에서 몸 상자 폭 안의 가장 아래 불투명 칸까지의 칸 수(뜬 높이)."""
+    left, _bottom, right, _top = box
+    rows = np.flatnonzero(alpha[:, origin_x + left:origin_x + right + 1].any(axis=1))
+    return feet - int(rows.max())
+
+
+def test_family_floats_on_a_flame_tail(qapp):
+    """성평등부는 정령이다(사용자 결정 2026-11-15): 다리 대신 불꽃 꼬리로 떠 있다. 사람은 땅에 서 있다. 대기 16장과 걷기
+    8장의 뜬 높이가 다른 캐릭터 대기 첫 장의 뜬 높이 가운데 가장 큰 값보다 1칸 이상 크다(4묶음 계획 과제 2)."""
+    edition = content.load_edition(content.data_folder())
+    box = edition.characters["climate"].stats.hurt_stand
+
+    def lifts(character, anim, count):
+        source = sheet.CHARACTERS[character]
+        frames = [raster.render(source.look, skeleton, source.dots, sheet.bounds(source.dots))
+                  for skeleton in poses.skeletons(sheet.animations(character)[anim], source.dots)[:count]]
+        scale = source.dots / 36
+        scaled = tuple(rig.js_round(value * scale) for value in box)
+        return [_lift(_rgba(frame.image)[:, :, 3] > 0, frame.feet_y, frame.origin_x, scaled) for frame in frames]
+
+    people = max(lifts(character, "idle", 1)[0] for character in sheet.CHARACTERS if character != "family")
+    spirit = lifts("family", "idle", 16) + lifts("family", "walk_f", 8)
+    assert min(spirit) >= people + 1, (spirit, people)
+
+
+def test_family_flame_mixes_blue_and_red(qapp):
+    """사용자 결정 2026-11-15("파란색만 있으면 너무 남성 같아, 빨간색도 섞어줘"): 대기 첫 장에 파랑·빨강 불꽃이 함께 있다."""
+    source = sheet.CHARACTERS["family"]
+    frame = raster.render(source.look, poses.skeletons(sheet.animations("family")["idle"], source.dots)[0],
+                          source.dots, sheet.bounds(source.dots))
+    pixels = _rgba(frame.image)
+    for key in ("flameB", "flameR"):
+        color = np.array(_hex(source.look.palette[key]))
+        assert int(np.all(pixels[:, :, :3] == color, axis=2).sum()) >= 12, key
+
+
+def test_boost_draws_flames_only_for_sme(qapp):
+    """중기부 로켓 운동화(4묶음 계획 과제 2): 자세 값 boost는 기본 0이고, 중기부는 boost가 크면 뒤꿈치 뒤에 불꽃을
+    그린다. 다른 캐릭터 그림은 boost와 무관하다."""
+    assert rig.Pose().boost == 0 and rig.BARE_STANCE.boost == 0
+
+    def opaque(character, boost):
+        source = sheet.CHARACTERS[character]
+        pose = sheet.STANCE_POSES[source.stance].but(boost=boost)
+        skeleton = rig.solve(pose, n=source.dots, tick=0, vel=0, angle=0)
+        return int((_rgba(raster.render(source.look, skeleton, source.dots, sheet.bounds(source.dots)).image)[:, :, 3]
+                    > 0).sum())
+    assert opaque("sme", 1.0) > opaque("sme", 0.0) + 6
+    for character in ("climate", "interior", "ocean"):
+        assert opaque(character, 1.0) == opaque(character, 0.0), character
+
+
 def test_labels_match_the_roster():
     """도구가 쓰는 약칭은 명단에 오르면 그 약칭과 같다(설계 5절 표)."""
     edition = content.load_edition(content.data_folder())
@@ -407,13 +482,21 @@ def test_sheet_dots_are_palette_colors_only(built):
     assert {tuple(color) for color in np.unique(art[art[:, :, 3] == 255][:, :3], axis=0)} <= palette
 
 
+def _measured_face(look):
+    """눈 자리를 재는 얼굴. 안대는 앞 눈을 덮으므로 같은 얼굴을 안경류 없이 다시 만든다(4묶음 계획 과제 2)."""
+    if look.face.eyewear != "eyepatch":
+        return look.face
+    from tools.ministry_fighter_art import face as faces
+    return faces.make(**{**look.face.options, "eyewear": None})
+
+
 @pytest.mark.parametrize("character", ALL_LOOKS)
 def test_both_eyes_keep_the_same_width_in_every_frame_of_every_move(qapp, character):
     """머리만 그려서 본다(봉이나 손이 얼굴을 가리는 장이 있다). 제 칸 수로 그리고, 선글라스를 쓴 캐릭터는 두 알(lens)의
-    폭을 본다(3묶음 계획 과제 2)."""
+    폭을 본다(3묶음 계획 과제 2). 안대를 쓴 캐릭터는 안대 없이 그려 두 눈을 본다(4묶음 계획 과제 2)."""
     source = sheet.CHARACTERS[character]
     look = source.look
-    head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), look.face)
+    head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), _measured_face(look))
     eye = np.array(_hex(look.palette["lens" if look.face.eyewear == "sunglasses" else "eye"]))
     for name, animation in sheet.animations(character).items():
         for index, k in enumerate(poses.skeletons(animation, source.dots)):
@@ -582,11 +665,11 @@ def test_every_character_stands_in_its_own_way():
 
 def test_face_anchor_follows_the_head_of_the_first_idle_frame(qapp):
     """시트 목록의 얼굴 기준점 x는 서 있기 첫 장의 머리를 따라간다(윗몸을 기울여 선 캐릭터도 얼굴 칸 가운데에 얼굴이 온다).
-    머리만 그린 첫 장에서 눈(선글라스면 알) 칸의 가운데와 기준점의 거리가 기후부와 1칸 안으로 같다."""
+    머리만 그린 첫 장에서 눈(선글라스면 알) 칸의 가운데와 기준점의 거리가 기후부와 1칸 안으로 같다(안대는 안대 없이 잰다)."""
     def offset(character: str) -> float:
         source = sheet.CHARACTERS[character]
         look = source.look
-        head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), look.face)
+        head_only = raster.Look(look.palette, tuple(part for part in look.parts if part.face), _measured_face(look))
         skeleton = poses.skeletons(sheet.animations(character)["idle"], source.dots)[0]
         frame = raster.render(head_only, skeleton, source.dots, sheet.bounds(source.dots))
         eye = np.array(_hex(look.palette["lens" if look.face.eyewear == "sunglasses" else "eye"]))
@@ -618,9 +701,9 @@ def test_character_pose_files_may_override_idle_only():
 
 HEIGHTS = {"climate": 36, "defense": 34, "budget": 36, "finance": 34, "foreign": 37, "culture": 38,
            "veterans": 33, "science": 35, "labor": 40, "education": 35,
-           "unification": 35, "land": 39, "industry": 36, "interior": 37}
+           "unification": 35, "land": 39, "industry": 36, "interior": 37, "family": 36, "sme": 35, "ocean": 37}
 BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", "labor", "education"),
-           ("unification", "land", "industry", "interior"))
+           ("unification", "land", "industry", "interior"), ("family", "sme", "ocean"))
 
 
 def test_every_character_has_its_own_height():

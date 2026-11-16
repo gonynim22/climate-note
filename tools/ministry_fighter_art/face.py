@@ -8,7 +8,8 @@ face(put, s, ox, oy, mood)이고 put(x, y, w, h, 색 이름)으로 칸을 찍는
 - 고를 수 있는 것: 눈(EYES)·눈썹(BROWS)·입(MOUTHS)·코 점·볼 홍조·눈가 주름·안경류(EYEWEAR).
 - 안경류는 명단 전체에서 종류마다 한 명만 쓴다(사용자 결정 2026-11-14). 안대는 흉터 없이 소품만 그린다.
   선글라스 알은 팔레트 키 lens로 찍는다(선글라스를 쓰는 겉모습은 팔레트에 line과 다른 lens를 둔다).
-- 돌려준 함수는 고른 값을 속성(eye·brow·mouth·eyewear)으로 들고 있다(겹침 시험이 읽는다).
+- 돌려준 함수는 고른 값을 속성(eye·brow·mouth·eyewear)으로 들고 있다(겹침 시험이 읽는다). options는 make()에 준 값
+  전부다(안대를 쓴 얼굴의 눈 자리를 시험이 안경류 없이 다시 그려 잰다, 4묶음 계획 과제 2).
 """
 from tools.ministry_fighter_art.rig import js_round
 
@@ -64,6 +65,8 @@ def make(*, eye: str = "tall", brow: str | None = None, brow_color: str = "hairS
             _eyewear(put, eyewear, s, ox, lefts, ey, width, eh)
 
     face.eye, face.brow, face.mouth, face.eyewear = eye, brow, mouth, eyewear
+    face.options = {"eye": eye, "brow": brow, "brow_color": brow_color, "mouth": mouth, "nose": nose, "blush": blush,
+                    "wrinkle": wrinkle, "eyewear": eyewear}
     return face
 
 
