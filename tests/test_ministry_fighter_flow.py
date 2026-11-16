@@ -1144,6 +1144,28 @@ def test_a_tournament_without_bosses_opens_nothing(edition):
     assert game.mode == "champion" and not game.progress.bosses_open
 
 
+def test_a_full_twenty_board_wraps_and_puts_bosses_on_the_fifth_row(edition):
+    """검토 초점 5(5묶음): 스무 명이 다 찬 팀 짜기 판은 5×4 스무 칸이고 커서가 모든 칸을 돌며 마지막 줄에서 ↓는 그대로다.
+    보스가 열린 연습판은 스물두 칸이고 보스 둘이 다섯째 줄(21·22번째)이다."""
+    bossed = variants.with_bosses(edition)
+    roster = tuple(bossed.characters)
+    assert len(roster) == 20
+    game, _ = make(bossed, Progress())
+    choose(game, labels.TITLE_NEW)
+    assert game.pick.entries == roster
+    seen, cursor = set(), 0
+    for _ in range(20):
+        seen.add(cursor)
+        cursor = flow._grid_move(cursor, len(roster), "right")
+    assert seen == set(range(20)) and cursor == 0
+    assert all(flow._grid_move(cell, 20, "down") == cell for cell in range(15, 20))
+    game, _ = make(bossed, Progress(bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    assert game.pick.entries == roster + ("boss_finance", "boss_budget")
+    assert [game.pick.entries.index(boss) // flow.PICK_COLUMNS for boss in ("boss_finance", "boss_budget")] == [4, 4]
+    assert flow._grid_move(15, 22, "down") == 20 and flow._grid_move(17, 22, "down") == 17
+
+
 def test_bosses_appear_only_in_practice_after_opening(edition):
     """연습 고르기에만 보스 둘이 붙는다(명단 뒤 칸 20·21). 팀 짜기는 언제나 명단만. 보스를 고르면 보스 대 보스 연습 방."""
     bossed = variants.with_bosses(edition)
@@ -1414,8 +1436,7 @@ def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):
     game, _ = make(edition, Progress(endings=("climate", "future_ministry")), ending=shipped_ending)
     to_gallery(game)
     entries = game.gallery_entries()
-    assert len(entries) == 20 and entries[:len(edition.characters)] == tuple(edition.characters)
-    assert set(entries[len(edition.characters):]) == {None}
+    assert entries == tuple(edition.characters) + (None,) * (20 - len(edition.characters))      # 스무 명이면 빈 칸 없음
     assert game.seen_endings() == ("climate",)
 
 

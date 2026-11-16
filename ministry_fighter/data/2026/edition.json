@@ -21,7 +21,8 @@
   {"id": "sme", "name": "중소벤처기업부", "short_name": "중기부", "gear": "노트북·로켓 운동화", "lineage": []},
   {"id": "ocean", "name": "해양수산부", "short_name": "해수부", "gear": "노·그물", "lineage": []},
   {"id": "agriculture", "name": "농림축산식품부", "short_name": "농식품부", "gear": "삽·쌀 포대", "lineage": []},
-  {"id": "welfare", "name": "보건복지부", "short_name": "복지부", "gear": "지압 연타", "lineage": []}
+  {"id": "welfare", "name": "보건복지부", "short_name": "복지부", "gear": "지압 연타", "lineage": []},
+  {"id": "justice", "name": "법무부", "short_name": "법무부", "gear": "저울·법전", "lineage": []}
  ],
  "bosses": [
   {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다."},

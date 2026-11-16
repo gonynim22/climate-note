@@ -134,5 +134,7 @@ def move_list_lines(character: Character) -> list[str]:
               for motion in ("qcf", "qcb", "charge_up") if motion in character.commands]
     lines += ["강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)", "이어 넣기 — 기본기가 닿은 순간 커맨드"]
     if "super" in character.commands:
-        lines.append(f"{character.command_names['super']} — {MOTION_GLYPHS['super']} + 단추 (기력 가득)")
+        use = _use(character, "super").strip(" ()")          # 받아넘기기·붙잡기 필살기(5묶음 계획 과제 3, 4묶음 사소 2)
+        lines.append(f"{character.command_names['super']} — {MOTION_GLYPHS['super']} + 단추 (기력 가득"
+                     f"{'·' + use if use else ''})")
     return lines

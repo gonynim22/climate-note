@@ -307,14 +307,15 @@ def _drawn_front(character, move, hit) -> tuple[int, int]:
     return (int(columns.max()) - origin_x if columns.size else -99), right
 
 
-def test_sme_laptop_reaches_its_main_normals(edition):
-    """4묶음 최종 검토 I2: 중기부의 손 단추 기본기 여섯(노트북)은 판정 앞끝이 그려진 노트북 끝에서 3칸 안이다(기후부 봉
-    길이를 환산한 판정이 그림보다 9~12도트 먼 허공을 쳤다)."""
-    sme = edition.characters["sme"]
+@pytest.mark.parametrize("ident", ["sme", "agriculture", "justice"])
+def test_sme_laptop_reaches_its_main_normals(edition, ident):
+    """4묶음 최종 검토 I2: 기후부 봉 길이를 환산한 판정을 쓰는 장비형의 손 단추 기본기 여섯은 판정 앞끝이 그려진 소품 끝에서
+    3칸 안이다(중기부 노트북이 9~12도트 먼 허공을 쳤다. 5묶음: 삽날이 봉 끝까지인 농식품부, 앞손 저울의 법무부)."""
+    character = edition.characters[ident]
     for name in (f"{posture}_main_{strength}" for posture in ("stand", "crouch", "jump") for strength in ("light", "heavy")):
-        move = sme.moves[name]
+        move = character.moves[name]
         for hit in move.hits:
-            front, right = _drawn_front(sme, move, hit)
+            front, right = _drawn_front(character, move, hit)
             assert right - front <= 3, (name, front, right)
 
 

@@ -359,6 +359,8 @@ BALANCE_LATER = pytest.mark.skip(
            "5단계 균형 때 이 표시를 지우고 TUNED를 스무 명으로 넓힌다.")
 
 
+@pytest.mark.xfail(strict=True, reason="스무 명이 다 들어왔다(5묶음). 5단계 첫 과제에서 BALANCE_LATER와 이 시험을 함께 "
+                                       "지우고 TUNED를 스무 명으로 넓힌다")
 def test_balance_tests_wait_only_until_twenty(edition):
     """BALANCE_LATER가 스무 명 뒤까지 남지 않게 지킨다."""
     assert len(edition.characters) < 20, "스무 명이 다 들어왔다: BALANCE_LATER를 지우고 균형 시험을 다시 켠다"
@@ -1214,3 +1216,73 @@ def test_no_earlier_move_mixes_a_high_hit(edition):
              for name, move in character.moves.items()
              if "high" in {hit.guard for hit in move.hits} and len({hit.guard for hit in move.hits}) > 1]
     assert mixed == []
+
+
+# ── 5묶음 과제 3: 법무부 받아넘기기 필살기 ──
+
+def _counter_supers_chosen(edition, level: str, opponent, seed: int) -> list:
+    """기력을 늘 가득 채운 법무부 컴퓨터가 opponent와 600틱 동안 받아넘기기 필살기를 고른 때마다 (그때 본 상대 상태, 동작).
+    컴퓨터가 고른 것만 센다(땅의 타격 읽기 _counter_input, 뛰어든 상대 받기 _air_counter_input)."""
+    justice = edition.characters["justice"]
+    game = Match(justice, edition.characters["climate"], intro=False)
+    place(game, 40, 50)
+    player = Cpu(level, SeededDice(seed))
+    size = len(cpu.motion_frames("super", ("main_heavy",)))
+    chosen = []
+    ground, air = player._counter_input, player._air_counter_input
+
+    def on_ground(me, seen):
+        frames = ground(me, seen)
+        if isinstance(frames, list) and len(frames) == size:
+            chosen.append((seen.state, seen.move))
+        return frames
+
+    def in_air(me, other):
+        frames = air(me, other)
+        if isinstance(frames, list) and len(frames) == size:
+            chosen.append(("air", other.move))
+        return frames
+    player._counter_input, player._air_counter_input = on_ground, in_air
+    me = game.fighters[0]
+    for _ in range(600):
+        if me.move is None or me.move.name not in ("super", "super_toss"):
+            me.meter = 100
+        step(game, player, opponent)
+    return chosen
+
+
+@pytest.mark.parametrize("kind", ["stand", "crouch", "attack", "jump_in"])
+def test_cpu_saves_a_counter_super_for_an_incoming_strike(edition, kind):
+    """검토 초점 1: 기력이 가득한 보통 법무부 컴퓨터는 받아넘기기 필살기를 상대가 치는 것을 봤을 때만 고른다: 땅에서 휘두르는
+    타격(잡기·탄이 아닌 치기)을 받는 창에 맞출 수 있을 때와 뛰어든 상대가 내려올 때(다른 받아넘기기형과 같은 길). 가만히 서거나
+    앉아만 있는 상대에게는 고르지 않고, 뛰어들며 치는 상대에게는 한 번 이상 고른다. 쉬움은 고르지 않는다.
+    빠른 기본기는 보는 늦음(16틱)과 필살기 입력 6장 때문에 창에 맞출 수 없다. 컴퓨터가 고른 것만 센다: 앉았다 달려 다시 ↓↘→를
+    넣으면 입력 기록이 우연히 필살기 모양으로 읽히는 일은 모든 캐릭터에 있다(5단계 균형 목록, 4묶음 '우연한 ↓↙← 커맨드')."""
+    def opponent(seed):
+        return JumpIn(seed * 7) if kind == "jump_in" else Dummy(kind)
+    for level in ("normal", "easy"):
+        chosen = [entry for seed in range(6) for entry in _counter_supers_chosen(edition, level, opponent(seed), seed)]
+        for state, move in chosen:
+            assert state == "air" or (state == "attack" and move is not None and move.hits and not move.throw), chosen
+        if level == "easy" or kind in ("stand", "crouch"):
+            assert not chosen, (level, kind, chosen)
+        elif kind == "jump_in":
+            assert chosen, "뛰어들며 치는 상대에게 받아넘기기 필살기를 고르지 않았다"
+    assert not Cpu._super_now(None, cpu._kit(edition.characters["justice"]), None, 0)   # 거리로 고르는 필살기 길로는 안 나간다
+
+
+def test_a_normal_justice_computer_counters_in_real_matches(edition):
+    """5묶음 계획 과제 3: 보통 법무부 컴퓨터가 균형을 맞춘 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 실제 20판에서 공정한 저울질로
+    한 번 이상 받는다(통일부·해수부 시험과 같은 방식)."""
+    caught = 0
+    for index in range(20):
+        game = Match(edition.characters["justice"], edition.characters[TUNED[index % len(TUNED)]], intro=False)
+        player, rival, previous = Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)), None
+        while game.phase != "over":
+            step(game, player, rival)
+            move = game.fighters[0].move
+            name = move.name if move is not None else None
+            if name == "special_scales_toss" and name != previous:
+                caught += 1
+            previous = name
+    assert caught >= 1, caught

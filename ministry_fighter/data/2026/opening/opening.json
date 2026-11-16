@@ -37,13 +37,7 @@
   "ocean",
   "sme"
  ],
- "extra": {
-  "justice": {
-   "name": "법무부",
-   "short_name": "법무부",
-   "accent": "#d4af37"
-  }
- },
+ "extra": {},
  "faces": {
   "budget": [
    248,

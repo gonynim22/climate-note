@@ -711,7 +711,7 @@ def test_ocean_joins_the_roster_with_its_moves(edition):
     assert all(move.throw and move.toss == "special_net_toss" for move in nets)
     assert ocean.moves["super"].throw and ocean.moves["super"].toss == "super_toss"
     assert list(edition.characters)[16:17] == ["ocean"]                            # 만든 순서대로 뒤에 붙인다
-    assert len(edition.characters) == 19                                          # 5묶음 과제 2 뒤 열아홉 명
+    assert len(edition.characters) == 20                                          # 5묶음 과제 3 뒤 스무 명
     assert {character.stats.health for character in edition.characters.values()} == {300}
     assert ocean.accent == "#2e86ab"                                               # 오프닝 가안 그대로
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
@@ -816,6 +816,62 @@ def test_welfare_walks_fastest(edition):
     welfare = edition.characters["welfare"].stats.walk_forward
     assert all(welfare > character.stats.walk_forward for ident, character in edition.characters.items()
                if ident != "welfare")
+
+
+# ── 4단계 5묶음: 법무부(받아넘기기형, 받아넘기기 필살기) ──
+
+def test_justice_joins_the_roster_with_its_moves(edition):
+    justice = edition.characters["justice"]
+    assert (justice.name, justice.short_name, justice.stance, justice.gear) == ("법무부", "법무부", "equipped", "저울·법전")
+    assert justice.command_names == {"qcf": "증거 제출", "qcb": "공정한 저울질", "charge_up": "바로 세우기",
+                                     "super": "법 앞에 평등"}
+    scales = [justice.moves[f"special_scales_{version}"] for version in ("light", "heavy", "ex")]
+    assert all(move.counter is not None and move.counter.toss == "special_scales_toss" for move in scales)
+    final = justice.moves["super"]
+    assert final.counter is not None and final.counter.toss == "super_toss" and final.cost == 100
+    assert not final.hits and final.invulnerable is None
+    assert list(edition.characters)[19:20] == ["justice"] and len(edition.characters) == 20
+    assert justice.accent == "#d4af37" and justice.stats.health == 300                # 오프닝 가안 그대로
+    with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
+        assert json.load(handle)["extra"] == {}                                    # 스무 명이 다 명단에 있다
+
+
+def test_justice_evidence_lunges_and_starts_after_the_red_pen(edition):
+    """증거 제출(↓↘→): 크게 내디디며 법전을 내미는 1타. 기획처 빨간 펜 첨삭보다 늦게 켜지고, 강은 넘어뜨린다."""
+    justice = edition.characters["justice"]
+    light, heavy = justice.moves["special_evidence_light"], justice.moves["special_evidence_heavy"]
+    pen = edition.characters["budget"].moves["special_pen_light"]
+    assert len(light.hits) == 1 and light.advance and light.hits[0].active[0] > pen.hits[0].active[0]
+    assert heavy.hits[-1].knockdown and len(justice.moves["special_evidence_ex"].hits) == 2
+
+
+def test_justice_scales_window_sits_between_the_light_and_heavy_counters(edition):
+    """공정한 저울질 약의 받는 창은 기획처·보훈부 약(둘 다 13틱)보다 길고 그 둘의 강(19틱)보다 짧다(5묶음 계획: 두 받아넘기기형의
+    창이 약·강마다 같아 그 사이에 둔다)."""
+    def length(move):
+        return move.counter.window[1] - move.counter.window[0]
+    light = length(edition.characters["justice"].moves["special_scales_light"])
+    lights = [length(edition.characters[ident].moves[name]) for ident, name in (("budget", "special_review_light"),
+                                                                                ("veterans", "special_courtesy_light"))]
+    heavies = [length(edition.characters[ident].moves[name]) for ident, name in (("budget", "special_review_heavy"),
+                                                                                 ("veterans", "special_courtesy_heavy"))]
+    assert max(lights) < light < min(heavies), (lights, light, heavies)
+
+
+def test_justice_upright_reaches_above_the_head_without_invulnerability(edition):
+    """바로 세우기(↓ 모았다 ↑): 무릎을 곧게 세워 쳐올리는 1타. 무적이 없고, 판정이 서 있는 몸 상자 위끝보다 높다."""
+    justice = edition.characters["justice"]
+    for version in ("light", "heavy"):
+        move = justice.moves[f"special_upright_{version}"]
+        assert move.invulnerable is None and len(move.hits) == 1
+        assert move.hits[0].box[3] > justice.stats.hurt_stand[3]
+
+
+def test_justice_super_counter_is_the_biggest_counter(edition):
+    """법 앞에 평등의 받은 피해는 명단·보스의 다른 모든 받아넘기기(약·강·강화판)보다 크다."""
+    others = [move.counter.damage for ident, character in edition.fighters.items() for name, move in character.moves.items()
+              if move.counter is not None and not (ident == "justice" and name == "super")]
+    assert edition.characters["justice"].moves["super"].counter.damage > max(others), others
 
 
 # ── 무대(무대 설계 7절) ──

@@ -393,16 +393,6 @@ def test_boost_draws_flames_only_for_sme(qapp):
         assert opaque(character, 1.0) == opaque(character, 0.0), character
 
 
-@pytest.mark.parametrize("character", ["justice"])
-def test_fifth_batch_looks_use_only_their_stance_poses_and_idle(character):
-    """5묶음 계획 과제 1: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기만 갖고,
-    동작 목록은 공통 동작 그대로다."""
-    stance = FIFTH_LOOKS[character][0]
-    assert sheet.CHARACTERS[character].pose_files == (stance, character)
-    assert set(poses.load(character, sheet.STANCE_POSES[stance])) == {"idle"}
-    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
-
-
 def test_fifth_batch_labels_follow_the_official_short_names():
     """설계 5절 약칭 표: 법무부·농식품부·복지부."""
     assert {character: sheet.CHARACTERS[character].label for character in FIFTH_LOOKS} == {
@@ -416,11 +406,15 @@ def test_fifth_batch_wears_no_eyewear():
 
 AGRICULTURE_UNIQUE = ("special_harvest", "special_delivery", "special_vigor", "super", "intro")
 WELFARE_UNIQUE = ("special_checkup", "special_visit", "special_hundred", "super", "intro")
+JUSTICE_UNIQUE = ("special_evidence", "special_scales", "special_scales_toss", "special_upright", "super", "super_toss",
+                  "intro")
 
 
-@pytest.mark.parametrize("character, unique", [("agriculture", AGRICULTURE_UNIQUE), ("welfare", WELFARE_UNIQUE)])
+@pytest.mark.parametrize("character, unique", [("agriculture", AGRICULTURE_UNIQUE), ("welfare", WELFARE_UNIQUE),
+                                               ("justice", JUSTICE_UNIQUE)])
 def test_agriculture_and_welfare_use_their_stance_and_their_own_moves(character, unique):
-    """설계 8절: 자세 벌 한 벌 + 겉모습 + 고유 동작으로 완성된다(5묶음 계획 과제 2)."""
+    """설계 8절: 자세 벌 한 벌 + 겉모습 + 고유 동작으로 완성된다(5묶음 계획 과제 2·3. 받아넘기기형은 되받아치는 동작을 더
+    가진다)."""
     stance = FIFTH_LOOKS[character][0]
     own = poses.load(character, sheet.STANCE_POSES[stance])
     mine = set(own) - {"idle"}

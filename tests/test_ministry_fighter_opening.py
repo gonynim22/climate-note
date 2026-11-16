@@ -56,6 +56,13 @@ def test_shipped_opening_loads_with_twenty_in_law_order(shipped):
     assert all(shipped.sizes[name] for name in opening.PICTURES)
 
 
+def test_the_opening_runs_with_no_extra(edition, shipped):
+    """검토 초점 5(5묶음): 스무 명이 다 명단에 들어 extra가 비어도 오프닝이 읽히고, 이름 부르기 스무 명이 모두 명단에서 온다."""
+    with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
+        assert json.load(handle)["extra"] == {}
+    assert len(shipped.roll_call) == 20 and {entry.id for entry in shipped.roll_call} == set(edition.characters)
+
+
 def test_roster_names_and_colors_come_from_the_characters(edition, shipped):
     found = {entry.id: entry for entry in shipped.roll_call}
     for ident, character in edition.characters.items():
@@ -94,8 +101,9 @@ def test_a_missing_opening_file_is_a_problem(edition, tmp_path):
     (lambda raw: raw["roll_call"].append("climate"), "roll_call"),
     (lambda raw: raw.update(pair=["climate", "nobody"]), "pair"),
     (lambda raw: raw["arenas"].update(boss="moon"), "arenas"),
-    (lambda raw: raw["extra"]["justice"].update(accent="blue"), "justice"),     # 아직 명단에 없는 캐릭터
-    (lambda raw: raw["extra"].pop("justice"), "justice"),                     # 아직 명단에 없는 캐릭터(5묶음 과제 2에서 복지부 → 법무부)
+    (lambda raw: (raw["roll_call"].__setitem__(0, "future"),                   # 아직 명단에 없는 캐릭터(5묶음 뒤에는
+                  raw["extra"].update(future={"name": "미래부", "short_name": "미래부", "accent": "blue"})), "future"),
+    (lambda raw: raw["roll_call"].__setitem__(0, "future"), "future"),        # 명단이 다 찼으므로 가짜 식별자로 본다)
     (lambda raw: raw["extra"].update(climate={"name": "기후부처", "short_name": "기후부", "accent": "#25a797"}),
      "climate"),
     (lambda raw: raw["faces"].update(sme=[0, 0, 10, 12]), "sme"),

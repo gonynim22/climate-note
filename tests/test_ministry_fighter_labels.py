@@ -69,6 +69,16 @@ def test_counter_and_grab_moves_are_marked_in_the_move_list():
     assert "5분 대기 — ↓↘→ + 약·강 (붙잡기)" in labels.move_list_lines(grabbing)
 
 
+def test_super_lines_show_their_use():
+    """5묶음 계획 과제 3(4묶음 사소 2): 필살기 줄에도 쓰임 꼬리표를 붙인다. 받아넘기기 필살기·붙잡기 필살기·그 밖."""
+    edition = content.load_edition(DATA)
+    last = {ident: labels.move_list_lines(edition.characters[ident])[-1] for ident in ("justice", "ocean", "climate")}
+    glyphs = labels.MOTION_GLYPHS["super"]
+    assert last["justice"] == f"법 앞에 평등 — {glyphs} + 단추 (기력 가득·받아넘기기)"
+    assert last["ocean"] == f"만선 귀항 — {glyphs} + 단추 (기력 가득·붙잡기)"
+    assert last["climate"] == f"탄소중립 2050 — {glyphs} + 단추 (기력 가득)"
+
+
 def test_keys_hint_names_the_one_layout():
     assert labels.KEYS_HINT == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
