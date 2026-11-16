@@ -195,11 +195,14 @@ THIRD_LOOKS = {"unification": ("bare", "통일부"), "land": ("equipped", "국�
                "industry": ("equipped", "산업부"), "interior": ("equipped", "행안부")}          # (자세 벌, 약칭)
 FOURTH_LOOKS = {"family": ("bare", "성평등부"), "sme": ("equipped", "중기부"),                  # 4단계 4묶음:
                 "ocean": ("equipped", "해수부")}                                                # (자세 벌, 약칭)
-ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS) + tuple(FOURTH_LOOKS)
+FIFTH_LOOKS = {"justice": ("equipped", "법무부"), "agriculture": ("equipped", "농식품부"),       # 4단계 5묶음:
+               "welfare": ("bare", "복지부")}                                                   # (자세 벌, 약칭)
+ALL_LOOKS = ("climate", "defense") + NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS) + tuple(FOURTH_LOOKS)     + tuple(FIFTH_LOOKS)
 BOSS_HEIGHTS = {"boss_finance": 44, "boss_budget": 46}           # 진화 보스(진화 보스 설계 6.2, 명단 밖)
 CHARACTER_MOVES = ([("climate", name) for name in ALL] + [("defense", name) for name in COMMON + DEFENSE_UNIQUE]
                    + [(character, name) for character in NEW_LOOKS + tuple(SECOND_LOOKS) + tuple(THIRD_LOOKS)
-                      + tuple(FOURTH_LOOKS) + tuple(boss for boss in BOSS_HEIGHTS if boss in sheet.CHARACTERS)
+                      + tuple(FOURTH_LOOKS) + tuple(FIFTH_LOOKS)
+                      + tuple(boss for boss in BOSS_HEIGHTS if boss in sheet.CHARACTERS)
                       for name in sorted(sheet.animations(character))])
 
 
@@ -388,6 +391,44 @@ def test_boost_draws_flames_only_for_sme(qapp):
     assert opaque("sme", 1.0) > opaque("sme", 0.0) + 6
     for character in ("climate", "interior", "ocean"):
         assert opaque(character, 1.0) == opaque(character, 0.0), character
+
+
+@pytest.mark.parametrize("character", sorted(FIFTH_LOOKS))
+def test_fifth_batch_looks_use_only_their_stance_poses_and_idle(character):
+    """5묶음 계획 과제 1: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기만 갖고,
+    동작 목록은 공통 동작 그대로다."""
+    stance = FIFTH_LOOKS[character][0]
+    assert sheet.CHARACTERS[character].pose_files == (stance, character)
+    assert set(poses.load(character, sheet.STANCE_POSES[stance])) == {"idle"}
+    assert set(sheet.animations(character)) == set(content.REQUIRED_COMMON)
+
+
+def test_fifth_batch_labels_follow_the_official_short_names():
+    """설계 5절 약칭 표: 법무부·농식품부·복지부."""
+    assert {character: sheet.CHARACTERS[character].label for character in FIFTH_LOOKS} == {
+        "justice": "법무부", "agriculture": "농식품부", "welfare": "복지부"}
+
+
+def test_fifth_batch_wears_no_eyewear():
+    """설계 결정: 안경·선글라스·안대는 이미 한 명씩이다. 법무부는 대표 일러스트 표에 '안경 없음'(5묶음 계획 과제 1)."""
+    assert all(sheet.CHARACTERS[character].look.face.eyewear is None for character in FIFTH_LOOKS)
+
+
+def _torso_width(qapp, character: str) -> int:
+    """대기 첫 장에서 몸통 부위만 그려 몸통 가운데 줄(키 100 단위 y 60)의 불투명 칸 수."""
+    source = sheet.CHARACTERS[character]
+    look = source.look
+    torso = raster.Look(look.palette, tuple(part for part in look.parts if part.draw.__name__ == "_torso"), None)
+    skeleton = poses.skeletons(sheet.animations(character)["idle"], source.dots)[0]
+    frame = raster.render(torso, skeleton, source.dots, sheet.bounds(source.dots))
+    row = frame.feet_y - rig.js_round((99.5 - 60 - skeleton.uy) * source.dots / 100)
+    return int((_rgba(frame.image)[row, :, 3] > 0).sum())
+
+
+def test_welfare_is_the_slimmest(qapp):
+    """5묶음 계획 과제 1: 복지부는 작고 가는 몸이다. 같은 33칸의 보훈부보다 몸통이 1칸 이상 좁다."""
+    assert sheet.CHARACTERS["welfare"].dots == sheet.CHARACTERS["veterans"].dots == 33
+    assert _torso_width(qapp, "welfare") <= _torso_width(qapp, "veterans") - 1
 
 
 def test_cast_opens_the_net_only_for_ocean(qapp):
@@ -745,9 +786,11 @@ def test_character_pose_files_may_override_idle_only():
 
 HEIGHTS = {"climate": 36, "defense": 34, "budget": 36, "finance": 34, "foreign": 37, "culture": 38,
            "veterans": 33, "science": 35, "labor": 40, "education": 35,
-           "unification": 35, "land": 39, "industry": 36, "interior": 37, "family": 36, "sme": 35, "ocean": 37}
+           "unification": 35, "land": 39, "industry": 36, "interior": 37, "family": 36, "sme": 35, "ocean": 37,
+           "justice": 38, "agriculture": 34, "welfare": 33}
 BATCHES = (("budget", "finance", "foreign", "culture"), ("veterans", "science", "labor", "education"),
-           ("unification", "land", "industry", "interior"), ("family", "sme", "ocean"))
+           ("unification", "land", "industry", "interior"), ("family", "sme", "ocean"),
+           ("justice", "agriculture", "welfare"))
 
 
 def test_every_character_has_its_own_height():

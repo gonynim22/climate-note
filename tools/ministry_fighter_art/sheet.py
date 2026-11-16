@@ -12,9 +12,10 @@ import numpy as np
 from PySide6.QtGui import QImage, QPainter
 
 from tools.ministry_fighter_art import effects, poses, raster, rig
-from tools.ministry_fighter_art.looks import (boss_budget, boss_finance, budget, climate, culture, defense, education,
-                                              family, finance, foreign, industry, interior, labor, land, ocean, science,
-                                              sme, unification, veterans)
+from tools.ministry_fighter_art.looks import (agriculture, boss_budget, boss_finance, budget, climate, culture,
+                                              defense, education, family, finance, foreign, industry, interior,
+                                              justice, labor, land, ocean, science, sme, unification, veterans,
+                                              welfare)
 from tools.ministry_fighter_art.rig import js_round
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +57,10 @@ CHARACTERS = {
     "family": Source(family.LOOK, ("bare", "family"), "bare", "성평등부", dots=36),
     "sme": Source(sme.LOOK, ("equipped", "sme"), "equipped", "중기부", dots=35),
     "ocean": Source(ocean.LOOK, ("equipped", "ocean"), "equipped", "해수부", dots=37),
+    # 4단계 5묶음: 겉모습·대기는 대표 일러스트를 따른다. 겉모습 승인 뒤 고유 동작을 더한다(설계 13절)
+    "justice": Source(justice.LOOK, ("equipped", "justice"), "equipped", "법무부", dots=38),
+    "agriculture": Source(agriculture.LOOK, ("equipped", "agriculture"), "equipped", "농식품부", dots=34),
+    "welfare": Source(welfare.LOOK, ("bare", "welfare"), "bare", "복지부", dots=33),
     # 진화 보스(명단 밖, 진화 보스 설계 6.2): 키 44·46칸(약 1.2배). 겉모습 승인 뒤 고유 동작을 더한다
     "boss_finance": Source(boss_finance.LOOK, ("equipped", "boss_finance"), "equipped", "재경부·진화", dots=44),
     "boss_budget": Source(boss_budget.LOOK, ("equipped", "boss_budget"), "equipped", "기획처·진화", dots=46),
