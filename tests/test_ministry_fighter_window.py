@@ -513,7 +513,8 @@ def test_a_saved_tournament_with_unknown_characters_is_dropped_but_the_level_sta
                             "tournament": {"team": team, "opponents": others, "stage": 1}})
     with caplog.at_level(logging.ERROR, logger="app_error"):
         win = shown(make(start="title", save_folder=folder))
-    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 어려움"]
+    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS,
+                                 "난이도 어려움"]
     assert "정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다" in caplog.text
 
 
@@ -966,3 +967,13 @@ def test_a_broken_ending_still_opens_the_game(make, tmp_path, caplog, moving):
         win = shown(make(start="opening", content_folder=copy, save_folder=tmp_path / "save"))
     assert win.mode == "opening" and win.game.opening is not None and win.game.ending is None
     assert caplog.text.count("정부대전 엔딩 자료 오류") == 1
+
+def test_window_can_start_at_the_ending(make, tmp_path):
+    """개발 미리보기 전용 start=\"ending\": 그 주장의 엔딩을 다시 보기로 틀고(끝나면 엔딩 모음), 저장은 쓰지 않는다."""
+    win = shown(make(start="ending", captain="defense", save_folder=tmp_path / "save"))
+    assert (win.mode, win.game.ending_captain) == ("ending", "defense")
+    assert not win.frame_image().isNull()
+    win.game.clock = win.game.ending.length
+    win.game.tick()
+    assert win.mode == "endings"
+    assert not (tmp_path / "save").exists()

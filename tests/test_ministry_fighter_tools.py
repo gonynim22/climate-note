@@ -182,10 +182,10 @@ def test_preview_tool_reports_start_and_a_synthetic_save_folder(start):
 
 
 def test_preview_tool_starts_like_the_shipped_window_by_default():
-    """기본은 배포 창처럼 오프닝부터(오프닝 설계 7.1), title은 오프닝 없이 제목, match는 1대1."""
+    """기본은 배포 창처럼 오프닝부터(오프닝 설계 7.1), title은 오프닝 없이 제목, match는 1대1, ending은 엔딩."""
     from tools import dev_ministry_fighter_preview as preview
     assert preview.build_parser().parse_args([]).start == "opening"
-    assert preview.STARTS == ("opening", "title", "match")
+    assert preview.STARTS == ("opening", "title", "match", "ending")
 
 
 def test_preview_tool_rejects_an_unknown_opponent():
@@ -1199,3 +1199,32 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
     assert target.read_bytes()[12:16] in (b"VP8 ", b"VP8X")                     # 손실 압축
     recorded = json.loads(table.read_text(encoding="utf-8"))
     assert recorded["night"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
+
+
+def test_write_ending_covers_every_tick_step(qapp, tmp_path):
+    """엔딩 녹화는 65초(3900틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    folder = reel.write_ending("climate", tmp_path, k=1)
+    assert len(list(folder.glob("*.png"))) == 3900 // reel.OPENING_STEP == 1950
+
+
+def test_ending_paint_times_cover_every_tick(qapp):
+    """그리기 시간은 엔딩 틱마다 하나씩(3900개), 모두 0 이상이다."""
+    times = reel.ending_paint_times("climate", k=1)
+    assert len(times) == 3900 and min(times) >= 0
+
+
+def test_preview_can_start_at_the_ending():
+    """미리보기 --start ending --captain은 그 주장의 엔딩부터 띄운다. 엔딩 주장이 아니면 2로 끝난다."""
+    tool = [sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py")]
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    done = subprocess.run(tool + ["--start", "ending", "--captain", "climate", "--check-only"], cwd=ROOT,
+                          capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert (report["start"], report["captain"]) == ("ending", "climate")
+    finally:
+        shutil.rmtree(Path(report["run_dir"]), ignore_errors=True)
+    wrong = subprocess.run(tool + ["--start", "ending", "--captain", "boss_finance", "--check-only"], cwd=ROOT,
+                           capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+    assert wrong.returncode == 2 and "엔딩 주장" in wrong.stdout

@@ -11,7 +11,8 @@
   일정 DB·설정에 손대지 않는다.
 - 배포 창은 오프닝부터 시작한다(start="opening", 오프닝 설계 7절): 창이 보일 때 flow.Game.show, 숨을 때
   flow.Game.hidden을 부르고, 게임 화면 클릭은 건너뛰기다(활성화 직후 ACTIVATE_GRACE초 안의 누름은 활성화 클릭이라
-  넘기지 않는다). start="title"(오프닝 없이 제목)·"match"(1대1)는 개발 미리보기·시험 전용이다.
+  넘기지 않는다). start="title"(오프닝 없이 제목)·"match"(1대1)·"ending"(captain의 엔딩을 다시 보기로)은 개발 미리보기·시험
+  전용이다.
 """
 import ctypes
 import logging
@@ -128,7 +129,8 @@ class _View(QWidget):
 class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
                  start: str = "opening", player: str = "climate", rival: str = "climate", opponent: str = "stand",
-                 level: str = "normal", show_input: bool = False, arena: str | None = None):
+                 level: str = "normal", show_input: bool = False, arena: str | None = None,
+                 captain: str = "climate"):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -162,7 +164,7 @@ class MinistryFighterWindow(QWidget):
         self.timer.timeout.connect(self._on_timer)
         self._build()
         self._motion = motion_allowed()            # Windows '애니메이션 효과'(무대의 꾸밈 움직임). 다시 보일 때 다시 읽는다
-        self._load(start, player, rival, opponent, level, arena)
+        self._load(start, player, rival, opponent, level, arena, captain)
 
     # ── 화면 구성 ──
     def _build(self):
@@ -216,7 +218,8 @@ class MinistryFighterWindow(QWidget):
         self.layout().activate()
 
     # ── 자료·저장·흐름 ──
-    def _load(self, start: str, player: str, rival: str, opponent: str, level: str, arena: str | None = None):
+    def _load(self, start: str, player: str, rival: str, opponent: str, level: str, arena: str | None = None,
+              captain: str = "climate"):
         try:
             edition = game_content.load_edition(self.content_folder)
         except ContentError as error:
@@ -230,6 +233,8 @@ class MinistryFighterWindow(QWidget):
         self.game = self._open_save(edition)
         if start == "match":
             self.game.free_match(player, rival, opponent, level, arena=arena)
+        elif start == "ending":
+            self.game.preview_ending(captain)
 
     def _read_opening(self, edition):
         """오프닝 자료. 읽지 못하면 오류 로그 한 줄을 남기고 None(오프닝 없이 제목으로, 게임은 그대로 열린다)."""

@@ -592,6 +592,14 @@ class Game:
         self.kind = "free"
         self.restart()
 
+    def preview_ending(self, captain: str) -> None:
+        """개발 미리보기 전용: 그 주장의 엔딩을 엔딩 모음에서 다시 보듯 튼다(끝나면 엔딩 모음, 본 엔딩으로 적지
+        않는다). 엔딩 자료가 없거나 엔딩 주장이 아니면 아무 일 없음."""
+        if self.ending is None or captain not in self.ending.captains:
+            return
+        self.ending_captain, self._replay = captain, True
+        self._go("ending")
+
     def restart(self) -> None:
         """자유 대전을 등장 장면부터 다시(지난 판의 계획을 잇지 않는 새 상대 조종기로)."""
         if self.kind != "free" or self._free is None:
