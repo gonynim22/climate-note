@@ -739,7 +739,7 @@
 - **미해결과 인계**(엔딩)
   - 사소한 검토 지적(고치지 않음): ① 반투명 글에서 테두리가 글자 안으로 비쳐 떠오르고 옅어지는 동안 글이 조금 탁하다(알파 128에서 36~43단계 어두움, 층에 그린 뒤 한 번에 투명도를 주면 고쳐진다). ② 크레딧 마지막 3초 동안 지난 줄 하나가 로고 밑에 알파 42로 희미하게 남는다. ③ 장면 ①의 무대(`cyber`)와 보스 식별자를 코드에 박아 두어 연도판에 그 식별자가 없으면 그릴 때 멈춘다(`edition.final_arena`·`boss_bases`를 쓰고 `load_ending`이 검사하면 된다). ④ 줄 폭 검사가 자료 읽기가 아니라 시험에만 있고, 머리만 맞고 본문이 깨진 WebP는 검은 장면이 된다. ⑤ 같은 엔딩이 두 번 든(손으로 고친) 저장은 두 번 센다. ⑥ `screens.py`의 `IDLE_TICKS` 주석이 `MOVES_PX` 줄 끝으로 옮겨 붙었다.
   - 5단계로 넘기는 것: 설정의 라이선스 창 목록에 Neo둥근모(SIL OFL 1.1) 연결, 5단계 EXE 크기 어림 약 106MB(엔딩 그림 7MB·글꼴 포함, AGENTS.md의 100MB 전후 기준이라 시작 시간·메모리와 함께 잰다), `build.spec`의 excludes와 `ministry_fighter/` import 대조.
-  - 관문 3(엔딩 영상 둘·엔딩 모음·확인판): 사용자 확인 대기.
+  - 관문 3(엔딩 영상 둘·최종 보스→엔딩→우승 영상·엔딩 모음 사진): 2026-11-16 사용자 승인("응"). 고친 것 없음. 사소한 지적 여섯은 위 목록대로 남긴다.
 - **영상·확인판**(`output/design/ministry-fighter-ending/`, 추적하지 않음): 엔딩 `video-climate/ending.mp4`·`video-defense/ending.mp4`(휴대폰용 672×378 `ending_climate_phone.mp4`·`ending_defense_phone.mp4`), 최종 보스부터 엔딩·우승까지 `video-tour/tour.mp4`(`--tour --stage 6 --clip 15`, 5분 10초, 휴대폰용 `tour_final_phone.mp4`), 엔딩 모음 `gallery.png`, 주장 모아 보기 `captains_contact.png`, 글꼴 전후 `font_before_after.png`. 브라우저 확인판 다시 묶음(18,122KB, 머리글 '엔딩', 주소 끝 `#ending=climate`): 로컬 서버(`127.0.0.1`)와 내장 브라우저로 엔딩 23장·게임 글꼴을 읽고 엔딩 글 띠가 Neo둥근모로 나옴, 콘솔 오류 없음.
 
 ## 검증 증거

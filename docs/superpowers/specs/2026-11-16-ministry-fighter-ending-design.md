@@ -5,7 +5,7 @@
 - 원 설계: [정부대전 2026 설계](2026-11-12-ministry-fighter-design.md) 3절 6번(엔딩)·7절(화면)·9절(저장). [진화 보스 설계](2026-11-15-ministry-fighter-evolved-bosses-design.md) 12절(엔딩으로의 연결)을 이 문서가 채운다.
 - 같은 방식의 앞선 작업: [오프닝 설계](2026-11-15-ministry-fighter-opening-design.md). 그리는 방식·건너뛰기·숨김 규칙을 될 수 있는 한 그대로 따른다.
 - 그림 기준: [대표 일러스트 스무 장과 이미지 작업 규칙](../../../tools/ministry_fighter_art/reference/README.md)
-- 상태: **사용자 승인(2026-11-16, "승인, 계획 써")**, 구현 계획 [2026-11-16-ministry-fighter-ending.md](../plans/2026-11-16-ministry-fighter-ending.md). **구현 끝(2026-11-16)**, 증거와 숫자는 [작업 기록](../../work/2026-11-13-ministry-fighter.md)의 '엔딩' 절
+- 상태: **사용자 승인(2026-11-16, "승인, 계획 써")**, 구현 계획 [2026-11-16-ministry-fighter-ending.md](../plans/2026-11-16-ministry-fighter-ending.md). **구현 끝(2026-11-16)**, 증거와 숫자는 [작업 기록](../../work/2026-11-13-ministry-fighter.md)의 '엔딩' 절. 관문 3(엔딩 영상) 사용자 승인(2026-11-16), 색값은 이 절의 값 그대로
 
 이 문서에서 **사용자 결정**이라고 적은 것만 사용자가 정한 것이다. **제 판단**이라고 적은 것은 설계하면서 채운 것이라 사용자가 뒤집을 수 있다.
 
