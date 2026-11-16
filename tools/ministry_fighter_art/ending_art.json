@@ -1,4 +1,64 @@
 {
+ "captain_agriculture": {
+  "source": "d33dd58c7a15c68e"
+ },
+ "captain_budget": {
+  "source": "367444a928c3e1d2"
+ },
+ "captain_climate": {
+  "source": "dd69f53a818688f1"
+ },
+ "captain_culture": {
+  "source": "b9e7cb2857c8da1f"
+ },
+ "captain_defense": {
+  "source": "45080adc3c8d274a"
+ },
+ "captain_education": {
+  "source": "a668cdc6dedae354"
+ },
+ "captain_family": {
+  "source": "60c013ca3d85d792"
+ },
+ "captain_finance": {
+  "source": "6b1af12539e6f275"
+ },
+ "captain_foreign": {
+  "source": "ad95f4f8c2a4c80d"
+ },
+ "captain_industry": {
+  "source": "f5b2511e58801e74"
+ },
+ "captain_interior": {
+  "source": "4aa90eaca00c01e9"
+ },
+ "captain_justice": {
+  "source": "6cbfd96d9ae4a065"
+ },
+ "captain_labor": {
+  "source": "b38f1e8d70f0aeae"
+ },
+ "captain_land": {
+  "source": "a31b3c4d2252a952"
+ },
+ "captain_ocean": {
+  "source": "bcd884b20708d559"
+ },
+ "captain_science": {
+  "source": "307328c4a1509b6d"
+ },
+ "captain_sme": {
+  "source": "736241945dafe49e"
+ },
+ "captain_unification": {
+  "source": "125677620bc662d1"
+ },
+ "captain_veterans": {
+  "source": "0da0b0082a2c2cb8"
+ },
+ "captain_welfare": {
+  "source": "54dc4ff9d49c5c04"
+ },
  "dusk": {
   "source": "ec2851dc16117f1c"
  },
