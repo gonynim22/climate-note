@@ -272,6 +272,26 @@ def test_body_boxes_fit_the_drawn_height(edition):
         assert abs(feet - int(np.argmax(waiting.any(axis=1))) - drawn) <= 4, (ident, drawn)
 
 
+def test_family_tail_reaches_its_kicks(edition):
+    """검토 초점 1(4묶음): 성평등부는 다리 대신 불꽃 꼬리다. 몸 단추 기본기 여섯(맨몸 공통의 발차기)마다 첫 타격 장에서
+    타격 상자 세로 범위 안의 가장 앞 불투명 칸이 타격 상자 앞끝에서 3칸 안이다(꼬리가 판정을 따라간다)."""
+    family = edition.characters["family"]
+    atlas = render.Atlas(family.sheet)
+    origin_x, feet = family.sheet.origin
+    for name in (f"{posture}_sub_{strength}" for posture in ("stand", "crouch", "jump") for strength in ("light", "heavy")):
+        move = family.moves[name]
+        hit = move.hits[0]
+        ticks, frame = 0, 0
+        for frame, length in enumerate(move.ticks):
+            if ticks + length > hit.active[0]:
+                break
+            ticks += length
+        left, bottom, right, top = hit.box
+        rows = _alpha(atlas, move.anim, frame)[max(0, feet - top):feet - bottom + 1]
+        columns = np.flatnonzero(rows.any(axis=0))
+        assert columns.size and columns.max() >= origin_x + right - 3, (name, frame, columns.max(), origin_x + right)
+
+
 def test_big_builds_have_wider_bodies_than_their_height_alone_gives(edition):
     """설계 5.2: 덩치가 큰 캐릭터는 칸 수 비율로 다시 적은 몸 상자 폭보다 1~2도트 넓다. 나머지는 비율 그대로다."""
     base = edition.characters["climate"].stats.hurt_stand

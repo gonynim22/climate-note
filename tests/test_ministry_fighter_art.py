@@ -121,7 +121,7 @@ STAGE1_NORMALS = ROOT / "tests" / "data" / "ministry_fighter" / "stage1_normals.
 UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
 EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex",
-           "drone", "drone_ex", "sound", "sound_ex", "sound_low", "ribbon", "ribbon_ex", "coin_rain")
+           "drone", "drone_ex", "sound", "sound_ex", "sound_low", "ribbon", "ribbon_ex", "coin_rain", "heart", "heart_ex")
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 
@@ -306,9 +306,30 @@ def test_land_wears_the_sunglasses():
     assert "lens" in look.palette and look.palette["lens"] != look.palette["line"]
 
 
+FAMILY_UNIQUE = ("special_regards", "special_fence", "special_balance", "super", "intro")
+SME_UNIQUE = ("special_startup", "special_market", "special_invest", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("family", FAMILY_UNIQUE), ("sme", SME_UNIQUE)])
+def test_family_and_sme_use_their_stance_and_their_own_moves(character, unique):
+    """설계 8절: 자세 벌 한 벌 + 겉모습 + 고유 동작으로 완성된다(4묶음 계획 과제 3)."""
+    stance = FOURTH_LOOKS[character][0]
+    own = poses.load(character, sheet.STANCE_POSES[stance])
+    mine = set(own) - {"idle"}
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == (stance, character)
+    assert not any(own[name].loop for name in unique)
+    if stance == "bare":                                                 # 맨손이라 봉에서 손을 떼는 값을 쓰지 않는다
+        for name in unique:
+            assert all(pose.free is None and pose.freeb is None for _at, pose in own[name].keys), name
+
+
 def test_fourth_batch_looks_use_only_their_stance_poses_and_idle():
-    """4묶음 계획 과제 2: 겉모습 승인 전에는 고유 자세 파일이 대기만 갖는다(설계 13절). 동작 이름은 자세 벌 공통과 같다."""
+    """4묶음 계획 과제 2: 겉모습 승인 전에는 고유 자세 파일이 대기만 갖는다(설계 13절). 동작 이름은 자세 벌 공통과 같다.
+    (과제 3에서 고유 동작을 더한 둘은 위 시험이 본다.)"""
     for character, (stance, _label) in FOURTH_LOOKS.items():
+        if character in ("family", "sme"):
+            continue
         own = poses.load(character, sheet.STANCE_POSES[stance])
         assert set(own) == {"idle"}, character
         assert sheet.CHARACTERS[character].pose_files == (stance, character)
@@ -538,6 +559,22 @@ def test_sound_effects_join_the_effect_sheet_without_changing_the_others(effects
     from PySide6.QtGui import QImage
     assert {"sound", "sound_ex", "sound_low"} <= set(effects_sheet.manifest["animations"])
     for name, expected in EARLIER_EFFECTS.items():
+        digest = hashlib.sha256()
+        for frame in effects_sheet.frames[name]:
+            image = frame.image.convertToFormat(QImage.Format_RGBA8888)
+            digest.update(bytes(image.constBits())[: image.sizeInBytes()])
+        assert digest.hexdigest()[:16] == expected, name
+
+
+def test_heart_effects_join_the_effect_sheet_without_changing_the_others(effects_sheet):
+    """성평등부 하트 불씨(heart)·강화판(heart_ex)이 효과 시트에 있고, 앞 효과의 장은 칸 대조로 그대로다(4묶음 계획 과제 3).
+    체크 리본·금화 비의 지문은 하트를 더하기 전에 잰 값이다."""
+    import hashlib
+    from PySide6.QtGui import QImage
+    assert {"heart", "heart_ex"} <= set(effects_sheet.manifest["animations"])
+    before = {**EARLIER_EFFECTS, "ribbon": "3ebfb3db96d928aa", "ribbon_ex": "f71dd4be6b6b64d9",
+              "coin_rain": "3fa340cdfe0834ae"}
+    for name, expected in before.items():
         digest = hashlib.sha256()
         for frame in effects_sheet.frames[name]:
             image = frame.image.convertToFormat(QImage.Format_RGBA8888)

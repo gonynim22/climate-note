@@ -2217,3 +2217,160 @@ def test_boss_super_is_nine_hits_from_tick_zero_invulnerable(climate, last_boss)
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
     assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+# ── 4단계 4묶음: 성평등가족부(기본형)·중소벤처기업부(돌진형) ──
+
+@pytest.fixture(scope="module")
+def family():
+    return content.load_edition(DATA).characters["family"]
+
+
+@pytest.fixture(scope="module")
+def sme():
+    return content.load_edition(DATA).characters["sme"]
+
+
+def test_family_regards_is_a_slow_heart(climate, family):
+    """따뜻한 안부(↓↘→): 하트 불씨를 띄워 보내는 느린 곧은 탄. 약 탄 속도는 기후부 바람 약의 절반이고 수명은 그 이하다.
+    탄이 화면에 있는 동안 ↓↘→ + 단추는 특수기가 아니라 기본기로 나간다(검토 초점 5, 지금 규칙)."""
+    heart = family.moves["special_regards_light"].projectile
+    breeze = climate.moves["special_breeze_light"].projectile
+    assert heart.effect == "heart" and not heart.drop
+    assert heart.speed * 2 == breeze.speed and heart.life <= breeze.life
+    assert family.moves["special_regards_ex"].projectile.effect == "heart_ex"
+    assert family.moves["special_regards_ex"].projectile.hits == 2
+    game = Match(family, climate, intro=False)
+    left, right = game.fighters
+    place(game, 160, at=40)
+    _command(game, QCF_LIGHT)
+    assert left.move.name == "special_regards_light"
+    until(game, lambda: len(game.projectiles) == 1 and left.state != "attack", limit=60)
+    _command(game, QCF_LIGHT)
+    assert len(game.projectiles) == 1 and left.move is not None and left.move.name == "stand_main_light"
+
+
+def test_family_fence_reaches_behind_without_moving(climate, family):
+    """든든한 울타리(↓↙←): 불꽃 몸을 둥글게 부풀려 감싸는 1타. 판정이 몸 앞에서 몸 뒤 끝까지 넓고 전진하지 않는다.
+    몸 바로 뒤에 붙은 상대도 맞는다. 강은 넘어뜨린다."""
+    light, heavy = family.moves["special_fence_light"], family.moves["special_fence_heavy"]
+    assert len(light.hits) == 1 and not light.advance and not heavy.advance
+    assert light.hits[0].box[0] <= family.stats.hurt_stand[0]
+    assert heavy.hits[0].knockdown and not light.hits[0].knockdown
+    game = Match(family, climate, intro=False)
+    left, right = game.fighters
+    place(game, 60)
+    start = left.x
+    _command(game, QCB_LIGHT)
+    assert left.move.name == "special_fence_light"
+    right.x = left.x - 14 * SUB                                         # 동작이 시작된 뒤 등 뒤로 바짝 붙는다(몸 폭만큼)
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - light.hits[0].damage
+    assert left.x == start
+
+
+def test_family_balance_rises_from_tick_zero_invulnerable(climate, family):
+    """일·가정 양립(↓ 모았다 ↑): 빨강·파랑 두 팔을 차례로 쳐올리는 대공 2타. 0틱부터 무적, 강은 넘어뜨린다."""
+    light, heavy = family.moves["special_balance_light"], family.moves["special_balance_heavy"]
+    assert len(light.hits) == 2 and light.invulnerable[0] == 0 and heavy.invulnerable[0] == 0
+    assert heavy.hits[-1].knockdown and not light.hits[-1].knockdown
+    game = Match(family, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == "special_balance_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in light.hits)
+
+
+@pytest.mark.parametrize("guard", [4, 1])
+def test_sme_startup_must_be_blocked_crouching(climate, sme, guard):
+    """스타트업(↓↘→): 로켓 운동화로 낮게 쏘아 나가는 돌진 1타. 서서 막으면 맞고 앉아 막으면 막힌다. 강은 넘어뜨리고 더 멀리
+    간다. 강화판은 2타다."""
+    light, heavy, ex = (sme.moves[f"special_startup_{version}"] for version in ("light", "heavy", "ex"))
+    assert (len(light.hits), len(heavy.hits), len(ex.hits)) == (1, 1, 2)
+    assert all(hit.guard == "low" for move in (light, heavy, ex) for hit in move.hits)
+    assert _stride(heavy) > _stride(light) > 0
+    assert heavy.hits[-1].knockdown and not light.hits[-1].knockdown
+    game = Match(sme, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 40)
+    _both(game, QCF_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_startup_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+    hit = light.hits[0]
+    assert right.health == FULL - (hit.damage if guard == 4 else hit.chip)
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_sme_startup_stops_at_a_cornered_opponent(climate, sme, mirrored):
+    """검토 초점 4: 벽에 몰린 상대에게 스타트업 강을 쓰면 상대를 지나치거나 겹치지 않고 멈춘다. 좌우를 바꾸면 거울이다."""
+    low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
+    one, other = Match(sme, climate, intro=False), Match(climate, sme, intro=False)
+    one.fighters[1].x, one.fighters[0].x = high, high - 40 * SUB
+    other.fighters[0].x, other.fighters[1].x = low, low + 40 * SUB
+    frames = [hold(2), hold(3), tap(6, "main_heavy")] + [NEUTRAL] * 60
+    for frame in frames:
+        one.step(frame, NEUTRAL)
+        other.step(NEUTRAL, frame)
+    attacker, target = (other.fighters[1], other.fighters[0]) if mirrored else one.fighters
+    need = (attacker.stats.width + target.stats.width) * SUB // 2
+    assert target.health < FULL                                          # 닿았다
+    assert abs(target.x - attacker.x) >= need
+    assert (attacker.x < target.x) != mirrored
+    assert STAGE_W * SUB - one.fighters[0].x == other.fighters[1].x
+    assert STAGE_W * SUB - one.fighters[1].x == other.fighters[0].x
+
+
+@pytest.mark.parametrize("guard", [1, 4])
+def test_sme_market_must_be_blocked_standing(climate, sme, guard):
+    """판로 개척(↓↙←): 뛰어올라 노트북을 비스듬히 내리꽂는다(판정은 땅). 앉아 막으면 맞고 서서 막으면 막힌다. 전진한다."""
+    move = sme.moves["special_market_light"]
+    assert len(move.hits) == 1 and move.hits[0].guard == "high" and move.advance
+    game = Match(sme, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 30)
+    start = left.x
+    _both(game, QCB_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_market_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, hold(guard))
+    hit = move.hits[0]
+    assert right.health == FULL - (hit.damage if guard == 1 else hit.chip)
+    assert left.x > start
+
+
+def test_sme_invest_rises_from_tick_zero_invulnerable(climate, sme):
+    """투자 유치(↓ 모았다 ↑): 로켓으로 솟구치며 노트북을 쳐올리는 대공 2타(0틱부터 무적)."""
+    move = sme.moves["special_invest_light"]
+    assert len(move.hits) == 2 and move.invulnerable[0] == 0 and move.hits[-1].knockdown
+    game = Match(sme, climate, intro=False)
+    left, right = game.fighters
+    place(game, 14)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == "special_invest_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+@pytest.mark.parametrize("who, hits", [("family", 7), ("sme", 6)])
+def test_family_and_sme_supers_rush_through_every_hit(climate, who, hits):
+    """가족 친화(7타)·강소기업(6타): 0틱부터 무적으로 시작해 전진하며 치는 연타(탄이 아니다)."""
+    character = content.load_edition(DATA).characters[who]
+    move = character.moves["super"]
+    assert move.projectile is None and len(move.hits) == hits and move.advance and move.invulnerable[0] == 0
+    game = Match(character, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 30)
+    _command(game, [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")])
+    assert left.move.name == "super" and left.meter == 0
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)

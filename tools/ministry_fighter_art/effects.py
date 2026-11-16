@@ -13,6 +13,8 @@
   않게 납작하다). 기준점은 한가운데(4단계 3묶음).
 - ribbon: 기획처·진화 「꼼꼼한 검토」의 곧게 나는 빨간 체크 리본(흰 윤기). ribbon_ex: 강화판의 리본 셋.
   coin_rain: 재경부·진화 「안정 성장」의 쏟아지는 금화 비(넓은 띠, 장마다 아래로 흐른다). 기준점은 한가운데(진화 보스).
+- heart: 성평등가족부 「따뜻한 안부」의 천천히 떠가는 빨간 하트 불씨(가운데 금빛 작은 하트, 흰 윤기, 장마다 살짝 뛴다).
+  heart_ex: 강화판의 큰 하트와 둘레의 금빛 작은 하트 둘. 기준점은 한가운데(4단계 4묶음). 앞 효과와 같은 색만 쓴다.
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -190,6 +192,34 @@ def _ribbon_ex(c, index: int) -> None:
                "yelS" if number == 1 else "ribbonS")
 
 
+HEART_BEAT = (1.0, 1.08, 1.14, 1.06)    # 하트 불씨가 뛰는 모습: 장마다 크기 배율
+
+
+def _heart_at(c, x: float, y: float, size: float, color: str, shade: str) -> None:
+    """하트 하나(두 둥근 윗부분과 뾰족한 아래). size 1이면 폭 약 15."""
+    def shape(p):
+        ell(p, x - 3.4 * size, y - 2.4 * size, 4.2 * size, 4.2 * size)
+        ell(p, x + 3.4 * size, y - 2.4 * size, 4.2 * size, 4.2 * size)
+        poly(p, [(x - 7.4 * size, y - 1.2 * size), (x + 7.4 * size, y - 1.2 * size), (x, y + 7.6 * size)])
+    c.shade(shape, color, shade, 0.8 * size, -0.8 * size)
+
+
+def _heart(c, index: int) -> None:
+    size = HEART_BEAT[index]
+    _heart_at(c, 0, 0, size, "ribbon", "ribbonS")
+    _heart_at(c, 0.4, 0.4, 0.42 * size, "gold", "goldS")
+    c.fill(lambda p: ell(p, -3.8 * size, -3.6 * size, 1.4 * size, 1.4 * size), "white")
+
+
+def _heart_ex(c, index: int) -> None:
+    size = HEART_BEAT[index] * 1.3
+    _heart_at(c, 0, 0, size, "ribbon", "ribbonS")
+    _heart_at(c, 0.4, 0.4, 0.45 * size, "gold", "goldS")
+    c.fill(lambda p: ell(p, -3.8 * size, -3.6 * size, 1.5 * size, 1.5 * size), "white")
+    for number, (x, y) in enumerate(((-15, -10), (14, 9))):
+        _heart_at(c, x, y + HEART_BEAT[(index + number) % 4] * 1.5, 0.42, "gold", "goldS")
+
+
 def _coin_rain(c, index: int) -> None:
     for number, (x, y) in enumerate(RAIN):
         _coin_at(c, x, y + index * 2.5 - (5 if number % 3 == 0 else 0), COIN_WIDTH[(index + number) % 4], 4.6)
@@ -213,6 +243,8 @@ EFFECTS = {
     "ribbon": Effect(4, "ribbonL", _ribbon),
     "ribbon_ex": Effect(4, "ribbonL", _ribbon_ex),
     "coin_rain": Effect(4, "goldL", _coin_rain),
+    "heart": Effect(4, "ribbonL", _heart),
+    "heart_ex": Effect(4, "ribbonL", _heart_ex),
 }
 
 

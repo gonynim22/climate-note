@@ -16,7 +16,9 @@
   {"id": "land", "name": "국토교통부", "short_name": "국토부", "gear": "도로 표지판", "lineage": []},
   {"id": "industry", "name": "산업통상부", "short_name": "산업부", "gear": "렌치", "lineage": []},
   {"id": "unification", "name": "통일부", "short_name": "통일부", "gear": "씨름 메치기", "lineage": []},
-  {"id": "interior", "name": "행정안전부", "short_name": "행안부", "gear": "확성기", "lineage": []}
+  {"id": "interior", "name": "행정안전부", "short_name": "행안부", "gear": "확성기", "lineage": []},
+  {"id": "family", "name": "성평등가족부", "short_name": "성평등부", "gear": "불꽃 몸", "lineage": []},
+  {"id": "sme", "name": "중소벤처기업부", "short_name": "중기부", "gear": "노트북·로켓 운동화", "lineage": []}
  ],
  "bosses": [
   {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다."},

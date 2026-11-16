@@ -38,7 +38,7 @@ def _lerp(a, b, t: float) -> tuple:
 def _tail_tip(k) -> tuple:
     """꼬리 끝. 서 있으면 두 발목 가운데(조금 뒤, 위로 FLOAT), 앞발을 차거나 내밀면 그 발 끝 쪽으로."""
     rest = ((k.an_f[0] + k.an_b[0]) / 2 - 3, (k.an_f[1] + k.an_b[1]) / 2 - FLOAT)
-    kick = (k.an_f[0] + 3, k.an_f[1] + 1)
+    kick = (k.an_f[0] + 7, k.an_f[1] + 1)                                  # 발끝(신발 앞) 자리
     lift = 93 - k.an_f[1]
     weight = min(1.0, max(0.0, (k.an_f[0] - 20) / KICK_X + lift / KICK_LIFT))
     return _lerp(rest, kick, weight)

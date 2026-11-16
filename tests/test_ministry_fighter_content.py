@@ -680,6 +680,34 @@ def test_unification_and_interior_join_the_roster_with_their_moves(edition):
     assert (unification.accent, interior.accent) == ("#e0609a", "#f2c12e")         # 오프닝 가안 그대로
 
 
+# ── 4단계 4묶음: 성평등가족부·중소벤처기업부 ──
+
+def test_family_and_sme_join_the_roster_with_their_moves(edition):
+    family, sme = edition.characters["family"], edition.characters["sme"]
+    assert (family.name, family.short_name, family.stance, family.gear) == ("성평등가족부", "성평등부", "bare", "불꽃 몸")
+    assert (sme.name, sme.short_name, sme.stance, sme.gear) == (
+        "중소벤처기업부", "중기부", "equipped", "노트북·로켓 운동화")
+    assert family.command_names == {"qcf": "따뜻한 안부", "qcb": "든든한 울타리", "charge_up": "일·가정 양립",
+                                    "super": "가족 친화"}
+    assert sme.command_names == {"qcf": "스타트업", "qcb": "판로 개척", "charge_up": "투자 유치", "super": "강소기업"}
+    assert (len(family.moves["super"].hits), len(sme.moves["super"].hits)) == (7, 6)
+    assert family.moves["super"].invulnerable[0] == 0 and sme.moves["super"].invulnerable[0] == 0
+    assert list(edition.characters)[14:16] == ["family", "sme"]                    # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+    assert (family.accent, sme.accent) == ("#d94a6a", "#d63c4e")                   # 오프닝 가안 그대로
+    with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
+        extra = json.load(handle)["extra"]
+    assert not {"family", "sme"} & set(extra)                                     # 명단 캐릭터는 캐릭터 자료에서 읽는다
+
+
+def test_sme_super_travels_farthest(edition):
+    """강소기업은 명단과 보스의 모든 필살기 가운데 가장 멀리 나간다(로켓 최대 출력, 4묶음 계획 과제 3)."""
+    def stride(move) -> int:
+        return sum((last - first + 1) * speed for first, last, speed in move.advance)
+    others = {ident: stride(character.moves["super"]) for ident, character in edition.fighters.items() if ident != "sme"}
+    assert stride(edition.characters["sme"].moves["super"]) > max(others.values()), others
+
+
 
 # ── 무대(무대 설계 7절) ──
 

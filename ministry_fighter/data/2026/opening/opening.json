@@ -53,20 +53,10 @@
    "short_name": "복지부",
    "accent": "#a98be0"
   },
-  "family": {
-   "name": "성평등가족부",
-   "short_name": "성평등부",
-   "accent": "#d94a6a"
-  },
   "ocean": {
    "name": "해양수산부",
    "short_name": "해수부",
    "accent": "#2e86ab"
-  },
-  "sme": {
-   "name": "중소벤처기업부",
-   "short_name": "중기부",
-   "accent": "#d63c4e"
   }
  },
  "faces": {
