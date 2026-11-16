@@ -972,6 +972,12 @@ def test_cpu_fires_a_short_lived_shot_only_where_it_reaches(edition, climate):
     for who, name in (("climate", "special_breeze_light"), ("climate", "special_breeze_heavy"),
                       ("science", "special_drone_light"), ("science", "special_drone_heavy")):
         assert cpu.shot_range(edition.characters[who].moves[name]) == (cpu.SHOT_GAP + 1, 10_000), name
+    # 질서 있는 대피는 뒤로 물러서며 쏜다. 닿는 거리는 물러선 만큼 짧다(4묶음 계획 과제 1, 3묶음 미룬 사소 1). 아래 실제
+    # 대전에서는 보지 않는다: 막기(↙)→물러서기(←)→기본기 단추가 우연히 ↓↙←+단추로 읽혀 거리와 무관하게 나간다(5단계 균형)
+    for name in ("special_evacuate_light", "special_evacuate_heavy"):
+        move = interior.moves[name]
+        far, standing_far = cpu.shot_range(move)[1], cpu.shot_range(replace(move, advance=()))[1]
+        assert cpu._advance(move) < 0 and far == standing_far + cpu._advance(move) < match_module.MAX_SPREAD, name
     shots = []
     for seed in range(5):
         game = Match(interior, climate, intro=False)
