@@ -95,9 +95,14 @@ def _outline_step(font: QFont, k: int) -> int:
     return font.pixelSize() // GLYPH if _is_pixel(font) else max(1, k // 2)
 
 
+def _whole(text: Text) -> str:
+    """그리는 한 줄 전체: lead가 있으면 lead, 한 칸, 글."""
+    return f"{text.lead} {text.text}" if text.lead else text.text
+
+
 def _origin(text: Text, k: int, metrics: QFontMetrics) -> tuple:
-    """글자를 그리는 기준점(왼쪽 x, 글줄 y)과 진행 폭(화면 화소)."""
-    width = metrics.horizontalAdvance(text.text)
+    """글자를 그리는 기준점(왼쪽 x, 글줄 y)과 진행 폭(화면 화소). 폭은 lead까지 한 줄 전체다."""
+    width = metrics.horizontalAdvance(_whole(text))
     left = text.x * k - {"left": 0, "center": width // 2, "right": width}[text.align]
     return left, text.y * k + metrics.ascent(), width
 
@@ -108,7 +113,7 @@ def text_rect(text: Text, k: int) -> tuple:
     font = text_font(text, k)
     metrics = QFontMetrics(font)
     left, base, width = _origin(text, k, metrics)
-    shape = metrics.tightBoundingRect(text.text)
+    shape = metrics.tightBoundingRect(_whole(text))
     x0 = min(left, left + shape.x())
     y0 = min(text.y * k, base + shape.y())
     x1 = max(left + width, left + shape.x() + shape.width())
@@ -134,7 +139,11 @@ def draw_text(painter: QPainter, text: Text, k: int) -> None:
             painter.setPen(QColor(text.outline))
             step = _outline_step(font, k)
             for dx, dy in ((-step, 0), (step, 0), (0, -step), (0, step), (step, step)):
-                painter.drawText(left + dx, top + dy, text.text)
+                painter.drawText(left + dx, top + dy, _whole(text))
+        if text.lead:
+            painter.setPen(QColor(text.lead_color or text.color))
+            painter.drawText(left, top, text.lead)
+            left += painter.fontMetrics().horizontalAdvance(text.lead + " ")
         painter.setPen(QColor(text.color))
         painter.drawText(left, top, text.text)
     finally:
@@ -557,6 +566,15 @@ class GamePainter:
                 self._loader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ministry-fighter-pictures")
             self._loading[name] = self._loader.submit(_decoded, path)
 
+    def _keep_captain(self, captain: str) -> None:
+        """엔딩 그림은 공통 셋과 지금 주장 한 장만 둔다(엔딩 설계 8절): 엔딩 모음에서 주장을 바꿔 다시 보면 앞 주장의
+        그림을 버리고 풀던 것은 취소한다."""
+        keep = f"ending:captain_{captain}"
+        for name in [name for name in self._pictures if name.startswith("ending:captain_") and name != keep]:
+            del self._pictures[name]
+        for name in [name for name in self._loading if name.startswith("ending:captain_") and name != keep]:
+            self._loading.pop(name).cancel()
+
     def loading(self) -> tuple:
         """다른 스레드에서 풀고 있는(아직 받지 않은) 그림 이름."""
         return tuple(self._loading)
@@ -666,6 +684,7 @@ class GamePainter:
     def _ending_frame(self, game, k: int, motion: bool) -> QImage:
         """엔딩 한 장: 장면 그림 넷을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
         screens의 층(건너뛰기 안내)을 칠한다."""
+        self._keep_captain(game.ending_captain)
         self.load_ahead(ending_scenes.pictures(game.ending_captain))
         sizes = self.opening.sizes if self.opening is not None else None
         shot = ending_scenes.scene(self.ending, self.edition, game.ending_captain, game.clock, motion, sizes=sizes)

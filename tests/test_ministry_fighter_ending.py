@@ -208,20 +208,18 @@ def _middles(shipped, number):
 def test_one_line_at_a_time_in_the_right_colours(edition, shipped):
     for index, tick in enumerate(_middles(shipped, 1)):                      # ② 대사: 말하는 사람 색 + 흰 글
         band, line = _band(_shot(shipped, edition, "climate", tick)), shipped.lines["dusk"][index]
-        speaker = [text for text in band if text.text == shipped.names[line.who][0]]
-        assert len(speaker) == 1 and speaker[0].color == ending_scenes.speaker_color(shipped.names[line.who][1])
-        assert speaker[0].color != GOLD
-        assert [text.text for text in band if text.color == WHITE] == [line.text]
+        assert [(text.lead, text.text, text.color) for text in band] == [(shipped.names[line.who][0], line.text, WHITE)]
+        assert band[0].lead_color == ending_scenes.speaker_color(shipped.names[line.who][1]) != GOLD   # 한 줄 앞에
     for tick in _middles(shipped, 2):                                          # ③ 겨울밤
         assert {text.color for text in _band(_shot(shipped, edition, "climate", tick))} == {ending_scenes.NIGHT}
     last = _band(_shot(shipped, edition, "climate", _middles(shipped, 4)[-1]))  # ⑤ 마지막 줄
     assert [(text.text, text.color) for text in last] == [(shipped.lines["spring"][-1].text, ending_scenes.BLOSSOM)]
-    roles = {text.text: text.color for text in _all(_shot(shipped, edition, "climate", shipped.scenes[5] + 200),
-                                                      "texts")}
+    roles = {text.lead: text.lead_color for text in _all(_shot(shipped, edition, "climate", shipped.scenes[5] + 200),
+                                                         "texts") if text.lead}
     assert any(word.startswith(shipped.credits[0][0]) and colour == ending_scenes.ROLE for word, colour in roles.items())
     for tick in range(0, shipped.length, 15):
         shot = _shot(shipped, edition, "climate", tick)
-        assert len({text.color for text in _all(shot, "texts")}) <= 3, tick
+        assert len({colour for text in _all(shot, "texts") for colour in (text.color, text.lead_color) if colour}) <= 3, tick
         if tick < shipped.scenes[5]:
             assert len({text.y for text in _band(shot)}) <= 1, tick                # 한 번에 한 줄
 

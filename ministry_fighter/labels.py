@@ -68,7 +68,7 @@ TITLE_ENDINGS = "엔딩 모음"                   # 제목 메뉴(엔딩 자료�
 ENDINGS_SEEN = "본 엔딩"                      # '본 엔딩 3/20'
 ENDING_PARTNER = "함께한 부처"                # 본 칸 아래 띠: '기후부 · 함께한 부처: 산업부'
 ENDING_UNSEEN = "아직 보지 못한 엔딩"
-ENDING_SKIP = "Esc: 건너뛰기"                 # 엔딩에서 Esc 아닌 키를 누르면 오른쪽 아래에
+ENDING_SKIP_TEXT = "Esc: 건너뛰기"                 # 엔딩에서 Esc 아닌 키를 누르면 오른쪽 아래에
 GALLERY_HINT = "방향키 고르기 · Z 보기 · X 돌아가기"
 
 

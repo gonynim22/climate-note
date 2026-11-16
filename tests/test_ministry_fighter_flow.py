@@ -1469,3 +1469,16 @@ def test_a_real_ending_after_a_replay_still_goes_to_the_champion(edition, shippe
     win_final(game)
     run(game, shipped_ending.length)
     assert game.mode == "champion"
+
+
+def test_the_skip_hint_does_not_carry_into_the_next_ending(edition, shipped_ending):
+    """엔딩 끝 무렵 누른 키의 안내는 그 엔딩이 끝나면 사라진다: 엔딩 모음에서 다시 튼 다음 엔딩은 안내 없이 시작한다."""
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, shipped_ending.length - 10 - game.clock)
+    press(game, "main_light")
+    assert game.skip_hint
+    run(game, 20)
+    assert game.mode == "champion"
+    game.preview_ending("defense")
+    assert game.mode == "ending" and not game.skip_hint

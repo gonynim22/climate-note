@@ -1175,3 +1175,54 @@ def test_ending_decodes_its_pictures_off_the_painting_thread(edition, shipped, s
     game.clock = shipped_ending.scenes[1] + 100                                    # 장면 ②에서 받아 쓴다
     painter.frame(game, 1)
     assert "ending:dusk" not in painter.loading() and painter.picture("ending:dusk") is not None
+
+
+def _rows(texts) -> dict:
+    """같은 y의 글을 한 줄로 묶는다(대사 줄은 말한 사람 이름과 대사가 한 줄이다)."""
+    rows = {}
+    for text in texts:
+        rows.setdefault(text.y, []).append(text)
+    return rows
+
+
+def _centred(row, k) -> tuple:
+    rects = [render.text_rect(text, k) for text in row]
+    left, right = min(x for x, _, _, _ in rects), max(x + w for x, _, w, _ in rects)
+    return left, VIEW_W * k - right
+
+
+@pytest.mark.parametrize("k", (3, 4, 5, 6, 7, 8))
+def test_ending_lines_sit_in_the_middle_at_every_scale(edition, shipped, shipped_ending, k):
+    """글 띠의 줄(말한 사람 + 대사)과 크레딧 줄(역할 + 이름)은 어느 배율에서도 화면 가운데(좌우 여백 차 1.5도트 안)에
+    있고 화면 안이다. 판 짜기 어림으로 둘을 나눠 놓으면 배율 4에서 30도트 치우치고 배율 7에서 잘렸다."""
+    from ministry_fighter import ending_scenes
+    problems = []
+    for number in range(5):
+        for start, end in ending_scenes.slots(shipped_ending, number):
+            shot = ending_scenes.scene(shipped_ending, edition, "climate", (start + end) // 2, sizes=shipped.sizes)
+            band = [t for layout in shot.layers for t in layout.texts if t.y >= ending_scenes.BAND_Y]
+            for y, row in _rows(band).items():
+                left, right = _centred(row, k)
+                if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
+                    problems.append((number, y, [t.text for t in row], left, right))
+    credits = shipped_ending.scenes[5]
+    shot = ending_scenes.scene(shipped_ending, edition, "climate", credits + 60, motion=False, sizes=shipped.sizes)
+    for y, row in _rows(t for layout in shot.layers for t in layout.texts).items():
+        left, right = _centred(row, k)
+        if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
+            problems.append(("credits", y, [t.text for t in row], left, right))
+    assert not problems, "\n".join(map(str, problems))
+
+
+def test_gallery_replays_keep_one_captain_picture(edition, shipped, shipped_ending):
+    """엔딩 모음에서 주장을 바꿔 다시 볼 때 앞 주장의 그림을 버린다(엔딩 설계 8절: 공통 셋과 주장 한 장)."""
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    sizes = []
+    for captain in ("climate", "defense", "budget"):
+        game._go("endings")
+        painter.frame(game, 1)
+        game.ending_captain = captain
+        game._go("ending", clock=2200)                                             # 장면 ④ 주장 장면
+        painter.frame(game, 1)
+        sizes.append(painter.picture_cache_size())
+    assert sizes[0] == sizes[1] == sizes[2], sizes

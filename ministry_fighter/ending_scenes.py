@@ -27,7 +27,6 @@ WAKE_TEXT_FROM, TEXT_FROM = 180, 30              # 장면 첫 줄이 나오는 �
 FADE = 24                                        # 글이 떠오르고 옅어지는 틱
 OVERLAP = 30                                     # 장면이 겹쳐 바뀌는 틱
 BAND_Y, BAND_H, BAND_ALPHA = 100, 17, 140        # 글 띠(화면 아래 4분의 1, 건너뛰기 안내 119 위)
-GAP = 3                                          # 말하는 사람 약칭과 대사 사이(도트)
 ARENA, WAKE_DIM = "cyber", 110                   # 장면 ① 결승 무대와 가라앉힘
 WAKE_SPOTS = (("boss_finance", "finance", screens.MIDDLE - 30, 1),
               ("boss_budget", "budget", screens.MIDDLE + 30, -1))       # (보스, 원래 모습, 발 x, 보는 쪽)
@@ -110,9 +109,10 @@ class _Layer:
         if alpha > 0:
             self.boxes.append(Box(round(x), round(y), round(w), round(h), color, alpha))
 
-    def text(self, x: int, y: int, words: str, color: str, alpha: int, align: str = "center") -> None:
+    def text(self, x: int, y: int, words: str, color: str, alpha: int, align: str = "center", lead: str = "",
+             lead_color: str | None = None) -> None:
         if alpha > 0:
-            self.texts.append(Text(round(x), round(y), words, TEXT_PX, align, color, True, INK, alpha))
+            self.texts.append(Text(round(x), round(y), words, TEXT_PX, align, color, True, INK, alpha, lead, lead_color))
 
     def picture(self, box: tuple, name: str, alpha: int = 255) -> None:
         if alpha > 0:
@@ -124,11 +124,9 @@ class _Layer:
 
 def _pair(layer: _Layer, y: int, left_words: str, left_color: str, right_words: str, right_color: str,
           alpha: int) -> None:
-    """두 글을 GAP 띄워 한 줄로, 줄 전체를 화면 가운데에(앞 글은 오른쪽 끝, 뒤 글은 왼쪽 끝을 맞춰 틈이 늘 같다)."""
-    left_width, right_width = screens.text_width(left_words, TEXT_PX), screens.text_width(right_words, TEXT_PX)
-    split = round(screens.MIDDLE - (left_width + GAP + right_width) / 2 + left_width)
-    layer.text(split, y, left_words, left_color, alpha, "right")
-    layer.text(split + GAP, y, right_words, right_color, alpha, "left")
+    """두 글을 한 칸 띄워 한 줄로, 줄 전체를 화면 가운데에. 글자 하나(앞 글은 lead)라 그리는 쪽이 그 배율의 실제 폭으로
+    가운데에 놓는다(판 짜기 어림으로 둘을 나눠 놓으면 배율마다 치우쳤다)."""
+    layer.text(screens.MIDDLE, y, right_words, right_color, alpha, lead=left_words, lead_color=left_color)
 
 
 def _band(layer: _Layer, ending, number: int, captain: str, tick: int, motion: bool) -> None:

@@ -515,6 +515,7 @@ class Game:
         self.keys.clear()
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
         self._idle = 0
+        self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다
         if mode != "evolve":
             self.evolving = None
 

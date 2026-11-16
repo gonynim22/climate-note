@@ -91,6 +91,8 @@ class Text:
     bold: bool = True
     outline: str | None = None
     alpha: int = 255                             # 투명도(엔딩 글 띠가 떠오르고 옅어진다)
+    lead: str = ""                               # 앞에 한 칸 띄워 붙는 다른 색 글(엔딩 대사의 말한 사람, 크레딧 역할)
+    lead_color: str | None = None                # lead의 색(없으면 color). 맞춤(align)은 lead까지 한 줄 전체로 한다
 
 
 @dataclass(frozen=True)

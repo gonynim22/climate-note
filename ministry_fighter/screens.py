@@ -568,7 +568,7 @@ def _ending(game) -> tuple:
     if not game.skip_hint:
         return ()
     layer = _Layer()
-    layer.text(VIEW_W - 4, HINT_Y, labels.ENDING_SKIP, 5, "right")
+    layer.text(VIEW_W - 4, HINT_Y, labels.ENDING_SKIP_TEXT, 5, "right")
     return (layer.done(),)
 
 

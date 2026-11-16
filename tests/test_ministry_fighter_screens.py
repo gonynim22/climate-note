@@ -891,6 +891,16 @@ def test_gallery_layers_fit_on_screen(more_states):
 
 def test_the_skip_hint_shows_after_a_wrong_key(more_states):
     game = more_states["ending_hint"]
-    assert game.skip_hint and labels.ENDING_SKIP in words(screens.layers(game))
+    assert game.skip_hint and labels.ENDING_SKIP_TEXT in words(screens.layers(game))
     run(game, 200)
-    assert not game.skip_hint and labels.ENDING_SKIP not in words(screens.layers(game))
+    assert not game.skip_hint and labels.ENDING_SKIP_TEXT not in words(screens.layers(game))
+
+
+@pytest.mark.parametrize("k", (7, 8))
+def test_every_screen_text_fits_its_panel_at_scales_7_and_8(qapp, states, more_states, k):
+    """225%·250% 화면(배율 7·8)에서도 게임 글꼴 글이 판을 넘지 않는다(검토 초점 3). 배율 2는 글꼴 바꾸기 전처럼 맑은
+    고딕이다(view_math 시험의 (6, 2) → None)."""
+    problems = []
+    for name, game in {**states, **more_states}.items():
+        problems += _misfits(name, _all_layers(game), k)
+    assert not problems, "\n".join(map(str, problems))

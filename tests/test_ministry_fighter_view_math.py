@@ -34,11 +34,13 @@ def test_camera_stays_inside_the_stage():
 # ── 픽셀 글꼴 크기(엔딩 설계 9절: Neo둥근모는 16화소 배수에서만 또렷하다) ──
 GLYPH_TABLE = [((5, 3), 16), ((6, 3), 16), ((9, 3), 32), ((12, 3), 32), ((14, 3), 48), ((15, 3), 48),
                ((5, 4), 16), ((6, 4), 16), ((9, 4), 32), ((5, 5), 32), ((6, 5), 32), ((5, 6), 32),
-               ((6, 2), 16), ((5, 2), None), ((5, 1), None)]
+               ((6, 2), None), ((5, 2), None), ((5, 1), None), ((6, 7), 32), ((9, 7), 64), ((6, 8), 48),
+               ((5, 8), 32), ((12, 2), 16)]
 
 
 def test_glyph_pixels_pick_the_nearest_multiple_of_16():
-    """px·k에 가장 가까운 16의 배수(같으면 작은 쪽). 16이 px·k의 1.5배를 넘으면 None(맑은 고딕으로 그린다)."""
+    """px·k에 가장 가까운 16의 배수(같으면 작은 쪽). 16이 px·k의 1.5배를 넘으면 None(맑은 고딕으로 그린다). 배율 3~6
+    밖(2·7·8)에서는 판 짜기 어림(glyph_dots·k)을 넘지 않는 가장 큰 배수, 16보다 작으면 None."""
     assert vm.GLYPH == 16
     for (px, k), expected in GLYPH_TABLE:
         assert vm.glyph_pixels(px, k) == expected, (px, k)
@@ -48,3 +50,11 @@ def test_glyph_dots_is_the_biggest_of_scales_3_to_6():
     """판 짜기는 배율과 무관한 도트라 배율 3~6 가운데 글자가 가장 큰 경우(배율 5에서 작은 글자 6.4도트)에 맞춘다."""
     assert vm.glyph_dots(5) == vm.glyph_dots(6) == 6.4
     assert vm.glyph_dots(9) == pytest.approx(32 / 3)
+
+
+def test_glyph_pixels_never_exceed_the_layout_size():
+    """어느 배율(1~8)에서도 게임 글꼴 크기는 판 짜기 어림(glyph_dots(px)·k)을 넘지 않는다: 판·화면을 넘지 않는다."""
+    for px in range(4, 16):
+        for k in range(1, 9):
+            size = vm.glyph_pixels(px, k)
+            assert size is None or size <= vm.glyph_dots(px) * k + 1e-9, (px, k, size)
