@@ -517,21 +517,33 @@ def tour_progress(edition, seed: int, stage: int):
     return Progress(tournament=replace(fresh, stage=stage))
 
 
-def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None,
-               stage: int | None = None) -> Path:
-    """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과.
-    stage를 주면 그 회전에 저장된 대회를 이어 해 우승(과 보스 열림 알림)까지."""
+def tour_game(seed: int = 0, stage: int | None = None):
+    """--tour의 (그리기, 게임): 오프닝(진화 장면의 빛 그림)·엔딩 자료를 싣고(오프닝은 틀지 않는다) 내 쪽은 컴퓨터가
+    조종한다. stage를 주면 그 회전에 저장된 대회다."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
-    from ministry_fighter import content, opening, render
+    from ministry_fighter import content, ending, opening, render
     from ministry_fighter.cpu import Cpu
-    from ministry_fighter.flow import RESULT_DELAY, Game
+    from ministry_fighter.flow import Game
     from tools.dev_ministry_fighter_balance import SeededDice
 
     edition = content.load_edition(content.data_folder())
-    painter = render.GamePainter(edition, opening.load_opening(content.data_folder(), edition))   # 진화 장면의 빛 그림
+    shipped = opening.load_opening(content.data_folder(), edition)
+    story = ending.load_ending(content.data_folder(), edition, shipped.roll_call)
     start = tour_progress(edition, seed, stage) if stage is not None else None
-    game = Game(edition, start, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)))
+    game = Game(edition, start, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)), opening=shipped,
+                ending=story)
+    return render.GamePainter(edition, shipped, story), game
+
+
+def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None,
+               stage: int | None = None) -> Path:
+    """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과.
+    stage를 주면 그 회전에 저장된 대회를 이어 해 우승(최종 보스를 이기면 주장의 엔딩 65초를 거쳐)과 보스 열림
+    알림까지."""
+    from ministry_fighter.flow import RESULT_DELAY
+
+    painter, game = tour_game(seed, stage)
     folder = out / "tour_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):

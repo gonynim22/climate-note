@@ -1228,3 +1228,10 @@ def test_preview_can_start_at_the_ending():
     wrong = subprocess.run(tool + ["--start", "ending", "--captain", "boss_finance", "--check-only"], cwd=ROOT,
                            capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
     assert wrong.returncode == 2 and "엔딩 주장" in wrong.stdout
+
+
+def test_tour_game_carries_the_ending(qapp):
+    """--tour의 게임은 오프닝·엔딩 자료를 싣는다: 최종 보스를 이기면 엔딩을 거쳐 우승 화면으로 간다(관문 3 영상)."""
+    painter, game = reel.tour_game(seed=0, stage=6)
+    assert game.ending is not None and painter.ending is game.ending
+    assert game.progress.tournament.stage == 6
