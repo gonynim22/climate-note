@@ -1159,3 +1159,58 @@ def test_cpu_saves_a_grab_super_for_a_grabbable_opponent(edition, kind):
                                                                    "block_crouch"), starts
     if kind == "stand":
         assert starts, "서 있는 상대에게 붙잡기 필살기를 쓰지 않았다"
+
+
+# ── 5묶음 과제 2: 타마다 높이가 다른 동작(농식품부 제철 수확)을 막는다 ──
+
+def _harvest_hits_taken(edition, level: str, seed: int, button: str) -> int:
+    """컴퓨터(왼쪽, 기후부)가 벽 앞에서 농식품부 제철 수확 한 번을 받는다. 맞은 타 수(막지 못한 타)."""
+    game = Match(edition.characters["climate"], edition.characters["agriculture"], intro=False)
+    place(game, 60, 20)
+    player, farmer = Cpu(level, SeededDice(seed)), Script([hold(2), hold(3), tap(6, button)])
+    taken, was_hit = 0, False
+    for _ in range(90):
+        step(game, player, farmer)
+        hit_now = game.fighters[0].state in ("hit_high", "hit_low")
+        taken += hit_now and not was_hit
+        was_hit = hit_now
+    return taken
+
+
+def test_cpu_guards_each_hit_at_its_own_height(edition, monkeypatch):
+    """검토 초점 3: 보는 즉시 늘 막는 컴퓨터는 제철 수확의 첫 타(낮게)를 앉아서, 둘째 타(높게)를 서서 막는다. 예전 규칙('타 하나라도
+    높으면 서서')이면 첫 타를 서서 막으려다 맞는다. 보통(보는 늦음 16틱)·어려움(4틱)은 5틱에 켜지는 첫 타를 보기 전에 맞으므로
+    늦게 본 틱의 판단은 아래 시험이 따로 본다."""
+    monkeypatch.setitem(cpu.LEVELS, "hard", replace(cpu.LEVELS["hard"], block=100, reaction=0))
+    taken = [_harvest_hits_taken(edition, "hard", seed, button) for seed in range(5) for button in ("main_light",
+                                                                                                    "main_heavy")]
+    assert taken == [0] * 10, taken
+
+
+@pytest.mark.parametrize("level", ["normal", "hard"])
+def test_cpu_reads_the_next_hit_height_from_its_late_view(edition, level):
+    """검토 초점 3: 컴퓨터는 보는 늦음만큼 늦게 본 틱에 늦음을 더해 지금 틱을 어림하고, 그때 아직 끝나지 않은 첫 타의 높이로
+    막는다(받아넘기기 어림과 같다). 첫 타가 끝났다고 어림하면 둘째 타(높게)에 대비해 선다."""
+    harvest = edition.characters["agriculture"].moves["special_harvest_light"]
+    low, high = harvest.hits
+    assert (low.guard, high.guard) == ("low", "high")
+    reaction = cpu.LEVELS[level].reaction
+    game = Match(edition.characters["climate"], edition.characters["agriculture"], intro=False)
+    place(game, 60, 20)
+    me, other = game.fighters
+
+    def threat(seen_tick: int) -> int:
+        seen = cpu._Seen(other.x, 0, "attack", harvest, seen_tick, ())
+        return Cpu(level, SeededDice(0))._threat_of(me, other, seen)
+    expected = {tick: 4 if tick + reaction > low.active[1] else 1 for tick in range(low.active[0], low.active[1] + 1)}
+    assert {tick: threat(tick) for tick in expected} == expected
+    assert 4 in expected.values()
+
+
+def test_no_earlier_move_mixes_a_high_hit(edition):
+    """농식품부 밖에는 서서 막을 타(high)와 다른 높이의 타가 섞인 동작이 없다. 그래서 다음 타의 높이를 보는 막기 규칙은 다른
+    캐릭터의 막기를 바꾸지 않는다(교육부·산업부는 낮은 타와 어느 쪽으로나 막히는 타를 섞는다: 둘 다 앉아 막는다)."""
+    mixed = [(ident, name) for ident, character in edition.fighters.items() if ident != "agriculture"
+             for name, move in character.moves.items()
+             if "high" in {hit.guard for hit in move.hits} and len({hit.guard for hit in move.hits}) > 1]
+    assert mixed == []

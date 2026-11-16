@@ -393,7 +393,7 @@ def test_boost_draws_flames_only_for_sme(qapp):
         assert opaque(character, 1.0) == opaque(character, 0.0), character
 
 
-@pytest.mark.parametrize("character", sorted(FIFTH_LOOKS))
+@pytest.mark.parametrize("character", ["justice"])
 def test_fifth_batch_looks_use_only_their_stance_poses_and_idle(character):
     """5묶음 계획 과제 1: 겉모습 승인 전에는 고유 동작을 만들지 않는다(설계 13절). 고유 자세 파일은 대기만 갖고,
     동작 목록은 공통 동작 그대로다."""
@@ -412,6 +412,44 @@ def test_fifth_batch_labels_follow_the_official_short_names():
 def test_fifth_batch_wears_no_eyewear():
     """설계 결정: 안경·선글라스·안대는 이미 한 명씩이다. 법무부는 대표 일러스트 표에 '안경 없음'(5묶음 계획 과제 1)."""
     assert all(sheet.CHARACTERS[character].look.face.eyewear is None for character in FIFTH_LOOKS)
+
+
+AGRICULTURE_UNIQUE = ("special_harvest", "special_delivery", "special_vigor", "super", "intro")
+WELFARE_UNIQUE = ("special_checkup", "special_visit", "special_hundred", "super", "intro")
+
+
+@pytest.mark.parametrize("character, unique", [("agriculture", AGRICULTURE_UNIQUE), ("welfare", WELFARE_UNIQUE)])
+def test_agriculture_and_welfare_use_their_stance_and_their_own_moves(character, unique):
+    """설계 8절: 자세 벌 한 벌 + 겉모습 + 고유 동작으로 완성된다(5묶음 계획 과제 2)."""
+    stance = FIFTH_LOOKS[character][0]
+    own = poses.load(character, sheet.STANCE_POSES[stance])
+    mine = set(own) - {"idle"}
+    assert mine == set(unique) and not mine & set(content.REQUIRED_COMMON)
+    assert sheet.CHARACTERS[character].pose_files == (stance, character)
+    assert not any(own[name].loop for name in unique)
+    if stance == "bare":                                                 # 맨손이라 봉에서 손을 떼는 값을 쓰지 않는다
+        for name in unique:
+            assert all(pose.free is None and pose.freeb is None for _at, pose in own[name].keys), name
+
+
+def test_sack_goes_to_the_hand_only_for_agriculture(qapp):
+    """농식품부 쌀 포대(5묶음 계획 과제 2): 자세 값 sack은 기본 0(등에 멤)이고, 농식품부는 sack이 0.5를 넘으면 포대를
+    뗀 뒷손(freeb)에 쥔다. 다른 캐릭터 그림은 sack과 무관하다."""
+    assert rig.Pose().sack == 0 and rig.BARE_STANCE.sack == 0
+
+    def image(character, sack):
+        source = sheet.CHARACTERS[character]
+        pose = sheet.STANCE_POSES[source.stance].but(sack=sack, freeb=(30, 40))
+        skeleton = rig.solve(pose, n=source.dots, tick=0, vel=0, angle=0)
+        return _rgba(raster.render(source.look, skeleton, source.dots, sheet.bounds(source.dots)).image)
+
+    def sack_columns(pixels):
+        color = np.array(_hex(sheet.CHARACTERS["agriculture"].look.palette["sack"]))
+        return np.flatnonzero(np.all(pixels[:, :, :3] == color, axis=2).any(axis=0))
+    on_back, in_hand = sack_columns(image("agriculture", 0.0)), sack_columns(image("agriculture", 1.0))
+    assert in_hand.max() > on_back.max() + 10                              # 앞으로 내민 손에 포대가 있다
+    for character in ("climate", "sme", "ocean"):
+        assert np.array_equal(image(character, 1.0), image(character, 0.0)), character
 
 
 def _torso_width(qapp, character: str) -> int:

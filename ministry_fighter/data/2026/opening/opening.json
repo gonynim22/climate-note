@@ -42,16 +42,6 @@
    "name": "법무부",
    "short_name": "법무부",
    "accent": "#d4af37"
-  },
-  "agriculture": {
-   "name": "농림축산식품부",
-   "short_name": "농식품부",
-   "accent": "#e0a840"
-  },
-  "welfare": {
-   "name": "보건복지부",
-   "short_name": "복지부",
-   "accent": "#a98be0"
   }
  },
  "faces": {

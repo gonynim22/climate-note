@@ -44,6 +44,8 @@ def _along(a, b, t: float) -> tuple:
 
 def _sack(c, k):
     """등에 멘 흰 쌀 포대: 등 뒤로 불룩 나온 자루와 위로 묶은 주둥이(몸통 위, 땋은 머리 아래). 윗몸을 따라 움직인다."""
+    if k.sack > 0.5:
+        return
     with c.moved(k.ux - 18, k.uy + 53, -0.6):
         c.shade(lambda p: ell(p, 0, 0, 8.5, 6.8), "sack", "sackS", 1.6, -1.6)
         c.fill(lambda p: caps(p, 7.5, -1, 11, -2.4, 2.6), "sack")                               # 주둥이
@@ -157,16 +159,44 @@ def _shovel(c, k):
     angle = math.atan2(k.tip[1] - k.tail[1], k.tip[0] - k.tail[0])
     c.shade(lambda p: caps(p, *k.tail, *_along(k.tail, k.tip, 0.8), 2.6), "wood", "woodS", 0.5, 0.5)
     with c.moved(k.tail[0], k.tail[1], angle):
-        c.fill(lambda p: poly(p, [(-1, -3.2), (-5.4, -3.2), (-5.4, 3.2), (-1, 3.2), (-1, 1.8), (-4, 1.8),
-                                  (-4, -1.8), (-1, -1.8)]), "wood")                              # D자 손잡이
+        c.fill(lambda p: poly(p, [(4.4, -3.2), (0, -3.2), (0, 3.2), (4.4, 3.2), (4.4, 1.8), (1.4, 1.8),
+                                  (1.4, -1.8), (4.4, -1.8)]), "wood")                            # D자 손잡이(자루 끝 안쪽, 벽 시험)
     with c.moved(k.tip[0], k.tip[1], angle):
-        c.shade(lambda p: poly(p, [(-10, -4.2), (-2.5, -4.2), (2.4, 0), (-2.5, 4.2), (-10, 4.2)]),
-                "steel", "steelS", 0, 1)                                                        # 날
-        c.fill(lambda p: caps(p, -9, 0, -2, 0, 0.9), "steelS")                                  # 날 가운데 골
+        c.shade(lambda p: poly(p, [(-12.4, -4.2), (-4.9, -4.2), (0, 0), (-4.9, 4.2), (-12.4, 4.2)]),
+                "steel", "steelS", 0, 1)                                                        # 날(끝이 봉 끝, 벽 시험)
+        c.fill(lambda p: caps(p, -11.4, 0, -4.4, 0, 0.9), "steelS")                             # 날 가운데 골
 
 
 def _back_hand(c, k):
     c.shade(lambda p: ell(p, k.bh[0], k.bh[1], 4.3, 4.3), "skinS", "skinL", 0.7, -0.7)
+
+
+SACK_OVERHEAD = 8                # 뒷손이 뒷어깨보다 이만큼 넘게 높으면 포대를 머리 뒤에 그린다(얼굴을 가리지 않게)
+
+
+def _sack_shape(c, k) -> None:
+    angle = math.atan2(k.bh[1] - k.sh_b[1], k.bh[0] - k.sh_b[0])
+    with c.moved(k.bh[0], k.bh[1], angle):
+        c.shade(lambda p: ell(p, 10, 0, 9.5, 7.6), "sack", "sackS", 1.6, -1.6)
+        c.fill(lambda p: caps(p, -0.5, 0, 2.5, 0, 2.8), "tie")                                # 묶은 주둥이
+    c.shade(lambda p: ell(p, k.bh[0], k.bh[1], 4.3, 4.3), "skinS", "skinL", 0.7, -0.7)       # 주둥이를 쥔 손
+
+
+def _overhead(k) -> bool:
+    return k.sh_b[1] - k.bh[1] > SACK_OVERHEAD
+
+
+def _sack_raised(c, k):
+    """자세 값 sack이 0.5를 넘고 뒷손을 머리 위로 들었으면 쌀 포대를 머리 뒤에 그린다(머리보다 먼저)."""
+    if k.sack > 0.5 and _overhead(k):
+        _sack_shape(c, k)
+
+
+def _sack_in_hand(c, k):
+    """자세 값 sack이 0.5를 넘으면 쌀 포대를 등에서 내려 뒷손(뗀 손)으로 주둥이를 쥔다: 자루는 어깨에서 손으로 가는 방향으로
+    손 너머에 매달린다(휘두르는 기술: 산지 직송·밥심). 머리 위로 든 때 말고는 맨 앞에 그린다."""
+    if k.sack > 0.5 and not _overhead(k):
+        _sack_shape(c, k)
 
 
 def _front_arm(c, k):
@@ -184,11 +214,13 @@ PARTS = (
     Part("vestL", _torso),
     Part("sackL", _sack),
     Part("hairL", _braid),
+    Part("sackL", _sack_raised),
     Part("hairL", _head, face=True),
     Part("woodL", _shovel),
     Part("skinL", _back_hand),
     Part("vestL", _front_arm),
     Part("skinL", _front_hand),
+    Part("sackL", _sack_in_hand),        # 앞으로 휘두르는 포대는 맨 앞
 )
 
 LOOK = Look(PAL, PARTS, FACE)

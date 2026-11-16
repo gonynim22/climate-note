@@ -41,6 +41,7 @@ class Pose:
     freeb: tuple | None = None           # 뒷손을 봉에서 뗀 자리(없으면 봉을 잡은 bh)
     boost: float = 0                     # 뒤꿈치 로켓 불꽃 크기 0~1(중기부만 그린다, 4묶음 계획 과제 2)
     cast: float = 0                      # 노 끝에 펼친 그물 크기 0~1(해수부만 그린다, 4묶음 계획 과제 4)
+    sack: float = 0                      # 0.5 넘으면 쌀 포대를 등에서 내려 뗀 뒷손에 쥔다(농식품부만 그린다, 5묶음 계획 과제 2)
 
     def but(self, **changes) -> "Pose":
         return replace(self, **{key: tuple(value) if isinstance(value, list) else value
@@ -165,6 +166,7 @@ class Skeleton:
     fx: dict = field(default_factory=dict)      # 효과 부위가 쓰는 값(회오리·별)
     boost: float = 0                     # 뒤꿈치 로켓 불꽃 크기(Pose.boost)
     cast: float = 0                      # 노 끝에 펼친 그물 크기(Pose.cast)
+    sack: float = 0                      # 쌀 포대를 손에 쥐었나(Pose.sack)
 
 
 def solve(pose: Pose, *, n: int, tick: int, vel: float, angle: float) -> Skeleton:
@@ -190,7 +192,7 @@ def solve(pose: Pose, *, n: int, tick: int, vel: float, angle: float) -> Skeleto
         sh_b=sh_b, sh_f=sh_f, hip_b=hip_b, hip_f=hip_f, an_b=an_b, an_f=an_f,
         kn_b=ik(hip_b, an_b, THIGH, SHIN, knee), kn_f=ik(hip_f, an_f, THIGH, SHIN, knee),
         el_b=ik(sh_b, back_hand, UPPER_ARM, FOREARM, _back), el_f=ik(sh_f, front_hand, UPPER_ARM, FOREARM, _down),
-        tail=tail, tip=tip, shadow_x=ux * 0.6, boost=pose.boost, cast=pose.cast,
+        tail=tail, tip=tip, shadow_x=ux * 0.6, boost=pose.boost, cast=pose.cast, sack=pose.sack,
     )
 
 

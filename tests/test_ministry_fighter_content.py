@@ -711,7 +711,7 @@ def test_ocean_joins_the_roster_with_its_moves(edition):
     assert all(move.throw and move.toss == "special_net_toss" for move in nets)
     assert ocean.moves["super"].throw and ocean.moves["super"].toss == "super_toss"
     assert list(edition.characters)[16:17] == ["ocean"]                            # 만든 순서대로 뒤에 붙인다
-    assert len(edition.characters) == 17
+    assert len(edition.characters) == 19                                          # 5묶음 과제 2 뒤 열아홉 명
     assert {character.stats.health for character in edition.characters.values()} == {300}
     assert ocean.accent == "#2e86ab"                                               # 오프닝 가안 그대로
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
@@ -746,6 +746,76 @@ def test_sme_super_travels_farthest(edition):
     others = {ident: stride(character.moves["super"]) for ident, character in edition.fighters.items() if ident != "sme"}
     assert stride(edition.characters["sme"].moves["super"]) > max(others.values()), others
 
+
+
+# ── 4단계 5묶음: 농림축산식품부·보건복지부 ──
+
+def test_agriculture_and_welfare_join_the_roster_with_their_moves(edition):
+    agriculture, welfare = edition.characters["agriculture"], edition.characters["welfare"]
+    assert (agriculture.name, agriculture.short_name, agriculture.stance, agriculture.gear) == (
+        "농림축산식품부", "농식품부", "equipped", "삽·쌀 포대")
+    assert (welfare.name, welfare.short_name, welfare.stance, welfare.gear) == ("보건복지부", "복지부", "bare", "지압 연타")
+    assert agriculture.command_names == {"qcf": "제철 수확", "qcb": "산지 직송", "charge_up": "농촌 활력", "super": "밥심"}
+    assert welfare.command_names == {"qcf": "건강 검진", "qcb": "찾아가는 복지", "charge_up": "백세 시대",
+                                     "super": "국민 건강"}
+    assert (len(agriculture.moves["super"].hits), len(welfare.moves["super"].hits)) == (6, 12)
+    assert agriculture.moves["super"].invulnerable[0] == 0 and welfare.moves["super"].invulnerable[0] == 0
+    assert agriculture.moves["super"].hits[-1].knockdown and welfare.moves["super"].hits[-1].knockdown
+    assert list(edition.characters)[17:19] == ["agriculture", "welfare"]           # 만든 순서대로 뒤에 붙인다
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+    assert (agriculture.accent, welfare.accent) == ("#6cbf5a", "#a98be0")          # 농식품부는 볏잎 초록(5묶음 승인)
+    with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
+        extra = json.load(handle)["extra"]
+    assert not {"agriculture", "welfare"} & set(extra)                            # 명단 캐릭터는 캐릭터 자료에서 읽는다
+
+
+@pytest.mark.parametrize("version", ["light", "heavy", "ex"])
+def test_agriculture_harvest_mixes_low_then_high(edition, version):
+    """제철 수확(↓↘→): 첫 타는 앉아서, 둘째 타는 서서 막는다. 둘째 타는 첫 타보다 16틱 이상 뒤에 켜진다(보고 일어설 시간,
+    5묶음 계획 '정한 것')."""
+    move = edition.characters["agriculture"].moves[f"special_harvest_{version}"]
+    assert [hit.guard for hit in move.hits] == ["low", "high"]
+    assert move.hits[1].active[0] - move.hits[0].active[0] >= 16
+    if version != "light":
+        assert move.hits[1].knockdown
+
+
+def test_agriculture_delivery_pushes_farthest_on_block(edition):
+    """산지 직송(↓↙←) 강·강화판은 막혀도 보스를 뺀 명단의 다른 모든 특수기 타격보다 멀리 밀어낸다."""
+    def pushes(character):
+        return [hit.push for motion, versions in character.commands.items() if motion != "super"
+                for name in versions.values() for hit in character.moves[name].hits]
+    others = max(push for ident, character in edition.characters.items() if ident != "agriculture"
+                 for push in pushes(character))
+    agriculture = edition.characters["agriculture"]
+    for version in ("heavy", "ex"):
+        move = agriculture.moves[f"special_delivery_{version}"]
+        assert max(hit.push for hit in move.hits) > others, (version, others)
+        assert move.advance and move.hits[-1].knockdown
+
+
+def test_welfare_checkup_starts_before_the_other_rapid_fighters(edition):
+    """건강 검진(↓↘→) 약은 다른 빠른 연타형(문체부 흥 돋우기·산업부 규제 풀기)의 약보다 일찍 켜진다(3틱 이상). 약 4타·강 6타."""
+    welfare = edition.characters["welfare"]
+    light = welfare.moves["special_checkup_light"]
+    others = (edition.characters["culture"].moves["special_kicks_light"],
+              edition.characters["industry"].moves["special_loosen_light"])
+    assert 3 <= light.hits[0].active[0] < min(move.hits[0].active[0] for move in others)
+    assert (len(light.hits), len(welfare.moves["special_checkup_heavy"].hits)) == (4, 6)
+
+
+def test_welfare_super_has_the_most_hits(edition):
+    """국민 건강은 명단·보스의 다른 모든 필살기보다 타수가 많다."""
+    others = {ident: len(character.moves["super"].hits) for ident, character in edition.fighters.items()
+              if ident != "welfare"}
+    assert len(edition.characters["welfare"].moves["super"].hits) > max(others.values()), others
+
+
+def test_welfare_walks_fastest(edition):
+    """번개 할머니는 명단에서 가장 빨리 걷는다."""
+    welfare = edition.characters["welfare"].stats.walk_forward
+    assert all(welfare > character.stats.walk_forward for ident, character in edition.characters.items()
+               if ident != "welfare")
 
 
 # ── 무대(무대 설계 7절) ──

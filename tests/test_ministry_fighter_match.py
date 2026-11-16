@@ -2537,3 +2537,136 @@ def test_a_standing_blocker_is_still_grabbed_after_the_guard(climate, ocean):
     run(game, 20, NEUTRAL, hold(4))
     _command(game, QCF_HEAVY, hold(4))
     until(game, lambda: right.state == "held", limit=30, right=hold(4))
+
+
+# ── 4단계 5묶음: 농림축산식품부(기본형)·보건복지부(빠른 연타형) ──
+
+@pytest.fixture(scope="module")
+def agriculture():
+    return content.load_edition(DATA).characters["agriculture"]
+
+
+@pytest.fixture(scope="module")
+def welfare():
+    return content.load_edition(DATA).characters["welfare"]
+
+
+def _harvest_against(attacker, defender, *, stand_up: bool, mirrored: bool) -> tuple:
+    """제철 수확 약을 벽에 등을 댄 상대에게 낸다. 상대는 앉아 막다가 stand_up이면 첫 타를 막은 뒤 서서 막는다.
+    (막은 피해 합, 끝난 뒤 상대 x)를 돌려준다."""
+    game = Match(defender, attacker, intro=False) if mirrored else Match(attacker, defender, intro=False)
+    me, target = (game.fighters[1], game.fighters[0]) if mirrored else game.fighters
+    low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
+    if mirrored:
+        target.x, me.x = low, low + 20 * SUB
+    else:
+        target.x, me.x = high, high - 20 * SUB
+    guard = hold(1)
+    frames = list(QCF_LIGHT)
+    blocked_first = False
+    for tick in range(120):
+        mine = frames.pop(0) if frames else NEUTRAL
+        game.step(*((guard, mine) if mirrored else (mine, guard)))
+        if target.state == "block_crouch":
+            blocked_first = True
+        if stand_up and blocked_first:
+            guard = hold(4)
+        if tick > 10 and me.state != "attack":
+            break
+    return FULL - target.health, target.x
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_a_mixed_special_can_be_blocked_by_standing_up_in_time(climate, agriculture, mirrored):
+    """검토 초점 3: 제철 수확 첫 타를 앉아 막고 둘째 타 전에 서면 둘 다 막혀 깎임뿐이고, 끝까지 앉아 있으면 둘째 타를 맞는다.
+    좌우를 바꾸면 거울이다."""
+    first, second = agriculture.moves["special_harvest_light"].hits
+    stood, x_stood = _harvest_against(agriculture, climate, stand_up=True, mirrored=mirrored)
+    stayed, _x = _harvest_against(agriculture, climate, stand_up=False, mirrored=mirrored)
+    assert stood == first.chip + second.chip
+    assert stayed == first.chip + second.damage
+    other, x_other = _harvest_against(agriculture, climate, stand_up=True, mirrored=not mirrored)
+    assert other == stood and x_stood == STAGE_W * SUB - x_other
+
+
+@pytest.mark.parametrize("move_name", ["special_vigor_light", "super"])
+def test_agriculture_vigor_and_super_rise_from_tick_zero_invulnerable(climate, agriculture, move_name):
+    """농촌 활력(↓ 모았다 ↑)·밥심(필살기)은 0틱부터 무적이고 모든 타가 맞는다."""
+    move = agriculture.moves[move_name]
+    assert move.invulnerable[0] == 0
+    game = Match(agriculture, climate, intro=False)
+    left, right = game.fighters
+    if move_name == "super":
+        left.meter = 100
+        place(game, 30)
+        _command(game, SUPER_INPUT)
+    else:
+        place(game, 14)
+        run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+        game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == move_name
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+@pytest.mark.parametrize("version, button", [("light", "main_light"), ("heavy", "main_heavy")])
+def test_welfare_visit_leaves_welfare_free_first_on_block(climate, welfare, version, button):
+    """찾아가는 복지(↓↙←): 종종걸음으로 다가가 치는 2타. 서서 막은 상대보다 복지부가 먼저 움직일 수 있다."""
+    game = Match(welfare, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 34)
+    _both(game, (hold(2), hold(1), tap(4, button)), (hold(4),) * 3)
+    assert left.move.name == f"special_visit_{version}"
+    blocked = False
+    for _ in range(120):
+        game.step(NEUTRAL, hold(4))
+        blocked = blocked or right.state == "block_stand"
+        if left.actionable():
+            break
+    assert blocked and left.actionable() and not right.actionable()
+    assert right.health == FULL - sum(hit.chip for hit in welfare.moves[f"special_visit_{version}"].hits)
+
+
+def _super_damage(welfare, climate, gap: int, cornered: bool) -> tuple:
+    """국민 건강을 gap 도트에서 낸다. (첫 타가 닿았나, 준 피해)."""
+    game = Match(welfare, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    if cornered:
+        _against_right_wall(game, gap)
+    else:
+        place(game, gap)
+    _command(game, SUPER_INPUT)
+    move = welfare.moves["super"]
+    first_drop = None                                    # 처음 체력이 깎인 틱(그 틱까지 돈 동작 틱)
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+        if first_drop is None and right.health < FULL:
+            first_drop = left.move_tick
+    return first_drop is not None and first_drop <= move.hits[0].active[1], FULL - right.health
+
+
+@pytest.mark.parametrize("cornered", [False, True])
+def test_welfare_super_lands_all_twelve_hits(climate, welfare, cornered):
+    """검토 초점 4: 국민 건강은 첫 타가 닿는 가장 먼 거리에서 맞혀도, 벽에 몰린 상대에게 맞혀도 열두 타가 모두 맞는다."""
+    move = welfare.moves["super"]
+    assert len(move.hits) == 12
+    farthest = next(gap for gap in range(80, 10, -1) if _super_damage(welfare, climate, gap, cornered)[0])
+    assert _super_damage(welfare, climate, farthest, cornered)[1] == sum(hit.damage for hit in move.hits), farthest
+
+
+def test_welfare_never_heals(climate, welfare):
+    """설계 5절 '초안에서 바꾼 씨앗': 복지부는 체력을 회복하지 않는다. 모든 특수기·필살기를 써도 체력이 오르지 않는다."""
+    for motion, versions in welfare.commands.items():
+        for name in set(versions.values()):
+            game = Match(welfare, climate, intro=False)
+            left, right = game.fighters
+            left.health, left.meter = 200, 100
+            place(game, 24)
+            left.begin_toss(name)
+            seen = [left.health]
+            for _ in range(200):
+                game.step(NEUTRAL, NEUTRAL)
+                seen.append(left.health)
+            assert all(later <= earlier for earlier, later in zip(seen, seen[1:])), (name, seen)

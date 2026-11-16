@@ -375,7 +375,12 @@ class Cpu:
             ending = max(hit.active[1] for hit in move.hits)          # 회복 구간은 위협이 아니다(반격할 틈)
             reach = max(hit.box[2] for hit in move.hits) + _advance(move) + REACH_MARGIN
             if seen.move_tick <= ending and gap <= reach:
-                high = seen.y > 0 or any(hit.guard == "high" for hit in move.hits)
+                # 타마다 높이가 다르면(농식품부 제철 수확: 낮게 → 높게) 아직 끝나지 않은 첫 타의 높이로 막는다. 지금 틱은
+                # 본 틱 + 보는 늦음으로 어림한다(_counter_input과 같다). 다른 동작은 타의 높이가 같거나 낮은 타와
+                # 어느 쪽으로나 막히는 타뿐이라 예전 규칙('하나라도 높으면 서서')과 같다(5묶음 과제 2)
+                now = seen.move_tick + self._level.reaction
+                coming = next((hit for hit in move.hits if hit.active[1] >= now), move.hits[-1])
+                high = seen.y > 0 or coming.guard == "high"
                 return 4 if high else 1
         air_reach = max((normal.reach for normal in self._kit_for(other.character).normals if normal.posture == "jump"),
                         default=0) + HALF_BODY + AIR_MARGIN          # 너무 일찍 막으면 뒤로 걸어 반격할 거리를 잃는다
