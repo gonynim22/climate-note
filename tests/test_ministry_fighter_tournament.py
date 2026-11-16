@@ -216,12 +216,12 @@ def test_old_five_round_saves_drop_only_the_tournament():
     assert progress.from_dict(seven, NOW, 2026, BOSSES)[1] is True
 
 
-def test_fourteen_characters_fill_five_rival_teams():
-    """검토 초점 3(2묶음, 3묶음 열네 명): 실제 명단으로 대회를 짜면 1~5회전 상대 팀마다 세 명이 서로 다르다(남은 열한 명으로
-    열다섯 자리를 채우므로 다시 채우기는 지금 규칙대로)."""
+def test_seventeen_characters_fill_five_rival_teams():
+    """검토 초점 3(2묶음, 3묶음 열네 명, 4묶음 열일곱 명): 실제 명단으로 대회를 짜면 1~5회전 상대 팀마다 세 명이 서로 다르다
+    (남은 열네 명으로 열다섯 자리를 채우므로 다시 채우기는 지금 규칙대로)."""
     edition = content.load_edition(content.data_folder())
     roster = tuple(edition.characters)
-    assert len(roster) == 14
+    assert len(roster) == 17
     for seed in range(6):
         for team in (("climate", "defense", "labor"), ("budget", "science", "veterans")):
             t = new_tournament(roster, team, SeededDice(seed), bosses=tuple(edition.bosses))

@@ -2374,3 +2374,115 @@ def test_family_and_sme_supers_rush_through_every_hit(climate, who, hits):
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
     assert right.health == FULL - sum(hit.damage for hit in move.hits)
+
+
+# ── 4단계 4묶음: 해양수산부(잡기형, 붙잡기 필살기) ──
+
+@pytest.fixture(scope="module")
+def ocean():
+    return content.load_edition(DATA).characters["ocean"]
+
+
+SUPER_INPUT = [hold(direction) for direction in (2, 3, 6, 2, 3)] + [tap(6, "main_heavy")]
+
+
+def test_ocean_net_throws_a_blocking_opponent(climate, ocean):
+    """그물 한가득(↓↘→): 붙잡기 특수기. 막는 중에도 잡히고, 잡힌 쪽은 붙들렸다가 넘어지며 그 타의 피해만큼 준다."""
+    move = ocean.moves["special_net_heavy"]
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 24)
+    _command(game, (hold(2), hold(3), tap(6, "main_heavy")), hold(4))
+    assert left.move.name == "special_net_heavy"
+    until(game, lambda: right.state == "held", limit=30, right=hold(4))
+    until(game, lambda: right.state == "fall", limit=60)
+    assert right.health == FULL - move.hits[0].damage
+    assert left.move.name == "special_net_toss"
+
+
+def test_ocean_super_grabs_and_throws(climate, ocean):
+    """만선 귀항(필살기): 붙잡기 필살기. 기력 100으로 닿는 거리에 선 상대를 잡아 던지고 기력이 0이 된다. 0틱부터 무적이라
+    같은 때 들어온 상대 타격을 맞지 않는다."""
+    move = ocean.moves["super"]
+    assert move.throw and move.toss == "super_toss" and move.invulnerable[0] == 0 and move.cost == 100
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 22)
+    _command(game, SUPER_INPUT[:-1])
+    game.step(SUPER_INPUT[-1], tap(5, "main_light"))                      # 같은 틱에 상대가 친다
+    assert left.move.name == "super" and left.meter == 0
+    until(game, lambda: right.state == "held", limit=40)
+    until(game, lambda: right.state == "fall", limit=80)
+    assert left.health == ocean.stats.health and right.health == FULL - move.hits[0].damage
+
+
+@pytest.mark.parametrize("target", ["air", "down", "blockstun"])
+def test_ocean_super_misses_an_airborne_or_downed_opponent(climate, ocean, target):
+    """검토 초점 2: 뛰는 상대·넘어진 상대·막고 난 경직 중인 상대는 만선 귀항이 잡지 않는다(지금 붙잡기 규칙). 기력은 쓴다.
+    넘어뜨리기·막기 경직은 잡는 판정이 켜지기 한 틱 전에 직접 준다."""
+    move = ocean.moves["super"]
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    left.meter = 100
+    place(game, 20)
+    rise = climate.moves["special_rise_heavy"].hits[0]
+    jab = climate.moves["stand_main_light"].hits[0]
+    other = hold(8) if target == "air" else NEUTRAL
+    _command(game, SUPER_INPUT, other)
+    assert left.move.name == "super" and left.meter == 0
+    held, given = False, False
+    while left.state == "attack":
+        if not given and target != "air" and left.move_tick >= move.hits[0].active[0] - 1:
+            right.take_hit(rise if target == "down" else jab, blocked=target == "blockstun", toward=1)
+            given = True
+        game.step(NEUTRAL, other)
+        held = held or right.state == "held"
+    assert not held and (left.move is None or left.move.name != "super_toss")
+
+
+@pytest.mark.parametrize("first, second", [("ocean", "unification"), ("unification", "ocean")])
+def test_ocean_and_unification_grabs_on_the_same_tick_break_each_other(first, second):
+    """검토 초점 3: 해수부 그물 한가득과 통일부 교류 협력이 같은 틱에 닿으면 둘 다 풀린다(피해 0, 붙들린 적 없음). 좌우를 바꾸면
+    자리가 거울이다."""
+    edition = content.load_edition(DATA)
+    one = _same_tick_grabs(edition.characters[first], edition.characters[second])
+    other = _same_tick_grabs(edition.characters[second], edition.characters[first])
+    for (xs, states, health), (mirror_xs, _states, _health) in zip(one, other):
+        assert "held" not in states and health == (FULL, FULL), states
+        assert xs == (STAGE_W * SUB - mirror_xs[1], STAGE_W * SUB - mirror_xs[0])
+
+
+@pytest.mark.parametrize("guard", [4, 1])
+def test_ocean_wave_must_be_blocked_crouching_and_dies_short(climate, ocean, interior, guard):
+    """깨끗한 바다(↓↙←): 노로 바닥을 쳐 보내는 낮은 파도(짧게 사는 낮은 탄). 서서 막으면 맞고 앉아 막으면 막힌다. 수명은
+    행안부 안내 방송 약 이하다."""
+    light = ocean.moves["special_wave_light"].projectile
+    assert light.effect == "wave" and light.guard == "low" and not light.drop
+    assert light.life <= interior.moves["special_announce_light"].projectile.life
+    assert ocean.moves["special_wave_ex"].projectile.effect == "wave_ex"
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    _against_right_wall(game, 50)
+    _both(game, QCB_LIGHT, (hold(guard),) * 3)
+    assert left.move.name == "special_wave_light"
+    run(game, 60, NEUTRAL, hold(guard))
+    assert right.health == FULL - (light.damage if guard == 4 else light.chip)
+    assert not game.projectiles
+
+
+def test_ocean_spin_hits_front_above_and_behind(climate, ocean):
+    """뱃길 안전(↓ 모았다 ↑): 노를 머리 위에서 한 바퀴 돌려 앞·위·뒤를 차례로 치는 3타. 무적 없음, 마지막 타가 넘어뜨린다."""
+    move = ocean.moves["special_spin_light"]
+    assert len(move.hits) == 3 and move.invulnerable is None and move.hits[-1].knockdown
+    front, above, behind = (hit.box for hit in move.hits)
+    assert front[2] > 0 and above[3] > ocean.stats.hurt_stand[3] and behind[0] < ocean.stats.hurt_stand[0]
+    game = Match(ocean, climate, intro=False)
+    left, right = game.fighters
+    place(game, 16)
+    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
+    game.step(tap(8, "main_light"), NEUTRAL)
+    assert left.move.name == "special_spin_light"
+    while left.state == "attack":
+        game.step(NEUTRAL, NEUTRAL)
+    assert right.health < FULL

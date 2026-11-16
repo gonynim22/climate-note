@@ -242,7 +242,7 @@ from tools.ministry_fighter_art import sheet as art_sheet  # noqa: E402
 from tools.ministry_fighter_art.rig import js_round  # noqa: E402
 
 # 설계 6절의 작고 단단·배가 나온·운동선수·단단·크게·크게·단단
-BIG_BUILDS = ("defense", "finance", "culture", "veterans", "labor", "land", "unification")
+BIG_BUILDS = ("defense", "finance", "culture", "veterans", "labor", "land", "unification", "ocean")
 
 
 def _alpha(atlas, anim: str, index: int, facing: int = 1) -> np.ndarray:

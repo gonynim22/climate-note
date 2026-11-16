@@ -187,6 +187,7 @@ class _Kit:
     normals: tuple
     roles: dict
     shot_super: bool    # 필살기가 탄이다(거리와 무관하게 쓸 수 있다)
+    grab_super: bool = False   # 필살기가 붙잡기다(해수부 만선 귀항): 잡을 수 있는 상대가 닿을 때만 쓴다(4묶음)
 
 
 def _advance(move) -> int:
@@ -202,7 +203,7 @@ def _kit(character) -> _Kit:
             posture, button = name.split("_", 1)
             normals.append(_Normal(posture, button, max(hit.box[2] for hit in move.hits), move.total, move.cancel > 0))
     super_move = character.moves[character.commands["super"]["light"]]
-    return _Kit(tuple(normals), roles(character), super_move.projectile is not None)
+    return _Kit(tuple(normals), roles(character), super_move.projectile is not None, super_move.throw)
 
 
 class Cpu:
@@ -406,7 +407,7 @@ class Cpu:
             if self._stance(seen):                    # 받는 자세에는 치기가 없다: 걸어 들어가도 안전하다
                 return [hold(6)] * self._between(4, 10)
             return [self._waiting(me)] * self._between(4, 10)        # 아니면 막으며 기다린다(걸어 들어가다 맞았다)
-        if level.meter != "none" and me.meter >= 100 and (kit.shot_super or gap <= RUSH_GAP + 10):
+        if level.meter != "none" and me.meter >= 100 and self._super_now(me, kit, seen, gap):
             return motion_frames("super", (self._strength(),))
         grab = self._grab_input(me, kit, seen, gap)
         if grab is not None:
@@ -534,14 +535,28 @@ class Cpu:
                     return button
         return None
 
+    @staticmethod
+    def _grabbable(seen: _Seen) -> bool:
+        """잡는 판정이 잡는 상대: 땅에 서 있고 뛰려는 중·넘어짐·일어섬·경직(맞음·막음)이 아니다(최종 검토 M1)."""
+        return not (seen.y > 0 or seen.state in ("air", "prejump") or seen.state in _DOWNED
+                    or seen.state in _STUNNED_SEEN)
+
+    @staticmethod
+    def _super_now(me, kit: _Kit, seen: _Seen, gap: int) -> bool:
+        """기력이 가득할 때 필살기를 낼 자리인가. 탄 필살기는 어디서든, 붙잡기 필살기는 잡을 수 있는 상대가 잡는 상자에 닿을
+        때만(4묶음 검토 초점 2), 그 밖은 돌진 거리 안에서."""
+        if kit.grab_super:
+            move = me.character.moves[me.character.commands["super"]["light"]]
+            return Cpu._grabbable(seen) and gap <= max(hit.box[2] for hit in move.hits) + HALF_BODY
+        return kit.shot_super or gap <= RUSH_GAP + 10
+
     def _grab_input(self, me, kit: _Kit, seen: _Seen, gap: int) -> list | None:
         """땅에 선 상대가 붙잡기 손이 닿는 거리면 special 확률로 그 커맨드(닿는 판: 약이 닿으면 약, 아니면 강).
 
         넘어졌거나 일어서는 중이거나 경직(맞음·막음)인 상대는 판정이 잡지 않으므로 고르지 않는다(최종 검토 M1).
         """
         motion = next((name for name, role in kit.roles.items() if role == "grab"), None)
-        if (motion is None or seen.y > 0 or seen.state in ("air", "prejump")
-                or seen.state in _DOWNED or seen.state in _STUNNED_SEEN):
+        if motion is None or not self._grabbable(seen):
             return None
         versions = me.character.commands[motion]
         reaches = [button for version, button in (("light", "main_light"), ("heavy", "main_heavy"))

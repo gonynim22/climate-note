@@ -52,11 +52,6 @@
    "name": "보건복지부",
    "short_name": "복지부",
    "accent": "#a98be0"
-  },
-  "ocean": {
-   "name": "해양수산부",
-   "short_name": "해수부",
-   "accent": "#2e86ab"
   }
  },
  "faces": {

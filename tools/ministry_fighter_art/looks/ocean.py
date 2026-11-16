@@ -5,6 +5,8 @@
 꾸러미가 매달려 있다. 장비 자세를 쓴다(봉 자리에 노). 잡기형.
 노를 두 어깨 높이에 가로로 걸친 대기 자세에서는 노를 머리 뒤에 그린다(국토부 표지판처럼). 노 뒤끝은 국토부 기둥처럼
 짧게 끊어 벽에 붙어도 그물이 화면 안이게 한다. 그물은 노 기울기와 무관하게 아래로 늘어진다.
+자세 값 cast가 0보다 크면 노 날 끝에 펼친 그물을 그린다(던진 그물, 크기는 cast에 비례). cast가 0.5 이상이면 뒤끝의
+그물 꾸러미는 던진 것이라 그리지 않는다(4묶음 계획 과제 4).
 겉모습은 대표 일러스트(reference/ocean.png)를 따른다. 선장 제복·계급장·기관 로고·글자는 그리지 않는다(설계 2절).
 얼굴은 기후부와 같은 칸 단위 얼굴을 쓴다. 부위는 뒤에서 앞 순서다. 좌표는 키 100 단위, 캐릭터는 오른쪽을 본다(rig.py).
 """
@@ -137,6 +139,10 @@ def _oar_shape(c, k):
         c.shade(lambda p: poly(p, [(-BLADE, -1.4), (-11, -4.4), (-1.2, -4.8), (0, -3), (0, 3), (-1.2, 4.8),
                                    (-11, 4.4), (-BLADE, 1.4)]), "oar", "oarS", 0, 1.2)
         c.fill(lambda p: caps(p, -BLADE + 3, -1, -2, -2.2, 1), "oarH")                            # 날의 나뭇결
+    if k.cast > 0.01:
+        _cast_net(c, k)
+    if k.cast >= 0.5:
+        return
     x, y = back[0], min(back[1], NET_LOW)                                                       # 노가 낮으면 그물은 땅에 얹힌다
     c.fill(lambda p: caps(p, *back, x - 0.5, y + 4, 1.2), "rope")                               # 매단 밧줄
     c.shade(lambda p: poly(p, [(x - 1.5, y + 3.5), (x + 3, y + 5), (x + 4.5, y + 11), (x + 1.5, y + 17),
@@ -147,6 +153,20 @@ def _oar_shape(c, k):
     c.fill(lambda p: ell(p, x + 1.8, y + 14.5, 2.4, 2.4), "buoy")
     c.fill(lambda p: caps(p, x - 5.4, y + 12, x - 0.6, y + 12, 1), "white")                       # 부표 흰 띠
     c.fill(lambda p: caps(p, x - 0.4, y + 14.5, x + 4, y + 14.5, 1), "white")
+
+
+def _cast_net(c, k) -> None:
+    """노 날 끝에서 앞·아래로 펼친 그물(밧줄 빛 그물코, 가장자리 부표 둘). 땅 밑으로 들어가지 않는다."""
+    size = k.cast
+    x, y = k.tip
+    rim = [(x + 3 * size, y - 7 * size), (x + 15 * size, y - 3 * size), (x + 17 * size, y + 9 * size),
+           (x + 9 * size, y + 17 * size), (x - 2 * size, y + 13 * size)]
+    rim = [(px, min(py, 96)) for px, py in rim]
+    c.shade(lambda p: poly(p, [(x, y)] + rim), "rope", "ropeS", 0.8, -0.8)
+    for (ax, ay), (bx, by) in zip(rim, rim[2:]):                                                # 그물코
+        c.fill(lambda p, ax=ax, ay=ay, bx=bx, by=by: caps(p, ax, ay, bx, by, 0.8), "ropeS")
+    for px, py in (rim[1], rim[3]):
+        c.fill(lambda p, px=px, py=py: ell(p, px, py, 2.3 * max(0.6, size), 2.3 * max(0.6, size)), "buoy")
 
 
 def _shouldered(k) -> bool:

@@ -700,6 +700,45 @@ def test_family_and_sme_join_the_roster_with_their_moves(edition):
     assert not {"family", "sme"} & set(extra)                                     # 명단 캐릭터는 캐릭터 자료에서 읽는다
 
 
+# ── 4단계 4묶음: 해양수산부 ──
+
+def test_ocean_joins_the_roster_with_its_moves(edition):
+    ocean = edition.characters["ocean"]
+    assert (ocean.name, ocean.short_name, ocean.stance, ocean.gear) == ("해양수산부", "해수부", "equipped", "노·그물")
+    assert ocean.command_names == {"qcf": "그물 한가득", "qcb": "깨끗한 바다", "charge_up": "뱃길 안전",
+                                   "super": "만선 귀항"}
+    nets = [ocean.moves[f"special_net_{version}"] for version in ("light", "heavy", "ex")]
+    assert all(move.throw and move.toss == "special_net_toss" for move in nets)
+    assert ocean.moves["super"].throw and ocean.moves["super"].toss == "super_toss"
+    assert list(edition.characters)[16:17] == ["ocean"]                            # 만든 순서대로 뒤에 붙인다
+    assert len(edition.characters) == 17
+    assert {character.stats.health for character in edition.characters.values()} == {300}
+    assert ocean.accent == "#2e86ab"                                               # 오프닝 가안 그대로
+    with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
+        assert "ocean" not in json.load(handle)["extra"]
+
+
+def test_ocean_net_reaches_as_far_as_a_handshake_but_starts_later(edition):
+    """그물 한가득 강은 외교부 반갑게 악수 강만큼 닿되 잡는 판정이 더 늦게 켜지고, 명단의 붙잡기 특수기 강 가운데 피해가 가장
+    크다. 만선 귀항이 닿는 거리는 그물 한가득 강과 같다."""
+    net, shake = edition.characters["ocean"].moves["special_net_heavy"], edition.characters["foreign"].moves[
+        "special_handshake_heavy"]
+    assert net.hits[0].box[2] == shake.hits[0].box[2]
+    assert net.hits[0].active[0] > shake.hits[0].active[0]
+    heavies = {ident: character.moves[character.commands["qcf"]["heavy"]].hits[0].damage
+               for ident, character in edition.characters.items()
+               if ident != "ocean" and character.moves[character.commands["qcf"]["heavy"]].throw}
+    assert heavies and net.hits[0].damage > max(heavies.values()), heavies
+    assert edition.characters["ocean"].moves["super"].hits[0].box[2] == net.hits[0].box[2]
+
+
+def test_ocean_walks_slowest(edition):
+    """잡기형 노인은 명단에서 가장 느리게 걷는다(보스는 명단 밖)."""
+    ocean = edition.characters["ocean"].stats.walk_forward
+    assert all(ocean < character.stats.walk_forward for ident, character in edition.characters.items()
+               if ident != "ocean")
+
+
 def test_sme_super_travels_farthest(edition):
     """강소기업은 명단과 보스의 모든 필살기 가운데 가장 멀리 나간다(로켓 최대 출력, 4묶음 계획 과제 3)."""
     def stride(move) -> int:

@@ -95,7 +95,7 @@ def test_a_missing_opening_file_is_a_problem(edition, tmp_path):
     (lambda raw: raw.update(pair=["climate", "nobody"]), "pair"),
     (lambda raw: raw["arenas"].update(boss="moon"), "arenas"),
     (lambda raw: raw["extra"]["justice"].update(accent="blue"), "justice"),     # 아직 명단에 없는 캐릭터
-    (lambda raw: raw["extra"].pop("ocean"), "ocean"),
+    (lambda raw: raw["extra"].pop("welfare"), "welfare"),                     # 아직 명단에 없는 캐릭터(4묶음에서 해수부 → 복지부)
     (lambda raw: raw["extra"].update(climate={"name": "기후부처", "short_name": "기후부", "accent": "#25a797"}),
      "climate"),
     (lambda raw: raw["faces"].update(sme=[0, 0, 10, 12]), "sme"),

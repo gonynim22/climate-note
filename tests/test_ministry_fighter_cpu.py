@@ -1112,3 +1112,50 @@ def test_a_normal_last_boss_computer_counters_in_real_matches(edition):
 
 def test_a_normal_middle_boss_computer_lobs_coins(edition):
     assert _boss_moves_in_real_matches(edition, "boss_finance", "special_compound") >= 1
+
+
+# ── 4단계 4묶음: 해양수산부 ──
+
+def test_a_normal_ocean_computer_grabs_in_real_matches(edition):
+    """4묶음 계획 과제 4: 보통 해수부 컴퓨터가 균형을 맞춘 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 실제 20판에서 그물 한가득으로
+    한 번 이상 잡는다(통일부 시험과 같은 방식)."""
+    grabbed = 0
+    for index in range(20):
+        game = Match(edition.characters["ocean"], edition.characters[TUNED[index % len(TUNED)]], intro=False)
+        player, rival, previous = Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)), None
+        while game.phase != "over":
+            step(game, player, rival)
+            move = game.fighters[0].move
+            name = move.name if move is not None else None
+            if name == "special_net_toss" and name != previous:
+                grabbed += 1
+            previous = name
+    assert grabbed >= 1, grabbed
+
+
+@pytest.mark.parametrize("kind", ["stand", "jump", "crouch"])
+def test_cpu_saves_a_grab_super_for_a_grabbable_opponent(edition, kind):
+    """검토 초점 2(4묶음): 기력이 가득한 보통 해수부 컴퓨터는 붙잡기 필살기를 잡을 수 있을 때만 쓴다. 필살기를 낸 틱에 상대가
+    땅에 서 있고(뛰거나 넘어지거나 경직이 아니다) 잡는 상자가 닿는 거리다. 서 있는 상대에게는 한 번 이상 쓴다."""
+    ocean = edition.characters["ocean"]
+    reach = max(hit.box[2] for hit in ocean.moves["super"].hits) + cpu.HALF_BODY
+    starts = []
+    for seed in range(4):
+        game = Match(ocean, edition.characters["climate"], intro=False)
+        place(game, 40, 90)
+        player, dummy = Cpu("normal", SeededDice(seed)), Dummy(kind)
+        me, other = game.fighters
+        for _ in range(600):
+            if me.move is None or me.move.name != "super":
+                me.meter = 100
+            was = me.move.name if me.move is not None else None
+            seen = (abs(other.x - me.x) // SUB, other.y, other.state)
+            step(game, player, dummy)
+            if me.move is not None and me.move.name == "super" and was != "super":
+                starts.append(seen)
+    for gap, height, state in starts:
+        assert gap <= reach + 2 and height == 0 and state not in ("air", "prejump", "fall", "down", "getup",
+                                                                   "hit_high", "hit_low", "block_stand",
+                                                                   "block_crouch"), starts
+    if kind == "stand":
+        assert starts, "서 있는 상대에게 붙잡기 필살기를 쓰지 않았다"

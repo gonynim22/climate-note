@@ -15,6 +15,8 @@
   coin_rain: 재경부·진화 「안정 성장」의 쏟아지는 금화 비(넓은 띠, 장마다 아래로 흐른다). 기준점은 한가운데(진화 보스).
 - heart: 성평등가족부 「따뜻한 안부」의 천천히 떠가는 빨간 하트 불씨(가운데 금빛 작은 하트, 흰 윤기, 장마다 살짝 뛴다).
   heart_ex: 강화판의 큰 하트와 둘레의 금빛 작은 하트 둘. 기준점은 한가운데(4단계 4묶음). 앞 효과와 같은 색만 쓴다.
+- wave: 해양수산부 「깨끗한 바다」의 바닥을 타고 가는 낮은 파도(하늘색 물마루와 흰 물보라, 장마다 마루가 말린다).
+  wave_ex: 강화판의 높은 파도 둘. 기준점은 한가운데(땅 밑으로 내려가지 않게 납작하다, 4단계 4묶음). 앞 효과와 같은 색만 쓴다.
 피·상처는 그리지 않는다(설계 2절). 타격은 별·먼지·바람으로만 보인다.
 """
 from dataclasses import dataclass
@@ -220,6 +222,31 @@ def _heart_ex(c, index: int) -> None:
         _heart_at(c, x, y + HEART_BEAT[(index + number) % 4] * 1.5, 0.42, "gold", "goldS")
 
 
+WAVE_CURL = (0, 1.5, 3, 1.5)            # 파도 마루가 앞으로 말리는 양(장마다)
+
+
+def _wave_at(c, x: float, height: float, curl: float) -> None:
+    """앞(오른쪽)으로 말리는 낮은 파도 하나: 뒤는 낮고 앞 마루가 높다. 아래 끝은 기준점에서 6 아래."""
+    def body(p):
+        p.moveTo(x - 14, 6)
+        p.quadTo(x - 6, 6 - height * 0.4, x + 2, -height + 2)
+        p.quadTo(x + 7 + curl, -height - 1, x + 10 + curl, -height + 4)
+        p.quadTo(x + 7, -height + 3, x + 8, 6)
+        p.closeSubpath()
+    c.shade(body, "sky", "skyS", -1, 1)
+    c.fill(lambda p: caps(p, x - 1, -height + 3, x + 8 + curl, -height + 2, 2.2), "white")        # 물보라
+    c.fill(lambda p: ell(p, x + 11 + curl, -height + 1, 1.4, 1.4), "white")
+
+
+def _wave(c, index: int) -> None:
+    _wave_at(c, 0, 9, WAVE_CURL[index])
+
+
+def _wave_ex(c, index: int) -> None:
+    _wave_at(c, -9, 10, WAVE_CURL[(index + 2) % 4])
+    _wave_at(c, 7, 13, WAVE_CURL[index])
+
+
 def _coin_rain(c, index: int) -> None:
     for number, (x, y) in enumerate(RAIN):
         _coin_at(c, x, y + index * 2.5 - (5 if number % 3 == 0 else 0), COIN_WIDTH[(index + number) % 4], 4.6)
@@ -245,6 +272,8 @@ EFFECTS = {
     "coin_rain": Effect(4, "goldL", _coin_rain),
     "heart": Effect(4, "ribbonL", _heart),
     "heart_ex": Effect(4, "ribbonL", _heart_ex),
+    "wave": Effect(4, "skyS", _wave),
+    "wave_ex": Effect(4, "skyS", _wave_ex),
 }
 
 
