@@ -2769,3 +2769,28 @@ def test_justice_super_whiffs_with_a_long_recovery(justice):
     final = justice.moves["super"]
     review = edition.characters["budget"].moves["special_review_heavy"]
     assert final.counter.window[0] <= 1 and recovery(final) > recovery(review)
+
+
+@pytest.mark.parametrize("button, cornered", [("main_light", False), ("main_heavy", False), ("main_light", True),
+                                              ("main_heavy", True)])
+def test_repeated_visits_do_not_lock_a_blocker(climate, welfare, button, cornered):
+    """5묶음 최종 검토 I1: 찾아가는 복지를 막힐 때마다 곧바로 다시 넣어도, 막는 상대가 그 사이에 한 번은 움직일 수 있게
+    풀린다(막혀도 유리한 틱이 제 시동보다 짧다). 예전 값(막기 경직 24·26)은 3,600틱 동안 한 번도 풀리지 않았다."""
+    game = Match(welfare, climate, intro=False)
+    left, right = game.fighters
+    if cornered:
+        _against_right_wall(game, 30)
+    else:
+        place(game, 30)
+    command = [hold(2), hold(1), tap(4, button)]
+    queue, blocked, freed = [], False, False
+    for _ in range(600):
+        ending = left.state == "attack" and left.move is not None and sum(left.move.ticks) - left.move_tick <= 3
+        if not queue and (left.actionable() or ending):             # 회복이 끝나기 전에 미리 넣는다(단추 선입력)
+            queue = list(command)
+        game.step(queue.pop(0) if queue else NEUTRAL, hold(4))
+        blocked = blocked or right.state == "block_stand"
+        if blocked and right.actionable():
+            freed = True
+            break
+    assert blocked and freed

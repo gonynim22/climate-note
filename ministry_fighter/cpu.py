@@ -13,6 +13,7 @@
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
 from collections import deque
+import copy
 from dataclasses import dataclass, replace
 import secrets
 
@@ -256,6 +257,7 @@ class Cpu:
         self._struck = READ_TICKS + 1        # 상대가 치는 것을 마지막으로 본 뒤 지난 틱(받아넘기기형이 미리 받는다)
         self._seen_air = 0                   # 상대가 뛰어(뛰기 직전·공중) 있는 것을 이어서 본 틱
         self._air_counter = False            # 뛰어든 상대를 받아넘기기로 받으려고 때를 기다리는 중
+        self._emitted: deque = deque(maxlen=8)   # 최근에 낸 방향(고른 필살기 입력인지 본다, _no_stray_super)
 
     @property
     def busy(self) -> bool:
@@ -264,6 +266,26 @@ class Cpu:
 
     # ── 틱 ──
     def frame(self, match, side: int) -> InputFrame:
+        chosen = self._frame(match, side)
+        return self._no_stray_super(match.fighters[side], chosen)
+
+    def _no_stray_super(self, me, frame: InputFrame) -> InputFrame:
+        """받아넘기기 필살기 캐릭터(법무부)가 기력이 가득할 때, 고르지 않은 커맨드가 앞선 입력과 이어져 필살기로 읽히면 이번
+        단추를 떼고 계획을 버린다(5묶음 최종 검토 I2: 앉았다 달려 다시 ↓↘→를 넣으면 입력 기록이 ↓→ ↓↘→로 읽혀 받아넘기기
+        필살기를 헛쳤다). 고른 필살기(마지막 여섯 장이 ↓↘→↓↘→)와 다른 캐릭터의 입력은 그대로다."""
+        self._emitted.append(frame.direction)
+        if not frame.pressed or me.meter < 100 or not self._kit_for(me.character).counter_super:
+            return frame
+        if tuple(self._emitted)[-len(_MOTIONS["super"]):] == _MOTIONS["super"]:
+            return frame
+        probe = copy.deepcopy(me.history)
+        probe.push(frame)
+        if not any(probe.commands(button)[:1] == ("super",) for button in frame.pressed):
+            return frame
+        self._plan.clear()
+        return InputFrame(frame.direction)
+
+    def _frame(self, match, side: int) -> InputFrame:
         if match is not self._match:                  # 새 판(3대3의 다음 사람): 모은 틱·본 기록·계획을 잊는다
             if self._match is not None:               # 처음 보는 판은 만든 그대로라 잊을 것이 없다
                 self.reset()

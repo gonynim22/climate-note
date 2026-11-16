@@ -1286,3 +1286,51 @@ def test_a_normal_justice_computer_counters_in_real_matches(edition):
                 caught += 1
             previous = name
     assert caught >= 1, caught
+
+
+@pytest.mark.parametrize("kind", ["stand", "crouch"])
+def test_a_full_meter_justice_computer_keeps_its_counter_super(edition, kind):
+    """5묶음 최종 검토 I2: 기력이 가득한 보통 법무부 컴퓨터가 앉았다 달려 다시 ↓↘→를 넣어도 입력 기록이 우연히 필살기로
+    읽혀 받아넘기기 필살기가 나가지 않는다(치지 않는 상대에게 실제로 나간 필살기 0번). 예전에는 5,400틱 동안 6번 헛쳤다.
+    고르지 않은 커맨드가 필살기로 읽힐 때만 단추를 뗀다: 공정한 저울질·증거 제출 같은 특수기는 그대로 나간다."""
+    justice = edition.characters["justice"]
+    starts, specials = 0, 0
+    for seed in range(6):
+        game = Match(justice, edition.characters["climate"], intro=False)
+        place(game, 40, 50)
+        player, dummy = Cpu("normal", SeededDice(seed)), Dummy(kind)
+        me = game.fighters[0]
+        for _ in range(900):
+            if me.move is None or me.move.name not in ("super", "super_toss"):
+                me.meter = 100
+            was = me.move.name if me.move is not None else None
+            step(game, player, dummy)
+            name = me.move.name if me.move is not None else None
+            if name != was and name == "super":
+                starts += 1
+            if name != was and name is not None and name.startswith("special_"):
+                specials += 1
+    assert starts == 0, starts
+    assert specials > 0                                  # 특수기는 여전히 쓴다
+
+
+def test_the_stray_super_guard_keeps_chosen_supers_and_other_characters(edition):
+    """5묶음 최종 검토 I2: 단추를 떼는 것은 받아넘기기 필살기 캐릭터가 기력이 가득할 때 고르지 않은 필살기뿐이다. 고른 필살기
+    입력(↓↘→↓↘→ + 단추)은 그대로 나가고, 다른 캐릭터의 입력은 바뀌지 않는다."""
+    justice, climate = edition.characters["justice"], edition.characters["climate"]
+    game = Match(justice, climate, intro=False)
+    place(game, 40, 30)
+    me = game.fighters[0]
+    me.meter = 100
+    player = Cpu("normal", SeededDice(0))
+    for frame in cpu.motion_frames("super", ("main_heavy",)):
+        assert player._no_stray_super(me, frame) == frame
+        game.step(frame, InputFrame())
+    assert me.move is not None and me.move.name == "super"
+    other = Match(climate, justice, intro=False)
+    place(other, 40, 30)
+    mine = other.fighters[0]
+    mine.meter = 100
+    stray = [hold(2)] * 6 + [hold(6)] * 3 + [hold(2)] * 4 + [hold(3), tap(6, "main_light")]
+    keeper = Cpu("normal", SeededDice(0))
+    assert [keeper._no_stray_super(mine, frame) for frame in stray] == stray       # 기후부는 그대로
