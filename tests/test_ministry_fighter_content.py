@@ -331,6 +331,7 @@ def test_a_character_may_name_its_own_unique_moves(copy):
             if move["anim"] == "special_breeze":
                 move["anim"] = "special_gust"
     _edit(copy, "sprites/climate.json", rename_sheet)
+    _edit(copy, "sprites_hd/climate.json", rename_sheet)      # 새 시트도 같은 동작 이름이어야 한다(2026-11-18)
     _edit(copy, "characters/climate.json", rename_moves)
     moves = content.load_edition(copy).characters["climate"].moves
     assert moves["special_breeze_light"].anim == "special_gust"
@@ -1199,3 +1200,33 @@ def test_enhanced_specials_hit_at_least_as_hard_as_heavy(edition):
                     and total(character.moves[versions["ex"]]) < total(character.moves[versions["heavy"]]))
     assert weaker == [("agriculture", "qcf")], weaker
 
+
+
+# ── 128픽셀 새 시트(sprites_hd, 기후부 시험 교체 2026-11-18) ──
+def test_climate_has_a_fine_sheet_three_art_pixels_per_dot(edition):
+    climate = edition.characters["climate"]
+    hd = climate.sheet_hd
+    assert hd is not None and hd.dot_scale == 3
+    assert (hd.cell, hd.origin, hd.columns) == ((256, 208), (128, 184), 16)
+    assert hd.animations == climate.sheet.animations          # 같은 이름·같은 칸 번호
+    assert climate.sheet.dot_scale == 1
+
+
+def test_characters_without_a_fine_sheet_have_none(edition):
+    assert [ident for ident, c in edition.fighters.items() if c.sheet_hd is not None] == ["climate"]
+
+
+def test_fine_sheet_must_match_the_dot_sheet(copy):
+    _edit(copy, "sprites_hd/climate.json", lambda data: data["animations"]["idle"].pop())
+    assert "도트 시트와 다릅니다" in _problems(copy)
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "3"])
+def test_fine_sheet_needs_a_dot_scale_of_two_or_more(copy, value):
+    def change(data):
+        if value is None:
+            del data["dot_scale"]
+        else:
+            data["dot_scale"] = value
+    _edit(copy, "sprites_hd/climate.json", change)
+    assert "dot_scale" in _problems(copy)

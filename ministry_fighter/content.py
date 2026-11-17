@@ -59,6 +59,7 @@ class Sheet:
     columns: int
     animations: dict                     # 이름 → (칸 번호, ...)
     face: tuple | None = None            # 얼굴 기준점(서 있기 첫 장의 기준 x + 2, 눈 윗줄). 캐릭터 시트에만 있다
+    dot_scale: int = 1                   # 그림 몇 화소가 대전 도트 1칸인지(도트 시트 1, sprites_hd의 새 시트는 2 이상)
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,7 @@ class Character:
     accent: str = ""                     # 선택 화면 오른쪽 판의 대표색(#rrggbb, 캐릭터 자료 accent, 꼭 있어야 한다)
     art_size: tuple | None = None        # 일러스트 PNG의 (폭, 높이). 일러스트가 없으면 None
     tag: str = ""                        # 진화 보스의 딱지(`진화`, 화면에서 `약칭 · 딱지`). 명단 캐릭터는 빈 글
+    sheet_hd: Sheet | None = None        # 새 그림 시트(sprites_hd/<id>, 2026-11-18 시험 교체). 없으면 None
 
 
 @dataclass(frozen=True)
@@ -380,8 +382,10 @@ def _arenas(base: Path, raw, problems: list[str]) -> tuple:
     return arenas, tuple(regular), final, menu
 
 
-def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False) -> Sheet | None:
-    """face면 얼굴 기준점(목록의 face: 칸 안의 정수 둘)이 있어야 한다(캐릭터 시트, 몸 다양화 설계 5.1)."""
+def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False,
+           min_scale: int = 1) -> Sheet | None:
+    """face면 얼굴 기준점(목록의 face: 칸 안의 정수 둘)이 있어야 한다(캐릭터 시트, 몸 다양화 설계 5.1).
+    dot_scale(그림 몇 화소가 도트 1칸)은 없으면 1이고 min_scale 이상의 정수여야 한다."""
     listing, image = folder / f"{name}.json", folder / f"{name}.png"
     raw = _read(listing, problems)
     if not image.is_file():
@@ -399,6 +403,10 @@ def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, fac
     if not ok:
         problems.append(f"{listing.name}: 목록 형식이 맞지 않습니다")
         return None
+    scale = raw.get("dot_scale", 1)
+    if not (_is_int(scale) and scale >= min_scale):
+        problems.append(f"{listing.name}: dot_scale은 {min_scale} 이상의 정수여야 합니다")
+        return None
     missing = [item for item in required if item not in animations]
     if missing:
         problems.append(f"{listing.name}: 동작 그림이 없습니다({', '.join(missing)})")
@@ -411,7 +419,23 @@ def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, fac
         problems.append(f"{listing.name}: 얼굴 기준점(face)이 맞지 않습니다")
         point = None
     return Sheet(image, tuple(cell), tuple(origin), columns, {key: tuple(cells) for key, cells in animations.items()},
-                 tuple(point) if face and point is not None else None)
+                 tuple(point) if face and point is not None else None, scale)
+
+
+def _fine_sheet(folder: Path, identity: str, sheet: Sheet | None, problems: list[str]) -> Sheet | None:
+    """sprites_hd/<id>의 새 그림 시트(2026-11-18 시험 교체). 없으면 None. dot_scale은 2 이상, 동작 이름과 동작마다
+    장 수가 도트 시트와 같아야 한다(대전 엔진이 고르는 장 번호를 그대로 쓴다)."""
+    if not (folder / "sprites_hd" / f"{identity}.json").is_file():
+        return None
+    local: list[str] = []
+    hd = _sheet(folder / "sprites_hd", identity, REQUIRED_COMMON + ("intro",), local, min_scale=2)
+    if hd is not None and sheet is not None:
+        differ = sorted(name for name in set(sheet.animations) | set(hd.animations)
+                        if len(sheet.animations.get(name, ())) != len(hd.animations.get(name, ())))
+        if differ:
+            local.append(f"{identity}.json: 동작·장 수가 도트 시트와 다릅니다({', '.join(differ)})")
+    problems.extend(f"{identity}: sprites_hd/{problem}" for problem in local)
+    return hd
 
 
 def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
@@ -560,6 +584,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     before = len(problems)
     raw = _read(folder / "characters" / f"{identity}.json", problems)
     sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems, face=True)
+    sheet_hd = _fine_sheet(folder, identity, sheet, problems)
     if not isinstance(raw, dict):
         if raw is not None:
             problems.append(f"{identity}.json: 형식이 맞지 않습니다")
@@ -618,7 +643,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     return Character(identity, entry["name"], entry["short_name"], tuple(entry.get("lineage", ())), raw["stance"],
                      stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()},
                      {motion: names[motion] for motion in commands}, sheet, entry.get("gear", ""),
-                     art if art.exists() else None, accent=raw["accent"], art_size=art_size)
+                     art if art.exists() else None, accent=raw["accent"], art_size=art_size, sheet_hd=sheet_hd)
 
 
 def load_edition(folder: Path, year: int = 2026) -> Edition:
