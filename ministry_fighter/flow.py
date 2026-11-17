@@ -70,6 +70,10 @@ class Pick:
         return len(self.chosen) >= self.count
 
     def move(self, action: str) -> None:
+        last = len(self.entries) - 1
+        if self.purpose == "home" and action == "down" and self.cursor < last <= self.cursor + PICK_COLUMNS:
+            self.cursor = last                   # 우리 기관 고르기: 마지막 줄 어디서든 아래로 가면 맨 아래 `고르지 않음`
+            return
         self.cursor = _grid_move(self.cursor, len(self.entries), action)
 
     def add(self) -> None:
@@ -129,6 +133,7 @@ class Game:
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
         self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
+        self._home_then_team = False             # 우리 기관을 정한 뒤 팀 짜기로 갈까(새 대회에서 물었을 때)
 
     # ── 보기 ──
     @property
@@ -193,7 +198,7 @@ class Game:
         """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위, 엔딩 자료가 있으면 `연습` 다음에 엔딩 모음).
         묻는 화면도 이 줄 위에 그린다."""
         lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, *([labels.TITLE_ENDINGS] if self.ending else []),
-                 self._level_line()]
+                 self._home_line(), self._level_line()]
         saved = self.progress.tournament
         if saved is not None:
             lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
@@ -219,6 +224,21 @@ class Game:
         if self.kind == "tour" and self.bout is not None and self.mode in _FIGHTING:
             return self.bout.marks(0), self.bout.marks(1)
         return None
+
+    def _home_line(self) -> str:
+        home = self.progress.home
+        if home is None:
+            name = labels.HOME_UNSET
+        elif home in self.edition.characters:
+            name = self.edition.characters[home].short_name
+        else:
+            name = labels.HOME_NONE_NAME
+        return f"{labels.TITLE_HOME} · {name}"
+
+    def _home_cursor(self, entries: tuple) -> int:
+        """선택판에서 커서가 먼저 놓이는 칸: 우리 기관 칸(없으면 첫 칸)."""
+        home = self.progress.home
+        return entries.index(home) if home is not None and home in entries else 0
 
     def easier_level(self) -> str | None:
         """보스 회전에서 보통 이상으로 HINT_AFTER번 이상 졌으면(비김 포함) 한 단계 아래 난이도, 아니면 None."""
@@ -361,8 +381,11 @@ class Game:
             self._go("endings")
         elif line == labels.TITLE_PRACTICE:
             bosses = tuple(self.edition.bosses) if self.progress.bosses_open else ()    # 열린 보스는 연습에서만
-            self.pick = Pick("practice", tuple(self.edition.characters) + bosses, 1, False)
+            entries = tuple(self.edition.characters) + bosses
+            self.pick = Pick("practice", entries, 1, False, cursor=self._home_cursor(entries))
             self._go("pick")
+        elif line.startswith(labels.TITLE_HOME):
+            self._pick_home(then_team=False)
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
 
@@ -376,6 +399,10 @@ class Game:
 
     def _key_pick(self, action: str) -> None:
         pick = self.pick
+        if pick.purpose == "home" and action in _CONFIRM:          # 한 번 누르면 정한다
+            pick.chosen = [pick.cursor]
+            self._picked(pick)
+            return
         if action in _DIRECTIONS:
             pick.move(action)
         elif action in _CONFIRM:
@@ -542,11 +569,30 @@ class Game:
         self._go("title")
 
     def _pick_team(self) -> None:
+        if self.progress.home is None:           # 처음 새 대회: 팀 짜기 앞에 우리 기관을 한 번 묻는다(설계 3절 2번)
+            self._pick_home(then_team=True)
+            return
         roster = tuple(self.edition.characters)
-        self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster))
+        self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster),
+                         cursor=self._home_cursor(roster))
+        self._go("pick")
+
+    def _pick_home(self, *, then_team: bool) -> None:
+        entries = tuple(self.edition.characters) + (progress_store.HOME_NONE,)
+        self._home_then_team = then_team
+        self.pick = Pick("home", entries, 1, False, cursor=self._home_cursor(entries))
         self._go("pick")
 
     def _picked(self, pick: Pick) -> None:
+        if pick.purpose == "home":
+            self.progress = replace(self.progress, home=pick.entries[pick.chosen[0]])
+            self.save_now()
+            if self._home_then_team:
+                self._pick_team()
+            else:
+                self._title()
+                self.menu_index = self.title_lines().index(self._home_line())
+            return
         if pick.purpose == "practice":
             self._practice(pick.entries[pick.chosen[0]])
             return

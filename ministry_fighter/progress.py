@@ -9,7 +9,8 @@
 - unlock_notice(엔딩 설계 7.4): 보스가 처음 열린 우승 뒤 '숨은 캐릭터가 열렸습니다' 알림을 아직 보이지 않았으면 참.
   엔딩 도중 창을 닫거나 앱을 꺼도 다음에 오프닝 뒤 한 번 보인다. 없는 저장은 거짓, 참·거짓이 아니면 모양이 틀린 저장이다.
 - endings(엔딩 설계 7.2): 엔딩을 본 주장 식별자들(본 차례). 지금 명단·엔딩 자료에 없는 식별자도 읽는다(엔딩 모음이
-  세지 않을 뿐). home(우리 기관)은 5단계에서 채운다. 지금은 모양만 지킨다.
+  세지 않을 뿐). home(우리 기관)은 명단 식별자이거나 HOME_NONE(고르지 않음), None은 아직 묻지 않음이다.
+  명단에 없는 식별자는 None으로 읽는다(시작을 막지 않는다).
 - 대전 도중의 체력·위치는 저장하지 않는다: 저장한 대회는 지금 상대 팀의 남은 사람(진 겨루기에서 이긴 사람 다음)부터
   다시 시작한다. beaten이 없는 저장은 첫 사람부터다.
 - 모양이 틀리면 ProgressError(읽지 못한 저장과 같다). 대회의 캐릭터가 명단에 없거나 판 연도가 다르거나 보스 회전이 지금
@@ -21,6 +22,9 @@ from dataclasses import dataclass, replace
 from ministry_fighter import tournament
 from ministry_fighter.cpu import LEVELS
 from ministry_fighter.tournament import TEAM_STAGES, Tournament, TournamentError
+
+
+HOME_NONE = "none"      # 우리 기관 `고르지 않음`(20곳에 없는 기관). home이 None이면 아직 묻지 않은 것이다
 
 
 class ProgressError(ValueError):
@@ -77,4 +81,6 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
         same_bosses = saved.opponents[TEAM_STAGES:] == tuple((boss,) for boss in bosses)
         if edition != year or not same_bosses or not (set(saved.team) | rivals) <= set(roster):
             saved, dropped = None, True
+    if home is not None and home != HOME_NONE and home not in roster:
+        home = None                          # 이 판 명단에 없는 우리 기관(연도판에서 이름이 바뀐 부처)은 다시 묻는다
     return Progress(level, home, tuple(endings), saved, opened, notice), dropped

@@ -852,7 +852,8 @@ def write_screens(out: Path, k: int = 3) -> Path:
     title = game_at(0)
     run(title, 60)
     shoot(title, "title")
-    pick = Game(edition, dice=SeededDice(0))                  # 저장된 대회가 없어야 새 대회가 바로 팀 짜기다
+    from ministry_fighter.progress import HOME_NONE, Progress
+    pick = Game(edition, Progress(home=HOME_NONE), dice=SeededDice(0))   # 대회가 없고 우리 기관을 물은 뒤여야 새 대회가 바로 팀 짜기다
     choose(pick, labels.TITLE_NEW)
     run(pick, 30)
     press(pick, "main_light")

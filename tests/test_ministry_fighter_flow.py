@@ -44,8 +44,11 @@ class Saves:
         return self.calls[-1]
 
 
+ANSWERED = progress.HOME_NONE      # 우리 기관을 이미 물은 사람(과제 2 전의 시험들). 묻는 흐름은 Progress()로 시험한다
+
+
 def saved(stage: int = 0, mine: tuple = MINE) -> Progress:
-    return Progress(tournament=Tournament(mine, THEIRS, stage))
+    return Progress(home=ANSWERED, tournament=Tournament(mine, THEIRS, stage))
 
 
 BOSS_ROUNDS = (("boss_finance",), ("boss_budget",))
@@ -53,11 +56,12 @@ BOSS_ROUNDS = (("boss_finance",), ("boss_budget",))
 
 def boss_saved(stage: int = 5, mine: tuple = MINE) -> Progress:
     """보스 둘이 붙은 일곱 판 대회(variants.with_bosses 연도판과 함께 쓴다)."""
-    return Progress(tournament=Tournament(mine, THEIRS + BOSS_ROUNDS, stage))
+    return Progress(home=ANSWERED, tournament=Tournament(mine, THEIRS + BOSS_ROUNDS, stage))
 
 
 def make(edition, start: Progress | None = None, *, saves: Saves | None = None, seed: int = 1, **options):
     saves = saves if saves is not None else Saves()
+    start = start if start is not None else Progress(home=ANSWERED)
     return Game(edition, start, dice=SeededDice(seed), save=saves, **options), saves
 
 
@@ -124,7 +128,7 @@ def end_bout(game: Game, *, loser: tuple = (1,)) -> None:
 def test_title_lists_new_practice_and_level(edition):
     game, saves = make(edition)
     assert (game.mode, game.kind, game.bout, game.match) == ("title", None, None, None)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "우리 기관 · 고르지 않음", "난이도 보통"]
     assert game.animating and not saves.calls
 
 
@@ -153,11 +157,94 @@ def test_a_tournament_saved_before_the_reorder_continues_the_same(edition):
 
 def test_title_offers_to_continue_a_saved_tournament(edition):
     game, _ = make(edition, saved())
-    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
+    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "우리 기관 · 고르지 않음",
+                                  "난이도 보통"]
     final, _ = make(edition, saved(4))
     assert final.menu_labels()[0] == "이어 하기 · 5회전"         # 5회전은 보통 팀전이다(진화 보스 설계 5절)
     press(game, "main_light")
     assert (game.mode, game.kind) == ("versus", "tour")
+
+
+# ── 우리 기관 고르기(설계 3절 2번, 5단계 ② 과제 2) ──
+HOME_LINE = labels.TITLE_HOME
+
+
+def home_line(game: Game) -> str:
+    return next(line for line in game.menu_labels() if line.startswith(HOME_LINE))
+
+
+def test_first_new_tournament_asks_home_once(edition):
+    game, saves = make(edition, Progress())
+    assert home_line(game) == f"{HOME_LINE} · {labels.HOME_UNSET}"
+    choose(game, labels.TITLE_NEW)
+    assert (game.mode, game.pick.purpose) == ("pick", "home")
+    assert game.pick.entries == tuple(edition.characters) + (progress.HOME_NONE,)
+    point_at(game, game.pick.entries.index("welfare"))
+    press(game, "main_light")                                  # 한 번 누르면 정한다
+    assert game.progress.home == "welfare" and saves.last["home"] == "welfare"
+    assert (game.mode, game.pick.purpose) == ("pick", "team")
+    press(game, "menu")                                        # 팀 짜기에서 나가 다시 새 대회: 묻지 않는다
+    choose(game, labels.TITLE_NEW)
+    assert game.pick.purpose == "team"
+
+
+def test_choosing_none_is_saved_and_not_asked_again(edition):
+    game, saves = make(edition, Progress())
+    choose(game, labels.TITLE_NEW)
+    point_at(game, len(edition.characters))                    # 맨 아래 넓은 칸
+    press(game, "main_light")
+    assert game.progress.home == progress.HOME_NONE and saves.last["home"] == "none"
+    assert game.pick.purpose == "team" and game.pick.cursor == 0
+    again, _ = make(edition, game.progress)
+    assert home_line(again) == f"{HOME_LINE} · {labels.HOME_NONE_NAME}"
+    choose(again, labels.TITLE_NEW)
+    assert again.pick.purpose == "team"
+
+
+def test_backing_out_of_home_pick_asks_again_later(edition):
+    game, saves = make(edition, Progress())
+    choose(game, labels.TITLE_NEW)
+    press(game, "menu")
+    assert game.mode == "title" and game.progress.home is None and not saves.calls
+    choose(game, labels.TITLE_NEW)
+    assert game.pick.purpose == "home"
+
+
+def test_team_and_practice_pick_start_on_home(edition):
+    roster = tuple(edition.characters)
+    game, _ = make(edition, Progress(home="welfare"))
+    choose(game, labels.TITLE_NEW)
+    assert game.pick.purpose == "team" and game.pick.cursor == roster.index("welfare")
+    press(game, "menu")
+    choose(game, labels.TITLE_PRACTICE)
+    assert game.pick.purpose == "practice" and game.pick.cursor == roster.index("welfare")
+    nobody, _ = make(edition, Progress(home=progress.HOME_NONE))
+    choose(nobody, labels.TITLE_NEW)
+    assert nobody.pick.cursor == 0
+
+
+def test_title_home_line_changes_home_anytime(edition):
+    roster = tuple(edition.characters)
+    game, saves = make(edition, Progress(home="welfare"))
+    assert home_line(game) == f"{HOME_LINE} · {edition.characters['welfare'].short_name}"
+    choose(game, HOME_LINE)
+    assert game.pick.purpose == "home" and game.pick.cursor == roster.index("welfare")
+    point_at(game, roster.index("ocean"))
+    press(game, "main_light")
+    assert game.mode == "title" and game.progress.home == "ocean" and saves.last["home"] == "ocean"
+    assert game.menu_labels()[game.menu_index] == home_line(game)        # 제목으로 돌아오면 그 줄에 커서
+    choose(game, HOME_LINE)
+    press(game, "right", "menu")                               # 옮기다 X: 그대로
+    assert game.mode == "title" and game.progress.home == "ocean"
+
+
+def test_unknown_home_reads_as_not_chosen(edition):
+    raw = progress.to_dict(Progress(level="hard", home="ministry_of_magic", endings=("ocean",)), edition.year)
+    after, dropped = progress.from_dict(raw, tuple(edition.characters), edition.year, tuple(edition.bosses))
+    assert not dropped and after == Progress(level="hard", home=None, endings=("ocean",))
+    kept, _ = progress.from_dict(progress.to_dict(Progress(home="none"), edition.year), tuple(edition.characters),
+                                 edition.year)
+    assert kept.home == progress.HOME_NONE
 
 
 # ── 팀 짜기 ──
@@ -579,7 +666,7 @@ def test_a_failed_save_is_tried_again_at_the_next_save_point(edition):
 
 
 def test_without_a_save_function_nothing_is_saved(edition):
-    game = Game(edition, dice=SeededDice(1))
+    game = Game(edition, Progress(home=ANSWERED), dice=SeededDice(1))
     press(game, "main_light")
     pick_team(game, "climate", "defense", "budget")
     run(game, VERSUS_TICKS)
@@ -618,7 +705,7 @@ def test_notice_starts_fresh_only_when_moving_the_old_save_worked(edition):
 def test_an_autoplayed_tournament_reaches_the_champion_with_each_captain(edition, captain):
     others = [ident for ident in edition.characters if ident != captain][:2]    # 명단이 셋 이상이면 겹치지 않는다
     saves = Saves()
-    game = Game(edition, Progress("easy"), dice=SeededDice(7), save=saves, autoplay=Cpu("hard", SeededDice(11)))
+    game = Game(edition, Progress("easy", home=ANSWERED), dice=SeededDice(7), save=saves, autoplay=Cpu("hard", SeededDice(11)))
     press(game, "main_light")
     pick_team(game, captain, *others)
     bouts = 0
@@ -1249,7 +1336,7 @@ def test_a_full_twenty_board_wraps_and_puts_bosses_on_the_fifth_row(edition):
     bossed = variants.with_bosses(edition)
     roster = tuple(bossed.characters)
     assert len(roster) == 20
-    game, _ = make(bossed, Progress())
+    game, _ = make(bossed, Progress(home=ANSWERED))
     choose(game, labels.TITLE_NEW)
     assert game.pick.entries == roster
     seen, cursor = set(), 0
@@ -1270,7 +1357,7 @@ def test_bosses_appear_only_in_practice_after_opening(edition):
     bossed = variants.with_bosses(edition)
     roster = tuple(bossed.characters)
     for opened, extra in ((False, ()), (True, ("boss_finance", "boss_budget"))):
-        game, _ = make(bossed, Progress(bosses_open=opened))
+        game, _ = make(bossed, Progress(home=ANSWERED, bosses_open=opened))
         choose(game, labels.TITLE_PRACTICE)
         assert game.pick.entries == roster + extra
         press(game, "main_heavy")
@@ -1527,7 +1614,8 @@ def test_the_title_lists_endings_only_with_ending_data(edition, shipped_ending):
     plain, _ = make(edition)
     assert labels.TITLE_ENDINGS not in plain.menu_labels()
     game, _ = make(edition, ending=shipped_ending)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "우리 기관 · 고르지 않음",
+                                  "난이도 보통"]
 
 
 def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):

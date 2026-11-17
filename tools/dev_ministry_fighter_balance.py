@@ -400,6 +400,7 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import RESULT_DELAY, Game
     from ministry_fighter.match import TICKS_PER_SECOND
+    from ministry_fighter.progress import HOME_NONE, Progress
     from ministry_fighter.tournament import TEAM_SIZE
 
     names = roster(ids)
@@ -412,7 +413,7 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
         team = (names[0], names[-1], names[0])
     runs = []
     for index in range(count):
-        game = Game(board, dice=SeededDice(seed * 1000 + index),
+        game = Game(board, Progress(home=HOME_NONE), dice=SeededDice(seed * 1000 + index),   # 우리 기관은 물은 뒤
                     autoplay=Cpu("normal", SeededDice(seed * 1000 + index + 500)))
         _press(game, "main_light")                 # 새 대회 → 팀 짜기
         for ident in team:                         # 팀 셋 → 확정

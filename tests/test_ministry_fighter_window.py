@@ -391,6 +391,9 @@ def start_tournament(win):
     """제목에서 새 대회: 명단 앞의 셋으로 팀을 짜고(명단이 셋 이상이면 겹치지 않는다) 첫 겨루기까지."""
     assert win.mode == "title"
     tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄)
+    if win.game.pick.purpose == "home":                   # 처음 새 대회: 우리 기관을 묻는다 → 고르지 않음
+        win.game.pick.cursor = len(win.game.pick.entries) - 1
+        tap(win, "main_light")
     tap(win, "main_light", "right", "main_light", "right", "main_light", "main_light")
     assert win.mode == "versus"
     win.advance(flow.VERSUS_TICKS)
@@ -514,7 +517,7 @@ def test_a_saved_tournament_with_unknown_characters_is_dropped_but_the_level_sta
     with caplog.at_level(logging.ERROR, logger="app_error"):
         win = shown(make(start="title", save_folder=folder))
     assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS,
-                                 "난이도 어려움"]
+                                 "우리 기관 · 고르기", "난이도 어려움"]
     assert "정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다" in caplog.text
 
 
@@ -536,12 +539,13 @@ def test_a_shut_down_window_never_writes_again(make, tmp_path):
     win = shown(make(start="title", save_folder=folder))
     start_tournament(win)
     before = (folder / savefile.MAIN_NAME).read_bytes()
+    names = sorted(path.name for path in folder.iterdir())     # 우리 기관을 정할 때 한 번 더 써서 직전 세대도 있다
     win.shutdown()
     win.game.progress = replace(win.game.progress, level="hard")
     assert win.game.save_now() is False
     win.cancel_work()
     assert (folder / savefile.MAIN_NAME).read_bytes() == before
-    assert sorted(path.name for path in folder.iterdir()) == [savefile.MAIN_NAME]
+    assert sorted(path.name for path in folder.iterdir()) == names
 
 
 def test_the_game_writes_only_its_own_folder(qapp, app_dir, monkeypatch):

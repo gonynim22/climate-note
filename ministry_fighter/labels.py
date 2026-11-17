@@ -21,6 +21,13 @@ UNLOCKED, UNLOCKED_HINT = "숨은 캐릭터가 열렸습니다", "연습에서 �
 
 # ── 화면 흐름(flow.Game)과 화면 배치의 글 ──
 TITLE_CONTINUE, TITLE_NEW, TITLE_PRACTICE = "이어 하기", "새 대회", "연습"
+# 우리 기관(설계 3절 2번): 제목 줄 `우리 기관 · 기후부`. 아직 묻지 않았으면 `· 고르기`, 고르지 않음을 골랐으면 `· 고르지 않음`
+TITLE_HOME, HOME_UNSET, HOME_NONE_NAME = "우리 기관", "고르기", "고르지 않음"
+HOME_PROMPT = "우리 기관을 고르세요"
+HOME_NONE_NOTE = "20곳에 없는 기관(청·지자체 등)"
+HOME_CHANGE_NOTE = "제목 메뉴에서 언제든 바꿉니다"
+HOME_BADGE = "우리 기관"                    # 선택판에서 우리 기관 칸·이름 띠에 붙는 딱지
+HOME_HINT = "Z 정하기 · X 돌아가기"
 MENU_LEVEL = "난이도"                      # 제목·멈춤 메뉴의 난이도 줄. 고르면 쉬움→보통→어려움 차례로
 SUBTITLE = "범정부 친선 무술 대회"
 CONFIRM_NEW = "지금 대회를 지우고 새로 시작할까요?"
@@ -54,7 +61,7 @@ MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
 HINT_MENU = "↑↓ 고르기 · Z 확인"
-PICK_HEADINGS = {"team": "팀 짜기", "order": "순서 바꾸기", "practice": "연습"}
+PICK_HEADINGS = {"team": "팀 짜기", "order": "순서 바꾸기", "practice": "연습", "home": HOME_PROMPT}
 PICK_HINT = "방향키 고르기 · Z 넣기 · X 빼기"
 PICK_HINT_FULL = "Z 확정 · X 빼기"
 STANCE_NAMES = {"equipped": "장비형", "bare": "맨몸형"}

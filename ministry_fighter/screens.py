@@ -14,6 +14,7 @@ import math
 
 from ministry_fighter import evolution, labels
 from ministry_fighter.flow import PICK_COLUMNS
+from ministry_fighter.progress import HOME_NONE
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
                                   WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
 from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, glyph_dots
@@ -41,6 +42,8 @@ ART_FEET_Y = 130                  # 일러스트 발바닥 줄(화면 아래 끝
 NAME_BAND = (PANEL_X, 97, PANEL_W, 23)                                  # 이름 띠
 NAME_PX, STYLE_PX = 11, 6                                               # 정식 이름·형 줄 글자 크기
 PANEL_DIM_ALPHA, NAME_BAND_ALPHA, GLOW_ALPHA, STREAK_ALPHA = 120, 170, 110, 70
+HOME_NONE_ACCENT = "#6b7a99"                                            # `고르지 않음` 칸에 커서일 때 오른쪽 판의 빛(부처 대표색이 아님)
+WIDE_CELL = PICK_COLUMNS * (CELL + GAP) - GAP                           # 우리 기관 고르기 맨 아래 넓은 칸(다섯 칸 폭)
 GLOW_BANDS = (30, 55, 80, 95, 80, 55, 30)       # 대표색 세로 띠 7단의 알파(위에서 아래로, 한 단 18줄)
 STREAKS = ((150, 6), (176, 3), (214, 10))       # 사선 빛줄기(맨 위 줄의 왼쪽 x, 폭): 두 줄 내려갈 때 왼쪽으로 1도트
 _CONFETTI = ((30, 44), (54, 30), (170, 34), (196, 48), (24, 70), (204, 72), (60, 58), (164, 60))
@@ -197,7 +200,7 @@ def _title(game) -> tuple:
     layer.text(MIDDLE, 47, labels.SUBTITLE, 6)
     lines = game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
-    layer.menu(lines, picked, top=58, px=6, step=10, minimum=76)
+    layer.menu(lines, picked, top=58, px=6, step=10 if len(lines) <= 5 else 8, minimum=76)   # 여섯 줄이면 좁혀 안내 위에 둔다
     layer.text(MIDDLE, 114, labels.HINT_MENU, 5)
     return (layer.done(),)
 
@@ -226,14 +229,25 @@ def _pick(game) -> tuple:
     seats = len(pick.entries) if pick.purpose == "order" else max(GRID_CELLS, len(pick.entries))
     for cell in range(seats):
         x, y = _seat(cell)
+        if cell < len(pick.entries) and pick.entries[cell] == HOME_NONE:      # 우리 기관 고르기의 `고르지 않음`
+            board.box(x - 1, y - 1, WIDE_CELL + 2, CELL + 2, INK)
+            board.box(x, y, WIDE_CELL, CELL, PLATE)
+            board.text(x + WIDE_CELL // 2, y + 6, labels.HOME_NONE_NAME, 6)
+            continue
         board.box(x - 1, y - 1, CELL + 2, CELL + 2, INK)
         if cell < len(pick.entries):
             board.face(x, y, pick.entries[cell])
         else:
             board.empty(x, y)
+    home = game.progress.home
+    if home in pick.entries and home != HOME_NONE:                            # 우리 기관 칸의 금색 표시(오른쪽 아래)
+        x, y = _seat(pick.entries.index(home))
+        marks.box(x + CELL - 6, y + CELL - 6, 6, 6, INK)
+        marks.box(x + CELL - 5, y + CELL - 5, 4, 4, GOLD)
     x, y = _seat(pick.cursor)
-    marks.frame(x - 2, y - 2, CELL + 4, CELL + 4, GOLD)
-    marks.frame(x - 3, y - 3, CELL + 6, CELL + 6, GOLD, GLOW_ALPHA)
+    wide = WIDE_CELL if pick.entries[pick.cursor] == HOME_NONE else CELL
+    marks.frame(x - 2, y - 2, wide + 4, CELL + 4, GOLD)
+    marks.frame(x - 3, y - 3, wide + 6, CELL + 6, GOLD, GLOW_ALPHA)
     stacked: dict = {}
     for order, cell in enumerate(pick.chosen):                  # 같은 칸을 또 골랐으면 번호를 옆에 붙인다
         x, y = _seat(cell)
@@ -243,9 +257,27 @@ def _pick(game) -> tuple:
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
     if seats <= GRID_CELLS:                     # 보스가 열린 연습 고르기는 다섯째 줄이 보스 칸이라 자리 판을 두지 않는다
         _slots(board, marks, pick)
-    board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT, 5)
-    _panel(board, front, game, game.edition.fighters[pick.entries[pick.cursor]])
+    hint = labels.HOME_HINT if pick.purpose == "home" else labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT
+    board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, hint, 5)
+    if pick.entries[pick.cursor] == HOME_NONE:
+        _none_panel(board, front)
+    else:
+        character = game.edition.fighters[pick.entries[pick.cursor]]
+        _panel(board, front, game, character)
+        if character.id == home:
+            width = text_width(labels.HOME_BADGE, 5) + 6
+            front.box(PANEL_MIDDLE - width // 2, NAME_BAND[1] - 8, width, 7, GOLD)
+            front.text(PANEL_MIDDLE, NAME_BAND[1] - 8, labels.HOME_BADGE, 5, color=INK, outline=None)
     return board.done(), front.done(), marks.done()
+
+
+def _none_panel(board: _Layer, front: _Layer) -> None:
+    """우리 기관 고르기에서 `고르지 않음`에 커서: 그림 없이 설명만."""
+    _backdrop(board, HOME_NONE_ACCENT)
+    front.text(PANEL_MIDDLE, 48, labels.HOME_CHANGE_NOTE, 5)
+    front.box(*NAME_BAND, DIM, NAME_BAND_ALPHA)
+    front.text(PANEL_MIDDLE, NAME_BAND[1] + 2, labels.HOME_NONE_NAME, NAME_PX)
+    front.text(PANEL_MIDDLE, NAME_BAND[1] + 15, labels.HOME_NONE_NOTE, 5, color=GOLD)
 
 
 def _slots(layer: _Layer, marks: _Layer, pick) -> None:
