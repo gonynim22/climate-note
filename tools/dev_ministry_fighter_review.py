@@ -41,15 +41,16 @@ def _strings(value) -> list:
     return []
 
 
-def label_texts() -> list:
-    """labels.py의 (이름, 글) 모두: 글자 상수와 그 묶음(튜플·사전)의 글."""
-    from ministry_fighter import labels
+def label_texts(module=None) -> list:
+    """labels.py(또는 module)의 (이름, 글) 모두: 글자 상수와 그 묶음(튜플·사전)의 글."""
+    if module is None:
+        from ministry_fighter import labels as module
     found = []
-    for name in sorted(vars(labels)):
+    for name in sorted(vars(module)):
         if name.startswith("_") or name != name.upper():         # 상수만(함수·가져온 클래스는 뺀다)
             continue
-        for text in _strings(getattr(labels, name)):
-            if text.strip() and not _IDENT.match(text):         # 동작 식별자 묶음(NORMALS 등)은 훑어볼 글이 아니다
+        for text in _strings(getattr(module, name)):
+            if text.strip() and not _IDENT.match(text) and not text.startswith("#"):   # 식별자·색 값은 뺀다
                 found.append((name, text))
     return found
 
@@ -134,6 +135,13 @@ def build(folder: Path = DATA, out: Path = OUT) -> Path:
     for title, texts in story_texts(folder, edition.year).items():
         parts.append(f"<h2>{html.escape(title)}</h2><ol>"
                      + "".join(f"<li>{html.escape(text)}</li>" for text in texts) + "</ol>")
+    from ministry_fighter import hud
+    parts.append("<h2>무대 이름(멈춤 메뉴·연습 방)</h2><table>"
+                 + "".join(f"<tr><th>{html.escape(ident)}</th><td>{html.escape(arena.name)}</td></tr>"
+                           for ident, arena in edition.arenas.items()) + "</table>")
+    parts.append("<h2>대전 중 글(hud.py)</h2><table>"
+                 + "".join(f"<tr><th>{html.escape(name)}</th><td>{html.escape(text)}</td></tr>"
+                           for name, text in label_texts(hud)) + "</table>")
     parts.append("<h2>화면 문구(labels.py)</h2><table>"
                  + "".join(f"<tr><th>{html.escape(name)}</th><td>{html.escape(text)}</td></tr>"
                            for name, text in label_texts()) + "</table>")

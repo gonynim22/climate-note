@@ -1364,3 +1364,19 @@ def test_review_page_lists_every_text_and_picture(tmp_path, qapp):
     assert len([item for item in shown if item[0] == "엔딩 그림"]) == 23
     assert all(f'alt="{html.escape(relative)}"' in page for _group, relative, _side in shown)
     assert page.count("<img ") == len(shown)
+
+
+def test_review_page_shows_arena_names_and_fight_texts(tmp_path, qapp):
+    """최종 검토 중요 2(5단계 ②): 훑어보기 페이지에 무대 이름(실제 장소 이름, 멈춤 메뉴에 나온다)과 대전 중 상태 표시의
+    글(hud.py)이 든다. 도구의 목록이 아니라 자료·모듈에서 직접 대조한다."""
+    import html
+    from ministry_fighter import content, hud
+    from tools import dev_ministry_fighter_review as review
+
+    data = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+    page = review.build(data, tmp_path / "review.html").read_text(encoding="utf-8")
+    edition = content.load_edition(data)
+    assert len(edition.arenas) == 6
+    assert all(html.escape(arena.name) in page for arena in edition.arenas.values())
+    for name in ("TEXT_WIN", "TEXT_LOSE", "TEXT_DRAW", "TEXT_TIME", "TEXT_AGAIN", "TEXT_READY", "TEXT_METER"):
+        assert html.escape(getattr(hud, name)) in page, name

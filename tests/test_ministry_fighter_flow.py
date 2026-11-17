@@ -1724,3 +1724,20 @@ def test_the_skip_hint_does_not_carry_into_the_next_ending(edition, shipped_endi
     assert game.mode == "champion"
     game.preview_ending("defense")
     assert game.mode == "ending" and not game.skip_hint
+
+
+def test_backing_out_of_reorder_returns_to_the_reorder_line_after_boss_losses(edition):
+    """최종 검토 중요 1(5단계 ②): 보스에게 두 번 져 '난이도 낮추기' 줄이 낀 결과 화면에서 순서 바꾸기 → X로 나오면
+    커서가 '순서 바꾸기'에 돌아온다(예전 자리 번호 1이면 '난이도 낮추기'에 놓여 Z 한 번에 난이도가 내려가 저장됐다)."""
+    game, saves = make(variants.with_bosses(edition), boss_saved(5))
+    lose_again(game)
+    lose_again(game)
+    choose(game, labels.RESULT_REORDER)
+    assert (game.mode, game.pick.purpose) == ("pick", "order")
+    press(game, "menu")
+    assert game.mode == "result" and game.menu_labels()[game.menu_index] == labels.RESULT_REORDER
+    plain, _ = make(edition, saved())
+    lose_again(plain)
+    choose(plain, labels.RESULT_REORDER)
+    press(plain, "menu")
+    assert plain.menu_labels()[plain.menu_index] == labels.RESULT_REORDER

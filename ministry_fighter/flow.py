@@ -417,8 +417,9 @@ class Game:
         elif action in _BACK:
             if pick.chosen:
                 pick.chosen.pop()
-            elif pick.purpose == "order":
-                self._go("result", clock=RESULT_DELAY, menu_index=1)
+            elif pick.purpose == "order":           # '순서 바꾸기' 줄로 돌아온다(난이도 낮추기 줄이 끼면 자리가 밀린다)
+                self._go("result", clock=RESULT_DELAY)
+                self.menu_index = self.menu_labels().index(labels.RESULT_REORDER)
             else:
                 self._title()
 
