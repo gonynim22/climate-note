@@ -665,9 +665,8 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
     if not isinstance(raw, list):
         problems.append("edition.json: 진화 보스 목록(bosses)이 맞지 않습니다")
         return bosses, lines, bases
-    if len(raw) > MAX_BOSSES:
+    if len(raw) > MAX_BOSSES:                       # 항목마다의 문제도 함께 알리도록 멈추지 않는다
         problems.append(f"edition.json: 진화 보스는 둘까지입니다(중간·최종 보스, 지금 {len(raw)})")
-        return bosses, lines, bases
     for entry in raw:
         ident = entry.get("id") if isinstance(entry, dict) else None
         if not (isinstance(entry, dict) and all(isinstance(entry.get(key), str) and entry[key] for key in BOSS_KEYS)):
