@@ -8,6 +8,9 @@
 - 체력 줄: 위 밝은 줄·가운데·아래 그림자 세 층, 10% 눈금, 깎인 자리는 붉게 남았다가 줄어든다(표시 전용).
 - 기력: 두 칸(절반 = 강화판, 가득 = 필살기). 가득이면 '필살기 준비!'.
 - 이름판(부처 약칭)과 팀 표 세 칸(3대3이면 자리마다 아직 나갈 수 있는 사람을 켠다. 1대1은 첫 칸만).
+- 시작 글·결과 그림(손질 1묶음, 2026-11-17 사용자 C안): 등장하는 동안 READY, 겨루기 첫 1초 FIGHT!, 겨루기를 끝내는 판이면
+  큰 글자(VICTORY·DEFEAT·DRAW) + 0.5초 뒤 쾅 찍히는 결재 도장 + 재치 글, 겨루기가 이어지는 판이면 K.O.만. 그림은
+  'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
 """
 from dataclasses import dataclass
 
@@ -22,7 +25,7 @@ TRAIL_LIGHT, TRAIL, TRAIL_DARK = "#ff9a8a", "#e2483d", "#a3282a"
 GAUGE_BG, GAUGE, GAUGE_HALF, GAUGE_FULL = "#20253d", "#3aa0e8", "#5ad17a", "#ffd84a"   # 기력: 절반 아래·칸 가득·필살기
 GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
 TEAM_ON, TEAM_ON_LIGHT, TEAM_OFF = "#ffd84a", "#fff6c2", "#59607a"
-TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "이겼다!", "졌다…", "무승부", "시간 끝"
+TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
 
@@ -31,6 +34,21 @@ CELL_X, CELL_W, CELL_H = 20, 23, 4
 CELL_Y = VIEW_H - 8
 TRAIL_DELAY, TRAIL_SPEED = 30, 1            # 붉은 꼬리: 맞은 뒤 이만큼(틱) 그대로 있다가 틱마다 최대 체력의 1%씩 준다
 TEAM_SLOTS = 3
+
+# 시작 글·결과 그림(손질 1묶음). 크기는 구운 그림의 (폭, 높이) 그대로다(시험이 그림 파일과 대조한다)
+BANNER = "banner:"
+BANNER_SIZES = {
+    "ready": (84, 26), "fight": (96, 26), "ko": (64, 26),
+    "victory": (116, 26), "defeat": (100, 26), "draw": (68, 26),
+    "victory_small": (58, 13), "defeat_small": (50, 13), "draw_small": (34, 13),
+    "stamp_approve": (45, 27), "stamp_reject": (45, 27), "stamp_hold": (45, 26),
+}
+READY_FROM = 20                 # 등장 틱이 이 값 이상이면 READY(등장 첫 동작을 먼저 보인다)
+FIGHT_TICKS = 60                # 겨루기 첫 1초 FIGHT!(그동안에도 입력은 받는다)
+STAMP_DELAY, STAMP_LAND, STAMP_GROW = 30, 8, 1.6   # 도장: 끝난 뒤 0.5초에 1.6배로 나타나 8틱 동안 제 크기로 내려앉는다
+RESULT_DIM, RESULT_BAND = 70, 140                 # 결과 때 장면 가라앉힘·글 뒤 띠의 불투명도(색 INK)
+BANNER_Y = 33                   # 큰 글자 위 끝(가운데 46)
+STAMP_DX, STAMP_DY = 24, 4      # 도장 가운데: 큰 글자 오른쪽 끝에서 오른쪽·큰 글자 가운데에서 아래로(시안 C)
 
 
 @dataclass(frozen=True)
@@ -112,6 +130,7 @@ class Picture:
     source: tuple | None = None
     flip: bool = False
     clip: tuple | None = None
+    crisp: bool = False                          # 참이면 보간 없이 키운다(도트 그림: 시작·결과 글)
 
 
 @dataclass(frozen=True)
@@ -143,18 +162,24 @@ class Hud:
         self._match = None
         self._trails: list = [None, None]
 
-    def layout(self, match, *, marks: tuple | None = None, again: bool = True) -> Layout:
-        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 아직 나갈 수 있는가. again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다."""
+    def layout(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
+               motion: bool = True) -> Layout:
+        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 아직 나갈 수 있는가. again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다.
+        final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), motion이 거짓이면(Windows
+        '애니메이션 효과' 끔) 도장이 움직이지 않는다."""
         if match is not self._match:
             self._match, self._trails = match, [None, None]
-        boxes, portraits, texts = [], [], []
+        under, over = _result_boxes(match, final)
+        boxes, portraits, texts = list(under), [], []
         for side, fighter in enumerate(match.fighters):
             trail = self._trail(side, fighter.health, fighter.stats.health, match.tick)
             lamps = marks[side] if marks is not None else tuple(slot == 0 for slot in range(TEAM_SLOTS))
             self._side(side, fighter, trail, lamps, boxes, portraits, texts)
         self._clock(match, boxes, texts)
-        texts += _result_texts(match, again)
-        return Layout(tuple(boxes), tuple(portraits), tuple(texts))
+        boxes += over
+        texts += _result_texts(match, again, final)
+        pictures = _start_pictures(match) + _result_pictures(match, final, motion)
+        return Layout(tuple(boxes), tuple(portraits), tuple(texts), pictures=tuple(pictures))
 
     def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
         trail = self._trails[side]
@@ -256,15 +281,69 @@ def frame_boxes(x: int, y: int, w: int, h: int) -> list:
     return _frame(x, y, w, h)
 
 
-def _result_texts(match, again: bool = True) -> list:
+_RESULT_NAMES = {"left": ("victory", "stamp_approve", TEXT_WIN), "right": ("defeat", "stamp_reject", TEXT_LOSE),
+                 "draw": ("draw", "stamp_hold", TEXT_DRAW)}
+
+
+def _banner(name: str, cx: float, top: float, scale: float = 1.0) -> Picture:
+    """구운 그림 한 장: 가운데 x·제 크기일 때의 위 끝 y(도트), scale배(가운데를 지킨다)."""
+    width, height = BANNER_SIZES[name]
+    w, h = width * scale, height * scale
+    return Picture(cx - w / 2, top - (h - height) / 2, w, h, BANNER + name, crisp=True)
+
+
+def _start_pictures(match) -> list:
+    """등장이 있던 판: 등장하는 동안(READY_FROM틱부터) READY, 겨루기 첫 FIGHT_TICKS틱 FIGHT!."""
+    if match.phase == "intro" and match.tick >= READY_FROM:
+        return [_banner("ready", VIEW_W / 2, BANNER_Y)]
+    if match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS:
+        return [_banner("fight", VIEW_W / 2, BANNER_Y)]
+    return []
+
+
+def _result_boxes(match, final: bool = True) -> tuple:
+    """(상태 표시보다 먼저 칠할 상자, 나중에 칠할 상자): 겨루기를 끝내는 판이면 장면 가라앉힘(상태 표시는 가라앉히지
+    않는다)과 큰 글자·재치 글 뒤 띠."""
+    if match.phase != "over" or not final:
+        return [], []
+    return ([Box(0, 0, VIEW_W, VIEW_H, INK, RESULT_DIM)],
+            [Box(0, 24, VIEW_W, 37, INK, RESULT_BAND), Box(0, 62, VIEW_W, 18, INK, RESULT_BAND)])
+
+
+def _result_pictures(match, final: bool = True, motion: bool = True) -> list:
+    """끝난 판의 그림: 겨루기 중간 판은 KO면 K.O.(시간 끝이면 없음), 끝내는 판은 큰 글자와 STAMP_DELAY틱 뒤 도장."""
+    if match.phase != "over":
+        return []
+    if not final:
+        return [_banner("ko", VIEW_W / 2, BANNER_Y)] if match.reason == "ko" else []
+    banner, stamp, _line = _RESULT_NAMES.get(match.result, _RESULT_NAMES["draw"])
+    pictures = [_banner(banner, VIEW_W / 2, BANNER_Y)]
+    since = match.tick - match.over_tick if match.over_tick is not None else STAMP_DELAY + STAMP_LAND
+    if motion and since < STAMP_DELAY:
+        return pictures
+    scale = 1.0
+    if motion:
+        scale = STAMP_GROW - (STAMP_GROW - 1.0) * min(1.0, (since - STAMP_DELAY) / STAMP_LAND)
+    width, height = BANNER_SIZES[banner]
+    centre_y = BANNER_Y + height / 2 + STAMP_DY
+    top = centre_y - BANNER_SIZES[stamp][1] / 2
+    pictures.append(_banner(stamp, VIEW_W / 2 + width / 2 + STAMP_DX, top, scale))
+    return pictures
+
+
+def _result_texts(match, again: bool = True, final: bool = True) -> list:
+    """끝난 판의 글: 시간 끝이면 '기한 만료'(띠 맨 위), 끝내는 판이면 재치 글과 'Z: 다시 겨루기'. 결과는 상태 표시
+    아래(y 24)부터 y 92까지만 쓴다(그 아래 '필살기 준비!'·기력 줄)."""
     if match.phase != "over":
         return []
     middle = VIEW_W // 2
-    headline = {"left": TEXT_WIN, "right": TEXT_LOSE}.get(match.result, TEXT_DRAW)
     result = []
-    if match.reason == "time":                   # 결과 글은 캐릭터 머리 위(화면 y 66)보다 높이 둔다
-        result.append(Text(middle, 25, TEXT_TIME, 7, "center"))
-    result.append(Text(middle, 33, headline, 15, "center"))
+    if match.reason == "time":
+        result.append(Text(middle, 25, TEXT_TIME, 7, "center", WHITE, outline=INK))
+    if not final:
+        return result
+    line = _RESULT_NAMES.get(match.result, _RESULT_NAMES["draw"])[2]
+    result.append(Text(middle, 63, line, 14, "center", WHITE, outline=INK))
     if again:
-        result.append(Text(middle, 54, TEXT_AGAIN, 7, "center", bold=False))
+        result.append(Text(middle, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))
     return result

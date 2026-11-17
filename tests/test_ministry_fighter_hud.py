@@ -231,3 +231,150 @@ def test_a_boss_side_shows_one_team_slot(edition):
     slots = [box for box in layout.boxes if box.color in (hud.TEAM_ON, hud.TEAM_OFF) and box.w == 4]
     assert sorted((box.x < VIEW_W // 2, box.color) for box in slots) == sorted(
         [(True, hud.TEAM_ON), (True, hud.TEAM_ON), (True, hud.TEAM_OFF), (False, hud.TEAM_ON)])
+
+
+# ── 시작 글·결과 그림(손질 1묶음 과제 3) ──
+from ministry_fighter.inputs import InputFrame  # noqa: E402
+
+NEUTRAL = InputFrame()
+RESULT_WORDS = {hud.TEXT_WIN, hud.TEXT_LOSE, hud.TEXT_DRAW, hud.TEXT_TIME, hud.TEXT_AGAIN}
+
+
+def names(layout) -> list:
+    return [picture.name for picture in layout.pictures]
+
+
+def run(match, ticks: int):
+    for _ in range(ticks):
+        match.step(NEUTRAL, NEUTRAL)
+    return match
+
+
+def ended(match, loser):
+    """loser 쪽(0·1·"both") 체력을 0으로 두고 한 틱: KO로 끝난 판."""
+    for side in ((0, 1) if loser == "both" else (loser,)):
+        match.fighters[side].health = 0
+    run(match, 1)
+    assert match.phase == "over" and match.reason == "ko"
+    return match
+
+
+def timed_out(match):
+    run(match, 3)
+    assert match.phase == "over" and match.reason == "time"
+    return match
+
+
+def test_result_words_are_the_office_jokes():
+    assert (hud.TEXT_WIN, hud.TEXT_LOSE, hud.TEXT_DRAW, hud.TEXT_TIME) == (
+        "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료")
+
+
+def test_banner_sizes_match_the_baked_pictures():
+    from PIL import Image
+    folder = DATA / "banners"
+    assert set(hud.BANNER_SIZES) == {path.stem for path in folder.glob("*.png")}
+    for name, size in hud.BANNER_SIZES.items():
+        assert Image.open(folder / f"{name}.png").size == size, name
+
+
+def test_ready_shows_during_intro_and_fight_for_one_second(edition):
+    match = Match(edition.characters["climate"], edition.characters["defense"])
+    assert names(hud.Hud().layout(match)) == []                      # 등장 첫 틱
+    seen_ready = False
+    while match.phase == "intro":
+        run(match, 1)
+        if match.phase == "intro":
+            expected = ["banner:ready"] if match.tick >= hud.READY_FROM else []
+            assert names(hud.Hud().layout(match)) == expected, match.tick
+            seen_ready = seen_ready or bool(expected)
+    assert seen_ready
+    layout = hud.Hud().layout(match)
+    assert names(layout) == ["banner:fight"] and all(picture.crisp for picture in layout.pictures)
+    run(match, hud.FIGHT_TICKS - 1)
+    assert names(hud.Hud().layout(match)) == ["banner:fight"]
+    run(match, 1)
+    assert names(hud.Hud().layout(match)) == []
+
+
+def test_no_ready_or_fight_without_intro(game):
+    for _ in range(hud.FIGHT_TICKS + 1):
+        assert names(hud.Hud().layout(game)) == []
+        run(game, 1)
+
+
+@pytest.mark.parametrize("loser, banner, stamp, line", [
+    (1, "victory", "stamp_approve", hud.TEXT_WIN),
+    (0, "defeat", "stamp_reject", hud.TEXT_LOSE),
+    ("both", "draw", "stamp_hold", hud.TEXT_DRAW),
+])
+def test_final_round_shows_banner_line_and_stamp_after_delay(game, loser, banner, stamp, line):
+    ended(game, loser)
+    first = hud.Hud().layout(game, again=False)
+    assert names(first) == [f"banner:{banner}"]
+    words = [text.text for text in first.texts]
+    assert line in words and hud.TEXT_TIME not in words
+    assert first.boxes[0] == hud.Box(0, 0, VIEW_W, VIEW_H, hud.INK, hud.RESULT_DIM)   # 상태 표시보다 먼저 칠한다
+    assert [box.alpha for box in first.boxes].count(hud.RESULT_BAND) >= 1
+    run(game, hud.STAMP_DELAY - 1)
+    assert names(hud.Hud().layout(game)) == [f"banner:{banner}"]
+    run(game, 1)
+    landing = hud.Hud().layout(game).pictures[1]
+    width, height = hud.BANNER_SIZES[stamp]
+    assert landing.name == f"banner:{stamp}" and landing.w > width and landing.h > height
+    run(game, hud.STAMP_LAND)
+    layout = hud.Hud().layout(game)
+    landed = layout.pictures[1]
+    assert (landed.w, landed.h) == (width, height)
+    assert (landing.x + landing.w / 2, landing.y + landing.h / 2) == pytest.approx(
+        (landed.x + landed.w / 2, landed.y + landed.h / 2))
+    assert all(picture.crisp for picture in layout.pictures)
+
+
+def test_result_stays_between_the_status_rows(edition):
+    """결과 그림·글은 상태 표시(위 이름판 y 25 위, 아래 '필살기 준비!' y 107 아래)를 가리지 않는다: y 24~92."""
+    climate = edition.characters["climate"]
+    match = Match(climate, climate, intro=False, round_ticks=2)
+    match.fighters[1].health -= 1
+    timed_out(match)
+    assert match.result == "left"
+    for _ in range(hud.STAMP_DELAY + hud.STAMP_LAND + 2):
+        layout = hud.Hud().layout(match, again=True)
+        assert hud.TEXT_TIME in [text.text for text in layout.texts]
+        for picture in layout.pictures:
+            assert 24 <= picture.y and picture.y + picture.h <= 92, picture
+        for text in layout.texts:
+            if text.text in RESULT_WORDS:
+                assert 24 <= text.y and text.y + text.px <= 92, text
+        run(match, 1)
+
+
+def test_stamp_does_not_move_when_motion_is_off(game):
+    ended(game, 1)
+    layout = hud.Hud().layout(game, motion=False)
+    assert names(layout) == ["banner:victory", "banner:stamp_approve"]
+    assert (layout.pictures[1].w, layout.pictures[1].h) == hud.BANNER_SIZES["stamp_approve"]
+
+
+def test_mid_bout_round_shows_only_ko_or_time(edition, game):
+    ended(game, 0)
+    for _ in range(2):
+        layout = hud.Hud().layout(game, final=False)
+        assert names(layout) == ["banner:ko"]
+        assert not RESULT_WORDS & {text.text for text in layout.texts}
+        assert all(box.alpha == 255 for box in layout.boxes)          # 가라앉힘·띠 없음
+        run(game, hud.STAMP_DELAY + hud.STAMP_LAND)
+    climate = edition.characters["climate"]
+    drawn = timed_out(Match(climate, climate, intro=False, round_ticks=2))
+    layout = hud.Hud().layout(drawn, final=False)
+    assert names(layout) == []
+    assert RESULT_WORDS & {text.text for text in layout.texts} == {hud.TEXT_TIME}
+
+
+def test_new_match_starts_clean(edition, game):
+    shared = hud.Hud()
+    ended(game, 1)
+    run(game, hud.STAMP_DELAY + 2)
+    assert len(shared.layout(game).pictures) == 2
+    climate = edition.characters["climate"]
+    assert shared.layout(Match(climate, climate)).pictures == ()

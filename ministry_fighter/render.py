@@ -406,10 +406,10 @@ class ScenePainter:
             found = self._backdrops[arena] = Backdrop(self.edition.arenas[arena])
         return found if found.usable else None
 
-    def paint(self, match, *, marks: tuple | None = None, again: bool = True, arena: str | None = None,
-              motion: bool = True) -> QImage:
-        """marks·again은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기'). arena는 무대 식별자, motion이
-        거짓이면 무대의 꾸밈 움직임(장 바꾸기·흐르기·물결선)을 멈춘다.
+    def paint(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
+              arena: str | None = None, motion: bool = True) -> QImage:
+        """marks·again·final은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기', 결과 그림). arena는 무대 식별자,
+        motion이 거짓이면 무대의 꾸밈 움직임(장 바꾸기·흐르기·물결선)과 도장 움직임을 멈춘다.
 
         새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장(메뉴 화면이 만든 것)을 버린다.
         """
@@ -445,7 +445,7 @@ class ScenePainter:
             for effect in match.effects:
                 self._effect(painter, effect.name, effect.age // EFFECT_FRAME_TICKS,
                              effect.x - camera, GROUND_Y - effect.y, 1)
-            self._hud(painter, match, marks, again)
+            self._hud(painter, match, marks, again, final, motion)
         finally:
             painter.end()
         return image
@@ -475,8 +475,9 @@ class ScenePainter:
         origin_x, origin_y = self.effects.origin(facing)
         painter.drawImage(x - origin_x, y - origin_y, self.effects.frame(name, index, facing))
 
-    def _hud(self, painter: QPainter, match, marks: tuple | None, again: bool) -> None:
-        layout = self.hud.layout(match, marks=marks, again=again)
+    def _hud(self, painter: QPainter, match, marks: tuple | None, again: bool, final: bool = True,
+             motion: bool = True) -> None:
+        layout = self.hud.layout(match, marks=marks, again=again, final=final, motion=motion)
         for box in layout.boxes:
             painter.fillRect(box.x, box.y, box.w, box.h, QColor(box.color))
         for face in layout.portraits:
@@ -488,9 +489,9 @@ class ScenePainter:
             painter.restore()
 
     # ── 글자 ──
-    def texts(self, match, *, marks: tuple | None = None, again: bool = True) -> list:
+    def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True) -> list:
         """상태 표시와 판 결과의 글자(같은 틱에 다시 불러도 상태가 바뀌지 않는다)."""
-        return list(self.hud.layout(match, marks=marks, again=again).texts)
+        return list(self.hud.layout(match, marks=marks, again=again, final=final).texts)
 
 
 def _warm_text() -> None:

@@ -448,10 +448,10 @@ def test_hud_team_marks_follow_the_bout(edition):
 
 
 def test_free_match_alone_says_press_z_again(states, edition):
-    assert screens.scene_options(states["free"]) == {"marks": None, "again": True}
+    assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True}
     tour = screens.scene_options(states["fight"])
-    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False}
-    assert screens.scene_options(states["practice"]) == {"marks": None, "again": False}
+    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False, "final": False}
+    assert screens.scene_options(states["practice"]) == {"marks": None, "again": False, "final": True}
     climate = edition.characters["climate"]
     match = Match(climate, climate, intro=False)
     match.fighters[1].health = 0
@@ -459,6 +459,35 @@ def test_free_match_alone_says_press_z_again(states, edition):
     assert hud.TEXT_AGAIN in [text.text for text in hud.Hud().layout(match).texts]
     assert hud.TEXT_AGAIN not in [text.text for text in hud.Hud().layout(match, again=False).texts]
     assert hud.TEXT_WIN in [text.text for text in hud.Hud().layout(match, again=False).texts]
+
+
+
+def over_now(game: Game, loser: int) -> Game:
+    """loser 쪽이 지는 틱까지 돌린다(판이 끝난 바로 그 틱에 멈춘다)."""
+    for _ in range(3000):
+        if game.match.phase == "fight":
+            game.match.fighters[loser].health = 0
+        game.tick()
+        if game.match.phase == "over":
+            return game
+    raise AssertionError("판이 끝나지 않았다")
+
+
+def test_scene_options_final_follows_bout_decided(edition):
+    """손질 1묶음 과제 3: 결과 그림(VICTORY·DEFEAT·도장)은 겨루기를 끝내는 판에서만, 중간 판은 K.O.만."""
+    game = to_fight(game_at(edition, saved()))
+    assert screens.scene_options(game)["final"] is False
+    over_now(game, 0)                                         # 내 첫 사람만 짐: 겨루기는 이어진다
+    assert game.mode == "fight" and screens.scene_options(game)["final"] is False
+    last = to_fight(game_at(edition, saved()))
+    finish_round(last, 1)
+    finish_round(last, 1)
+    over_now(last, 1)                                         # 상대 셋째까지 짐: 겨루기 끝
+    assert last.mode == "fight" and screens.scene_options(last)["final"] is True
+    boss = to_fight(game_at(variants.with_bosses(edition),
+                            Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 5))))
+    over_now(boss, 1)                                         # 3대1 보스가 짐: 겨루기 끝
+    assert boss.mode == "fight" and screens.scene_options(boss)["final"] is True
 
 
 # ── 칠하기(Qt) ──
