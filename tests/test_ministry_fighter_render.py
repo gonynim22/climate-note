@@ -99,11 +99,19 @@ def test_face_frames_have_a_light_and_a_dark_edge(painter, game):
 
 
 def test_portraits_show_each_fighter(edition, painter):
+    """얼굴 칸에 각자의 얼굴: 왼쪽 국방부, 오른쪽 기후부(뒤집어). 손질 3묶음부터 일러스트 얼굴을 키운 화면에 그린다."""
+    from PySide6.QtCore import Qt
     defense, climate = edition.characters["defense"], edition.characters["climate"]
-    image = rgb(painter.paint(Match(defense, climate, intro=False)))
-    olive = np.all(image[4:25, 4:25] == color("#6f8a3c"), axis=2).any()           # 국방부 훈련 티
-    teal = np.all(image[4:25, VIEW_W - 25:VIEW_W - 4] == color("#25a797"), axis=2).any()   # 기후부 점퍼
-    assert olive and teal
+    pixels = _faces_painted(painter, Match(defense, climate, intro=False))
+
+    def expected(ident, flipped):
+        face = painter.face(ident, flipped=flipped)
+        return rgb(face.scaled(63, 63, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)).astype(int)
+
+    left, right = _cell(pixels, 4), _cell(pixels, VIEW_W - 4 - 21)
+    assert np.abs(left - expected("defense", False)).mean() < 8
+    assert np.abs(right - expected("climate", True)).mean() < 8
+    assert np.abs(left - expected("climate", False)).mean() > 20                 # 다른 사람 얼굴과는 다르다
 
 
 def test_ground_line_is_at_104(painter, game):

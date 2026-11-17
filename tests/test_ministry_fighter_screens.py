@@ -619,8 +619,7 @@ def test_fight_frame_is_unchanged_by_the_new_painter(painter, edition):
     expected = render.upscale(old.paint(game.match, arena=game.arena), k)        # 자유 대전도 무대가 있다(메뉴 무대)
     assert game.arena == "sejong"
     canvas = QPainter(expected)
-    for text in old.texts(game.match):
-        render.draw_text(canvas, text, k)
+    old.overlay(canvas, game.match, k)            # 얼굴 칸 일러스트(손질 3묶음)·시작·결과 그림과 글자
     canvas.end()
     assert np.array_equal(rgb(render.GamePainter(edition).frame(game, k)), rgb(expected))
 
