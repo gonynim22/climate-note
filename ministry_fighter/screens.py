@@ -12,10 +12,10 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 """
 import math
 
-from ministry_fighter import evolution, labels
+from ministry_fighter import evolution, hud, labels
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.progress import HOME_NONE
-from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT, TEXT_DRAW, TEXT_LOSE, TEXT_WIN,
+from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT,
                                   WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
 from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, glyph_dots
 
@@ -371,6 +371,18 @@ def _versus(game) -> tuple:
 
 
 # ── 결과·우승 ──
+RESULT_ROOM = 4          # 결과 판: 도장(27도트)이 제목 아래 첫 글 줄과 겹치지 않게 그 아래 줄을 내리고 판을 늘린 만큼
+
+
+def _result_mark(panel: "_Layer", banner: str, stamp: str, x: int, y: int, w: int) -> None:
+    """결과 판의 제목(손질 1묶음): 작은 결과 그림을 가운데·판 위 끝 + 3에, 도장을 판 오른쪽 위 모서리(오른쪽 끝 − 4,
+    위 끝 + 12)에 걸쳐 둔다. 둘 다 구운 크기 그대로·보간 없이(판에서는 도장이 움직이지 않는다)."""
+    width, height = hud.BANNER_SIZES[banner]                   # 자리는 정수 도트(hud._banner와 같은 까닭)
+    panel.picture((MIDDLE - width // 2, y + 3, width, height), hud.BANNER + banner, crisp=True)
+    width, height = hud.BANNER_SIZES[stamp]
+    panel.picture((x + w - 4 - width // 2, y + 12 - height // 2, width, height), hud.BANNER + stamp, crisp=True)
+
+
 def _result(game) -> tuple:
     me, them = (fighter.character.id for fighter in game.bout.match.fighters)
     won, drawn = game.result == "win", game.result == "draw"
@@ -383,27 +395,27 @@ def _result(game) -> tuple:
     panel.dim(RESULT_ALPHA)
     saved = game.progress.tournament
     if won:
-        panel.panel(50, 4, 124, 56)
-        panel.text(MIDDLE, 7, TEXT_WIN, 14, color=GOLD)
-        panel.text(MIDDLE, 26, f"{labels.stage_name(saved.stage - 1)} {labels.CLEARED}", 6)
+        panel.panel(50, 4, 124, 56 + RESULT_ROOM)
+        _result_mark(panel, "victory_small", "stamp_approve", 50, 4, 124)
+        panel.text(MIDDLE, 26 + RESULT_ROOM, f"{labels.stage_name(saved.stage - 1)} {labels.CLEARED}", 6)
         rival = labels.HIDDEN_RIVAL if saved.is_boss else _names(game, saved.opponent)   # 진화 장면 전에는 숨긴다
-        panel.text(MIDDLE, 36, f"{labels.NEXT_OPPONENT}: {rival}", 5, bold=False)
-        panel.text(MIDDLE, 47, labels.RESULT_NEXT, 6, color=GOLD)
+        panel.text(MIDDLE, 36 + RESULT_ROOM, f"{labels.NEXT_OPPONENT}: {rival}", 5, bold=False)
+        panel.text(MIDDLE, 47 + RESULT_ROOM, labels.RESULT_NEXT, 6, color=GOLD)
         return scene.done(), panel.done()
     rival = labels.fighter_name(game.edition.fighters[saved.opponent[0]])
     left = [f"{labels.RIVALS_LEFT}: {_names(game, saved.remaining)}"] if saved.beaten else []   # 다시 겨룰 상대
     hint = [labels.HINT_EASIER] if game.easier_level() is not None else []    # 보스에게 두 번 지면(2026-11-17)
     lines = game.menu_labels()
     x, w = (36, 152) if hint else (56, 112)                                     # 안내 글은 판보다 길어 판을 넓힌다
-    panel.panel(x, 3, w, 64 + 8 * (len(left) + len(hint)) + 9 * (len(lines) - 3))
-    panel.text(MIDDLE, 6, TEXT_DRAW if drawn else TEXT_LOSE, 14)
-    panel.text(MIDDLE, 25, f"{game.stage_name(saved)} · {labels.bout_with(rival, drawn=drawn, alone=saved.is_boss)}",
+    panel.panel(x, 3, w, 64 + RESULT_ROOM + 8 * (len(left) + len(hint)) + 9 * (len(lines) - 3))
+    _result_mark(panel, *(("draw_small", "stamp_hold") if drawn else ("defeat_small", "stamp_reject")), x, 3, w)
+    panel.text(MIDDLE, 25 + RESULT_ROOM, f"{game.stage_name(saved)} · {labels.bout_with(rival, drawn=drawn, alone=saved.is_boss)}",
                5, bold=False)
     for index, line in enumerate(left + hint):
-        panel.text(MIDDLE, 33 + 8 * index, line, 5, bold=False, color=GOLD)
+        panel.text(MIDDLE, 33 + RESULT_ROOM + 8 * index, line, 5, bold=False, color=GOLD)
     for index, line in enumerate(lines):
         here = index == game.menu_index
-        panel.text(MIDDLE, 35 + 8 * (len(left) + len(hint)) + index * 9, f"▶ {line}" if here else line, 6,
+        panel.text(MIDDLE, 35 + RESULT_ROOM + 8 * (len(left) + len(hint)) + index * 9, f"▶ {line}" if here else line, 6,
                    color=GOLD if here else WHITE)
     panel.text(MIDDLE, 114, labels.HINT_MENU, 5)
     return scene.done(), panel.done()

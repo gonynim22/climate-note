@@ -566,8 +566,11 @@ class GamePainter:
             _warm_text()
 
     def picture(self, name: str) -> QImage | None:
-        """그림(hud.Picture)의 원본: 'art:<캐릭터>'는 대표 일러스트(명단에 없으면 오프닝 출전 순서의 것), 그 밖에는
-        오프닝 그림. 없거나 읽지 못하면 None(그 그림은 비어 보인다)."""
+        """그림(hud.Picture)의 원본: 'art:<캐릭터>'는 대표 일러스트(명단에 없으면 오프닝 출전 순서의 것), 'banner:<이름>'은
+        시작·결과 그림(장면 쪽이 한 번 읽어 둔다. 오프닝 그림처럼 버리지 않는다), 그 밖에는 오프닝 그림. 없거나 읽지
+        못하면 None(그 그림은 비어 보인다)."""
+        if name.startswith(hud.BANNER):
+            return self.scene.banner(name) if self.scene is not None else None
         if name in self._pictures:
             return self._pictures[name]
         if name in self._loading:                                    # 다른 스레드가 풀고 있으면 받는다(아직이면 기다린다)

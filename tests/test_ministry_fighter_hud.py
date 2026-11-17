@@ -326,6 +326,8 @@ def test_final_round_shows_banner_line_and_stamp_after_delay(game, loser, banner
     layout = hud.Hud().layout(game)
     landed = layout.pictures[1]
     assert (landed.w, landed.h) == (width, height)
+    for picture in layout.pictures:                               # 제 크기 도트 그림은 정수 도트 자리
+        assert float(picture.x).is_integer() and float(picture.y).is_integer(), picture
     assert (landing.x + landing.w / 2, landing.y + landing.h / 2) == pytest.approx(
         (landed.x + landed.w / 2, landed.y + landed.h / 2))
     assert all(picture.crisp for picture in layout.pictures)
@@ -354,6 +356,7 @@ def test_stamp_does_not_move_when_motion_is_off(game):
     layout = hud.Hud().layout(game, motion=False)
     assert names(layout) == ["banner:victory", "banner:stamp_approve"]
     assert (layout.pictures[1].w, layout.pictures[1].h) == hud.BANNER_SIZES["stamp_approve"]
+    assert all(float(p.x).is_integer() and float(p.y).is_integer() for p in layout.pictures)
 
 
 def test_mid_bout_round_shows_only_ko_or_time(edition, game):

@@ -13,6 +13,7 @@
   'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
 """
 from dataclasses import dataclass
+import math
 
 from ministry_fighter.view_math import VIEW_H, VIEW_W
 
@@ -41,7 +42,7 @@ BANNER_SIZES = {
     "ready": (84, 26), "fight": (96, 26), "ko": (64, 26),
     "victory": (116, 26), "defeat": (100, 26), "draw": (68, 26),
     "victory_small": (58, 13), "defeat_small": (50, 13), "draw_small": (34, 13),
-    "stamp_approve": (45, 27), "stamp_reject": (45, 27), "stamp_hold": (45, 26),
+    "stamp_approve": (43, 23), "stamp_reject": (43, 23), "stamp_hold": (43, 22),
 }
 READY_FROM = 20                 # 등장 틱이 이 값 이상이면 READY(등장 첫 동작을 먼저 보인다)
 FIGHT_TICKS = 60                # 겨루기 첫 1초 FIGHT!(그동안에도 입력은 받는다)
@@ -286,10 +287,12 @@ _RESULT_NAMES = {"left": ("victory", "stamp_approve", TEXT_WIN), "right": ("defe
 
 
 def _banner(name: str, cx: float, top: float, scale: float = 1.0) -> Picture:
-    """구운 그림 한 장: 가운데 x·제 크기일 때의 위 끝 y(도트), scale배(가운데를 지킨다)."""
+    """구운 그림 한 장: 가운데 x·제 크기일 때의 위 끝 y(도트), scale배(가운데를 지킨다). 제 크기 자리는 정수 도트로
+    내린다(0.5도트에 걸리면 보간 없이 키워도 화소가 고르지 않다). 키운 그림은 그 정수 자리의 가운데를 지킨다."""
     width, height = BANNER_SIZES[name]
+    left, top = math.floor(cx - width / 2), math.floor(top)
     w, h = width * scale, height * scale
-    return Picture(cx - w / 2, top - (h - height) / 2, w, h, BANNER + name, crisp=True)
+    return Picture(left - (w - width) / 2, top - (h - height) / 2, w, h, BANNER + name, crisp=True)
 
 
 def _start_pictures(match) -> list:
