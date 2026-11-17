@@ -211,7 +211,9 @@ def masher_wins_by_cpu(level: str, matches: int, seed: int = 0, *, final: bool =
     for index in (range(matches) if indices is None else indices):
         them = names[index % len(names)]
         others = [name for name in names if name != them] or [them]
-        turn = index // len(names)                           # 이 컴퓨터 캐릭터의 몇 번째 판
+        # 이 컴퓨터 캐릭터의 몇 번째 판. 씨앗마다 이 캐릭터가 치르는 판 수만큼 밀어, 씨앗 여럿이 다른 캐릭터 모두와 두 자리를
+        # 고루 돈다(5단계 ① 과제 5: 스무 명이면 씨앗마다 명단 앞 열 명만, 늘 왼쪽 자리로 돌았다)
+        turn = index // len(names) + seed * -(-matches // len(names))
         me = others[turn % len(others)]
         masher = Masher(SeededDice(seed * 1000 + index))
         computer = Cpu(level, SeededDice(seed * 1000 + index + 500), final=final)

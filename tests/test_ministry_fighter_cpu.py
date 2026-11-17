@@ -346,24 +346,12 @@ def test_charged_cpu_meets_a_jump_in_with_its_rising_move(edition, who, monkeypa
 from tools import dev_ministry_fighter_balance as balance  # noqa: E402
 
 
-SEEDS = range(4)
-# 균형을 맞춘 캐릭터: 2묶음까지의 열 명(몸 다양화 계획 과제 8). 승률 맞추기는 20명이 다 들어온 뒤 한 번만 하므로
-# (사용자 결정 2026-11-14) 그때까지 3~5묶음 캐릭터는 넣지 않는다
-TUNED = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education", "veterans", "labor")
-# 씨앗을 나눠 돌린다(결과는 한 프로세스와 같다, test_ministry_fighter_tools가 지킨다). 열 명이면 한 프로세스로 대역 고정물이
-# 약 2.5분이라 하네스의 시험당 120초를 넘었다(몸 다양화 과제 8)
-JOBS = max(1, min(len(SEEDS), os.cpu_count() or 1))
-# 승률 시험은 스무 명이 다 들어온 뒤 한 번만 맞춘다(사용자 결정 2026-11-14). 그때까지 건너뛴다
-BALANCE_LATER = pytest.mark.skip(
-    reason="승률 맞추기는 20명이 다 들어온 뒤 한 번만(사용자 결정 2026-11-14). "
-           "5단계 균형 때 이 표시를 지우고 TUNED를 스무 명으로 넓힌다.")
-
-
-@pytest.mark.xfail(strict=True, reason="스무 명이 다 들어왔다(5묶음). 5단계 첫 과제에서 BALANCE_LATER와 이 시험을 함께 "
-                                       "지우고 TUNED를 스무 명으로 넓힌다")
-def test_balance_tests_wait_only_until_twenty(edition):
-    """BALANCE_LATER가 스무 명 뒤까지 남지 않게 지킨다."""
-    assert len(edition.characters) < 20, "스무 명이 다 들어왔다: BALANCE_LATER를 지우고 균형 시험을 다시 켠다"
+SEEDS = range(8)        # 스무 명은 씨앗 여덟(캐릭터마다 80판, 짝마다 48판)으로 잰다(사용자 결정 2026-11-17)
+# 균형을 맞춘 캐릭터: 명단 스무 명 모두(5단계 ① 과제 5, 사용자 결정 2026-11-14 '20명이 다 들어온 뒤 한 번')
+TUNED = tuple(content.load_edition(DATA).characters)
+# 씨앗 × 판(짝) 번호 범위로 나눠 돌린다(결과는 한 프로세스와 같다, test_ministry_fighter_tools가 지킨다). 스무 명이면
+# 씨앗 넷으로만 나눠도 짝 승률 표가 하네스의 시험당 120초를 넘는다
+JOBS = max(1, os.cpu_count() or 1)
 
 
 @pytest.fixture(scope="module")
@@ -374,44 +362,64 @@ def masher_wins():
                                       ("normal", "normal", False), ("hard", "hard", False))}
 
 
-@BALANCE_LATER
+def test_a_masher_gets_past_both_bosses_on_easy():
+    """설계 4절: 쉬움은 처음 하는 사람이 끝까지. 아무 단추 대역이 쉬움 중간·최종 보스 3:1 겨루기 각각 절반(80번 중 40번)
+    이상 이긴다(5단계 ① 과제 5)."""
+    for boss in ("boss_finance", "boss_budget"):
+        wins = balance.boss_table("masher", 10, tuple(SEEDS), boss=boss, level="easy", jobs=JOBS)
+        assert wins >= 40, (boss, wins)
+
+
+def test_bosses_sit_in_the_normal_band():
+    """보통: 보통 컴퓨터 대역이 중간 보스를 40~70%(80번 중 32~56), 최종 보스를 30~60%(24~48) 이기고, 아무 단추 대역은
+    최종 보스를 35%(28번) 넘게 이기지 못한다(5단계 ① 과제 5, 특수기를 익힌 사람이 몇 번 안에 넘는 벽. 보스는 아무 단추에
+    특히 강해 아래 한계는 두지 않는다: 처음 하는 사람은 쉬움으로 넘는다, 장부 Ruling)."""
+    middle = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
+    final = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
+    masher = balance.boss_table("masher", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
+    assert 32 <= middle <= 56 and 24 <= final <= 48 and masher <= 28, (middle, final, masher)
+
+
+@pytest.mark.timeout(400)        # 대역 고정물(난이도 넷 × 스무 명 × 80판)이 약 100초다
 def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
     """설계 4절·사용자 결정(2026-11-13, 3단계 첫 과제): 컴퓨터 캐릭터마다 기후부 컴퓨터 수준.
 
-    아무 단추나 누르는 사람(처음 하는 사람의 대역)이 이기는 판: 쉬움 85% 이상, 쉬움 결승 60% 이상,
-    보통 25~55%, 어려움 10% 이하(40판 기준 34·24·10~22·4).
+    아무 단추나 누르는 사람(처음 하는 사람의 대역)이 이기는 판: 쉬움 85% 이상, 쉬움 결승 60% 이상, 보통 20~60%,
+    어려움 10% 이하(80판 기준 68·48·16~48·8). 보통은 스무 명을 맞춘 뒤 25~55%에서 넓혔다(사용자 결정 2026-11-17).
     """
     for character in TUNED:
-        assert masher_wins["easy"][character] >= 34, masher_wins
-        assert masher_wins["easy_final"][character] >= 24, masher_wins
-        assert 10 <= masher_wins["normal"][character] <= 22, masher_wins
-        assert masher_wins["hard"][character] <= 4, masher_wins
+        assert masher_wins["easy"][character] >= 68, masher_wins
+        assert masher_wins["easy_final"][character] >= 48, masher_wins
+        assert 16 <= masher_wins["normal"][character] <= 48, masher_wins
+        assert masher_wins["hard"][character] <= 8, masher_wins
 
 
-@BALANCE_LATER
 def test_masher_wins_fall_as_the_level_rises(masher_wins):
+    """난이도가 오를수록 대역이 이기는 판이 줄어든다. 80판에서 두 판까지의 뒤집힘은 흔들림으로 본다(쉬움·쉬움 결승은
+    둘 다 80판 가까이라 한 판으로 뒤집혔다, 5단계 ① 과제 5)."""
+    order = ("easy", "easy_final", "normal", "hard")
     for character in TUNED:
-        wins = masher_wins
-        assert (wins["easy"][character] >= wins["easy_final"][character] >= wins["normal"][character]
-                >= wins["hard"][character]), wins
+        for easier, harder in zip(order, order[1:]):
+            assert masher_wins[easier][character] + 2 >= masher_wins[harder][character], (character, masher_wins)
 
 
-@BALANCE_LATER
+@pytest.mark.timeout(400)        # 짝 190개 × 48판이 약 200초다
 def test_every_character_is_even_at_normal():
-    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 4개 × 6판, 자리 반씩).
+    """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 8개 × 6판, 자리 반씩).
 
-    캐릭터마다 다른 모두에 대한 합계가 40~60%(열 명이면 216판 중 87~129승), 어느 짝도 25~75%(24판 중 6~18승)다.
+    캐릭터마다 다른 모두에 대한 합계가 40~60%(스무 명이면 912판 중 365~547승), 어느 짝도 15~85%(48판 중 8~40승)다.
+    짝은 스무 명을 맞춘 뒤 25~75%에서 넓혔다(사용자 결정 2026-11-17: 190짝 가운데 상성 14개가 남았다).
     """
     table = balance.win_tables("normal", 6, tuple(SEEDS), ids=TUNED, jobs=JOBS)
-    games = 24 * (len(TUNED) - 1)
+    pair_games = 6 * len(SEEDS)
+    games = pair_games * (len(TUNED) - 1)
     for character in TUNED:
         total = sum(table[(character, other)] for other in TUNED if other != character)
         assert 0.4 * games <= total <= 0.6 * games, (character, total, table)
     for pair, wins in table.items():
-        assert 6 <= wins <= 18, (pair, wins, table)
+        assert 0.15 * pair_games <= wins <= 0.85 * pair_games, (pair, wins, table)
 
 
-@BALANCE_LATER
 @pytest.mark.parametrize("character", ["defense", "culture"])
 def test_a_normal_computer_is_not_swept_by_a_masher_with_the_same_reach(character):
     """손발 길이가 같은 상대(4단계 첫 묶음 진단): 사거리가 긴 쪽처럼 물러나며 재다가 아무 단추 대역에게 40판 중
@@ -1016,7 +1024,8 @@ def test_cpu_guards_a_low_shot_crouching(edition):
         for _ in range(140):
             step(game, player, shooter)
             seen.add(me.state)
-        blocked += "block_crouch" in seen and me.health >= me.stats.health - 1
+        chip = interior.moves[interior.commands["qcb"]["light"]].projectile.chip
+        blocked += "block_crouch" in seen and me.health >= me.stats.health - chip   # 막으면 깎임만(5단계 ① 과제 5: 깎임 3)
     assert blocked >= 8, blocked
 
 
@@ -1382,16 +1391,15 @@ def test_a_computer_starts_only_the_command_moves_it_chose(edition, who):
     assert not stray, stray[:5]
 
 
-CANCELS_BEFORE = {"climate": 22, "defense": 14}        # 과제 3 고치기 전(cbcf66d)에 잰 수
-
-
-def test_chosen_cancels_still_come_out(edition):
-    """5단계 ① 과제 3: 우연한 커맨드를 막아도 기본기가 닿은 뒤 고른 특수기로 잇는 수는 고치기 전(기후부·국방부 어려움
-    씨앗 0~9 합)의 80% 이상이다. 같은 수가 아닌 것은 우연한 기술이 사라져 판의 흐름이 바뀌기 때문이다(기후부 씨앗 8은
-    300틱 안에 흐름이 갈려 뒤의 두 번이 다른 판이 됐다)."""
-    for who in ("climate", "defense"):
-        count = sum(_cancels(edition, who, "hard", seed) for seed in range(10))
-        assert count * 10 >= CANCELS_BEFORE[who] * 8, (who, count)
+def test_chosen_cancels_still_come_out(edition, monkeypatch):
+    """5단계 ① 과제 3: 우연한 커맨드를 막아도 기본기가 닿은 뒤 고른 특수기로 잇는 수는 막지 않을 때(같은 자료, 규칙만 끔)의
+    80% 이상이다(기후부·국방부 어려움 씨앗 0~9 합). 고정 숫자로 견주면 자료의 피해만 바뀌어도 기력이 달리 쌓여 판의 흐름이
+    갈렸다(과제 5)."""
+    guarded = {who: sum(_cancels(edition, who, "hard", seed) for seed in range(10)) for who in ("climate", "defense")}
+    monkeypatch.setattr(Cpu, "_no_stray_command", lambda self, me, frame, own_shot=False: frame)
+    plain = {who: sum(_cancels(edition, who, "hard", seed) for seed in range(10)) for who in ("climate", "defense")}
+    for who in plain:
+        assert plain[who] >= 3 and guarded[who] * 10 >= plain[who] * 8, (who, guarded, plain)
 
 
 def test_calm_does_not_count_while_the_other_is_down_held_or_getting_up(edition):

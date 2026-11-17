@@ -2268,11 +2268,13 @@ def test_family_regards_is_a_slow_heart(climate, family):
     assert len(game.projectiles) == 1 and left.move is not None and left.move.name == "stand_main_light"
 
 
-def test_family_fence_reaches_behind_without_moving(climate, family):
-    """든든한 울타리(↓↙←): 불꽃 몸을 둥글게 부풀려 감싸는 1타. 판정이 몸 앞에서 몸 뒤 끝까지 넓고 전진하지 않는다.
-    몸 바로 뒤에 붙은 상대도 맞는다. 강은 넘어뜨린다."""
+def test_family_fence_reaches_behind_while_gliding_forward(climate, family):
+    """든든한 울타리(↓↙←): 불꽃 몸을 둥글게 부풀려 감싸며 앞으로 미끄러지는 1타. 판정이 몸 앞에서 몸 뒤 끝까지 넓어 판정이
+    켜질 때 몸 바로 뒤에 붙은 상대도 맞는다. 강은 넘어뜨린다. 전진은 5단계 ① 과제 5에서 더했다(손발이 짧고 돌진이 없는
+    유일한 캐릭터라 아무 단추 대역에게 65% 안팎으로 졌다)."""
     light, heavy = family.moves["special_fence_light"], family.moves["special_fence_heavy"]
-    assert len(light.hits) == 1 and not light.advance and not heavy.advance
+    assert len(light.hits) == 1 and light.advance and heavy.advance
+    assert all(last < hit.active[0] + 2 for _first, last, _speed in light.advance for hit in light.hits)
     assert light.hits[0].box[0] <= family.stats.hurt_stand[0]
     assert heavy.hits[0].knockdown and not light.hits[0].knockdown
     game = Match(family, climate, intro=False)
@@ -2281,11 +2283,13 @@ def test_family_fence_reaches_behind_without_moving(climate, family):
     start = left.x
     _command(game, QCB_LIGHT)
     assert left.move.name == "special_fence_light"
-    right.x = left.x - 14 * SUB                                         # 동작이 시작된 뒤 등 뒤로 바짝 붙는다(몸 폭만큼)
+    while left.move_tick < light.hits[0].active[0] - 1:                 # 판정이 켜지기 직전까지 미끄러진다
+        game.step(NEUTRAL, NEUTRAL)
+    assert left.x > start
+    right.x = left.x - 14 * SUB                                         # 등 뒤로 바짝 붙는다(몸 폭만큼)
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
     assert right.health == FULL - light.hits[0].damage
-    assert left.x == start
 
 
 def test_family_balance_rises_from_tick_zero_invulnerable(climate, family):

@@ -1307,3 +1307,20 @@ def test_reel_tour_runs_as_a_script(tmp_path):
                           env={**os.environ, "PYTHONIOENCODING": "utf-8", "QT_QPA_PLATFORM": "offscreen"})
     assert done.returncode == 0, done.stdout + done.stderr
     assert list((tmp_path / "tour_frames").glob("*.png"))
+
+
+def test_masher_seeds_rotate_through_every_other_character(monkeypatch):
+    """대역 표: 컴퓨터 캐릭터마다 씨앗 넷이 다른 캐릭터 모두와 두 자리를 고루 맡는다(5단계 ① 과제 5: 스무 명이면 판 수
+    10 × 명단이 씨앗마다 명단 앞 열 명만, 늘 왼쪽 자리로 돌았다)."""
+    names = balance.roster()
+    seen = []
+    monkeypatch.setattr(balance, "play", lambda left, right, left_id, right_id, **kw:
+                        seen.append((left_id, right_id, isinstance(left, balance.Masher))) or "draw")
+    for seed in range(4):
+        balance.masher_wins_by_cpu("normal", 10 * len(names), seed)
+    them = names[0]
+    faced = [(a, False) if masher_left else (b, True) for a, b, masher_left in seen
+             if (b if masher_left else a) == them]
+    assert len(faced) == 40
+    assert {who for who, _ in faced} == set(names) - {them}
+    assert 15 <= sum(computer_left for _, computer_left in faced) <= 25
