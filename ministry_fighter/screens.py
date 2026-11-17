@@ -357,15 +357,18 @@ def _result(game) -> tuple:
         return scene.done(), panel.done()
     rival = labels.fighter_name(game.edition.fighters[saved.opponent[0]])
     left = [f"{labels.RIVALS_LEFT}: {_names(game, saved.remaining)}"] if saved.beaten else []   # 다시 겨룰 상대
-    panel.panel(56, 3, 112, 64 + 8 * len(left))
+    hint = [labels.HINT_EASIER] if game.easier_level() is not None else []    # 보스에게 두 번 지면(2026-11-17)
+    lines = game.menu_labels()
+    x, w = (36, 152) if hint else (56, 112)                                     # 안내 글은 판보다 길어 판을 넓힌다
+    panel.panel(x, 3, w, 64 + 8 * (len(left) + len(hint)) + 9 * (len(lines) - 3))
     panel.text(MIDDLE, 6, TEXT_DRAW if drawn else TEXT_LOSE, 14)
     panel.text(MIDDLE, 25, f"{game.stage_name(saved)} · {rival} {labels.DREW_WITH if drawn else labels.LOST_TO}",
                5, bold=False)
-    for line in left:
-        panel.text(MIDDLE, 33, line, 5, bold=False, color=GOLD)
-    for index, line in enumerate(game.menu_labels()):
+    for index, line in enumerate(left + hint):
+        panel.text(MIDDLE, 33 + 8 * index, line, 5, bold=False, color=GOLD)
+    for index, line in enumerate(lines):
         here = index == game.menu_index
-        panel.text(MIDDLE, 35 + 8 * len(left) + index * 9, f"▶ {line}" if here else line, 6,
+        panel.text(MIDDLE, 35 + 8 * (len(left) + len(hint)) + index * 9, f"▶ {line}" if here else line, 6,
                    color=GOLD if here else WHITE)
     panel.text(MIDDLE, 114, labels.HINT_MENU, 5)
     return scene.done(), panel.done()

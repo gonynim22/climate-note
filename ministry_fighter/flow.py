@@ -37,6 +37,7 @@ SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(�
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
 SKIP_HINT_TICKS = 120   # 엔딩에서 Esc 아닌 키를 누르면 이만큼(틱) 'Esc: 건너뛰기'를 보인다
+HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만큼 지면(비기면) 결과 화면에 난이도 낮추기를 권한다(2026-11-17)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
@@ -127,6 +128,7 @@ class Game:
         self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
+        self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
 
     # ── 보기 ──
     @property
@@ -182,7 +184,9 @@ class Game:
         if self.mode == "confirm_new":
             return [labels.ASK_NO, labels.ASK_YES]
         if self.mode == "result" and self.result != "win":
-            return [labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT]
+            lower = self.easier_level()
+            easier = [f"{labels.RESULT_EASIER} · {labels.LEVEL_NAMES[lower]}"] if lower is not None else []
+            return [labels.RESULT_RETRY, *easier, labels.RESULT_REORDER, labels.RESULT_QUIT]
         return []
 
     def title_lines(self) -> list:
@@ -215,6 +219,15 @@ class Game:
         if self.kind == "tour" and self.bout is not None and self.mode in _FIGHTING:
             return self.bout.marks(0), self.bout.marks(1)
         return None
+
+    def easier_level(self) -> str | None:
+        """보스 회전에서 보통 이상으로 HINT_AFTER번 이상 졌으면(비김 포함) 한 단계 아래 난이도, 아니면 None."""
+        saved = self.progress.tournament
+        if saved is None or not saved.is_boss or self.boss_losses < HINT_AFTER:
+            return None
+        order = list(LEVELS)
+        index = order.index(self.progress.level)
+        return order[index - 1] if index > 0 else None
 
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
@@ -434,6 +447,11 @@ class Game:
         line = self._menu_key(action)
         if line == labels.RESULT_RETRY:
             self._versus()
+        elif line is not None and line.startswith(labels.RESULT_EASIER):
+            self.progress = replace(self.progress, level=self.easier_level())
+            self.boss_losses = 0
+            self.save_now()
+            self._versus()
         elif line == labels.RESULT_REORDER:
             self.pick = Pick("order", tuple(self.progress.tournament.team), TEAM_SIZE, True)
             self._go("pick")
@@ -538,6 +556,7 @@ class Game:
                                               bosses=tuple(self.edition.bosses), arenas=self.edition.regular_arenas,
                                               boss_arena=self.edition.final_arena)
             self.progress = replace(self.progress, tournament=fresh)
+            self.boss_losses = 0
         else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
@@ -629,6 +648,8 @@ class Game:
         """
         self.result = {"left": "win", "right": "loss"}.get(outcome, "draw")
         self._after_bout = "result"
+        boss_round = self.progress.tournament.is_boss
+        self.boss_losses = self.boss_losses + 1 if boss_round and self.result != "win" else 0
         if self.result == "win":
             advanced = self.progress.tournament.won()
             if advanced.finished:

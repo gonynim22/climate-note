@@ -31,6 +31,9 @@ PICK_PRACTICE = "연습할 캐릭터를 고르세요"
 CAPTAIN = "주장"
 RESULT_NEXT = "Z: 다음 상대"                # 이김·짐·무승부 글은 hud.TEXT_WIN·TEXT_LOSE·TEXT_DRAW를 쓴다
 RESULT_RETRY, RESULT_REORDER, RESULT_QUIT = "다시 겨루기", "순서 바꾸기", "그만두기"
+# 보스에게 지면 난이도를 낮추라는 안내(사용자 결정 2026-11-17). 줄은 `난이도 낮추기 · 쉬움`처럼 한 단계 아래 이름을 붙인다
+RESULT_EASIER = "난이도 낮추기"
+HINT_EASIER = "보스가 버거우면 난이도를 한 단계 낮춰 보세요"
 CHAMPION = "우승!"
 TO_TITLE = "Z: 제목으로"
 NOTICE_NEWER = "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."

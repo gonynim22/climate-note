@@ -327,6 +327,82 @@ def test_a_drawn_bout_is_retried_like_a_loss(edition):
     assert game.progress.tournament.stage == 0
 
 
+# ── 보스에게 지면 난이도 낮추기 안내(사용자 결정 2026-11-17 '안내 넣기', 5단계 ② 과제 1) ──
+EASIER_TO_EASY = f"{labels.RESULT_EASIER} · {labels.LEVEL_NAMES['easy']}"
+
+
+def lose_again(game: Game, *, draw: bool = False) -> None:
+    """제목에서는 이어 하기로, 결과 화면에서는 '다시 겨루기'로 들어가 진다(draw면 비긴다). 결과 화면의 첫 틈까지 돈다."""
+    if game.mode == "title":
+        to_fight(game)
+    else:
+        choose(game, labels.RESULT_RETRY)
+        run(game, VERSUS_TICKS)
+        assert game.mode == "fight"
+    if draw:                                  # 3:1에서는 내 마지막 사람과 보스가 함께 쓰러져야 비긴다
+        finish_round(game, 0)
+        finish_round(game, 0)
+    end_bout(game, loser=(0, 1) if draw else (0,))
+    assert game.mode == "result" and game.result == ("draw" if draw else "loss")
+    run(game, RESULT_DELAY)
+
+
+def test_easier_line_appears_from_the_second_boss_loss(edition):
+    game, _ = make(variants.with_bosses(edition), boss_saved(5))
+    lose_again(game)
+    assert game.menu_labels() == [labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT]
+    assert game.easier_level() is None
+    lose_again(game, draw=True)                                  # 비긴 판도 센다
+    assert game.menu_labels() == [labels.RESULT_RETRY, EASIER_TO_EASY, labels.RESULT_REORDER, labels.RESULT_QUIT]
+    assert game.menu_index == 0 and game.easier_level() == "easy"
+
+
+def test_choosing_easier_lowers_one_step_and_refights_the_same_boss(edition):
+    game, saves = make(variants.with_bosses(edition), Progress("hard", tournament=boss_saved(5).tournament))
+    lose_again(game)
+    lose_again(game)
+    before = game.progress.tournament
+    choose(game, f"{labels.RESULT_EASIER} · {labels.LEVEL_NAMES['normal']}")
+    assert game.progress.level == "normal" and saves.last["level"] == "normal"
+    assert game.mode == "versus" and game.boss_losses == 0
+    after = game.progress.tournament
+    assert (after.stage, after.beaten, after.opponent) == (before.stage, before.beaten, ("boss_finance",))
+    run(game, VERSUS_TICKS)
+    assert game.mode == "fight" and game.opponent.level == "normal"
+
+
+def test_no_easier_line_on_easy_or_team_rounds(edition):
+    bossed = variants.with_bosses(edition)
+    for start in (Progress("easy", tournament=boss_saved(5).tournament), boss_saved(4)):
+        game, _ = make(bossed, start)
+        for _ in range(3):
+            lose_again(game)
+        assert not [line for line in game.menu_labels() if line.startswith(labels.RESULT_EASIER)]
+        assert game.easier_level() is None
+
+
+def test_boss_losses_reset_on_win_new_tournament_and_reopen(edition):
+    bossed = variants.with_bosses(edition)
+    game, _ = make(bossed, boss_saved(5))
+    lose_again(game)
+    lose_again(game)
+    assert game.boss_losses == 2
+    reopened, _ = make(bossed, game.progress)                 # 창을 닫았다 연 것과 같다(메모리 전용, 저장하지 않는다)
+    assert reopened.boss_losses == 0 and reopened.easier_level() is None
+    choose(game, labels.RESULT_QUIT)
+    choose(game, labels.TITLE_NEW)
+    press(game, "down", "main_light")                          # '새로 시작' 쪽
+    pick_team(game, "climate", "defense", "budget")
+    assert game.mode == "versus" and game.boss_losses == 0
+    winner, _ = make(bossed, boss_saved(5))
+    lose_again(winner)
+    lose_again(winner)
+    choose(winner, labels.RESULT_RETRY)
+    run(winner, VERSUS_TICKS)
+    end_bout(winner, loser=(1,))
+    assert winner.result == "win" and winner.boss_losses == 0
+
+
 # ── 진 겨루기 이어 하기(2026-11-14 사용자 결정): 다시 겨룰 때 상대 팀은 남은 사람부터 ──
 def finish_round(game: Game, loser: int) -> None:
     """지금 판을 끝내고(loser 쪽 체력을 0으로) 다음 판이 시작될 때까지(겨루기가 끝나면 거기서) 돌린다."""

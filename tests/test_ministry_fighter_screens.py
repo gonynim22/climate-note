@@ -151,6 +151,11 @@ def states(edition) -> dict:
     press(order, "right", "main_light")
     found["pick_order"] = order
     found["champion"] = end_bout(to_fight(game_at(edition, saved(4))))
+    hint = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 5)))), (0,))
+    run(hint, RESULT_DELAY)
+    choose(hint, labels.RESULT_RETRY)
+    run(hint, VERSUS_TICKS)
+    found["result_boss_hint"] = end_bout(hint, (0,))              # 같은 보스에게 두 번 짐: 난이도 낮추기 안내
     for key, stage, clock in (("evolve", 4, 300), ("evolve_final", 5, 300), ("evolve_flash", 4, 135)):
         evolve = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
         run(evolve, RESULT_DELAY)
@@ -166,7 +171,7 @@ def states(edition) -> dict:
                 "versus_final": "versus", "fight": "fight", "paused": "paused", "movelist": "movelist",
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
                 "result_loss": "result", "result_draw": "result", "champion": "champion",
-                "versus_retry": "versus", "result_loss_left": "result", "evolve": "evolve", "evolve_final": "evolve",
+                "versus_retry": "versus", "result_loss_left": "result", "result_boss_hint": "result", "evolve": "evolve", "evolve_final": "evolve",
                 "evolve_flash": "evolve"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
@@ -287,6 +292,18 @@ def test_result_shows_the_outcome_and_the_menu(states):
     drawn = screens.layers(states["result_draw"])
     assert hud.TEXT_DRAW in words(drawn) and "1회전 · 국방부 팀과" in words(drawn)
     assert [figure.anim for figure in figures(drawn)] == ["exhausted", "exhausted"]
+
+
+def test_result_screen_fits_the_easier_hint(states):
+    """보스에게 두 번 진 결과 화면: 안내 글과 메뉴 네 줄이 있고, 글 줄끼리 위아래로 겹치지 않는다."""
+    layers = screens.layers(states["result_boss_hint"])
+    said = words(layers)
+    assert labels.HINT_EASIER in said and f"{labels.RESULT_EASIER} · {labels.LEVEL_NAMES['easy']}" in said
+    assert "▶ 다시 겨루기" in said
+    texts = sorted((text for layout in layers for text in layout.texts), key=lambda text: text.y)
+    for upper, lower in zip(texts, texts[1:]):
+        assert upper.y + upper.px <= lower.y, (upper.text, lower.text)
+    assert labels.HINT_EASIER not in words(screens.layers(states["result_loss"]))
 
 
 def test_versus_after_a_loss_shows_only_the_rivals_left(states):
