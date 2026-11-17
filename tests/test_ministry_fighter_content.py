@@ -168,13 +168,13 @@ def test_enhanced_specials_cost_half_the_meter_and_only_change_numbers(edition):
     assert "ex" not in climate.commands["super"]
     shot = moves["special_breeze_ex"].projectile
     assert (shot.at, shot.effect, shot.speed, shot.hits, shot.gap, shot.damage, shot.knockdown) == (
-        10, "breeze_ex", 52, 2, 6, 6, False)
+        10, "breeze_ex", 52, 2, 6, 8, False)                  # 피해 6 × 1.25(손질 2묶음, 사용자 '강화판도')
     spin = moves["special_spin_ex"]
     assert spin.advance == ((8, 17, 72),)
-    assert [(hit.damage, hit.knockdown) for hit in spin.hits] == [(6, False), (7, True)]
+    assert [(hit.damage, hit.knockdown) for hit in spin.hits] == [(8, False), (9, True)]
     rise = moves["special_rise_ex"]
     assert rise.invulnerable == (0, 9)
-    assert [(hit.damage, hit.knockdown) for hit in rise.hits] == [(7, False), (7, True)]
+    assert [(hit.damage, hit.knockdown) for hit in rise.hits] == [(9, False), (9, True)]
     assert moves["special_breeze_light"].spark is None
 
 
@@ -1183,4 +1183,19 @@ def test_blocking_heavy_specials_does_not_melt_health(edition):
             if move.projectile is not None:
                 chip += move.projectile.chip * move.projectile.hits
             assert 10 * chip < 144 // 2, (ident, motion, chip)
+
+
+def test_enhanced_specials_hit_at_least_as_hard_as_heavy(edition):
+    """기력 절반을 쓴 강화판이 강판보다 덜 깎이지 않는다(손질 2묶음 최종 검토 중요 1 → 사용자 '응, 강화판도': 강판만
+    1.25배였을 때 22/66개가 강판보다 약했다). 농식품부 ↓↘→는 손질 전에도 강화판이 약했다(강판 20 대 강화판 18)."""
+    def total(move):
+        shot = move.projectile.damage * move.projectile.hits if move.projectile is not None else 0
+        back = move.counter.damage if move.counter is not None else 0
+        return sum(hit.damage for hit in move.hits) + shot + back
+
+    weaker = sorted((ident, motion) for ident, character in edition.fighters.items()
+                    for motion, versions in character.commands.items()
+                    if motion != "super" and {"heavy", "ex"} <= set(versions)
+                    and total(character.moves[versions["ex"]]) < total(character.moves[versions["heavy"]]))
+    assert weaker == [("agriculture", "qcf")], weaker
 

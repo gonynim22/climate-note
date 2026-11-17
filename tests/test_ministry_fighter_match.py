@@ -556,7 +556,7 @@ def test_enhanced_breeze_hits_twice_and_shows_a_spark(climate):
     assert left.move.name == "special_breeze_ex"
     assert [effect.name for effect in game.effects] == ["ex_spark"]
     run(game, 120)
-    assert right.health == FULL - 12 and right.state == "idle"         # 6 + 6, 넘어뜨리지 않는다
+    assert right.health == FULL - 16 and right.state == "idle"         # 8 + 8(6 × 1.25, 손질 2묶음), 넘어뜨리지 않는다
 
 # ── 자리 대칭 ──
 
