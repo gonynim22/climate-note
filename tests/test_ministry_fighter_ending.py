@@ -247,3 +247,18 @@ def test_motion_off_holds_still_within_a_line(edition, shipped):
 
 def test_ending_pictures_are_the_four_scene_pictures():
     assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:captain_labor", "ending:spring")
+
+
+# ── 5단계 ② 과제 5: 장면 ①의 무대·보스는 연도판에서(엔딩 최종 검토 사소 ③) ──
+def test_ending_uses_edition_final_arena_and_bosses(edition, shipped, shipped_opening):
+    import dataclasses
+    from ministry_fighter import ending_scenes
+    wake = ending_scenes.scene(shipped, edition, "climate", 10)
+    assert wake.stage.arena == edition.final_arena
+    assert {figure.character_id for layout in wake.layers for figure in layout.figures} == set(edition.bosses)
+    moved = dataclasses.replace(edition, final_arena=edition.regular_arenas[0])
+    assert ending_scenes.scene(shipped, moved, "climate", 10).stage.arena == edition.regular_arenas[0]
+    with pytest.raises(content.ContentError):
+        ending.load_ending(DATA, dataclasses.replace(edition, final_arena=None), shipped_opening.roll_call)
+    with pytest.raises(content.ContentError):
+        ending.load_ending(DATA, dataclasses.replace(edition, bosses={}, boss_bases={}), shipped_opening.roll_call)

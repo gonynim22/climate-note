@@ -266,6 +266,8 @@ class MinistryFighterWindow(QWidget):
             return self._new_game(edition, notice=labels.NOTICE_NEWER)
         if loaded.status == "unreadable":
             return self._unreadable(edition)
+        if loaded.status == "locked":           # 다른 프로그램이 잡고 있다: 옮기지도 쓰지도 않고 이번에는 저장 없이 논다
+            return self._new_game(edition, notice=labels.NOTICE_LOCKED, on_fresh=lambda: True)
         progress = Progress()
         if loaded.status in ("ok", "recovered"):
             try:

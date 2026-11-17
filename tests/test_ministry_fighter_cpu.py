@@ -351,7 +351,7 @@ SEEDS = range(8)        # 스무 명은 씨앗 여덟(캐릭터마다 80판, 짝
 TUNED = tuple(content.load_edition(DATA).characters)
 # 씨앗 × 판(짝) 번호 범위로 나눠 돌린다(결과는 한 프로세스와 같다, test_ministry_fighter_tools가 지킨다). 스무 명이면
 # 씨앗 넷으로만 나눠도 짝 승률 표가 하네스의 시험당 120초를 넘는다
-JOBS = max(1, os.cpu_count() or 1)
+JOBS = balance.default_jobs()           # 코어 수, Windows 일꾼 상한 61 안
 
 
 @pytest.fixture(scope="module")

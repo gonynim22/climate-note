@@ -655,6 +655,7 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
+MAX_BOSSES = 2                                       # 6회전 중간 보스·7회전 최종 보스(진화 보스 설계 5절)
 
 
 def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[str]) -> tuple:
@@ -663,6 +664,9 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
     bosses, lines, bases = {}, {}, {}
     if not isinstance(raw, list):
         problems.append("edition.json: 진화 보스 목록(bosses)이 맞지 않습니다")
+        return bosses, lines, bases
+    if len(raw) > MAX_BOSSES:
+        problems.append(f"edition.json: 진화 보스는 둘까지입니다(중간·최종 보스, 지금 {len(raw)})")
         return bosses, lines, bases
     for entry in raw:
         ident = entry.get("id") if isinstance(entry, dict) else None
@@ -676,6 +680,10 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
             problems.append(f"edition.json: 진화 보스 {ident}의 바탕 캐릭터가 명단에 없습니다({entry['base']})")
             continue
         character = _character(base, entry, effects, problems)
+        if character is not None and character.art is None:       # 진화 장면이 보스·바탕 일러스트를 그린다
+            problems.append(f"art/{ident}.png: 진화 보스 일러스트가 없습니다")
+        if not (base / "art" / f"{entry['base']}.png").is_file():
+            problems.append(f"art/{entry['base']}.png: 진화 보스 {ident}의 바탕 캐릭터 일러스트가 없습니다")
         if character is not None:
             bosses[ident] = replace(character, tag=entry["tag"])
             lines[ident] = entry["line"]

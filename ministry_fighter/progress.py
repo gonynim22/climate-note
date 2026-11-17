@@ -59,7 +59,7 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
     edition, level, home, endings = raw.get("edition"), raw.get("level"), raw.get("home"), raw.get("endings")
     if not (isinstance(edition, int) and not isinstance(edition, bool)):
         raise ProgressError("판 연도가 맞지 않습니다")
-    if level not in LEVELS:
+    if not (isinstance(level, str) and level in LEVELS):
         raise ProgressError("난이도가 맞지 않습니다")
     if home is not None and not (isinstance(home, str) and home):
         raise ProgressError("우리 기관이 맞지 않습니다")
@@ -83,4 +83,5 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
             saved, dropped = None, True
     if home is not None and home != HOME_NONE and home not in roster:
         home = None                          # 이 판 명단에 없는 우리 기관(연도판에서 이름이 바뀐 부처)은 다시 묻는다
-    return Progress(level, home, tuple(endings), saved, opened, notice), dropped
+    endings = tuple(dict.fromkeys(endings))  # 손으로 고쳐 같은 엔딩이 두 번 든 저장도 한 번만 센다(본 차례 그대로)
+    return Progress(level, home, endings, saved, opened, notice), dropped

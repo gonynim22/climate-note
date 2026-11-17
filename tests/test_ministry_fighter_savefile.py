@@ -161,3 +161,41 @@ def test_savefile_uses_only_sha256_and_no_qt_clock_or_app():
     assert not names & {"PySide6", "time", "random", "security", "database", "ssl"}
     calls = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     assert "sha256" in calls and not calls & {"pbkdf2_hmac", "scrypt", "new"}
+
+
+# ── 5단계 ② 과제 5: 잠긴 저장·옛 저장 모양 ──
+def _lock(monkeypatch, path: Path) -> None:
+    """path를 다른 프로그램이 잡고 있는 것처럼: 그 파일을 열면 PermissionError(공유 위반)."""
+    real = open
+
+    def guarded(file, *args, **kwargs):
+        if Path(file) == path:
+            raise PermissionError(32, "다른 프로세스가 파일을 사용 중")
+        return real(file, *args, **kwargs)
+
+    monkeypatch.setattr(s, "open", guarded, raising=False)
+
+
+def test_locked_save_is_neither_moved_nor_overwritten(tmp_path, monkeypatch):
+    s.write(tmp_path, A)
+    s.write(tmp_path, B)
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    _lock(monkeypatch, tmp_path / s.MAIN_NAME)
+    assert s.read(tmp_path) == s.Loaded("locked", None)
+    with pytest.raises(PermissionError):
+        s.write(tmp_path, A)
+    monkeypatch.undo()
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before   # 좋은 저장이 corrupt로 밀려나지 않는다
+    assert s.read(tmp_path) == s.Loaded("ok", B)
+
+
+def test_level_list_is_a_progress_error():
+    from ministry_fighter import progress
+    with pytest.raises(progress.ProgressError):
+        progress.from_dict({**A, "level": ["normal"]}, ("climate",), 2026)
+
+
+def test_duplicate_endings_count_once():
+    from ministry_fighter import progress
+    loaded, _ = progress.from_dict({**A, "endings": ["ocean", "climate", "ocean"]}, ("climate", "ocean"), 2026)
+    assert loaded.endings == ("ocean", "climate")

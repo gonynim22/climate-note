@@ -1102,3 +1102,22 @@ def test_heart_embers_do_not_linger(edition):
     family = edition.characters["family"]
     lives = {version: family.moves[f"special_regards_{version}"].projectile.life for version in ("light", "heavy", "ex")}
     assert lives["light"] <= 100 and lives["heavy"] <= 90 and lives["ex"] <= 90, lives
+
+
+# ── 5단계 ② 과제 5: 보스 자료 검사 빈틈(진화 보스 최종 검토 사소 ②·③) ──
+def test_missing_boss_art_is_a_content_error(copy):
+    (copy / "2026" / "art" / "boss_finance.png").unlink()
+    assert "boss_finance" in _problems(copy) and "일러스트" in _problems(copy)
+
+
+def test_missing_base_art_of_a_boss_is_a_content_error(copy):
+    (copy / "2026" / "art" / "budget.png").unlink()
+    assert "budget" in _problems(copy)
+
+
+def test_more_than_two_bosses_is_a_content_error(copy):
+    def third(raw):
+        extra = dict(raw["bosses"][0], id="boss_third")
+        raw["bosses"].append(extra)
+    _edit(copy, "edition.json", third)
+    assert "둘" in _problems(copy)

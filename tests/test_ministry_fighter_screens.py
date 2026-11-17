@@ -181,7 +181,7 @@ def states(edition) -> dict:
             picking.pick.cursor = cursor
         found[key] = picking
     for key, notice in (("notice_unreadable", labels.NOTICE_UNREADABLE), ("notice_newer", labels.NOTICE_NEWER),
-                        ("notice_keep_failed", labels.NOTICE_KEEP_FAILED)):
+                        ("notice_keep_failed", labels.NOTICE_KEEP_FAILED), ("notice_locked", labels.NOTICE_LOCKED)):
         found[key] = game_at(edition, notice=notice)
     found["notice_content"] = Game(None, notice=labels.NOTICE_CONTENT)
     expected = {"title": "title", "title_continue": "title", "confirm_new": "confirm_new", "pick_empty": "pick",

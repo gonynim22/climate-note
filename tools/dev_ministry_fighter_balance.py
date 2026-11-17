@@ -298,6 +298,15 @@ def _boss_job(work: tuple) -> int:
     return bout_wins(stand_in, bouts, seed, boss=boss, level=level, indices=indices)
 
 
+WINDOWS_MAX_WORKERS = 61      # Windows의 ProcessPoolExecutor는 일꾼 61개를 넘으면 거부한다(5단계 ① 최종 검토 사소 ⑦)
+
+
+def default_jobs() -> int:
+    """이 PC의 코어 수(모르면 1), 61을 넘지 않는다."""
+    import os
+    return max(1, min(WINDOWS_MAX_WORKERS, os.cpu_count() or 1))
+
+
 def _slices(count: int, seeds: tuple, jobs: int) -> list:
     """씨앗마다 0..count-1을 잘라 낸 (씨앗, range) 목록: 조각 수가 jobs 이상이 되게(조각마다 하나 이상). jobs가 1이면
     씨앗마다 한 조각이다(예전과 같다)."""

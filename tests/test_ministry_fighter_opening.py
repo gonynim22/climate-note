@@ -320,3 +320,26 @@ def test_texts_fit_the_screen_in_the_game_font(qapp, edition, shipped, k):
             for text in layout.texts:
                 x, y, w, h = render.text_rect(text, k)
                 assert 0 <= x and x + w <= VIEW_W * k and 0 <= y and y + h <= VIEW_H * k, (tick, text.text, k)
+
+
+# ── 5단계 ② 과제 5: 오프닝 자료 형(오프닝 최종 검토 사소 ③·④) ──
+@pytest.mark.parametrize("change", [
+    lambda raw: raw.__setitem__("pair", [["climate"], ["defense"]]),
+    lambda raw: raw.__setitem__("arenas", {key: [value] for key, value in raw["arenas"].items()}),
+    lambda raw: raw.__setitem__("texts", ["글"]),
+])
+def test_opening_wrong_types_are_content_errors(edition, tmp_path, change):
+    folder = _copy_data(tmp_path)
+    _edit_opening(folder, change)
+    assert _problems(folder, edition)
+
+
+def test_short_scene_three_is_a_content_error(edition, tmp_path):
+    """장면 3(출전 선수)은 스무 명이 한 틱 이상씩 나와야 한다(짧으면 0으로 나눴다)."""
+    folder = _copy_data(tmp_path)
+
+    def squeeze(raw):
+        scenes = raw["scenes"]
+        scenes[3] = scenes[2] + len(edition.characters) - 1
+    _edit_opening(folder, squeeze)
+    assert "장면 3" in _problems(folder, edition)

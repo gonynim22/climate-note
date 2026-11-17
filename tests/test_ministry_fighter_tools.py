@@ -1324,3 +1324,15 @@ def test_masher_seeds_rotate_through_every_other_character(monkeypatch):
     assert len(faced) == 40
     assert {who for who, _ in faced} == set(names) - {them}
     assert 15 <= sum(computer_left for _, computer_left in faced) <= 25
+
+
+# ── 5단계 ② 과제 5: Windows 프로세스 수 상한(5단계 ① 최종 검토 사소 ⑦) ──
+def test_jobs_stay_under_windows_process_limit(monkeypatch):
+    """ProcessPoolExecutor는 Windows에서 61개를 넘는 일꾼을 거부한다: 코어가 많아도 61에서 멈춘다."""
+    import importlib
+    import os
+    from tools import dev_ministry_fighter_balance as balance
+    monkeypatch.setattr(os, "cpu_count", lambda: 128)
+    assert balance.default_jobs() == 61
+    monkeypatch.setattr(os, "cpu_count", lambda: None)
+    assert balance.default_jobs() == 1

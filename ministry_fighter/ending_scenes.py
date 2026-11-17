@@ -27,9 +27,8 @@ WAKE_TEXT_FROM, TEXT_FROM = 180, 30              # 장면 첫 줄이 나오는 �
 FADE = 24                                        # 글이 떠오르고 옅어지는 틱
 OVERLAP = 30                                     # 장면이 겹쳐 바뀌는 틱
 BAND_Y, BAND_H, BAND_ALPHA = 100, 17, 140        # 글 띠(화면 아래 4분의 1, 건너뛰기 안내 119 위)
-ARENA, WAKE_DIM = "cyber", 110                   # 장면 ① 결승 무대와 가라앉힘
-WAKE_SPOTS = (("boss_finance", "finance", screens.MIDDLE - 30, 1),
-              ("boss_budget", "budget", screens.MIDDLE + 30, -1))       # (보스, 원래 모습, 발 x, 보는 쪽)
+WAKE_DIM = 110                                    # 장면 ① 가라앉힘(무대는 연도판의 보스전 무대 edition.final_arena)
+WAKE_SPOTS = ((screens.MIDDLE - 30, 1), (screens.MIDDLE + 30, -1))       # 보스 차례대로 (발 x, 보는 쪽)
 GLOW_FROM, GLOW_SWAP, GLOW_TO, GLOW_PEAK = 120, 150, 180, 110            # 흰 빛이 감쌌다 걷힘(알파), 150틱에 몸이 바뀐다
 GLOW_SHAPE = ((-10, -58, 20, 60), (-16, -52, 32, 50), (-20, -44, 40, 36))  # 겹친 세 상자: 가운데가 진한 둥근 빛(발 기준)
 EXHAUSTED_LAST = 7                               # exhausted 마지막 장(주저앉음)
@@ -182,7 +181,8 @@ def _flakes(layer: _Layer, tick: int, color: str, fall: float, drift: float, alp
 # ── 장면 ①: 정신을 차림 ──
 def _wake(ending, edition, captain, local: int, length: int, motion: bool, tick: int, sizes) -> tuple:
     bodies, glow = _Layer(), _Layer()
-    for boss, base, x, facing in WAKE_SPOTS:
+    for boss, (x, facing) in zip(edition.bosses, WAKE_SPOTS):
+        base = edition.boss_bases[boss]
         ident = boss if local < GLOW_SWAP else base
         bodies.figures.append(Figure(x, GROUND_Y, ident, "exhausted", EXHAUSTED_LAST, facing))
         if motion and GLOW_FROM <= local < GLOW_TO:
@@ -194,7 +194,7 @@ def _wake(ending, edition, captain, local: int, length: int, motion: bool, tick:
                          round(255 * (1 - abs(local - GLOW_SWAP) / (GLOW_SWAP - GLOW_FROM))))
     band = _Layer()
     _band(band, ending, 0, captain, tick, motion)
-    return Stage(ARENA, MENU_CAMERA, WAKE_DIM), [bodies.done(), glow.done(), band.done()]
+    return Stage(edition.final_arena, MENU_CAMERA, WAKE_DIM), [bodies.done(), glow.done(), band.done()]
 
 
 def _scene_picture(kind: str, name: str):

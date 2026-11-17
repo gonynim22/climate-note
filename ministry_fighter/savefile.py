@@ -23,7 +23,7 @@ _CORRUPT = re.compile(r"save\.corrupt-(\d+)\.json")
 
 @dataclass(frozen=True)
 class Loaded:
-    status: str                  # "none" | "ok" | "recovered" | "unreadable" | "newer"
+    status: str                  # "none" | "ok" | "recovered" | "unreadable" | "newer" | "locked"
     data: dict | None
 
 
@@ -33,8 +33,11 @@ def _digest(payload: dict) -> str:
 
 
 def write(folder: Path, data: dict) -> None:
-    """실패하면 OSError를 올린다. 그때도 직전 저장(save.json 또는 save.bak.json)은 남는다."""
+    """실패하면 OSError를 올린다. 그때도 직전 저장(save.json 또는 save.bak.json)은 남는다. 지금 save.json을 다른
+    프로그램이 잡고 있으면 아무 파일도 쓰거나 옮기지 않고 PermissionError(좋은 저장을 corrupt로 밀어내지 않는다)."""
     folder = Path(folder)
+    if _classify(folder / MAIN_NAME)[0] == "locked":
+        raise PermissionError(f"다른 프로그램이 {MAIN_NAME}을 쓰고 있습니다")
     folder.mkdir(parents=True, exist_ok=True)
     text = json.dumps({"version": SAVE_VERSION, "sha256": _digest(data), "payload": data},
                       ensure_ascii=False, indent=1)
@@ -53,7 +56,8 @@ def write(folder: Path, data: dict) -> None:
 
 
 def _classify(path: Path) -> tuple[str, dict | None]:
-    """("missing" | "ok" | "newer" | "bad", payload). 어떤 내용이 와도 예외를 내지 않는다."""
+    """("missing" | "ok" | "newer" | "bad" | "locked", payload). 어떤 내용이 와도 예외를 내지 않는다.
+    locked: 다른 프로그램이 잡고 있어 열지 못했다(PermissionError, 공유 위반). 깨진 것이 아니므로 옮기지 않는다."""
     try:
         with open(path, "rb") as stream:
             raw = json.loads(stream.read().decode("utf-8"))
@@ -69,6 +73,8 @@ def _classify(path: Path) -> tuple[str, dict | None]:
             return "bad", None
     except FileNotFoundError:
         return "missing", None
+    except PermissionError:
+        return "locked", None
     except (OSError, ValueError, RecursionError):
         # ValueError: 깨진 JSON·UTF-8이 아닌 글자·짝 없는 대리 문자(UnicodeError). RecursionError: 너무 깊은 중첩.
         return "bad", None
@@ -81,13 +87,13 @@ def read(folder: Path) -> Loaded:
     main, main_data = _classify(folder / MAIN_NAME)
     if main == "ok":
         return Loaded("ok", main_data)
-    if main == "newer":
-        return Loaded("newer", None)
+    if main in ("newer", "locked"):
+        return Loaded(main, None)
     backup, backup_data = _classify(folder / BACKUP_NAME)
     if backup == "ok":
         return Loaded("recovered", backup_data)
-    if backup == "newer":
-        return Loaded("newer", None)
+    if backup in ("newer", "locked"):
+        return Loaded(backup, None)
     if main == "missing" and backup == "missing":
         return Loaded("none", None)
     return Loaded("unreadable", None)

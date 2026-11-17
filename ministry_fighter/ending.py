@@ -165,6 +165,8 @@ def load_ending(folder: Path, edition: Edition, roll_call: tuple, year: int = 20
         raise ContentError(["ending.json: 형식이 맞지 않습니다"])
     if edition is None or not roll_call:
         raise ContentError(["엔딩: 연도판과 오프닝 출전 순서가 있어야 합니다"])
+    if edition.final_arena is None or len(edition.bosses) != 2:      # 장면 ①은 보스전 무대에 보스 둘이 쓰러져 있다
+        raise ContentError(["엔딩: 장면 ①에 연도판의 보스전 무대(arenas.final)와 진화 보스 둘이 있어야 합니다"])
     names = {entry.id: (entry.short_name, entry.accent) for entry in roll_call}
     length, scenes = _scenes(raw, problems)
     lines = _lines(raw.get("lines"), names, problems)

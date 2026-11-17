@@ -983,3 +983,28 @@ def test_window_can_start_at_the_ending(make, tmp_path):
     win.game.tick()
     assert win.mode == "endings"
     assert not (tmp_path / "save").exists()
+
+
+# ── 5단계 ② 과제 5: 다른 프로그램이 저장 파일을 잡고 있을 때(3단계 검토가 미룬 지적) ──
+def test_window_plays_without_saving_when_save_is_locked(make, tmp_path, monkeypatch):
+    folder = tmp_path / "save"
+    savefile.write(folder, {"edition": 2026, "level": "hard", "home": "none", "endings": [], "tournament": None})
+    savefile.write(folder, {"edition": 2026, "level": "easy", "home": "none", "endings": [], "tournament": None})
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    real, main = open, folder / savefile.MAIN_NAME
+
+    def guarded(file, *args, **kwargs):
+        if Path(file) == main:
+            raise PermissionError(32, "다른 프로세스가 파일을 사용 중")
+        return real(file, *args, **kwargs)
+
+    monkeypatch.setattr(savefile, "open", guarded, raising=False)
+    win = shown(make(start="title", save_folder=folder))
+    assert win.mode == "notice" and win.game.notice == labels.NOTICE_LOCKED
+    tap(win, "main_light")
+    assert win.mode == "title"
+    start_tournament(win)
+    win.cancel_work()
+    win.shutdown()
+    monkeypatch.undo()
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before   # 아무것도 옮기거나 쓰지 않았다

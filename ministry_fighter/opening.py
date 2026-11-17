@@ -149,6 +149,13 @@ def load_opening(folder: Path, edition: Edition, year: int = 2026) -> Opening:
         raise ContentError(problems)
     if not isinstance(raw, dict):
         raise ContentError(["opening.json: 형식이 맞지 않습니다"])
+    try:
+        return _opening(base, raw, edition, problems)
+    except (TypeError, AttributeError) as error:      # 칸의 형이 틀린 자료(목록 자리에 사전 등): 읽지 못한 자료와 같다
+        raise ContentError([f"opening.json: 칸의 형식이 맞지 않습니다({type(error).__name__})"]) from error
+
+
+def _opening(base: Path, raw: dict, edition: Edition, problems: list) -> Opening:
     length, scenes = _scenes(raw, problems)
     texts = raw.get("texts")
     if not (isinstance(texts, dict) and all(_text(texts.get(key)) for key in TEXT_KEYS)):
@@ -157,6 +164,8 @@ def load_opening(folder: Path, edition: Edition, year: int = 2026) -> Opening:
     pictures, sizes = _pictures(base, raw.get("pictures"), problems)
     entries = _roll_call(base, raw, edition, problems)
     faces = _faces(raw.get("faces"), entries, problems)
+    if scenes and entries and scenes[3] - scenes[2] < len(entries):     # 장면 3(출전 선수)은 한 사람에 한 틱 이상
+        problems.append(f"opening.json: 장면 3(출전 선수)은 {len(entries)}틱 이상이어야 합니다({scenes[3] - scenes[2]})")
     pair = raw.get("pair")
     if not (isinstance(pair, list) and len(pair) == 2 and pair[0] != pair[1]
             and all(ident in edition.characters for ident in pair)):
