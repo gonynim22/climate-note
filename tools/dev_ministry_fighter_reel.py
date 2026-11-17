@@ -68,7 +68,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tour", action="store_true", help="대회 흐름(제목부터 첫 겨루기의 결과까지)을 녹화한다.")
     parser.add_argument("--opening", action="store_true", help="오프닝 30초를 녹화한다(opening_frames/, opening.mp4).")
     parser.add_argument("--time", action="store_true",
-                        help="--opening·--evolve: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다.")
+                        help="--opening·--evolve: 배율 6에서 틱마다 그리는 시간을 재어 가장 느린 값과 95번째 백분위를 찍는다. "
+                             "--match: 녹화하는 장마다 판 장면을 그린 시간(--zoom 배율)을 같은 방식으로 찍는다.")
+    parser.add_argument("--hd", action="store_true",
+                        help="--match·--arenas: 캐릭터를 새 그림 시트(sprites_hd, 지금은 기후부만)로 그린다(2026-11-18 시험 교체).")
+    parser.add_argument("--zoom", type=int, default=MATCH_ZOOM, metavar="K",
+                        help=f"--match·--arenas: 화면 배율(기본 {MATCH_ZOOM}, 배율 6이 1344×756).")
     parser.add_argument("--evolve", metavar="ID", help="진화 장면을 녹화한다(보스 식별자, evolve_frames/, evolve.mp4).")
     parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 65초를 녹화한다(ending_frames/, ending.mp4).")
     parser.add_argument("--still", action="store_true", help="--ending: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
@@ -363,8 +368,11 @@ def play_script(match, opponent: list, step) -> None:
 
 
 def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, left: str = "climate",
-                right: str = "climate", seed: int = 0, arena: str | None = None) -> Path:
-    """한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다. cpu가 없으면 정해 둔 입력(play_script), 있으면 컴퓨터끼리."""
+                right: str = "climate", seed: int = 0, arena: str | None = None, *, hd: bool = False,
+                zoom: int = MATCH_ZOOM, times: list | None = None) -> Path:
+    """한 판을 돌려 게임 화면 장을 쓰고 그 폴더를 돌려준다. cpu가 없으면 정해 둔 입력(play_script), 있으면 컴퓨터끼리.
+    hd면 새 그림 시트로 그리고(2026-11-18 시험 교체), zoom은 화면 배율이다. times를 주면 장마다 판 장면과 글자를 그린
+    시간(ms)을 덧붙인다(--match --time)."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
     from PySide6.QtGui import QPainter
@@ -377,7 +385,7 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
     from ministry_fighter.view_math import SUB
 
     edition = content.load_edition(content.data_folder())
-    painter = render.ScenePainter(edition)
+    painter = render.ScenePainter(edition, hd=hd)
     if cpu is None:
         climate = edition.characters["climate"]
         match = Match(climate, climate)
@@ -405,12 +413,15 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
             match.step(frame, (players[1] if players is not None else opponent[0]).frame(match, 1))
             if match.tick % MATCH_EVERY:
                 continue
-            image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
+            start = time.perf_counter()
+            image = painter.paint_scaled(match, zoom, arena=arena)
             brush = QPainter(image)
             try:
-                painter.overlay(brush, match, MATCH_ZOOM)            # 시작·결과 그림과 글자(게임 창과 같다)
+                painter.overlay(brush, match, zoom)                  # 시작·결과 그림과 글자(게임 창과 같다)
             finally:
                 brush.end()
+            if times is not None:
+                times.append((time.perf_counter() - start) * 1000)
             image.save(str(folder / f"{written[0]:04d}.png"))
             written[0] += 1
             if limit is not None and written[0] >= limit:
@@ -442,9 +453,9 @@ def arena_pages(ids: tuple) -> list:
     return pages
 
 
-def write_arenas(ids: tuple, out: Path) -> Path:
+def write_arenas(ids: tuple, out: Path, *, hd: bool = False, zoom: int = MATCH_ZOOM) -> Path:
     """무대마다 두 사람이 무대 왼쪽 끝에서 오른쪽 끝까지 걸어가는 4초(층이 서로 다른 속도로 움직인다)와 보통 컴퓨터끼리
-    대전 6초를 이어 장 폴더에 쓰고 그 폴더를 돌려준다(무대 설계 6절 5)."""
+    대전 6초를 이어 장 폴더에 쓰고 그 폴더를 돌려준다(무대 설계 6절 5). hd·zoom은 write_match와 같다."""
     if str(ROOT / "src") not in sys.path:
         sys.path.insert(0, str(ROOT / "src"))
     from PySide6.QtGui import QPainter
@@ -456,7 +467,7 @@ def write_arenas(ids: tuple, out: Path) -> Path:
     from tools.dev_ministry_fighter_balance import SeededDice
 
     edition = content.load_edition(content.data_folder())
-    painter = render.ScenePainter(edition)
+    painter = render.ScenePainter(edition, hd=hd)
     folder = out / "arena_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):
@@ -466,10 +477,10 @@ def write_arenas(ids: tuple, out: Path) -> Path:
 
     def save(match, arena) -> None:
         nonlocal count
-        image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
+        image = painter.paint_scaled(match, zoom, arena=arena)
         brush = QPainter(image)
         try:
-            painter.overlay(brush, match, MATCH_ZOOM)                # 시작·결과 그림과 글자(게임 창과 같다)
+            painter.overlay(brush, match, zoom)                      # 시작·결과 그림과 글자(게임 창과 같다)
         finally:
             brush.end()
         image.save(str(folder / f"{count:04d}.png"))
@@ -955,7 +966,7 @@ def main(argv=None) -> int:
             print(f"없는 무대: {', '.join(unknown)} (무대: {', '.join(known)})")
             return 2
     if args.arenas:
-        frames = write_arenas(tuple(name for name in args.arenas.split(",") if name), out)
+        frames = write_arenas(tuple(name for name in args.arenas.split(",") if name), out, hd=args.hd, zoom=args.zoom)
         print(f"무대 영상: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "arenas.mp4", MATCH_FPS):
             return 1
@@ -984,8 +995,13 @@ def main(argv=None) -> int:
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "moves.mp4"):
             return 1
     if args.match:
-        frames = write_match(out, args.seconds, args.cpu, args.left, args.right, args.seed, args.arena)
+        times = [] if args.time else None
+        frames = write_match(out, args.seconds, args.cpu, args.left, args.right, args.seed, args.arena,
+                             hd=args.hd, zoom=args.zoom, times=times)
         print(f"대전 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if times:
+            times.sort()
+            print(f"대전 그리기(배율 {args.zoom}): 가장 느림 {times[-1]:.1f}ms, 95% {times[len(times) * 95 // 100]:.1f}ms")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", MATCH_FPS):
             return 1
     return 0

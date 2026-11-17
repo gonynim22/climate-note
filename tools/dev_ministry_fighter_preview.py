@@ -53,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--show-input", action="store_true", help="최근 입력과 인식된 기술을 아래 띠에 보인다.")
     parser.add_argument("--arena", help="--start match의 무대 식별자(연도판 arenas).")
     parser.add_argument("--captain", default="climate", help="--start ending의 주장(엔딩 주장 스무 명의 식별자).")
+    parser.add_argument("--hd", action="store_true",
+                        help="대전 화면의 캐릭터를 새 그림 시트(sprites_hd, 지금은 기후부만)로 그린다(2026-11-18 시험 교체).")
     parser.add_argument("--check-only", action="store_true", help="창을 띄우지 않고 격리 경로만 JSON으로 출력한다.")
     return parser
 
@@ -94,7 +96,7 @@ def main(argv=None) -> int:
                       "start": args.start, "player": args.player,
                       "rival": args.rival, "opponent": args.opponent, "level": args.level,
                       "show_input": args.show_input, "arena": args.arena,
-                      "captain": args.captain}, ensure_ascii=False), flush=True)
+                      "captain": args.captain, "hd": args.hd}, ensure_ascii=False), flush=True)
     if args.check_only:
         return 0
 
@@ -110,7 +112,8 @@ def main(argv=None) -> int:
     app.setFont(font)
     win = game_window.MinistryFighterWindow(save_folder=save_folder, start=args.start, player=args.player,
                                             rival=args.rival, opponent=args.opponent, level=args.level,
-                                            show_input=args.show_input, arena=args.arena, captain=args.captain)
+                                            show_input=args.show_input, arena=args.arena, captain=args.captain,
+                                            hd=args.hd)
 
     class _QuitOnClose(QObject):
         def eventFilter(self, watched, event):

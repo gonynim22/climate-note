@@ -1008,3 +1008,9 @@ def test_window_plays_without_saving_when_save_is_locked(make, tmp_path, monkeyp
     win.shutdown()
     monkeypatch.undo()
     assert {path.name: path.read_bytes() for path in folder.iterdir()} == before   # 아무것도 옮기거나 쓰지 않았다
+
+
+def test_window_can_paint_fighters_from_the_fine_sheets(make):
+    """미리보기 --hd(2026-11-18 기후부 시험 교체): 창의 그림이 새 그림 시트를 쓴다. 기본은 옛 도트."""
+    assert make(hd=True)._painter.scene.hd
+    assert not make()._painter.scene.hd

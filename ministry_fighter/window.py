@@ -131,7 +131,7 @@ class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
                  start: str = "opening", player: str = "climate", rival: str = "climate", opponent: str = "stand",
                  level: str = "normal", show_input: bool = False, arena: str | None = None,
-                 captain: str = "climate"):
+                 captain: str = "climate", hd: bool = False):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -142,6 +142,7 @@ class MinistryFighterWindow(QWidget):
         self.save_folder = (Path(save_folder) if save_folder is not None
                             else Path(security.APP_DIR) / savefile.SUBFOLDER)
         self.show_input = show_input                # 개발 미리보기 전용: 최근 입력과 인식된 기술을 아래 띠에 보인다
+        self._hd = hd                               # 개발 미리보기 전용(--hd): 대전 캐릭터를 새 그림 시트로 그린다
         self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(방향키와 숫자판 화살표처럼 둘일 수 있다)
         self.dot_scale = 3
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
@@ -231,7 +232,7 @@ class MinistryFighterWindow(QWidget):
         self._opening = self._read_opening(edition)
         self._ending = self._read_ending(edition, self._opening)
         self._plays_opening = start == "opening"
-        self._painter = render.GamePainter(edition, self._opening, self._ending)
+        self._painter = render.GamePainter(edition, self._opening, self._ending, hd=self._hd)
         self.game = self._open_save(edition)
         if start == "match":
             self.game.free_match(player, rival, opponent, level, arena=arena)

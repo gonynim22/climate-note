@@ -1454,3 +1454,33 @@ def test_every_fighter_has_a_face_for_the_fight_screen():
     for path in FACES.glob("*.png"):
         image = Image.open(path)
         assert (image.size, image.mode) == ((126, 126), "RGBA"), path.name
+
+
+# ── --hd·--zoom(2026-11-18 기후부 시험 교체) ──
+def test_reel_records_an_hd_match_at_zoom_six(qapp, tmp_path):
+    from PySide6.QtGui import QImage
+    from ministry_fighter.view_math import VIEW_H, VIEW_W
+    folder = reel.write_match(tmp_path, seconds=1, hd=True, zoom=6)
+    frames = sorted(folder.glob("*.png"))
+    assert len(frames) == reel.MATCH_FPS
+    image = QImage(str(frames[0]))
+    assert (image.width(), image.height()) == (VIEW_W * 6, VIEW_H * 6)
+
+
+def test_reel_accepts_hd_zoom_and_match_timing():
+    args = reel.build_parser().parse_args(["--match", "--hd", "--zoom", "6", "--time", "--out", "x"])
+    assert args.hd and args.zoom == 6 and args.time
+    assert reel.build_parser().parse_args(["--match", "--out", "x"]).zoom == reel.MATCH_ZOOM
+
+
+def test_preview_tool_reports_hd():
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                           "--start", "match", "--hd", "--check-only"],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(done.stdout.strip().splitlines()[-1])
+    try:
+        assert report["hd"] is True
+    finally:
+        shutil.rmtree(Path(report["run_dir"]).resolve(), ignore_errors=True)
