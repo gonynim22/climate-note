@@ -527,11 +527,18 @@ def test_draws_stay_rare_at_normal():
     assert draws <= 2, draws
 
 
-def test_rounds_last_about_forty_seconds_at_normal():
-    """기준 짝의 판 길이. 판 시간 45초·체력 240(사용자 결정 2026-11-17, 5단계 ① 과제 4)에서 12판 평균 42.3초·시간 끝 5판을
-    쟀다(60초·300 때는 약 50초·3판 이하). 스무 명 전체는 판의 대부분이 시간 끝이다."""
+def test_rounds_mostly_end_by_ko_at_normal():
+    """기준 짝의 판 길이(손질 2묶음, 사용자 2026-11-17 '에너지가 너무 많다' → 체력 0.6배·강 1.5배): 12판 평균 20~32초,
+    시간 끝 3판 이하. 체력 144에서 22.5초·0판을 쟀다(체력 240 때는 43.1초·5판)."""
     seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
-    assert 32 <= seconds <= 44 and timeouts <= 6, (seconds, timeouts)
+    assert 20 <= seconds <= 32 and timeouts <= 3, (seconds, timeouts)
+
+
+def test_few_rounds_reach_the_time_limit():
+    """보통 컴퓨터끼리 스무 명 40판에서 시간 끝은 10판 이하(손질 2묶음 설계 4절). 체력 144에서 평균 28.9초·1판, 체력
+    240 때는 44.6초·36판이었다(판이 거의 모두 시간 끝으로 끝나 사용자가 '에너지가 너무 많다'고 했다)."""
+    _seconds, timeouts, _draws = balance.round_lengths("normal", 40, 0)
+    assert timeouts <= 10, timeouts
 
 
 # ── 모으며 기다리기(3단계 진단: 보통·어려움 컴퓨터가 맞은 순간의 절반이 '아래만 쥐고 앉아 있던' 때였다) ──

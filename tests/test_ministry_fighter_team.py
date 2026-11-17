@@ -203,15 +203,15 @@ def test_knocked_out_counts_both_on_a_drawn_last_round(characters):
     assert bout.decided == "draw" and (bout.knocked_out(0), bout.knocked_out(1)) == (3, 3)
 
 
-def test_a_normal_bout_takes_two_to_three_and_a_half_minutes():
-    """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2~3.5분.
+def test_a_normal_bout_takes_one_to_two_minutes():
+    """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 1~2분.
 
-    기후부·국방부 짝으로 지킨다. 판 45초·체력 240(사용자 결정 2026-11-17, 5단계 ① 과제 4)에서 평균 10,995틱(약 3.1분)을
-    쟀다(60초·300 때는 2.5~4분).
+    기후부·국방부 짝으로 지킨다. 체력 144(손질 2묶음 2026-11-17)에서 평균 6,199틱(약 1.7분)을 쟀다. 체력 240 때는
+    10,995틱(약 3.1분)이라 2~3.5분을 지켰다. 대회 한 번(어림 21.8분)이 설계 3절 20~30분 안에 든다.
     """
     from tools import dev_ministry_fighter_balance as balance
     ticks = balance.bout_ticks("normal", 8, 0, ids=("climate", "defense"))
-    assert 7200 <= sum(ticks) / len(ticks) <= 12600, ticks
+    assert 3600 <= sum(ticks) / len(ticks) <= 7200, ticks
 
 
 # ── 진화 보스(진화 보스 설계 7절): 보스 쪽은 판을 이겨도 체력을 되찾지 않는다 ──
