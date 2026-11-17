@@ -103,7 +103,7 @@ def test_gear_may_be_left_out(copy):
 def test_climate_numbers_are_the_planned_ones(edition):
     climate = edition.characters["climate"]
     stats = climate.stats
-    assert (stats.health, stats.walk_forward, stats.walk_back) == (240, 20, 16)       # 체력 300 × 0.8(5단계 ① 과제 4)
+    assert (stats.health, stats.walk_forward, stats.walk_back) == (144, 20, 16)       # 240 × 0.6(손질 2묶음 2026-11-17)
     assert (stats.prejump, stats.air_ticks, stats.jump_height, stats.jump_speed, stats.width) == (4, 38, 34, 24, 14)
     assert stats.throw_range == 18
 
@@ -113,9 +113,9 @@ def test_climate_numbers_are_the_planned_ones(edition):
         return first, last - first + 1, move.total - last - 1
 
     assert timing("stand_main_light") == (4, 3, 7) and climate.moves["stand_main_light"].hits[0].damage == 4
-    assert timing("stand_main_heavy") == (9, 4, 15) and climate.moves["stand_main_heavy"].hits[0].damage == 9
+    assert timing("stand_main_heavy") == (9, 4, 15) and climate.moves["stand_main_heavy"].hits[0].damage == 14
     assert timing("crouch_main_heavy") == (7, 4, 16) and climate.moves["crouch_main_heavy"].hits[0].guard == "low"
-    assert climate.moves["jump_main_heavy"].hits[0].guard == "high" and climate.moves["jump_main_heavy"].hits[0].damage == 7
+    assert climate.moves["jump_main_heavy"].hits[0].guard == "high" and climate.moves["jump_main_heavy"].hits[0].damage == 11
     assert timing("throw") == (3, 2, 20) and climate.moves["throw"].hits[0].guard == "none"
     assert climate.moves["throw"].throw and climate.moves["throw"].hits[0].damage == 12
 
@@ -123,13 +123,13 @@ def test_climate_numbers_are_the_planned_ones(edition):
 def test_climate_has_twelve_normals_with_the_planned_numbers(edition):
     moves = edition.characters["climate"].moves
     assert set(content.NORMALS) <= set(moves) and set(content.NORMALS) <= set(content.REQUIRED_MOVES)
-    planned = {                          # 피해, 막는 법, 맞음 경직, 막음 경직, 밀림
-        "stand_main_light": (4, "any", 12, 9, 6), "stand_main_heavy": (9, "any", 18, 13, 10),
-        "stand_sub_light": (3, "any", 11, 8, 5), "stand_sub_heavy": (8, "any", 17, 13, 14),
-        "crouch_main_light": (3, "any", 11, 8, 5), "crouch_main_heavy": (7, "low", 14, 12, 8),
-        "crouch_sub_light": (3, "low", 11, 8, 5), "crouch_sub_heavy": (8, "any", 16, 12, 8),
-        "jump_main_light": (4, "high", 12, 9, 6), "jump_main_heavy": (7, "high", 14, 10, 6),
-        "jump_sub_light": (3, "high", 11, 8, 5), "jump_sub_heavy": (6, "high", 14, 10, 6),
+    planned = {                          # 피해, 막는 법, 맞음 경직, 막음 경직, 밀림(강은 손질 2묶음에서 피해 1.5배)
+        "stand_main_light": (4, "any", 12, 9, 6), "stand_main_heavy": (14, "any", 18, 13, 10),
+        "stand_sub_light": (3, "any", 11, 8, 5), "stand_sub_heavy": (12, "any", 17, 13, 14),
+        "crouch_main_light": (3, "any", 11, 8, 5), "crouch_main_heavy": (11, "low", 14, 12, 8),
+        "crouch_sub_light": (3, "low", 11, 8, 5), "crouch_sub_heavy": (12, "any", 16, 12, 8),
+        "jump_main_light": (4, "high", 12, 9, 6), "jump_main_heavy": (11, "high", 14, 10, 6),
+        "jump_sub_light": (3, "high", 11, 8, 5), "jump_sub_heavy": (9, "high", 14, 10, 6),
     }
     for name, numbers in planned.items():
         hit = moves[name].hits[0]
@@ -556,7 +556,7 @@ def test_budget_and_finance_join_the_roster_with_their_moves(edition):
                                      "super": "민생 경제"}
     assert budget.moves["special_review_light"].counter.toss == "special_review_hit"
     assert all(finance.moves[f"special_coin_{version}"].projectile.drop for version in ("light", "heavy", "ex"))
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
 
 
 def test_foreign_and_culture_join_the_roster_with_their_moves(edition):
@@ -604,7 +604,7 @@ def test_science_and_education_join_the_roster_with_their_moves(edition):
     assert science.moves["special_drone_ex"].projectile.effect == "drone_ex"
     assert (len(science.moves["super"].hits), len(education.moves["super"].hits)) == (8, 6)
     assert {"science", "education"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
 
 
 def _climate_pattern(character) -> dict:
@@ -642,7 +642,7 @@ def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
     assert (len(veterans.moves["super"].hits), len(labor.moves["super"].hits)) == (5, 6)
     assert veterans.moves["super"].invulnerable[0] == 0 and labor.moves["super"].invulnerable[0] == 0
     assert {"veterans", "labor"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
 
 
 # ── 4단계 3묶음: 국토교통부·산업통상부 ──
@@ -660,7 +660,7 @@ def test_land_and_industry_join_the_roster_with_their_moves(edition):
     assert land.moves["super"].invulnerable[0] == 0 and industry.moves["super"].invulnerable[0] == 0
     assert land.moves["super"].projectile is None and industry.moves["super"].projectile is None
     assert {"land", "industry"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
     assert (land.accent, industry.accent) == ("#7c8fa3", "#9e2f4f")               # 일러스트의 옷 주색(오프닝 가안 그대로)
 
 
@@ -683,7 +683,7 @@ def test_unification_and_interior_join_the_roster_with_their_moves(edition):
     golden = interior.moves["super"]                                               # 탄 필살기 5타
     assert golden.projectile is not None and golden.projectile.hits == 5 and golden.projectile.effect == "sound_ex"
     assert {"unification", "interior"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
     assert (unification.accent, interior.accent) == ("#e0609a", "#f2c12e")         # 오프닝 가안 그대로
 
 
@@ -700,7 +700,7 @@ def test_family_and_sme_join_the_roster_with_their_moves(edition):
     assert (len(family.moves["super"].hits), len(sme.moves["super"].hits)) == (7, 6)
     assert family.moves["super"].invulnerable[0] == 0 and sme.moves["super"].invulnerable[0] == 0
     assert {"family", "sme"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
     assert (family.accent, sme.accent) == ("#d94a6a", "#d63c4e")                   # 오프닝 가안 그대로
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
         extra = json.load(handle)["extra"]
@@ -719,7 +719,7 @@ def test_ocean_joins_the_roster_with_its_moves(edition):
     assert ocean.moves["super"].throw and ocean.moves["super"].toss == "super_toss"
     assert {"ocean"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
     assert len(edition.characters) == 20                                          # 5묶음 과제 3 뒤 스무 명
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
     assert ocean.accent == "#2e86ab"                                               # 오프닝 가안 그대로
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
         assert "ocean" not in json.load(handle)["extra"]
@@ -769,7 +769,7 @@ def test_agriculture_and_welfare_join_the_roster_with_their_moves(edition):
     assert agriculture.moves["super"].invulnerable[0] == 0 and welfare.moves["super"].invulnerable[0] == 0
     assert agriculture.moves["super"].hits[-1].knockdown and welfare.moves["super"].hits[-1].knockdown
     assert {"agriculture", "welfare"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert {character.stats.health for character in edition.characters.values()} == {240}   # 300 × 0.8(5단계 ① 과제 4)
+    assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
     assert (agriculture.accent, welfare.accent) == ("#6cbf5a", "#a98be0")          # 농식품부는 볏잎 초록(5묶음 승인)
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
         extra = json.load(handle)["extra"]
@@ -838,7 +838,7 @@ def test_justice_joins_the_roster_with_its_moves(edition):
     assert final.counter is not None and final.counter.toss == "super_toss" and final.cost == 100
     assert not final.hits and final.invulnerable is None
     assert {"justice"} <= set(edition.characters) and len(edition.characters) == 20   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
-    assert justice.accent == "#d4af37" and justice.stats.health == 240                # 오프닝 가안 그대로, 체력 300 × 0.8
+    assert justice.accent == "#d4af37" and justice.stats.health == 144                # 오프닝 가안 그대로, 체력 240 × 0.6(손질 2묶음)
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
         assert json.load(handle)["extra"] == {}                                    # 스무 명이 다 명단에 있다
 
@@ -1087,7 +1087,7 @@ def test_bosses_join_the_edition_with_their_moves(edition):
                                   "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
     assert middle.command_names == {"qcf": "복리 효과", "qcb": "튼튼한 곳간", "charge_up": "경제 활력", "super": "안정 성장"}
     assert last.command_names == {"qcf": "꼼꼼한 검토", "qcb": "원안 가결", "charge_up": "큰 그림", "super": "나라 살림"}
-    assert (middle.stats.health, last.stats.health) == (620, 620)                      # 대회 길이(사용자 결정 2026-11-17)
+    assert (middle.stats.health, last.stats.health) == (372, 372)                      # 620 × 0.6(손질 2묶음 2026-11-17)
     rain = middle.moves["super"]
     assert rain.projectile.effect == "coin_rain" and rain.projectile.hits == 6 and not rain.hits
     assert len(last.moves["super"].hits) == 9 and last.moves["super"].invulnerable[0] == 0
@@ -1138,3 +1138,34 @@ def test_more_than_two_bosses_is_a_content_error(copy):
         raw["bosses"].append(extra)
     _edit(copy, "edition.json", third)
     assert "둘" in _problems(copy)
+
+
+# ── 손질 2묶음: 체력과 약·강 피해(사용자 2026-11-17 '에너지가 너무 많다', '약, 강 데미지 차이가 거의 없음' → 나안) ──
+def test_health_is_three_fifths_of_before(edition):
+    """명단 144, 보스 372(240·620의 0.6배). 보통 컴퓨터끼리 판의 거의 모두가 시간 끝으로 끝났다(40판 중 36)."""
+    assert {character.stats.health for character in edition.characters.values()} == {144}
+    assert {character.stats.health for character in edition.bosses.values()} == {372}
+
+
+def test_heavy_normals_hit_far_harder_than_light(edition):
+    """캐릭터마다 강 기본기 평균 피해가 약 기본기의 2.5배 이상(바꾸기 전 1.8~3.0배)."""
+    for ident, character in edition.fighters.items():
+        def mean(kind):
+            values = [sum(hit.damage for hit in character.moves[f"{posture}_{row}_{kind}"].hits)
+                      for posture in ("stand", "crouch", "jump") for row in ("main", "sub")]
+            return sum(values) / len(values)
+        assert mean("heavy") >= 2.5 * mean("light"), (ident, mean("light"), mean("heavy"))
+
+
+def test_heavy_specials_hit_harder_than_light(edition):
+    """특수기 강판의 피해 합(타격 + 탄 + 받아넘기기)이 약판보다 크다(필살기 빼고)."""
+    def total(move):
+        shot = move.projectile.damage * move.projectile.hits if move.projectile is not None else 0
+        back = move.counter.damage if move.counter is not None else 0
+        return sum(hit.damage for hit in move.hits) + shot + back
+
+    for ident, character in edition.fighters.items():
+        for motion, versions in character.commands.items():
+            if motion != "super" and {"light", "heavy"} <= set(versions):
+                light, heavy = total(character.moves[versions["light"]]), total(character.moves[versions["heavy"]])
+                assert heavy > light, (ident, motion, light, heavy)
