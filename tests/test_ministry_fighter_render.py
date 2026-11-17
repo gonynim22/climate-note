@@ -1556,3 +1556,13 @@ def test_wade_in_screen_pixels_matches_the_upscaled_dot_wade(qapp, wet_and_dry, 
     _with_painter(big, lambda p: render.wade_fighter(p, atlas.scaled("idle", 0, 1, k), left * k, top * k, wade,
                                                      tick=10, motion=True, unit=k))
     assert np.array_equal(rgb(big), rgb(render.upscale(small, k)))
+
+
+def test_hd_match_does_not_keep_scaled_frames_of_the_dot_opponent(edition):
+    """최종 검토 Important 1: 새 그림 판에서 옛 도트 상대를 그릴 때 키운 장을 쌓지 않는다(k=6 한 판에 국방부 50MB)."""
+    game = _climate_and_defense(edition)
+    scene = render.ScenePainter(edition, hd=True)
+    for _tick in range(40):
+        game.step(InputFrame(), InputFrame())
+        scene.paint_scaled(game, 6)
+    assert scene.atlases["defense"]._scaled == {}

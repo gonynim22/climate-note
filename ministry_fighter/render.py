@@ -605,7 +605,7 @@ class ScenePainter:
         else:
             atlas = self.atlases[fighter.character.id]
             origin_x, origin_y = atlas.origin(fighter.facing)
-            frame = atlas.scaled(fighter.anim, fighter.anim_frame, fighter.facing, k)
+            frame = upscale(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing), k)   # 키운 장은 쌓지 않는다
             left, top = (x - origin_x) * k, (y - origin_y) * k
         if wade is None:
             painter.drawImage(left, top, frame)
