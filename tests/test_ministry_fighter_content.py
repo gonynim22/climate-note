@@ -1169,3 +1169,18 @@ def test_heavy_specials_hit_harder_than_light(edition):
             if motion != "super" and {"light", "heavy"} <= set(versions):
                 light, heavy = total(character.moves[versions["light"]]), total(character.moves[versions["heavy"]])
                 assert heavy > light, (ident, motion, light, heavy)
+
+
+def test_blocking_heavy_specials_does_not_melt_health(edition):
+    """손질 2묶음 Review Focus 4: 강판 막힘 피해를 1.25배로 올려도 막기만 하는 사람(체력 144)이 상대의 어느 강판 특수기를
+    10번 막아도 체력이 절반 넘게 남는다(한 번에 깎이는 양 = 타격 chip 합 + 탄 chip × 탄 타격 수, 가장 큰 것 6)."""
+    for ident, character in edition.fighters.items():
+        for motion, versions in character.commands.items():
+            if motion == "super" or "heavy" not in versions:
+                continue
+            move = character.moves[versions["heavy"]]
+            chip = sum(hit.chip for hit in move.hits)
+            if move.projectile is not None:
+                chip += move.projectile.chip * move.projectile.hits
+            assert 10 * chip < 144 // 2, (ident, motion, chip)
+

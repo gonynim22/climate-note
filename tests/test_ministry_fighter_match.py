@@ -168,7 +168,7 @@ def test_jump_attack_must_be_blocked_standing(game, climate):
         fresh.step(tap(5, "main_heavy"), defence)
         until(fresh, lambda: fresh.fighters[0].state != "air", right=defence)
         return fresh
-    assert jump_in(hold(1)).fighters[1].health == FULL - 7   # 앉아 막으면 맞는다
+    assert jump_in(hold(1)).fighters[1].health == FULL - 11  # 앉아 막으면 맞는다(뛰어 강 7 × 1.5, 손질 2묶음)
     assert jump_in(hold(4)).fighters[1].health == FULL
 
 
@@ -383,11 +383,11 @@ def test_time_up_with_equal_health_is_a_draw(climate):
     assert (game.phase, game.result, game.reason) == ("over", "draw", "time")
 
 
-@pytest.mark.parametrize("health, expected", [((200, 360), "left"), ((120, 300), "draw"), ((100, 420), "right")])
+@pytest.mark.parametrize("health, expected", [((120, 279), "left"), ((120, 310), "draw"), ((60, 186), "right")])
 def test_time_up_is_judged_by_the_share_of_health_left(climate, health, expected):
-    """진화 보스 설계 7절: 시간 끝은 남은 체력을 최대 체력으로 나눈 비율로 가린다(보스 체력이 보통의 2배라도 공평하게).
-    기후부 200/240(5/6) 대 체력 600인 상대 360/600(3/5)은 왼쪽이 이긴다(절대값이면 오른쪽)."""
-    big = replace(climate, stats=replace(climate.stats, health=600))
+    """진화 보스 설계 7절: 시간 끝은 남은 체력을 최대 체력으로 나눈 비율로 가린다(보스 체력이 보통의 2.6배라도 공평하게).
+    기후부 120/144(5/6) 대 체력 372인 상대 279/372(3/4)는 왼쪽이 이긴다(절대값이면 오른쪽). 손질 2묶음에서 144·372로."""
+    big = replace(climate, stats=replace(climate.stats, health=372))
     game = Match(climate, big, intro=False, round_ticks=30)
     game.fighters[0].health, game.fighters[1].health = health
     run(game, 30)
@@ -499,11 +499,11 @@ def test_cancelled_special_combos_while_the_defender_is_still_reeling(climate):
     assert left.move.name == "special_spin_light"
     states = set()
     for _ in range(40):
-        if right.health < FULL - 9:
+        if right.health < FULL - 14:                              # 첫 강 기본기 14(손질 2묶음)
             break
         states.add(right.state)
         game.step(NEUTRAL, NEUTRAL)
-    assert right.health < FULL - 9 and states == {"hit_high"}         # 서기로 돌아오기 전에 다시 맞았다
+    assert right.health < FULL - 14 and states == {"hit_high"}        # 서기로 돌아오기 전에 다시 맞았다
 
 
 def test_blocked_normal_can_be_cancelled_too(climate):

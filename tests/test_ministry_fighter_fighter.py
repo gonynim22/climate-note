@@ -378,7 +378,7 @@ def test_chip_damage_never_finishes(me, climate):
 def test_standing_hit_and_crouching_hit(me, climate):
     hit = climate.moves["stand_main_heavy"].hits[0]
     me.take_hit(hit, blocked=False, toward=-1)
-    assert (me.state, me.health) == ("hit_high", FULL - 9)
+    assert (me.state, me.health) == ("hit_high", FULL - 14)                # 강 기본기 9 × 1.5(손질 2묶음)
     run(me, hold(6), hit.hitstun - 1)
     assert me.state == "hit_high"
     run(me, hold(5))

@@ -396,3 +396,20 @@ def test_bout_outcome_wins_over_a_drawn_last_round(game, outcome, banner, stamp,
     assert names(layout) == [f"banner:{banner}", f"banner:{stamp}"]
     words = [text.text for text in layout.texts]
     assert line in words and hud.TEXT_DRAW not in words
+
+
+def test_heavy_hit_takes_visibly_more_of_the_bar(edition):
+    """손질 2묶음 Review Focus 5('약, 강 데미지 차이가 거의 없음'): 체력 줄 73칸에서 기후부 약 한 대는 1칸 넘게, 강 한 대는
+    4칸 넘게 줄어든다(체력 240·강 9일 때는 3칸이라 차이가 안 보였다)."""
+    climate = edition.characters["climate"]
+    full = climate.stats.health
+    light = climate.moves["stand_main_light"].hits[0].damage
+    heavy = climate.moves["stand_main_heavy"].hits[0].damage
+
+    def bar(health):
+        return hud._dots(health, full, hud.BAR_W)
+
+    assert bar(full) - bar(full - light) >= 1
+    assert bar(full) - bar(full - heavy) >= 4
+    assert hud._dots(240, 240, hud.BAR_W) - hud._dots(240 - 9, 240, hud.BAR_W) < 4      # 바꾸기 전 값은 이 시험에 걸린다
+

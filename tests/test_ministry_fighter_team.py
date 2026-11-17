@@ -64,12 +64,12 @@ def test_the_loser_is_replaced_and_the_winner_stays(characters):
     assert [f.character.id for f in bout.match.fighters] == ["climate", "climate"]
 
 
-@pytest.mark.parametrize("health, expected", [(100, 130), (230, 240)])
+@pytest.mark.parametrize("health, expected", [(100, 118), (130, 144)])
 def test_the_winner_recovers_an_eighth_of_its_health(characters, health, expected):
     bout = fighting(TeamBout(characters, (MINE, THEIRS)))
     bout.match.fighters[0].health = health
     finish_round(bout, right=True)
-    assert bout.match.fighters[0].health == expected            # 최대 체력 240의 1/8 = 30, 최대를 넘지 않는다
+    assert bout.match.fighters[0].health == expected            # 최대 체력 144의 1/8 = 18, 최대를 넘지 않는다
 
 
 def test_meter_carries_over_for_both_teams(characters):
@@ -216,7 +216,7 @@ def test_a_normal_bout_takes_two_to_three_and_a_half_minutes():
 
 # ── 진화 보스(진화 보스 설계 7절): 보스 쪽은 판을 이겨도 체력을 되찾지 않는다 ──
 
-@pytest.mark.parametrize("recover, expected", [((True, True), 130), ((True, False), 100)])
+@pytest.mark.parametrize("recover, expected", [((True, True), 118), ((True, False), 100)])
 def test_a_side_without_recovery_keeps_its_damage(characters, recover, expected):
     """3:1 보스전: 보스 쪽(recover 거짓)은 판을 이겨도 입은 피해가 남는다. 기력은 그대로 잇는다. 팀 표는 한 칸이다."""
     bout = fighting(TeamBout(characters, (MINE, ("defense",)), recover=recover))
@@ -225,3 +225,26 @@ def test_a_side_without_recovery_keeps_its_damage(characters, recover, expected)
     assert (bout.round, bout.slots) == (1, (1, 0))
     assert (bout.match.fighters[1].health, bout.match.fighters[1].meter) == (expected, 40)
     assert bout.marks(1) == (True,)
+
+
+def test_bout_carries_health_with_the_new_maximum(characters):
+    """손질 2묶음(체력 144) Review Focus 1: 이긴 사람은 18(144 // 8)을 되찾되 최대를 넘지 않고, 진 쪽 새 사람은 144로
+    나온다. 3대1 보스(recover 거짓)는 되찾지 않고 이어 싸운다(372에서 깎인 그대로)."""
+    bout = TeamBout(characters, (MINE, THEIRS))
+    fighting(bout)
+    bout.match.fighters[0].health = 100
+    finish_round(bout, right=True)
+    assert [fighter.health for fighter in bout.match.fighters] == [118, 144]
+    fighting(bout)
+    bout.match.fighters[0].health = 140
+    finish_round(bout, right=True)
+    assert [fighter.health for fighter in bout.match.fighters] == [144, 144]
+
+    edition = content.load_edition(DATA)
+    boss = TeamBout({**edition.characters, **edition.bosses}, (MINE, ("boss_finance",)), recover=(True, False))
+    fighting(boss)
+    assert boss.match.fighters[1].health == 372
+    boss.match.fighters[1].health = 300
+    finish_round(boss, left=True)
+    assert [fighter.health for fighter in boss.match.fighters] == [144, 300]
+
