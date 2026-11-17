@@ -1,14 +1,14 @@
 # 「정부대전 2026」 5단계 ② 구현 계획: 앱에 붙이기·정리·release
 
-> **상태(2026-11-17):** 초안, 사용자 검토 대기.
+> **상태(2026-11-17):** 사용자 검토 뒤 "버전은 나중에 올려줘. 게임 몇 판 실제로 해보고 결정할게" → 버전 올리기를 과제 9에서 빼고 과제 10의 버전 관문으로 옮겼다. 실행은 Native.
 >
-> **작업자에게:** 필수 하위 기술: superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans로 과제 순서대로 실행한다. 단계는 체크박스(`- [ ]`)로 추적한다. **관문이 둘 있다: 과제 3(아이콘·새 화면 시안)과 과제 8(문구·그림 전체 훑어보기)에서 사용자가 고르거나 승인한 뒤에만 다음 과제로 간다.**
+> **작업자에게:** 필수 하위 기술: superpowers:subagent-driven-development(권장) 또는 superpowers:executing-plans로 과제 순서대로 실행한다. 단계는 체크박스(`- [ ]`)로 추적한다. **관문이 셋 있다: 과제 3(아이콘·새 화면 시안), 과제 8(문구·그림 전체 훑어보기), 과제 10 단계 3(사용자가 게임을 몇 판 해 본 뒤 버전 결정)에서 사용자가 고르거나 승인한 뒤에만 다음으로 간다.**
 
 **목표:** 게임 안에 남은 두 화면(보스 패배 난이도 안내·우리 기관 고르기)과 미룬 사소를 끝내고, 기후노트 주머니에 등록해 배포 EXE(`release`)까지 만든다. 사용자 훑어보기를 마치면 main에 합칠 수 있는 상태가 이 계획의 끝이다(합치기·push는 사용자가 요청할 때만).
 
 **구조:**
-- 게임 안(과제 1~5) → 시안 관문(과제 3) → 앱에 붙이기(과제 6~7, `src/`·`build.spec`·하네스를 처음 바꾼다) → 훑어보기 관문(과제 8) → 문서·버전(과제 9) → `full`·`release`·교대 실행(과제 10).
-- 훑어보기에서 문구가 바뀔 수 있으므로 `release`는 훑어보기 뒤에 한 번만 돈다.
+- 게임 안(과제 1~5) → 시안 관문(과제 3) → 앱에 붙이기(과제 6~7, `src/`·`build.spec`·하네스를 처음 바꾼다) → 훑어보기 관문(과제 8) → 문서(과제 9) → `full`·최종 검토·버전 관문·`release`·교대 실행(과제 10).
+- 훑어보기와 사용자가 해 본 뒤의 말로 문구가 바뀔 수 있고 EXE 이름이 버전을 따르므로, `release`는 버전 관문 뒤에 한 번만 돈다.
 - 게임 저장 형식(`savefile.SAVE_VERSION = 1`)은 그대로다. 새 값은 기존 필드 `home`에 들어가는 `"none"` 하나뿐이다.
 
 **기술:** Python 3.13, PySide6 6.11.2, pytest, PyInstaller. 새 의존성 없음.
@@ -45,7 +45,7 @@
 | 초기화 확인 문구 | 등록된 선택형 앱이 `reset_note`를 내면 `… 영구적으로 삭제됩니다.` 다음 줄에 `정부대전 2026 진행 기록도 함께 지워집니다.` | 설계 9절·미르내 설계 '지워지는 것을 나열하면 게임도 알린다' |
 | 초기화 때 지우기 실패 | 파일마다 지우고 실패는 오류 종류만 `app_error`에 남긴다. 초기화는 성공 그대로 | 지우기를 막는 잠금이면 이름 바꾸기도 막힌다. 남는 위험은 문서에 적는다 |
 | 미룬 사소 가운데 고치는 것 | 과제 4·5의 목록(화면·문구에 보이거나 저장·자료를 망가뜨릴 수 있는 것) | 나머지(성능·도구 표시·주석 수준)는 작업 기록에 남긴다 |
-| 버전 | **v5.0**(과제 9에서 `APP_VERSION`을 올린다. 출시일은 과제 10의 최종 빌드 날) | 새 미니게임이 들어가는 큰 변화. 버전을 올리는 것은 개발 경계다. **계획 승인 때 사용자가 확인** |
+| 버전 | **사용자 결정(2026-11-17): 나중에.** 사용자가 게임을 몇 판 해 본 뒤 정한다(과제 10 단계 3 관문). 그때까지 `APP_VERSION`은 v4.9 그대로이고, 그 전의 빌드는 놀이·확인용이지 배포 EXE가 아니다 | 제 추천은 v5.0이었다(새 미니게임이 들어가는 큰 변화) |
 | `full` 시간 한도 | 과제 10에서 `full`을 한 번 돌려 pytest 단계가 1,500초를 넘거나 1,800초 한도에 걸리면 `full`의 pytest 단계 한도만 3,600초로 올린다 | 스무 명 균형 시험이 코어 수에 따라 길어진다(5단계 ① 최종 검토 I2). 시험을 줄이는 것보다 한도가 안전하다 |
 | EXE 크기 | 재기만 한다. 115MB를 넘으면 멈추고 사용자에게 묻는다 | AGENTS.md '100MB 전후' 기준. 엔딩 설계 어림 약 106MB |
 
@@ -216,23 +216,23 @@
 - [ ] **단계 4: 관문.** 사용자가 훑어본 뒤 고칠 것을 받는다. **답을 받기 전에는 과제 9로 가지 않는다.** 고친 것이 있으면 그 자료·문구를 고치고 관련 시험(`labels`·`content`·`ending`·`opening`·`screens`)과 굽기 검사를 다시 돌린다.
 - [ ] **단계 5:** 커밋 `feat: 정부대전 훑어보기 도구` + (고친 것이 있으면) `fix: 정부대전 훑어보기 반영(…)`.
 
-### 과제 9: 문서와 버전
+### 과제 9: 문서
 
 **Files:**
 - Create: `docs/MINISTRY_FIGHTER.md`
-- Modify: `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/UI_PATTERNS.md`, `docs/TESTING.md`, `docs/RELEASE_HISTORY.md`, `src/app_info.py`(`APP_VERSION = "v5.0"`), 설계 14절 상태 줄
+- Modify: `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/UI_PATTERNS.md`, `docs/TESTING.md`, 설계 14절 상태 줄. 버전 이름이 들어가는 줄(AGENTS.md 현재 버전 줄·`docs/RELEASE_HISTORY.md` 항목)은 과제 10 버전 관문 뒤에 쓴다.
 
 - [ ] **단계 1:** `docs/MINISTRY_FIGHTER.md`: 범위(혼자 20~30분, 3대3, 일곱 판), 저장(위치 `APP_DIR/ministry_fighter/`, 형식, 세대·손상·잠김·더 새로운 판, 초기화 때 지움과 지우기 실패의 남는 위험), 수명 표(설계 10절), 우리 기관·난이도 안내, 개발 도구 목록, 검증(시험 파일·균형 시험 시간·EXE 시나리오), **걷어내기 절차**(폴더 지우기 → `optional_mini_apps.py` 등록 줄 → 시험 묶음 → `release`로 확인).
-- [ ] **단계 2:** AGENTS.md: '반드시 보존할 계약'에 정부대전 한 항목(DB·Export·설정 키 불변, 별도 저장 파일·PC 이동 제외·초기화 때 지움, 걷어낼 수 있음, 상세는 `docs/MINISTRY_FIGHTER.md`), 현재 버전 줄(v5.0은 DB v19·Export v4 그대로, 바뀐 것은 선택형 미니앱 하나와 공용 연결의 `clear_data`·`discard`·`reset_note`), 주머니 앱 목록·3줄 여섯 칸, 아이콘 색 목록에 고른 색, `build.spec` 단락(게임 폴더 조건·WebP 플러그인). ARCHITECTURE(모듈 책임·저장 파일), UI_PATTERNS(게임 창 수명·주머니 여섯 칸·초기화 확인 문구), TESTING(게임 시험 묶음·균형 시험 시간·`ministry_fighter` EXE 시나리오), RELEASE_HISTORY(v5.0 항목 머리, 검증 칸은 과제 10).
-- [ ] **단계 3:** `src/app_info.py`의 `APP_VERSION`을 `"v5.0"`으로. 버전을 보는 시험(`tests/test_app_info*`·`tests/test_packaging.py`의 버전 정보)을 돌린다 → 통과.
-- [ ] **단계 4:** 문서 링크가 모두 열리는지 확인한다(상대 경로 존재 검사).
-- [ ] **단계 5:** 커밋 `docs: 정부대전 계약 문서·AGENTS·버전 v5.0(개발 경계)`.
+- [ ] **단계 2:** AGENTS.md: '반드시 보존할 계약'에 정부대전 한 항목(DB·Export·설정 키 불변, 별도 저장 파일·PC 이동 제외·초기화 때 지움, 걷어낼 수 있음, 상세는 `docs/MINISTRY_FIGHTER.md`), 주머니 앱 목록·3줄 여섯 칸, 아이콘 색 목록에 고른 색, `build.spec` 단락(게임 폴더 조건·WebP 플러그인). ARCHITECTURE(모듈 책임·저장 파일), UI_PATTERNS(게임 창 수명·주머니 여섯 칸·초기화 확인 문구), TESTING(게임 시험 묶음·균형 시험 시간·`ministry_fighter` EXE 시나리오).
+- [ ] **단계 3:** 문서 링크가 모두 열리는지 확인한다(상대 경로 존재 검사).
+- [ ] **단계 4:** 커밋 `docs: 정부대전 계약 문서와 AGENTS·구조·화면·검증 문서 반영`.
 
 ### 과제 10: full·release·교대 실행·최종 검토
 
 - [ ] **단계 1:** `git merge main`(브랜치로 main을 가져온다. 지금 main은 `1b43bb1` 문서 커밋 하나만 앞서 있다). 충돌이 나면 멈추고 알린다.
 - [ ] **단계 2:** Git Bash에서 `D:/04_Project/GC/MyDesktopCalendar/.venv/Scripts/python.exe tools/verify.py full` → `passed`. pytest 단계가 1,500초를 넘었거나 1,800초 한도에 걸렸으면 `tools/verify.py`에서 `full`의 pytest 단계만 `timeout=3600`으로 올리고 그 시험(`tests/test_verify*.py`)을 더한 뒤 다시 돌린다. 실행 ID와 소요를 적는다.
-- [ ] **단계 3:** `src/app_info.py`의 `APP_RELEASE_DATE`를 최종 빌드 날로 고치고 커밋한다. PowerShell에서 `.\.venv\Scripts\python.exe tools/verify.py release` → `passed`(`ministry_fighter` 시나리오·묶음 검사·OpenSSL 검사 포함). EXE 크기·SHA-256을 적는다. 115MB를 넘으면 멈추고 묻는다.
-- [ ] **단계 4:** `tools/exe_handoff_check.py --old <main 작업 폴더 dist의 기후노트_v4.9.exe> --new <이번 dist의 기후노트_v5.0.exe>` → 서로의 일정 데이터를 그대로 읽는다. 메인 창이 뜨기까지 걸리는 시간을 두 EXE에서 세 번씩 재고, 게임 창을 연 뒤의 메모리를 잰다.
-- [ ] **단계 5:** 최종 검토(새 문맥, 가장 좋은 모델, `cd3e9ef..HEAD`). 치명·중요는 고치고 관련 시험과 `release`를 다시 돌린다.
-- [ ] **단계 6:** 작업 기록 '5단계 ②' 절(관문 답·실행 ID·EXE 크기와 해시·교대 실행·시작 시간·메모리·남은 사소), 설계 14절 상태 줄, RELEASE_HISTORY 검증 칸을 채우고 커밋한다. 사용자에게 알린다: 끝난 것, 수동 확인 목록(실제 키보드로 대회 한 번, Win+D·혼합 DPI에서 게임 창, 잠금 중 게임), **main 합치기·push는 요청을 기다린다.**
+- [ ] **단계 3: 관문(버전).** 최종 검토(새 문맥, 가장 좋은 모델, `cd3e9ef..HEAD`)를 먼저 돌려 치명·중요를 고치고 관련 시험을 다시 돌린다. 그다음 사용자가 게임을 몇 판 해 볼 수 있게 놀이판을 건넨다: 작업 폴더에서 `D:\04_Project\GC\MyDesktopCalendar\.venv\Scripts\python.exe tools\dev_ministry_fighter_preview.py`(게임 창만), 또는 PowerShell 일반 빌드 `.\.venv\Scripts\python.exe build_app.py`(작업 폴더 `dist`, 이름은 v4.9 그대로이고 배포 EXE가 아니라고 알린다)로 앱 안에서. 해 본 뒤의 고칠 말과 **버전 이름**을 받는다. **답을 받기 전에는 단계 4로 가지 않는다.** 고칠 말이 있으면 고치고 관련 시험을 돌린다.
+- [ ] **단계 4:** 정한 버전으로 `src/app_info.py`의 `APP_VERSION`과 `APP_RELEASE_DATE`(최종 빌드 날), AGENTS.md 현재 버전 줄(DB v19·Export v4 그대로, 바뀐 것은 선택형 미니앱 하나와 공용 연결의 `clear_data`·`discard`·`reset_note`), `docs/RELEASE_HISTORY.md` 항목 머리를 고친다. 버전을 보는 시험(`tests/test_packaging.py`의 버전 정보 등)을 돌리고 커밋한다.
+- [ ] **단계 5:** PowerShell에서 `.\.venv\Scripts\python.exe tools/verify.py release` → `passed`(`ministry_fighter` 시나리오·묶음 검사·OpenSSL 검사 포함). EXE 크기·SHA-256을 적는다. 115MB를 넘으면 멈추고 묻는다.
+- [ ] **단계 6:** `tools/exe_handoff_check.py --old <main 작업 폴더 dist의 기후노트_v4.9.exe> --new <이번 dist의 새 버전 EXE>` → 서로의 일정 데이터를 그대로 읽는다. 메인 창이 뜨기까지 걸리는 시간을 두 EXE에서 세 번씩 재고, 게임 창을 연 뒤의 메모리를 잰다.
+- [ ] **단계 7:** 작업 기록 '5단계 ②' 절(관문 답·실행 ID·EXE 크기와 해시·교대 실행·시작 시간·메모리·남은 사소), 설계 14절 상태 줄, RELEASE_HISTORY 검증 칸을 채우고 커밋한다. 사용자에게 알린다: 끝난 것, 수동 확인 목록(실제 키보드로 대회 한 번, Win+D·혼합 DPI에서 게임 창, 잠금 중 게임), **main 합치기·push는 요청을 기다린다.**
