@@ -1336,3 +1336,31 @@ def test_jobs_stay_under_windows_process_limit(monkeypatch):
     assert balance.default_jobs() == 61
     monkeypatch.setattr(os, "cpu_count", lambda: None)
     assert balance.default_jobs() == 1
+
+
+# ── 5단계 ② 과제 8: 문구·그림 훑어보기 페이지 ──
+def test_review_page_lists_every_text_and_picture(tmp_path, qapp):
+    """훑어보기 페이지에 화면 문구 전부, 스무 명·보스 둘의 이름·기술 이름·한마디, 오프닝·엔딩·크레딧의 모든 줄,
+    일러스트·엔딩·오프닝·무대 그림과 아이콘이 하나도 빠짐없이 든다."""
+    import html
+    import json
+    from ministry_fighter import content
+    from tools import dev_ministry_fighter_review as review
+
+    data = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
+    page = review.build(data, tmp_path / "review.html").read_text(encoding="utf-8")
+    texts = review.label_texts()
+    assert len(texts) >= 80 and all(html.escape(text) in page for _name, text in texts)
+    edition = content.load_edition(data)
+    for ident, character in [*edition.characters.items(), *edition.bosses.items()]:
+        assert html.escape(character.name) in page and html.escape(character.short_name) in page, ident
+        raw = json.loads((data / "2026" / "characters" / f"{ident}.json").read_text(encoding="utf-8"))
+        assert all(html.escape(move) in page for move in raw["names"].values()), ident
+    assert all(html.escape(line) in page for line in edition.boss_lines.values())
+    stories = review.story_texts(data)
+    assert len(stories["엔딩·크레딧"]) > 60 and all(html.escape(text) in page for group in stories.values() for text in group)
+    shown = review.pictures(data)
+    assert len([item for item in shown if item[0] == "대표 일러스트"]) == 22
+    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 23
+    assert all(f'alt="{html.escape(relative)}"' in page for _group, relative, _side in shown)
+    assert page.count("<img ") == len(shown)
