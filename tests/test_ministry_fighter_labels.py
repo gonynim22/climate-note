@@ -147,3 +147,21 @@ def test_fighter_name_carries_the_boss_tag(climate):
     boss = replace(climate, short_name="재경부", tag="진화")
     assert labels.fighter_name(boss) == "재경부 · 진화"
     assert labels.fighter_name(climate) == "기후부"
+
+
+# ── 5단계 ② 과제 4: 회전 이름·보스 회전 문구 ──
+def test_stage_names_follow_team_stages(monkeypatch):
+    """회전 이름은 대회의 팀 회전 수(tournament.TEAM_STAGES)를 따른다(예전에는 문구 쪽에 따로 박혀 있었다)."""
+    from ministry_fighter import tournament
+    assert [labels.stage_name(stage) for stage in (0, 4, 5, 6)] == ["1회전", "5회전", "중간 보스", "최종 보스 · 예산 심의"]
+    monkeypatch.setattr(tournament, "TEAM_STAGES", 4)
+    assert [labels.stage_name(stage) for stage in (3, 4, 5)] == ["4회전", "중간 보스", "최종 보스 · 예산 심의"]
+
+
+def test_a_lone_boss_is_never_called_a_team():
+    """3:1 보스 회전은 '… 팀에게'·'… 팀과'가 아니라 보스 이름에 바로 조사를 붙인다(받침에 따라 과·와)."""
+    assert labels.bout_with("국방부", drawn=False, alone=False) == "국방부 팀에게"
+    assert labels.bout_with("국방부", drawn=True, alone=False) == "국방부 팀과"
+    assert labels.bout_with("재경부 · 진화", drawn=False, alone=True) == "재경부 · 진화에게"
+    assert labels.bout_with("재경부 · 진화", drawn=True, alone=True) == "재경부 · 진화와"
+    assert labels.bout_with("보스 셋", drawn=True, alone=True) == "보스 셋과"

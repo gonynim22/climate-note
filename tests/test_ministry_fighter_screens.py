@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter
 
-from ministry_fighter import content, hud, labels, render, screens
+from ministry_fighter import content, flow, hud, labels, render, screens
 from ministry_fighter.flow import RESULT_DELAY, VERSUS_TICKS, Game
 from ministry_fighter.hud import Box, Figure, Layout, Portrait
 from ministry_fighter.inputs import InputFrame
@@ -56,6 +56,8 @@ def run(game: Game, ticks: int) -> None:
 
 
 def choose(game: Game, prefix: str) -> None:
+    if game.mode == "title":                                     # 막 온 제목은 확인 키를 잠깐 버린다(과제 4)
+        run(game, max(0, flow.TITLE_GUARD_TICKS - game.clock))
     lines = game.menu_labels()
     index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
     while game.menu_index != index:
@@ -350,6 +352,28 @@ def test_home_pick_and_badge_fit(states, edition):
              and seat_x <= box.x and box.x + box.w <= seat_x + screens.CELL
              and seat_y <= box.y and box.y + box.h <= seat_y + screens.CELL]
     assert marks, "우리 기관 칸에 금색 표시가 없다"
+
+
+def test_boss_rounds_never_say_team(states, edition):
+    """보스 회전(3:1)의 대진 소개 상대 칸·결과 문구에 '팀'이 없다. 우리 쪽 '우리 팀'은 그대로다."""
+    versus = game_at(edition, Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 5)))
+    choose(versus, labels.TITLE_CONTINUE)
+    said = words(screens.layers(versus))
+    assert labels.BOSS_CAPTION in said and labels.THEIR_TEAM not in said and labels.OUR_TEAM in said
+    lost = words(screens.layers(states["result_boss_hint"]))
+    assert "중간 보스 · 재경부 · 진화에게" in lost and not [word for word in lost if "팀" in word]
+    assert "1회전 · 국방부 팀에게" in words(screens.layers(states["result_loss"]))
+
+
+def test_practice_name_strip_names_evolved_bosses(edition):
+    """보스가 열린 연습 고르기에서 보스 칸에 커서면 이름 띠가 바탕 부처 이름이 아니라 `재정경제부 · 진화`다."""
+    game = game_at(edition, Progress(home=ANSWERED, bosses_open=True))
+    choose(game, labels.TITLE_PRACTICE)
+    game.pick.cursor = game.pick.entries.index("boss_finance")
+    said = words(screens.layers(game))
+    assert "재정경제부 · 진화" in said and "재정경제부" not in said
+    game.pick.cursor = game.pick.entries.index("finance")
+    assert "재정경제부" in words(screens.layers(game))
 
 
 def test_versus_after_a_loss_shows_only_the_rivals_left(states):
@@ -745,7 +769,7 @@ def test_practice_boss_cells_follow_the_roster(edition):
         assert face.x + face.w <= screens.PANEL_X - 2 and face.y + face.h <= screens.HINT_Y
     bar = [box for layout in layers for box in layout.boxes if (box.x, box.y) == screens.TEAM_BAR[:2]]
     assert bool(bar) == (len(game.pick.entries) <= screens.GRID_CELLS)
-    assert "기획예산처" in words(layers)
+    assert "기획예산처 · 진화" in words(layers)                     # 보스는 바탕 이름이 아니라 진화 딱지까지(과제 4)
     assert screens._seat(20)[1] == screens.GRID_Y + 4 * (screens.CELL + screens.GAP) < screens.HINT_Y
 
 

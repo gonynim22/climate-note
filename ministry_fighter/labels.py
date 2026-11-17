@@ -14,7 +14,6 @@ KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
-STAGE_NUMBERS = range(5)                                   # 세 명 팀과 겨루는 1~5회전
 BOSS_STAGES = ("중간 보스", "최종 보스 · 예산 심의")      # 6·7회전(진화 보스 설계 5절. '예산 심의'는 최종 보스전으로)
 HIDDEN_RIVAL = "???"                                       # 진화 장면 전에는 보스를 밝히지 않는다(다음 상대)
 UNLOCKED, UNLOCKED_HINT = "숨은 캐릭터가 열렸습니다", "연습에서 고를 수 있습니다"    # 첫 우승 뒤 한 번(진화 보스 설계 9절)
@@ -71,6 +70,7 @@ OUR_TEAM, THEIR_TEAM = "우리 팀", "상대 팀"
 CLEARED = "통과"                             # 이긴 결과: '1회전 통과'
 NEXT_OPPONENT = "다음 상대"
 LOST_TO, DREW_WITH = "팀에게", "팀과"         # 진·비긴 결과: '1회전 · 국방부 팀에게'
+BOSS_CAPTION = "보스"                         # 보스 회전(3:1) 대진 소개의 상대 칸 제목('상대 팀' 대신)
 RIVALS_LEFT = "남은 상대"                    # 진 겨루기 이어 하기: 대진 소개의 상대 판 제목, 진 결과의 '남은 상대: …'
 
 # ── 엔딩 모음·엔딩(엔딩 설계 7.3·7.5) ──
@@ -87,9 +87,22 @@ def fighter_name(character) -> str:
     return f"{character.short_name} · {character.tag}" if character.tag else character.short_name
 
 
+def bout_with(name: str, *, drawn: bool, alone: bool) -> str:
+    """진·비긴 결과의 상대: 팀이면 '국방부 팀에게'·'국방부 팀과', 혼자인 보스면 이름에 바로 '에게'·'과/와'(받침)."""
+    if not alone:
+        return f"{name} {DREW_WITH if drawn else LOST_TO}"
+    if not drawn:
+        return f"{name}에게"
+    last = name[-1]
+    batchim = "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
+    return f"{name}{'과' if batchim else '와'}"
+
+
 def stage_name(stage: int) -> str:
     """대진 이름: 1회전~5회전, 중간 보스, 최종 보스 · 예산 심의."""
-    return f"{stage + 1}회전" if stage < len(STAGE_NUMBERS) else BOSS_STAGES[min(stage - len(STAGE_NUMBERS), 1)]
+    from ministry_fighter import tournament      # 회전 수는 대회 쪽이 정한다(문구 쪽에 따로 두지 않는다)
+    teams = tournament.TEAM_STAGES
+    return f"{stage + 1}회전" if stage < teams else BOSS_STAGES[min(stage - teams, 1)]
 
 
 def button_label(stance: str, button: str) -> str:

@@ -37,6 +37,7 @@ SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(�
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
 SKIP_HINT_TICKS = 120   # 엔딩에서 Esc 아닌 키를 누르면 이만큼(틱) 'Esc: 건너뛰기'를 보인다
+TITLE_GUARD_TICKS = 12  # 다른 화면에서 제목으로 오면 이만큼(틱) 확인 키를 버린다(빨리 두 번 눌러 새 대회로 들어가지 않게)
 HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만큼 지면(비기면) 결과 화면에 난이도 낮추기를 권한다(2026-11-17)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
@@ -134,6 +135,7 @@ class Game:
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
         self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
         self._home_then_team = False             # 우리 기관을 정한 뒤 팀 짜기로 갈까(새 대회에서 물었을 때)
+        self._title_guard = 0                    # 제목이 확인 키를 받기 시작하는 틱(처음 연 제목은 0)
 
     # ── 보기 ──
     @property
@@ -367,6 +369,8 @@ class Game:
             self._versus()                       # 누른 키는 대진 소개에 넘기지 않는다(_go가 잊는다)
 
     def _key_title(self, action: str) -> None:
+        if action in _CONFIRM and self.clock < self._title_guard:
+            return
         line = self._menu_key(action)
         if line is None:
             return
@@ -566,6 +570,7 @@ class Game:
 
     def _title(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
+        self._title_guard = TITLE_GUARD_TICKS
         self._go("title")
 
     def _pick_team(self) -> None:

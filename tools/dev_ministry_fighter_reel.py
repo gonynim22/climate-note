@@ -508,13 +508,13 @@ def tour_progress(edition, seed: int, stage: int):
     """--tour --stage: TOUR_TEAM의 새 대회(보스 회전 포함)를 stage번째 회전에 둔 진행."""
     from dataclasses import replace
 
-    from ministry_fighter.progress import Progress
+    from ministry_fighter.progress import HOME_NONE, Progress
     from ministry_fighter.tournament import new_tournament
     from tools.dev_ministry_fighter_balance import SeededDice
 
     fresh = new_tournament(tuple(edition.characters), TOUR_TEAM, SeededDice(seed), bosses=tuple(edition.bosses),
                            arenas=edition.regular_arenas, boss_arena=edition.final_arena)
-    return Progress(tournament=replace(fresh, stage=stage))
+    return Progress(home=HOME_NONE, tournament=replace(fresh, stage=stage))
 
 
 def tour_game(seed: int = 0, stage: int | None = None):
@@ -525,12 +525,13 @@ def tour_game(seed: int = 0, stage: int | None = None):
     from ministry_fighter import content, ending, opening, render
     from ministry_fighter.cpu import Cpu
     from ministry_fighter.flow import Game
+    from ministry_fighter.progress import HOME_NONE, Progress
     from tools.dev_ministry_fighter_balance import SeededDice
 
     edition = content.load_edition(content.data_folder())
     shipped = opening.load_opening(content.data_folder(), edition)
     story = ending.load_ending(content.data_folder(), edition, shipped.roll_call)
-    start = tour_progress(edition, seed, stage) if stage is not None else None
+    start = tour_progress(edition, seed, stage) if stage is not None else Progress(home=HOME_NONE)   # 우리 기관은 물은 뒤
     game = Game(edition, start, dice=SeededDice(seed), autoplay=Cpu("normal", SeededDice(seed + 7)), opening=shipped,
                 ending=story)
     return render.GamePainter(edition, shipped, story), game

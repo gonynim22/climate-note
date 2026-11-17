@@ -390,6 +390,7 @@ def tap(win, *actions):
 def start_tournament(win):
     """제목에서 새 대회: 명단 앞의 셋으로 팀을 짜고(명단이 셋 이상이면 겹치지 않는다) 첫 겨루기까지."""
     assert win.mode == "title"
+    win.advance(max(0, flow.TITLE_GUARD_TICKS - win.game.clock))   # 막 온 제목은 확인 키를 잠깐 버린다(과제 4)
     tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄)
     if win.game.pick.purpose == "home":                   # 처음 새 대회: 우리 기관을 묻는다 → 고르지 않음
         win.game.pick.cursor = len(win.game.pick.entries) - 1
@@ -642,6 +643,7 @@ def test_real_window_follows_the_main_window(isolated_main, monkeypatch):
     assert game.isVisible() and game.mode == "opening"         # 배포 창은 오프닝부터 시작한다
     past_opening(game)
     assert game.mode == "title"
+    game.advance(flow.TITLE_GUARD_TICKS)                  # 오프닝 뒤 제목은 확인 키를 잠깐 버린다(과제 4)
     for action in ("down", "main_light", "main_light", "main_light"):   # 연습 → 기후부 → 확정
         game.press(action)
         game.release(action)

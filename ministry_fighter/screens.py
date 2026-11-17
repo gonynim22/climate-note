@@ -25,8 +25,8 @@ LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 �
 TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
 LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
 MIDDLE = VIEW_W // 2
-IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10
-MOVES_PX = 6                                      # 기술표 줄(가장 긴 줄이 배율 4·6에서도 화면 폭 안: 7이면 8도트로 커진다)      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
+IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
+MOVES_PX = 6                                      # 기술표 줄(가장 긴 줄이 배율 4·6에서도 화면 폭 안: 7이면 8도트로 커진다)
 
 # ── 선택 화면 값(선택 화면 설계 5·6절, 2026-11-15 다시 짜기): 왼쪽 열은 x 104 왼쪽, 오른쪽 판은 106부터 ──
 GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 14, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
@@ -334,7 +334,8 @@ def _panel(board: _Layer, front: _Layer, game, character) -> None:
         board.figure(PANEL_MIDDLE, NAME_BAND[1] - 1, character.id, "idle",
                      _looped(game, character.id, "idle", IDLE_TICKS), 1)
     front.box(*NAME_BAND, DIM, NAME_BAND_ALPHA)
-    front.text(PANEL_MIDDLE, NAME_BAND[1] + 2, character.name, NAME_PX)
+    name = f"{character.name} · {character.tag}" if character.tag else character.name     # 보스는 `재정경제부 · 진화`
+    front.text(PANEL_MIDDLE, NAME_BAND[1] + 2, name, NAME_PX)
     style = labels.STANCE_NAMES[character.stance] + (f" · {character.gear}" if character.gear else "")
     front.text(PANEL_MIDDLE, NAME_BAND[1] + 15, style, STYLE_PX, color=GOLD)
 
@@ -359,7 +360,7 @@ def _versus(game) -> tuple:
     plates.centered_panel(3, max(76, text_width(name, 9) + 16), 18)
     plates.text(MIDDLE, 6, name, 9, color=GOLD)
     plates.text(MIDDLE, 44, labels.VERSUS, 18, color=GOLD)
-    rivals = labels.RIVALS_LEFT if saved.beaten else labels.THEIR_TEAM
+    rivals = labels.RIVALS_LEFT if saved.beaten else labels.BOSS_CAPTION if alone else labels.THEIR_TEAM
     for x, team, caption in ((4, saved.team, labels.OUR_TEAM), (122, saved.remaining, rivals)):
         plates.panel(x, 104, 98, 19)
         plates.text(x + 49, 106, caption, 4, color=GOLD)
@@ -394,7 +395,7 @@ def _result(game) -> tuple:
     x, w = (36, 152) if hint else (56, 112)                                     # 안내 글은 판보다 길어 판을 넓힌다
     panel.panel(x, 3, w, 64 + 8 * (len(left) + len(hint)) + 9 * (len(lines) - 3))
     panel.text(MIDDLE, 6, TEXT_DRAW if drawn else TEXT_LOSE, 14)
-    panel.text(MIDDLE, 25, f"{game.stage_name(saved)} · {rival} {labels.DREW_WITH if drawn else labels.LOST_TO}",
+    panel.text(MIDDLE, 25, f"{game.stage_name(saved)} · {labels.bout_with(rival, drawn=drawn, alone=saved.is_boss)}",
                5, bold=False)
     for index, line in enumerate(left + hint):
         panel.text(MIDDLE, 33 + 8 * index, line, 5, bold=False, color=GOLD)

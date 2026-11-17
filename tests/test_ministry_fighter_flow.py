@@ -76,8 +76,15 @@ def run(game: Game, ticks: int) -> None:
         game.tick()
 
 
+def settle_title(game: Game) -> None:
+    """다른 화면에서 막 온 제목이면 확인 키를 받기 시작할 때까지 돈다(TITLE_GUARD_TICKS, 과제 4)."""
+    if game.mode == "title":
+        run(game, max(0, flow.TITLE_GUARD_TICKS - game.clock))
+
+
 def choose(game: Game, prefix: str) -> None:
     """지금 메뉴에서 prefix로 시작하는 줄로 가서 Z."""
+    settle_title(game)
     lines = game.menu_labels()
     index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
     for _ in range(len(lines)):
@@ -488,6 +495,30 @@ def test_boss_losses_reset_on_win_new_tournament_and_reopen(edition):
     run(winner, VERSUS_TICKS)
     end_bout(winner, loser=(1,))
     assert winner.result == "win" and winner.boss_losses == 0
+
+
+def test_title_ignores_confirm_for_guard_ticks(edition):
+    """다른 화면에서 제목으로 오면 TITLE_GUARD_TICKS 동안 확인 키를 버린다(빨리 두 번 눌러 새 대회·이어 하기로 들어가지
+    않게, 3단계 검토가 미룬 지적). 방향키는 받는다. 창을 처음 열었을 때의 제목은 바로 받는다."""
+    game, _ = make(edition, saved())
+    to_fight(game)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_QUIT)
+    assert game.mode == "title" and game.clock == 0
+    press(game, "main_light")
+    assert game.mode == "title"
+    press(game, "down")
+    assert game.menu_index == 1
+    run(game, flow.TITLE_GUARD_TICKS - 1)
+    press(game, "main_light")
+    assert game.mode == "title"
+    run(game, 1)
+    press(game, "main_light")
+    assert game.mode == "confirm_new"                          # 둘째 줄 '새 대회'(저장한 대회가 있어 먼저 묻는다)
+    fresh, _ = make(edition)
+    press(fresh, "main_light")
+    assert fresh.mode == "pick"
 
 
 # ── 진 겨루기 이어 하기(2026-11-14 사용자 결정): 다시 겨룰 때 상대 팀은 남은 사람부터 ──
@@ -1216,6 +1247,7 @@ def test_showing_again_without_hiding_keeps_the_opening_going(edition, shipped):
 def test_motion_off_at_a_later_show_goes_to_the_title(edition, shipped):      # Review Focus 5
     game, _ = opened(edition, shipped)
     skip(game)
+    settle_title(game)                                            # 오프닝 뒤 제목도 잠깐 확인 키를 버린다(과제 4)
     press(game, "main_light")
     assert game.mode == "pick"
     game.hidden()
