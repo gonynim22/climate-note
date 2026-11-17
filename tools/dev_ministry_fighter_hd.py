@@ -25,7 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source", metavar="DIR", help="Codex 시험판 폴더(<캐릭터>.png·.json). 없으면 굽지 않는다.")
     parser.add_argument("--out", metavar="DIR", help="시트 폴더(기본: ministry_fighter/data/2026/sprites_hd).")
     parser.add_argument("--dot-scale", type=int, default=3, help="새 그림 몇 화소가 도트 1칸인지(기본 3).")
-    parser.add_argument("--report", metavar="MD", help="판정 대조표를 쓸 파일(저장소 자료 기준).")
+    parser.add_argument("--report", metavar="MD", help="판정 대조표를 쓸 파일(--out 폴더의 시트를 잰다).")
     return parser
 
 
@@ -51,14 +51,15 @@ def main(argv=None) -> int:
               f"{out / (args.character + '.png')}")
         poses = hd_align.pilot_poses(Path(args.source))
     if args.report:
+        from dataclasses import replace
+
         from ministry_fighter import content
 
-        if out.resolve() != hd_align.FINE.resolve():
-            print("대조표는 저장소 자료(sprites_hd) 기준이다. --out으로 구운 시트는 대조표에 들지 않는다.")
-        character = content.load_edition(content.data_folder()).characters[args.character]
-        if character.sheet_hd is None:
-            print(f"{args.character}: sprites_hd 시트가 없습니다")
+        if not (out / f"{args.character}.json").is_file():
+            print(f"{out}: {args.character} 시트가 없습니다")
             return 1
+        character = content.load_edition(content.data_folder()).characters[args.character]
+        character = replace(character, sheet_hd=hd_align.fine_sheet(out, args.character))   # --out 시트를 잰다
         report = Path(args.report)
         report.parent.mkdir(parents=True, exist_ok=True)
         with open(report, "w", encoding="utf-8", newline="\n") as handle:

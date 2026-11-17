@@ -88,10 +88,81 @@ def test_aligned_moves_each_cell_by_its_own_shift():
     assert np.array_equal(moved[:, 60:120], before[:, 60:120])       # 둘째 칸은 그대로
 
 
+def test_aligned_moves_art_backward_too():
+    _old, _om, new, new_manifest = _old_and_new()
+    moved = _rgba(hd_align.aligned(new, new_manifest, {"idle": [-20, 0]}))
+    before = _rgba(new)
+    assert np.array_equal(moved[:, 0:40], before[:, 20:60])          # 첫 칸은 왼쪽(뒤)으로 20화소
+    assert not moved[:, 40:60].any()
+
+
 def test_aligned_refuses_to_push_art_out_of_its_cell():
     _old, _om, new, new_manifest = _old_and_new()
     with pytest.raises(ValueError, match="칸 밖"):
         hd_align.aligned(new, new_manifest, {"idle": [0, 20]})       # 둘째 칸 40~44열 + 20 → 60 넘음
+    with pytest.raises(ValueError, match="칸 밖"):
+        hd_align.aligned(new, new_manifest, {"idle": [0, -41]})      # 40 − 41 → 칸 왼쪽 밖
+
+
+@pytest.mark.parametrize("value, nearest", [(0.5, 0), (-0.5, 0), (1.5, 1), (-1.5, -1), (2.5, 2), (-2.5, -2),
+                                            (0.6, 1), (-0.6, -1), (0.0, 0)])
+def test_nearest_rounds_exact_halves_toward_zero(value, nearest):
+    """맞춘 뒤 남는 차이가 ±0.5 안이므로, 딱 .5를 0 쪽으로 보내야 다시 맞춰도 옮기지 않는다."""
+    assert hd_align._nearest(value) == nearest
+
+
+def test_a_held_pose_moves_once_so_its_feet_do_not_slide():
+    """같은 그림이 이어지는 장(막기·앉기처럼 멈춘 자세)은 옛 도트 몸통이 1칸 흔들려도 한 양으로 옮긴다."""
+    pose = _cell(60, 60, (JACKET, 25, 10, 30, 20))                                   # 몸통 27 → 뒤 3화소
+    old = _image([_cell(20, 20, (JACKET, 11, 5, 14, 11)),                            # 몸통 +2칸
+                  _cell(20, 20, (JACKET, 10, 5, 13, 11)),                            # +1칸(몸만 젖힘)
+                  _cell(20, 20, (JACKET, 11, 5, 14, 11))], 3)
+    new = _image([pose, pose, pose], 3)
+    old_manifest = {"cell": [20, 20], "origin": [10, 19], "columns": 3, "animations": {"block_stand": [0, 1, 2]}}
+    new_manifest = {"cell": [60, 60], "origin": [30, 57], "columns": 3, "animations": {"block_stand": [0, 1, 2]}}
+    assert hd_align.shifts(old, old_manifest, new, new_manifest, "climate", 3) == {"block_stand": [9, 9, 9]}
+
+
+def test_a_pose_used_again_later_moves_on_its_own():
+    """떨어져 다시 쓰인 같은 그림은 그 장의 옛 몸통을 따른다(옛 도트가 그 사이 몸을 옮겼다)."""
+    p = _cell(60, 60, (JACKET, 25, 10, 30, 20))                                      # 몸통 27
+    q = _cell(60, 60, (JACKET, 31, 10, 36, 20))                                      # 몸통 33
+    old = _image([_cell(20, 20, (JACKET, 11, 5, 14, 11)), _cell(20, 20, (JACKET, 10, 5, 13, 11)),
+                  _cell(20, 20, (JACKET, 9, 5, 12, 11))], 3)                         # +2, +1, 0칸
+    new = _image([p, q, p], 3)
+    old_manifest = {"cell": [20, 20], "origin": [10, 19], "columns": 3, "animations": {"special_spin": [0, 1, 2]}}
+    new_manifest = {"cell": [60, 60], "origin": [30, 57], "columns": 3, "animations": {"special_spin": [0, 1, 2]}}
+    assert hd_align.shifts(old, old_manifest, new, new_manifest, "climate", 3) == {"special_spin": [9, 0, 3]}
+
+
+def _one_cell_sheet(cell: np.ndarray, origin, scale) -> tuple[np.ndarray, content.Sheet]:
+    h, w = cell.shape[:2]
+    return cell, content.Sheet(path=Path("합성.png"), cell=(w, h), origin=origin, columns=1,
+                               animations={"a": (0,)}, dot_scale=scale)
+
+
+def test_front_is_the_far_edge_of_the_art_inside_the_box_band():
+    # 옛 도트: 기준 (5, 9), 발 바로 위 줄(8)이 높이 0~1칸. 5~12열 → 앞 가장자리 13 → 8칸. 위 줄의 18열은 띠 밖.
+    pixels, sheet = _one_cell_sheet(_cell(20, 10, (JACKET, 5, 8, 13, 9), (JACKET, 18, 2, 19, 3)), (5, 9), 1)
+    assert hd_align.front(pixels, sheet, "a", 0, 0, 1) == 8.0
+    # 새 그림(3화소 = 1칸): 기준 (15, 27), 24~26줄이 높이 0~1칸. 15~38열 → 가장자리 39 → 8칸.
+    pixels, sheet = _one_cell_sheet(_cell(60, 30, (JACKET, 15, 24, 39, 27), (JACKET, 50, 23, 51, 24)), (15, 27), 3)
+    assert hd_align.front(pixels, sheet, "a", 0, 0, 1) == 8.0
+    assert hd_align.front(pixels, sheet, "a", 0, 0, 2) == 12.0                       # 23줄(1~2칸)의 50열까지
+
+
+def test_overflow_measures_pixel_edges_on_both_walls():
+    # 새 그림: 21~44열, 기준 x 30 → 뒤 가장자리 −3칸, 앞 가장자리 +5칸.
+    pixels, sheet = _one_cell_sheet(_cell(60, 30, (JACKET, 21, 20, 45, 27)), (30, 27), 3)
+    assert hd_align.overflow(pixels, sheet, "a", 0, 2, 1) == 1.0                     # 왼쪽 벽: 2 − 3 = −1
+    assert hd_align.overflow(pixels, sheet, "a", 0, 221, 1) == 2.0                   # 오른쪽: 221 + 5 = 226 > 224
+    # 왼쪽을 보면 render.HdAtlas처럼 칸을 뒤집는다(기준 x는 cell_w − 1 − x). 21열이 앞이 되어 30 − 21 + 1 = 10화소.
+    assert hd_align.overflow(pixels, sheet, "a", 0, 221, -1) == 0.3                  # 221 + 10/3 = 224.33
+    assert hd_align.overflow(pixels, sheet, "a", 0, 2, -1) == 2.7                    # 2 + (30 − 44)/3 = −2.67
+    # 옛 도트(1화소 = 1칸): 2~12열, 기준 5.
+    pixels, sheet = _one_cell_sheet(_cell(20, 10, (JACKET, 2, 5, 13, 9)), (5, 9), 1)
+    assert hd_align.overflow(pixels, sheet, "a", 0, 1, 1) == 2.0
+    assert hd_align.overflow(pixels, sheet, "a", 0, 216, 1) == 0.0                   # 216 + 8 = 224, 딱 끝
 
 
 def test_aligned_refuses_one_cell_with_two_different_shifts():
@@ -115,21 +186,42 @@ def _sheet_image(folder: Path, name: str) -> tuple[QImage, dict]:
 
 
 def test_the_shipped_fine_sheet_puts_every_torso_on_the_dot_torso():
+    """장마다(같은 그림이 이어지는 구간은 구간마다 가운데값으로) 새 몸통이 옛 도트 몸통에 반 화소 안으로 온다."""
     old, old_manifest = _sheet_image(DATA / "sprites", "climate")
     new, new_manifest = _sheet_image(DATA / "sprites_hd", "climate")
     scale = new_manifest["dot_scale"]
     old_px, new_px = _rgba(old), _rgba(new)
-    far = []
+    far, slid = [], []
     for anim, cells in old_manifest["animations"].items():
-        for index, (a, b) in enumerate(zip(cells, new_manifest["animations"][anim])):
-            o = hd_align.torso_x(hd_align.cell_pixels(old_px, old_manifest, a), "climate")
-            n = hd_align.torso_x(hd_align.cell_pixels(new_px, new_manifest, b), "climate")
-            if o is None or n is None:
-                continue
-            gap = (n - new_manifest["origin"][0]) / scale - (o - old_manifest["origin"][0])
-            if abs(gap) > 0.2:
-                far.append((anim, index, round(gap, 2)))
-    assert far == []
+        arts = [_crop(hd_align.cell_pixels(new_px, new_manifest, b)) for b in new_manifest["animations"][anim]]
+        runs = [[0]]
+        for index in range(1, len(arts)):
+            (a, ax, ay), (b, bx, by) = arts[index - 1], arts[index]
+            same = a.shape == b.shape and ay == by and np.array_equal(a, b)
+            if same and ax != bx:
+                slid.append((anim, index))                                           # 같은 그림이 옆으로만 움직였다
+            if same and ax == bx:
+                runs[-1].append(index)
+            else:
+                runs.append([index])
+        for run in runs:
+            gaps = []
+            for index in run:
+                o = hd_align.torso_x(hd_align.cell_pixels(old_px, old_manifest, cells[index]), "climate")
+                n = hd_align.torso_x(hd_align.cell_pixels(new_px, new_manifest,
+                                                          new_manifest["animations"][anim][index]), "climate")
+                if o is not None and n is not None:
+                    gaps.append((n - new_manifest["origin"][0]) / scale - (o - old_manifest["origin"][0]))
+            if gaps and abs(float(np.median(gaps))) > 0.5 / scale + 0.01:
+                far.append((anim, run[0], round(float(np.median(gaps)), 2)))
+    assert far == [] and slid == []
+
+
+def _crop(cell: np.ndarray) -> tuple[np.ndarray, int, int]:
+    ys, xs = np.nonzero(cell[:, :, 3])
+    if not xs.size:
+        return cell[:0, :0], 0, 0
+    return cell[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()), int(ys.min())
 
 
 def test_baking_the_shipped_fine_sheet_again_changes_nothing(tmp_path):
@@ -155,6 +247,14 @@ def test_reach_has_one_row_for_every_hit_of_every_move(climate):
     assert set(first) == {"move", "anim", "hit", "frame", "box", "dot", "fine"}
 
 
+def test_reach_reads_the_frame_shown_on_the_first_active_tick(climate):
+    rows = hd_align.reach(climate)
+    assert {row["frame"] for row in rows} != {0}
+    for row in rows:
+        move = climate.moves[row["move"]]
+        assert row["frame"] == move.frame_at(move.hits[row["hit"] - 1].active[0])
+
+
 def test_reach_names_the_pose_when_the_pilot_poses_are_given(climate):
     poses = {anim: [f"{anim}-{i}" for i in range(len(cells))] for anim, cells in climate.sheet.animations.items()}
     row = hd_align.reach(climate, poses)[0]
@@ -178,10 +278,25 @@ def test_walls_list_only_frames_that_leave_the_screen_further_than_the_dots_did(
         assert row["side"] in ("왼쪽 벽", "오른쪽 벽")
 
 
-def test_report_has_the_reach_and_wall_tables(climate):
+def test_report_has_the_reach_and_wall_tables_and_names_the_measured_sheet(climate):
     text = hd_align.report(climate)
     assert text.startswith("# 기후부 128 판정 대조표")
     assert "| 기술 | 타 |" in text and "## 벽에서" in text
+    assert f"잰 시트: `{climate.sheet_hd.path}`" in text
+
+
+def test_report_refuses_pose_names_that_do_not_fit_the_sheet(climate):
+    poses = {anim: ["x"] * len(cells) for anim, cells in climate.sheet_hd.animations.items()}
+    poses["idle"] = ["x"]
+    with pytest.raises(ValueError, match="자세 이름"):
+        hd_align.report(climate, poses)
+
+
+def test_fine_sheet_reads_a_baked_folder(tmp_path):
+    hd_align.bake(DATA / "sprites_hd", "climate", tmp_path, 3)
+    sheet = hd_align.fine_sheet(tmp_path, "climate")
+    assert sheet.path == tmp_path / "climate.png" and sheet.dot_scale == 3
+    assert sheet.animations["idle"] == tuple(range(16)) and sheet.cell == (256, 208)
 
 
 def test_the_tool_bakes_into_a_folder_and_writes_the_report(tmp_path):
@@ -194,5 +309,7 @@ def test_the_tool_bakes_into_a_folder_and_writes_the_report(tmp_path):
                                "QT_QPA_PLATFORM": "offscreen"})
     assert done.returncode == 0, done.stderr
     assert (out / "climate.png").is_file() and (out / "climate.json").is_file()
-    assert (tmp_path / "reach.md").read_text(encoding="utf-8").startswith("# 기후부 128 판정 대조표")
+    text = (tmp_path / "reach.md").read_text(encoding="utf-8")
+    assert text.startswith("# 기후부 128 판정 대조표")
+    assert f"잰 시트: `{out / 'climate.png'}`" in text                                # --out에 구운 시트를 잰다
     assert "옮긴 장 0" in done.stdout

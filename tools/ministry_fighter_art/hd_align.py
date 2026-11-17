@@ -17,6 +17,7 @@ import numpy as np
 from PySide6.QtGui import QImage
 from scipy import ndimage
 
+from ministry_fighter import content
 from ministry_fighter.match import WALL
 from ministry_fighter.view_math import STAGE_W, SUB, VIEW_W, camera_x
 
@@ -99,7 +100,11 @@ def _nearest(value: float) -> int:
 
 def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, character: str,
            dot_scale: int) -> dict[str, list[int]]:
-    """동작마다 장별로, 새 그림 몸통이 옛 도트 몸통 자리에 오도록 옮길 새 그림 화소(+는 오른쪽 = 앞)."""
+    """동작마다 장별로, 새 그림 몸통이 옛 도트 몸통 자리에 오도록 옮길 새 그림 화소(+는 오른쪽 = 앞).
+
+    같은 그림이 이어지는 장(멈춘 자세)은 한 양으로 옮긴다(그 장들 차이의 가운데값). 옛 도트는 발을 딛은 채 몸만
+    젖히지만 새 그림은 같은 그림을 다시 쓰므로, 장마다 옮기면 발이 미끄러진다. 떨어져 다시 쓰인 그림은 따로 본다.
+    """
     if set(old_manifest["animations"]) != set(new_manifest["animations"]):
         raise ValueError("새 그림과 옛 도트의 동작이 다릅니다")
     old_px, new_px = rgba(old), rgba(new)
@@ -109,11 +114,19 @@ def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, cha
         fine = new_manifest["animations"][anim]
         if len(fine) != len(cells):
             raise ValueError(f"{anim}: 새 그림 {len(fine)}장, 옛 도트 {len(cells)}장")
-        row = []
-        for a, b in zip(cells, fine):
+        arts = [cell_pixels(new_px, new_manifest, b) for b in fine]
+        gaps = []
+        for a, art in zip(cells, arts):
             dot = torso_x(cell_pixels(old_px, old_manifest, a), character)
-            art = torso_x(cell_pixels(new_px, new_manifest, b), character)
-            row.append(0 if dot is None or art is None else _nearest(dot_scale * (dot - old_x) - (art - new_x)))
+            body = torso_x(art, character)
+            gaps.append(None if dot is None or body is None else dot_scale * (dot - old_x) - (body - new_x))
+        row, start = [], 0
+        for index in range(1, len(arts) + 1):
+            if index < len(arts) and np.array_equal(arts[index], arts[start]):
+                continue
+            known = [gap for gap in gaps[start:index] if gap is not None]
+            row += [_nearest(float(np.median(known))) if known else 0] * (index - start)
+            start = index
         moves[anim] = row
     return moves
 
@@ -198,48 +211,77 @@ def pilot_poses(source: Path) -> dict | None:
         return {item["id"]: list(item["poses"]) for item in json.load(handle)["animations"]}
 
 
+def fine_sheet(folder: Path, name: str) -> content.Sheet:
+    """구운 폴더의 <name>.png·.json을 게임 자료와 같은 Sheet로 읽는다(대조표가 --out 시트를 재게)."""
+    folder = Path(folder)
+    with open(folder / f"{name}.json", encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    return content.Sheet(path=folder / f"{name}.png", cell=tuple(manifest["cell"]), origin=tuple(manifest["origin"]),
+                         columns=manifest["columns"],
+                         animations={anim: tuple(cells) for anim, cells in manifest["animations"].items()},
+                         dot_scale=manifest.get("dot_scale", 1))
+
+
 def _sheet_cell(pixels: np.ndarray, sheet, anim: str, frame: int) -> np.ndarray:
     return cell_pixels(pixels, {"cell": sheet.cell, "columns": sheet.columns}, sheet.animations[anim][frame])
 
 
-def _frame_at(ticks: tuple, tick: int) -> int:
-    total = 0
-    for frame, length in enumerate(ticks):
-        if total + length > tick:
-            return frame
-        total += length
-    return len(ticks) - 1
+def _sheet_pixels(sheet) -> np.ndarray:
+    image = QImage(str(sheet.path))
+    if image.isNull():
+        raise OSError(f"그림을 읽지 못했습니다: {sheet.path}")
+    return rgba(image)
 
 
-def _front(pixels: np.ndarray, sheet, anim: str, frame: int, bottom: int, top: int) -> float | None:
-    """판정 상자 높이 띠 안에서 그림의 앞끝(기준점에서 앞쪽 도트)."""
+def front(pixels: np.ndarray, sheet, anim: str, frame: int, bottom: int, top: int) -> float | None:
+    """판정 상자 높이 띠(발 줄에서 bottom~top칸) 안에서 그림의 앞 가장자리(기준점에서 앞쪽 도트).
+
+    상자 끝은 가장자리 좌표이므로 마지막 화소의 오른쪽 끝(+1화소)으로 잰다. 기준 y는 발이 닿는 줄이라
+    높이 0~1칸은 그 바로 위 dot_scale줄이다.
+    """
     scale, (x, feet) = sheet.dot_scale, sheet.origin
-    band = _sheet_cell(pixels, sheet, anim, frame)[max(0, feet - top * scale):feet - bottom * scale + 1]
+    band = _sheet_cell(pixels, sheet, anim, frame)[max(0, feet - top * scale):feet - bottom * scale]
     cols = np.flatnonzero((band[:, :, 3] >= OPAQUE).any(axis=0))
-    return round((int(cols[-1]) - x) / scale, 1) if cols.size else None
+    return round((int(cols[-1]) + 1 - x) / scale, 1) if cols.size else None
 
 
-def _overflow(pixels: np.ndarray, sheet, anim: str, frame: int, screen: int, facing: int) -> float:
-    """화면 x screen(도트)에 서서 facing을 볼 때 그림이 화면(0~VIEW_W-1) 밖으로 나가는 칸."""
+def overflow(pixels: np.ndarray, sheet, anim: str, frame: int, screen: int, facing: int) -> float:
+    """화면 x screen(도트)에 서서 facing을 볼 때 그림이 화면(0~VIEW_W 가장자리) 밖으로 나가는 칸.
+
+    왼쪽을 보면 render.HdAtlas·Atlas처럼 칸을 좌우로 뒤집는다(기준 x는 cell_w − 1 − x, 화소 c는 ox − c에 온다).
+    """
     cols = np.flatnonzero((_sheet_cell(pixels, sheet, anim, frame)[:, :, 3] >= OPAQUE).any(axis=0))
     if not cols.size:
         return 0.0
-    ends = [screen + facing * (int(c) - sheet.origin[0]) / sheet.dot_scale for c in (cols[0], cols[-1])]
-    return round(max(0.0, -min(ends), max(ends) - (VIEW_W - 1)), 1)
+    scale, x = sheet.dot_scale, sheet.origin[0]
+    if facing > 0:
+        low, high = (int(cols[0]) - x) / scale, (int(cols[-1]) + 1 - x) / scale
+    else:
+        low, high = (x - int(cols[-1])) / scale, (x - int(cols[0]) + 1) / scale
+    return round(max(0.0, -(screen + low), screen + high - VIEW_W), 1)
+
+
+def _check_poses(sheet, poses: dict | None) -> None:
+    if poses is None:
+        return
+    for anim, cells in sheet.animations.items():
+        if len(poses.get(anim, ())) != len(cells):
+            raise ValueError(f"자세 이름 목록(animations.json)이 시트와 다릅니다: {anim}")
 
 
 def reach(character, poses: dict | None = None) -> list[dict]:
     """기술의 타마다 첫 타격 장에서 판정 상자 앞끝과 옛 도트·새 그림의 앞끝(기준점에서 앞쪽 도트)."""
     dot, fine = character.sheet, character.sheet_hd
-    dot_px, fine_px = rgba(QImage(str(dot.path))), rgba(QImage(str(fine.path)))
+    _check_poses(fine, poses)
+    dot_px, fine_px = _sheet_pixels(dot), _sheet_pixels(fine)
     rows = []
     for name, move in character.moves.items():
         for number, hit in enumerate(move.hits, 1):
-            frame = _frame_at(move.ticks, hit.active[0])
+            frame = move.frame_at(hit.active[0])
             _left, bottom, right, top = hit.box
             row = {"move": name, "anim": move.anim, "hit": number, "frame": frame, "box": right,
-                   "dot": _front(dot_px, dot, move.anim, frame, bottom, top),
-                   "fine": _front(fine_px, fine, move.anim, frame, bottom, top)}
+                   "dot": front(dot_px, dot, move.anim, frame, bottom, top),
+                   "fine": front(fine_px, fine, move.anim, frame, bottom, top)}
             if poses:
                 row["pose"] = poses[move.anim][frame]
             rows.append(row)
@@ -249,14 +291,15 @@ def reach(character, poses: dict | None = None) -> list[dict]:
 def walls(character, poses: dict | None = None) -> list[dict]:
     """벽에 붙어 설 때 새 그림이 화면 밖으로 옛 도트보다(또 WALL_SLACK보다) 더 나가는 장, 많이 나가는 순."""
     dot, fine = character.sheet, character.sheet_hd
-    dot_px, fine_px = rgba(QImage(str(dot.path))), rgba(QImage(str(fine.path)))
+    _check_poses(fine, poses)
+    dot_px, fine_px = _sheet_pixels(dot), _sheet_pixels(fine)
     rows = []
     for x, other, facing, side in ((WALL, WALL + 70, 1, "왼쪽 벽"), (STAGE_W - WALL, STAGE_W - WALL - 70, -1, "오른쪽 벽")):
         screen = x - camera_x(x * SUB, other * SUB)
         for anim, cells in fine.animations.items():
             for frame in range(len(cells)):
-                was = _overflow(dot_px, dot, anim, frame, screen, facing)
-                now = _overflow(fine_px, fine, anim, frame, screen, facing)
+                was = overflow(dot_px, dot, anim, frame, screen, facing)
+                now = overflow(fine_px, fine, anim, frame, screen, facing)
                 if now > max(WALL_SLACK, was):
                     row = {"anim": anim, "frame": frame, "side": side, "dot": was, "fine": now}
                     if poses:
@@ -275,7 +318,9 @@ def report(character, poses: dict | None = None) -> str:
     pose = (lambda row: f" {row['pose']} |") if poses else (lambda row: "")
     head = " 자세 |" if poses else ""
     lines = [f"# {character.short_name} 128 판정 대조표", "",
-             f"기준점에서 앞쪽으로 잰 도트(새 그림 {scale}화소 = 1칸). 첫 타격 장, 판정 상자 높이 띠 안의 그림 앞끝이다.", "",
+             f"잰 시트: `{character.sheet_hd.path}`", "",
+             f"기준점에서 앞쪽으로 잰 도트(새 그림 {scale}화소 = 1칸). 첫 타격 장, 판정 상자 높이 띠 안의 그림 앞 "
+             "가장자리다.", "",
              f"| 기술 | 타 | 장 |{head} 상자 앞끝 | 옛 도트 | 새 그림 | 새−상자 |",
              "|---|---|---|" + ("---|" if poses else "") + "---|---|---|---|"]
     for row in hits:
