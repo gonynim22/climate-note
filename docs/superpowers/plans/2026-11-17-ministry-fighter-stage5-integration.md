@@ -59,7 +59,7 @@
 
 ---
 
-### 과제 1: 보스 패배 난이도 안내
+### Task 1 (과제 1): 보스 패배 난이도 안내
 
 **Files:**
 - Modify: `ministry_fighter/flow.py`(`Game.menu_labels`·`_key_result`·`_settle`·`_picked`·`_next_level` 둘레), `ministry_fighter/labels.py`, `ministry_fighter/screens.py`(결과 화면)
@@ -79,7 +79,7 @@
 - [ ] **단계 4:** 같은 명령 → 통과. `tests/test_ministry_fighter_flow.py tests/test_ministry_fighter_screens.py` 전체 → 통과.
 - [ ] **단계 5:** 커밋 `feat: 정부대전 보스에게 두 번 지면 난이도 낮추기 안내`.
 
-### 과제 2: 우리 기관 고르기
+### Task 2 (과제 2): 우리 기관 고르기
 
 **Files:**
 - Modify: `ministry_fighter/progress.py`, `ministry_fighter/flow.py`(`Pick`·`title_lines`·`_key_title`·`_key_pick`·`_pick_team`·연습 고르기), `ministry_fighter/labels.py`, `ministry_fighter/screens.py`(선택판·제목)
@@ -101,7 +101,7 @@
 - [ ] **단계 4:** 관련 시험 → 통과. 옛 저장 시험(`home: null`)과 5단계 ① 순서 시험 포함 flow·savefile·screens 전체 → 통과.
 - [ ] **단계 5:** 커밋 `feat: 정부대전 우리 기관 고르기(처음 새 대회 때 한 번, 제목에서 바꾸기)`.
 
-### 과제 3: 시안 관문 — 아이콘 셋과 새 화면
+### Task 3 (과제 3): 시안 관문 — 아이콘 셋과 새 화면
 
 **Files:**
 - Create(추적하지 않음): `output/design/ministry-fighter-20261117-s5b/icons/{a,b,c}.svg`, `…/pocket.png`, `…/screens.png`
@@ -117,7 +117,7 @@
 - [ ] **단계 4:** 고른 시안을 `ministry_fighter/icon.svg`로 둔다. `tests/test_ministry_fighter_app.py::test_icon_follows_mini_app_icon_rules[1|1.25|1.5]`: `tests/test_screen_text_ui.py`의 같은 시험을 본떠 금지 요소 없음, 모서리 투명, 왼쪽 위(16%,10%)·오른쪽 아래(84%,90%) 색이 고른 그라데이션 양끝과 가깝고(합 90 이하), 안쪽에 흰 선 화소가 있다.
 - [ ] **단계 5:** 시험 → 통과. 커밋 `feat: 정부대전 미니앱 아이콘(사용자 선택 <시안>)`.
 
-### 과제 4: 미룬 사소 ① — 화면·문구
+### Task 4 (과제 4): 미룬 사소 ① — 화면·문구
 
 **Files:**
 - Modify: `ministry_fighter/flow.py`, `ministry_fighter/labels.py`, `ministry_fighter/screens.py`
@@ -136,7 +136,7 @@
 - [ ] **단계 4:** flow·labels·screens 시험 전체 → 통과.
 - [ ] **단계 5:** 커밋 `fix: 정부대전 보스 이름 띠·보스 회전 문구·제목 첫 틱 확인 키·회전 이름`.
 
-### 과제 5: 미룬 사소 ② — 자료·저장 견고함
+### Task 5 (과제 5): 미룬 사소 ② — 자료·저장 견고함
 
 **Files:**
 - Modify: `ministry_fighter/savefile.py`, `ministry_fighter/progress.py`, `ministry_fighter/window.py`(`_open_save`), `ministry_fighter/labels.py`, `ministry_fighter/content.py`, `ministry_fighter/ending.py`, `ministry_fighter/ending_scenes.py`, `ministry_fighter/opening.py`, `tests/test_ministry_fighter_cpu.py`·`tools/dev_ministry_fighter_balance.py`(`JOBS`)
@@ -157,7 +157,7 @@
 - [ ] **단계 4:** 바꾼 모듈의 시험 파일 전체 → 통과. `tools/dev_ministry_fighter_bake.py --check` → 0.
 - [ ] **단계 5:** 커밋 `fix: 정부대전 잠긴 저장 지키기·옛 저장 모양 검사·자료 검사 빈틈·프로세스 수 상한`.
 
-### 과제 6: 앱에 붙이기 — 공용 연결 확장과 주머니 등록
+### Task 6 (과제 6): 앱에 붙이기 — 공용 연결 확장과 주머니 등록
 
 **Files:**
 - Modify: `src/ui_mini_apps.py`(`MiniAppSpec`), `src/ui_main.py`(선택형 미니앱 절·`SettingsWindow` 만들기·`reset_succeeded` 연결), `src/ui_settings.py`(`SettingsWindow.__init__`·`_on_reset`), `src/optional_mini_apps.py`, `ministry_fighter/__init__.py`, `ministry_fighter/window.py`
@@ -180,7 +180,7 @@
 - [ ] **단계 4:** `tests/test_optional_mini_apps.py tests/test_ministry_fighter_app.py tests/test_ui_mini_apps.py tests/test_mini_app_icons.py tests/test_screen_text_ui.py tests/test_source_layout.py tests/test_security_scan_rules.py` 와 초기화·설정 다시 읽기 시험(`tests/test_ui_settings_resync.py`, 초기화 확인 문구를 보는 설정 시험) → 통과.
 - [ ] **단계 5:** 커밋 `feat: 정부대전 주머니 등록과 선택형 미니앱 초기화 지우기(clear_data·discard·reset_note)`.
 
-### 과제 7: 빌드·라이선스·EXE 시나리오
+### Task 7 (과제 7): 빌드·라이선스·EXE 시나리오
 
 **Files:**
 - Modify: `build.spec`, `src/ui_licenses.py`(`license_entries`), `tools/smoke_release.py`(`SCENARIOS`·새 시나리오), `tools/verify.py`(`bundle_check` 또는 새 검사), `tests/test_packaging.py`, `tests/test_release_smoke.py`, 라이선스 창 시험 파일
@@ -200,7 +200,7 @@
 - [ ] **단계 4:** 같은 시험 → 통과. `tests/test_packaging.py`의 excludes 대조(`src`·`screen_text`·`ministry_fighter` import와 excludes가 겹치지 않음)가 그대로 통과.
 - [ ] **단계 5:** 커밋 `build: 정부대전 자료를 폴더가 있을 때만 묶고 Neo둥근모 고지·EXE 시나리오·묶음 검사`.
 
-### 과제 8: 훑어보기 관문 — 문구·그림 전체
+### Task 8 (과제 8): 훑어보기 관문 — 문구·그림 전체
 
 **Files:**
 - Create: `tools/dev_ministry_fighter_review.py`(개발 도구, EXE에 넣지 않음)
@@ -216,7 +216,7 @@
 - [ ] **단계 4: 관문.** 사용자가 훑어본 뒤 고칠 것을 받는다. **답을 받기 전에는 과제 9로 가지 않는다.** 고친 것이 있으면 그 자료·문구를 고치고 관련 시험(`labels`·`content`·`ending`·`opening`·`screens`)과 굽기 검사를 다시 돌린다.
 - [ ] **단계 5:** 커밋 `feat: 정부대전 훑어보기 도구` + (고친 것이 있으면) `fix: 정부대전 훑어보기 반영(…)`.
 
-### 과제 9: 문서
+### Task 9 (과제 9): 문서
 
 **Files:**
 - Create: `docs/MINISTRY_FIGHTER.md`
@@ -227,7 +227,7 @@
 - [ ] **단계 3:** 문서 링크가 모두 열리는지 확인한다(상대 경로 존재 검사).
 - [ ] **단계 4:** 커밋 `docs: 정부대전 계약 문서와 AGENTS·구조·화면·검증 문서 반영`.
 
-### 과제 10: full·release·교대 실행·최종 검토
+### Task 10 (과제 10): full·release·교대 실행·최종 검토
 
 - [ ] **단계 1:** `git merge main`(브랜치로 main을 가져온다. 지금 main은 `1b43bb1` 문서 커밋 하나만 앞서 있다). 충돌이 나면 멈추고 알린다.
 - [ ] **단계 2:** Git Bash에서 `D:/04_Project/GC/MyDesktopCalendar/.venv/Scripts/python.exe tools/verify.py full` → `passed`. pytest 단계가 1,500초를 넘었거나 1,800초 한도에 걸렸으면 `tools/verify.py`에서 `full`의 pytest 단계만 `timeout=3600`으로 올리고 그 시험(`tests/test_verify*.py`)을 더한 뒤 다시 돌린다. 실행 ID와 소요를 적는다.
