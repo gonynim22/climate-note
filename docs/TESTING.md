@@ -98,6 +98,10 @@ PowerShell release 후 새 frozen EXE에서 qpdf 플러그인·offscreen 일괄�
 
 `release`의 격리 실행에는 `screen_text` 시나리오가 있다(2026-11-07). 합성 데이터로 EXE를 띄워 UI 자동화(접근성 트리)로 미니앱 주머니와 영역 고르기를 누르고, 시험 창을 고른 영역으로 읽어 수·단위·번호(`1,234,567`, `87.3%`, `㎥`, `℃`, `Ⅱ.`)가 나오는지 본다. 실제 커서는 움직이지 않고 고르기 화면에 마우스 메시지를 보낸다. 실행 중 화면이 2~3초 어두워지고, 화면이 잠겨 있으면 캡처할 수 없어 실패한다. 선택형 미니앱을 걷어낸 빌드는 건너뛴다.
 
+`release`의 격리 실행에는 `ministry_fighter` 시나리오도 있다(2026-11-17). 합성 데이터로 EXE를 띄워 주머니의 `정부대전 2026 실행` 타일을 누르고, 게임 창(`정부대전 2026 · 기후노트`)이 떠서 오프닝 동안 멈추지 않는지와 오류 기록(`error.log`)에 정부대전 줄이 없는지 본다. 게임을 걷어낸 빌드는 건너뛴다. 같은 release의 묶음 검사(`ministry_fighter_check`)가 EXE 안의 게임 글꼴·아이콘·고지·엔딩 WebP 스물셋·Qt WebP 읽기 플러그인·게임 모듈을 확인한다(플러그인이 빠지면 빌드는 성공하고 EXE에서만 엔딩이 검다).
+
+정부대전은 `tests/test_ministry_fighter_*.py`(앱에 붙는 부분은 `test_ministry_fighter_app.py`)와 `tests/test_optional_mini_apps.py`를 함께 실행한다. 균형 시험 둘(`test_ministry_fighter_cpu.py`)은 코어 수로 나눠 돈다(12코어 약 100·200초, 시험당 한도 400초, Windows 일꾼 상한 61). 개발 중 검증은 가볍게 하고(과제마다 바꾼 파일의 시험, 묶음 끝 `quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`), main에 합치기 전에 `full`·PowerShell `release`·`tools/exe_handoff_check.py`를 돌린다([정부대전 계약](MINISTRY_FIGHTER.md) '검증').
+
 화면 글자 따기는 `tests/test_screen_text_layout.py`, `test_screen_text_engine.py`, `test_screen_text_capture.py`, `test_screen_text_ui.py`, `test_screen_text_guide.py`, `test_optional_mini_apps.py`를 함께 실행한다. 사용법 애니메이션은 단계별 프레임·단계 점·한 바퀴 처음과 끝의 흐려짐·좁은 크기와 125/150% 장치 배율·1초 동안 다시 그린 횟수(초당 약 24번 이하, 그림자 효과가 매 프레임 표면을 다시 흐리지 않게)를 `test_screen_text_guide.py`가, 사용법 화면 왕복(결과·탭·상태 유지)은 `test_screen_text_ui.py`가 검사한다. 포커스 검사는 OS 포그라운드와 무관하게 `focusWidget()`을 쓴다(`hasFocus()`는 사용자가 다른 앱을 쓰는 중이면 실패한다). 실제 화면을 찍지 않고 가짜 스크린샷과 Qt로 그린 합성 이미지만 쓴다. 125/150%는 `QT_SCALE_FACTOR` 합성 실행이며 실제 혼합 DPI/KVM·보안 프로그램 캡처 차단·한글 표 붙여넣기 확인을 대신하지 않는다.
 
 ### 화면 글자 따기 정확도 진단 도구
