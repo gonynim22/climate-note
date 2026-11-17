@@ -1369,3 +1369,47 @@ def test_missing_banner_file_leaves_the_picture_empty(edition, monkeypatch, tmp_
     rows = slice(round(banner.y * 3), round((banner.y + banner.h) * 3))
     columns = slice(round(banner.x * 3), round((banner.x + banner.w) * 3))
     assert (rgb(image)[rows, columns] == rgb(base)[rows, columns]).all()   # 그림 자리는 비어 있다(글자는 그 아래)
+
+
+# ── 대전 얼굴 칸을 일러스트 얼굴로(손질 3묶음, 사용자 2026-11-18 A '얼굴 꽉') ──
+FACE_BOX = (4, 4, 21, 21)                                # 왼쪽 얼굴 칸(도트), 오른쪽은 VIEW_W - 4 - 21
+
+
+def _faces_painted(scene, match, k: int = 3) -> np.ndarray:
+    image = render.upscale(scene.paint(match), k)
+    canvas = QPainter(image)
+    try:
+        scene.overlay(canvas, match, k)
+    finally:
+        canvas.end()
+    return rgb(image)
+
+
+def _cell(pixels: np.ndarray, left: int, k: int = 3) -> np.ndarray:
+    x, y, w, h = FACE_BOX
+    return pixels[y * k:(y + h) * k, left * k:(left + w) * k].astype(int)
+
+
+def test_fight_screen_face_cells_show_the_illustrated_face(edition, monkeypatch, tmp_path):
+    climate = edition.characters["climate"]
+    match = Match(climate, climate, intro=False)
+    with_faces = _faces_painted(render.ScenePainter(edition), match)
+    monkeypatch.setattr(render.content, "data_folder", lambda: tmp_path)          # 얼굴 그림이 없으면
+    dots = _faces_painted(render.ScenePainter(edition), match)
+    left, right = _cell(with_faces, 4), _cell(with_faces, VIEW_W - 4 - 21)
+    assert np.abs(left - _cell(dots, 4)).mean() > 20                               # 도트 얼굴과 다른 그림
+    assert np.abs(left - right[:, ::-1]).mean() < 3                                # 오른쪽은 왼쪽의 거울(마주 본다)
+
+
+def test_missing_face_keeps_the_dot_face(edition, monkeypatch, tmp_path):
+    climate = edition.characters["climate"]
+    match = Match(climate, climate, intro=False)
+    real = render.ScenePainter(edition)
+    assert real.face("climate") is not None
+    bare = rgb(render.upscale(real.paint(match), 1))[4:25, 4:25]
+    assert {tuple(pixel) for row in bare for pixel in row} <= {color(hud.FACE_BG), color(hud.FACE_BG_TOP)}   # 도트는 안 그린다
+    monkeypatch.setattr(render.content, "data_folder", lambda: tmp_path)
+    plain = render.ScenePainter(edition)
+    assert plain.face("climate") is None
+    dotted = rgb(plain.paint(match))[4:25, 4:25]
+    assert len({tuple(pixel) for row in dotted for pixel in row}) > 4               # 도트 얼굴이 그대로

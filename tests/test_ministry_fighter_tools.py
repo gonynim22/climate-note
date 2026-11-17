@@ -1425,3 +1425,32 @@ def test_banner_sizes_fit_the_screen_and_the_result_panel():
         assert image.mode == "RGBA", name
         alpha = image.getchannel("A")
         assert alpha.getbbox() == (0, 0, w, h), name         # 글자에 딱 맞게 자른다(바깥 투명 여백 없음)
+
+
+# ── 대전 얼굴 칸 그림(손질 3묶음) ──
+FACES = ROOT / "ministry_fighter" / "data" / "2026" / "faces"
+
+
+def test_committed_faces_are_what_the_tool_bakes(capsys):
+    from tools import dev_ministry_fighter_faces as faces
+    assert faces.main(["--check"]) == 0, capsys.readouterr().out
+
+
+def test_face_check_reports_a_missing_face(tmp_path, capsys):
+    from tools import dev_ministry_fighter_faces as faces
+    folder = tmp_path / "faces"
+    shutil.copytree(FACES, folder)
+    (folder / "climate.png").unlink()
+    assert faces.main(["--check", "--out", str(folder)]) == 1
+    assert "climate" in capsys.readouterr().out
+
+
+def test_every_fighter_has_a_face_for_the_fight_screen():
+    """명단 스무 명과 진화 보스 둘 모두 126×126(얼굴 칸 21도트 × 배율 6) 얼굴 그림이 있다."""
+    from PIL import Image
+    from ministry_fighter import content
+    edition = content.load_edition(ROOT / "ministry_fighter" / "data")
+    assert {path.stem for path in FACES.glob("*.png")} == set(edition.fighters)
+    for path in FACES.glob("*.png"):
+        image = Image.open(path)
+        assert (image.size, image.mode) == ((126, 126), "RGBA"), path.name

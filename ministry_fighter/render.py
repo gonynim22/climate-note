@@ -8,6 +8,9 @@
 
 시작·결과 그림(READY·FIGHT!·K.O.·결과 큰 글자·도장, 손질 1묶음)은 hud가 'banner:<이름>' 그림으로 내고 ScenePainter.overlay가
 키운 장면 위에 보간 없이(crisp) 그린 뒤 글자를 얹는다. 그림은 data/banners/<이름>.png(개발 도구가 굽는다)다.
+
+대전 화면 위 얼굴 칸은 대표 일러스트에서 자른 얼굴(data/<연도>/faces/<캐릭터>.png, 손질 3묶음)을 overlay가 키운 화면에
+부드럽게 줄여 그린다(오른쪽 칸은 뒤집어 마주 본다). 얼굴 그림이 없으면 도트 얼굴(서 있는 첫 장의 머리)이다.
 """
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -399,6 +402,7 @@ class ScenePainter:
         self._backdrops: dict = {}               # 무대 식별자 → Backdrop(무대마다 한 번 읽는다)
         self._match = None                       # 지난번에 그린 판
         self._banners: dict = {}                 # 'banner:<이름>' → 시작·결과 그림(열두 장, 한 번 읽고 버리지 않는다)
+        self._faces: dict = {}                   # (캐릭터, 뒤집음) → 얼굴 칸 그림(126×126, 스물두 명까지)
 
     # ── 그림 ──
     def backdrop(self, arena: str | None) -> Backdrop | None:
@@ -487,12 +491,42 @@ class ScenePainter:
             color.setAlpha(box.alpha)                                # 결과 때 가라앉힘·띠는 반투명
             painter.fillRect(box.x, box.y, box.w, box.h, color)
         for face in layout.portraits:
+            if face.shade is None and self.face(face.character_id) is not None:
+                continue                                             # 일러스트 얼굴은 overlay가 키운 화면에 그린다
             atlas = self.atlases[face.character_id]
             x, y = _portrait_at(face, atlas)
             painter.save()
             painter.setClipRect(QRect(face.x, face.y, face.w, face.h))
             painter.drawImage(x, y, atlas.frame("idle", 0, face.facing))
             painter.restore()
+
+    def face(self, ident: str, flipped: bool = False) -> QImage | None:
+        """대전 얼굴 칸 그림(data/<연도>/faces/<캐릭터>.png, 손질 3묶음): 한 번 읽어 둔다. flipped면 좌우를 뒤집은 것.
+        없거나 읽지 못하면 None(도트 얼굴을 그린다)."""
+        key = (ident, flipped)
+        if key not in self._faces:
+            if flipped:
+                plain = self.face(ident)
+                self._faces[key] = plain.flipped(Qt.Horizontal) if plain is not None else None
+            else:
+                path = content.data_folder() / str(self.edition.year) / "faces" / f"{ident}.png"
+                self._faces[key] = _decoded(path) if path.is_file() else None
+        return self._faces[key]
+
+    def _paint_faces(self, painter: QPainter, portraits, k: int) -> None:
+        """얼굴 칸에 일러스트 얼굴을 칸 크기(k배)로 부드럽게 줄여 그린다. 오른쪽(facing < 0)은 뒤집어 마주 본다."""
+        for face in portraits:
+            if face.shade is not None:
+                continue
+            image = self.face(face.character_id, flipped=face.facing < 0)
+            if image is None:
+                continue
+            painter.save()
+            try:
+                painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                painter.drawImage(QRectF(face.x * k, face.y * k, face.w * k, face.h * k), image)
+            finally:
+                painter.restore()
 
     # ── 글자 ──
     def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
@@ -510,8 +544,10 @@ class ScenePainter:
 
     def overlay(self, painter: QPainter, match, k: int, *, marks: tuple | None = None, again: bool = True,
                 final: bool = True, outcome: str | None = None, motion: bool = True) -> None:
-        """k배로 키운 장면 위에 이번 틱의 시작·결과 그림(보간 없이)을 그린 뒤 상태 표시·결과 글자를 얹는다."""
+        """k배로 키운 장면 위에 얼굴 칸의 일러스트 얼굴, 이번 틱의 시작·결과 그림(보간 없이)을 그린 뒤 상태 표시·결과
+        글자를 얹는다."""
         layout = self.hud.layout(match, marks=marks, again=again, final=final, outcome=outcome, motion=motion)
+        self._paint_faces(painter, layout.portraits, k)
         for item in layout.pictures:
             image = self.banner(item.name)
             if image is not None:
