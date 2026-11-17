@@ -513,7 +513,7 @@ REFERENCE = ("climate", "defense")           # 3단계에서 체력 300을 맞�
 def test_rounds_last_about_fifty_seconds_at_normal():
     """3단계 기준 짝의 판 길이. 여섯 명 전체는 더 길다(약 57초, 재정경제부가 낀 판은 대개 시간 끝. 작업 기록 '과제 10').
     대회 길이는 사용자가 첫 묶음을 해 본 뒤 정한다(설계 16절 2026-11-14)."""
-    seconds, timeouts = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
+    seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
     assert 40 <= seconds <= 55 and timeouts <= 3, (seconds, timeouts)
 
 

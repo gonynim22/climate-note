@@ -349,6 +349,16 @@ def test_double_knockout_is_a_draw(game):
     assert (left.state, right.state) == ("exhausted", "exhausted")
 
 
+def test_round_time_defaults_follow_the_module_constant(climate, monkeypatch):
+    """판 시간은 match.ROUND_TICKS 한 곳에서 정한다(5단계 ① 과제 2·4: 대회 흐름·3대3·균형 도구가 같은 값을 쓴다)."""
+    from ministry_fighter.team import TeamBout
+    monkeypatch.setattr(match_module, "ROUND_TICKS", 2700)
+    assert Match(climate, climate, intro=False).round_ticks == 2700
+    bout = TeamBout({"climate": climate}, (("climate",) * 3, ("climate",) * 3))
+    assert bout.match.round_ticks == 2700
+    assert Match(climate, climate, intro=False, round_ticks=120).round_ticks == 120
+
+
 def test_time_up_goes_to_the_healthier_side(climate):
     game = Match(climate, climate, intro=False, round_ticks=120)
     game.fighters[1].health = 50

@@ -21,7 +21,7 @@ RECOVER_SHARE = 8       # 이긴 사람은 최대 체력의 1/8을 되찾는다(
 
 
 class TeamBout:
-    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int = 3600, start: tuple = (0, 0),
+    def __init__(self, characters: dict, teams: tuple, *, round_ticks: int | None = None, start: tuple = (0, 0),
                  recover: tuple = (True, True)):
         """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError. recover는 양쪽이 판을 이겼을 때
         체력을 되찾는가(보스 쪽은 거짓)."""

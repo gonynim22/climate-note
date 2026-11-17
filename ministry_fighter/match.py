@@ -24,6 +24,7 @@ HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격�
 EFFECT_TICKS = 12
 SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
 TICKS_PER_SECOND = 60
+ROUND_TICKS = 3600       # 한 판의 시간(틱). 대회·3대3·연습 밖의 모든 판이 여기서 읽는다(5단계 ① 과제 4)
 PRACTICE_REFILL = 60    # 연습 판: 마지막으로 체력이 깎인 뒤 이만큼(틱) 지나면 가득 찬다
 _STUNNED =("block_stand", "block_crouch", "hit_high", "hit_low")
 _NEUTRAL = InputFrame()
@@ -85,7 +86,7 @@ def _guarded(stance: str | None, guard: str) -> bool:
 
 
 class Match:
-    def __init__(self, left: Character, right: Character, *, round_ticks: int = 3600, intro=True,
+    def __init__(self, left: Character, right: Character, *, round_ticks: int | None = None, intro=True,
                  health: tuple = (None, None), meter: tuple = (0, 0), practice: bool = False):
         """intro는 둘 다(참·거짓) 또는 (왼쪽, 오른쪽) 짝이다. 3대3에서는 새로 나온 사람만 등장 동작을 하고
         health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다. practice면 끝나지 않는 연습 판이다."""
@@ -96,7 +97,7 @@ class Match:
                          Fighter(right, middle + half, -1, intro=intros[1], health=health[1], meter=meter[1]))
         self.projectiles: list[Shot] = []
         self.effects: list[Effect] = []
-        self.round_ticks = round_ticks
+        self.round_ticks = ROUND_TICKS if round_ticks is None else round_ticks
         self.tick = 0                    # 지나간 모든 틱
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
         self.phase = "intro" if any(intros) else "fight"

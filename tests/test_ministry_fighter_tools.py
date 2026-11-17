@@ -256,11 +256,11 @@ def test_balance_win_table_covers_every_pair_of_the_roster(monkeypatch):
 
 def test_balance_prints_one_row_per_character_with_a_win_rate(monkeypatch, capsys):
     ids = _with_copy(monkeypatch)
-    monkeypatch.setattr(balance, "masher_wins_by_cpu", lambda level, matches, seed, final=False, ids=None:
+    monkeypatch.setattr(balance, "masher_wins_by_cpu", lambda level, matches, seed, final=False, ids=None, indices=None:
                         {name: 1 for name in ids})
-    monkeypatch.setattr(balance, "win_table", lambda level, matches, seed, ids:
+    monkeypatch.setattr(balance, "win_table", lambda level, matches, seed, ids, pairs=None:
                         {(a, b): (2 if (a, b) == ("climate", "copy") else 1) for a in ids for b in ids if a != b})
-    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0))
+    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0, 0))
     assert balance.main(["--only", "climate,defense,copy", "--matches", "2"]) == 0
     out = capsys.readouterr().out
     rows = [line for line in out.splitlines() if line.strip().endswith("%")]
@@ -361,7 +361,7 @@ def test_balance_tool_prints_bout_wins_against_the_final(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
     calls = []
 
-    def bout_wins(stand_in, bouts, seed=0, *, final=False, boss=None):
+    def bout_wins(stand_in, bouts, seed=0, *, final=False, boss=None, level="normal"):
         calls.append((stand_in, bouts, boss))
         return {None: 9, "boss_finance": 5, "boss_budget": 3}[boss]
 
@@ -445,6 +445,66 @@ def test_jobs_give_the_same_numbers():
             == balance.win_tables("normal", 2, (0, 1), ids=pair, jobs=1))
 
 
+def test_finer_jobs_give_the_same_numbers():
+    """씨앗 수보다 많은 프로세스로 판·짝·겨루기 번호 범위를 잘라 돌려도 한 프로세스와 같다(5단계 ① 과제 2: 스무 명 짝
+    승률 표가 씨앗 넷으로만 나뉘어 시험당 120초를 넘지 않게). 짝 셋이라 조각 경계가 짝 사이에 걸린다."""
+    trio = ("climate", "defense", "budget")
+    assert (balance.win_tables("normal", 2, (0, 1), ids=trio, jobs=5)
+            == balance.win_tables("normal", 2, (0, 1), ids=trio, jobs=1))
+    assert (balance.masher_table("normal", 6, (0, 1), ids=trio, jobs=5)
+            == balance.masher_table("normal", 6, (0, 1), ids=trio, jobs=1))
+    assert (balance.boss_table("masher", 2, (0, 1), boss="boss_finance", level="easy", jobs=3)
+            == sum(balance.bout_wins("masher", 2, seed, boss="boss_finance", level="easy") for seed in (0, 1)))
+
+
+def test_health_scale_scales_every_fighter():
+    """판 길이 후보 '체력 0.8배'는 명단과 보스 모두의 최대 체력만 바꾼다(5단계 ① 과제 4 관문)."""
+    plain, smaller = balance.edition(), balance.scaled_edition(0.8)
+    assert set(smaller.fighters) == set(plain.fighters)
+    for ident, character in plain.fighters.items():
+        assert smaller.fighters[ident].stats.health == round(character.stats.health * 0.8)
+        assert smaller.fighters[ident].moves == character.moves
+
+
+def test_conditions_reach_worker_processes():
+    """--round-ticks·--health-scale 조건은 나눠 돈 프로세스에도 닿고, 조건을 벗어나면 되돌아간다. 판 시간 1틱이면 모든
+    판이 체력 가득으로 시간 끝(비김)이라 아무 단추 대역이 이긴 판이 없다."""
+    pair = ("climate", "defense")
+    plain = balance.masher_table("normal", 6, (0, 1), ids=pair, jobs=1)
+    assert sum(plain.values()) > 0
+    with balance.conditions(round_ticks=1):
+        assert sum(balance.masher_table("normal", 6, (0, 1), ids=pair, jobs=2).values()) == 0
+    assert balance.masher_table("normal", 6, (0, 1), ids=pair, jobs=2) == plain
+
+
+def test_round_lengths_also_counts_draws():
+    seconds, timeouts, draws = balance.round_lengths("normal", 2, 0, ids=("climate", "defense"))
+    assert seconds > 0 and 0 <= draws <= timeouts + 2
+
+
+def test_length_options_reach_the_tournament_estimate(capsys, monkeypatch):
+    """--tournament에 --round-ticks·--health-scale을 주면 그 조건으로 재고, 끝나면 조건이 풀린다."""
+    from ministry_fighter import match as match_module
+    seen = []
+    base = balance.edition().fighters["climate"].stats.health
+
+    def fake(count, seed=0, ids=None):
+        seen.append((match_module.ROUND_TICKS, balance.edition().fighters["climate"].stats.health))
+        return [balance.TournamentRun(30.0, 9, True, (1,) * 7)]
+
+    monkeypatch.setattr(balance, "tournament_minutes", fake)
+    assert balance.main(["--tournament", "1", "--round-ticks", "2700", "--health-scale", "0.8"]) == 0
+    assert seen == [(2700, round(base * 0.8))]
+    assert match_module.ROUND_TICKS == 3600 and balance.edition().fighters["climate"].stats.health == base
+
+
+def test_finals_level_option_reaches_the_boss_bouts(capsys, monkeypatch):
+    asked = []
+    monkeypatch.setattr(balance, "bout_wins", lambda stand_in, bouts, seed=0, **kw: asked.append(kw.get("level")) or 0)
+    assert balance.main(["--finals", "1", "--level", "easy"]) == 0
+    assert asked and set(asked) == {"easy"}
+
+
 def test_bad_seed_spec_ends_with_2(capsys):
     assert balance.main(["--seeds", "3-1"]) == 2
     assert "3-1" in capsys.readouterr().out
@@ -457,7 +517,7 @@ def test_seed_sets_reach_the_printed_tables(capsys, monkeypatch):
                         or {key: 1 for key in kw["ids"]})
     monkeypatch.setattr(balance, "win_tables", lambda level, matches, seeds, **kw: asked.append(("w", seeds, kw["jobs"]))
                         or {(a, b): 1 for a in kw["ids"] for b in kw["ids"] if a != b})
-    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0))
+    monkeypatch.setattr(balance, "round_lengths", lambda level, matches, seed, ids: (50.0, 0, 0))
     assert balance.main(["--only", "climate,defense", "--matches", "2", "--seeds", "4-5", "--jobs", "3"]) == 0
     assert asked == [("m", (4, 5), 3)] * 4 + [("w", (4, 5), 3)]
     out = capsys.readouterr().out
