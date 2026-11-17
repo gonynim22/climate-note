@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from ministry_fighter import content, hud, render
 from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
-from ministry_fighter.match import Effect, Match
+from ministry_fighter.match import ROUND_TICKS, TICKS_PER_SECOND, Effect, Match
 from ministry_fighter.view_math import GROUND_Y, SUB, VIEW_H, VIEW_W
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
@@ -176,7 +176,7 @@ def test_upscale_makes_every_dot_a_solid_block(painter, game):
 def test_texts_show_names_and_seconds(painter, game):
     texts = painter.texts(game)
     words = [text.text for text in texts]
-    assert words.count("기후부") == 2 and "60" in words
+    assert words.count("기후부") == 2 and str(ROUND_TICKS // TICKS_PER_SECOND) in words
     names = [text for text in texts if text.text == "기후부"]
     assert {text.align for text in names} == {"center"} and names[0].x + names[1].x == VIEW_W
     assert all(0 <= text.x <= VIEW_W and 0 <= text.y <= VIEW_H for text in texts)

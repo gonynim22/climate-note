@@ -9,6 +9,8 @@ from ministry_fighter import content, controllers, match as match_module
 from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
+
+ROUND_SECONDS = match_module.ROUND_TICKS // match_module.TICKS_PER_SECOND   # 45(5단계 ① 과제 4)
 from ministry_fighter.view_math import STAGE_W, SUB, camera_x
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
@@ -74,7 +76,7 @@ def test_starts_facing_each_other_seventy_dots_apart(game):
     left, right = game.fighters
     assert (right.x - left.x, left.facing, right.facing) == (70 * SUB, 1, -1)
     assert (left.x + right.x) // 2 == STAGE_W * SUB // 2
-    assert (game.phase, game.result, game.seconds_left()) == ("fight", None, 60)
+    assert (game.phase, game.result, game.seconds_left()) == ("fight", None, ROUND_SECONDS)
 
 
 def test_bodies_do_not_overlap_and_walking_pushes_the_other(game):
@@ -349,6 +351,12 @@ def test_double_knockout_is_a_draw(game):
     assert (left.state, right.state) == ("exhausted", "exhausted")
 
 
+def test_the_clock_starts_from_the_round_time(climate):
+    """판 시간은 45초다(60초에서 줄임, 사용자 결정 2026-11-17, 5단계 ① 과제 4: 대회 길이). 시계는 그 초에서 시작한다."""
+    assert match_module.ROUND_TICKS == 45 * match_module.TICKS_PER_SECOND
+    assert Match(climate, climate, intro=False).seconds_left() == 45
+
+
 def test_round_time_defaults_follow_the_module_constant(climate, monkeypatch):
     """판 시간은 match.ROUND_TICKS 한 곳에서 정한다(5단계 ① 과제 2·4: 대회 흐름·3대3·균형 도구가 같은 값을 쓴다)."""
     from ministry_fighter.team import TeamBout
@@ -375,10 +383,10 @@ def test_time_up_with_equal_health_is_a_draw(climate):
     assert (game.phase, game.result, game.reason) == ("over", "draw", "time")
 
 
-@pytest.mark.parametrize("health, expected", [((200, 360), "left"), ((150, 300), "draw"), ((100, 420), "right")])
+@pytest.mark.parametrize("health, expected", [((200, 360), "left"), ((120, 300), "draw"), ((100, 420), "right")])
 def test_time_up_is_judged_by_the_share_of_health_left(climate, health, expected):
     """진화 보스 설계 7절: 시간 끝은 남은 체력을 최대 체력으로 나눈 비율로 가린다(보스 체력이 보통의 2배라도 공평하게).
-    기후부 200/300(2/3) 대 체력 600인 상대 360/600(3/5)은 왼쪽이 이긴다(절대값이면 오른쪽)."""
+    기후부 200/240(5/6) 대 체력 600인 상대 360/600(3/5)은 왼쪽이 이긴다(절대값이면 오른쪽)."""
     big = replace(climate, stats=replace(climate.stats, health=600))
     game = Match(climate, big, intro=False, round_ticks=30)
     game.fighters[0].health, game.fighters[1].health = health
@@ -390,7 +398,7 @@ def test_intro_plays_before_the_fight_and_the_clock_waits(climate):
     game = Match(climate, climate)
     spot = game.fighters[0].x
     run(game, 89, left=hold(6))
-    assert (game.phase, game.fighters[0].x, game.seconds_left()) == ("intro", spot, 60)
+    assert (game.phase, game.fighters[0].x, game.seconds_left()) == ("intro", spot, ROUND_SECONDS)
     run(game, 2, left=hold(6))
     assert game.phase == "fight" and game.fighters[0].x > spot
 
@@ -933,7 +941,7 @@ def test_practice_does_not_refill_while_someone_is_busy(climate):
 
 def test_a_normal_round_still_ends_and_counts_down(climate):
     game = Match(climate, climate, intro=False)
-    assert game.seconds_left() == 60 and not game.practice
+    assert game.seconds_left() == ROUND_SECONDS and not game.practice
 
 
 # ── 4단계: 붙잡기 특수기(커맨드로 내는 잡기) ──

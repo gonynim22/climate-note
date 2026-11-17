@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ministry_fighter import content, hud
+from ministry_fighter import match as match_module
 from ministry_fighter.match import Match
 from ministry_fighter.view_math import VIEW_H, VIEW_W
 
@@ -160,7 +161,7 @@ def test_texts_show_names_on_plates_and_the_seconds(game):
     names = [text for text in texts if text.text == "기후부"]
     assert len(names) == 2 and {text.align for text in names} == {"center"}
     assert names[0].x + names[1].x == VIEW_W and all(text.outline for text in names)
-    seconds = [text for text in texts if text.text == "60"]
+    seconds = [text for text in texts if text.text == str(match_module.ROUND_TICKS // match_module.TICKS_PER_SECOND)]
     assert len(seconds) == 1 and seconds[0].x == VIEW_W // 2 and seconds[0].color == hud.GOLD
 
 
@@ -204,11 +205,11 @@ def test_practice_clock_shows_infinity(edition):
 # ── 진화 보스(진화 보스 설계 7절) ──
 
 def test_health_bar_shows_the_share_for_a_bigger_pool(edition):
-    """체력 600 중 300이 남은 보스의 체력 줄 채움은 체력 300 중 150이 남은 보통 캐릭터와 같다(줄 길이·모양은 그대로)."""
+    """최대 체력이 두 배인 보스가 절반 남은 체력 줄 채움은 보통 캐릭터가 절반 남은 것과 같다(줄 길이·모양은 그대로)."""
     climate = edition.characters["climate"]
-    boss = replace(climate, stats=replace(climate.stats, health=600))
+    boss = replace(climate, stats=replace(climate.stats, health=climate.stats.health * 2))
     plain, big = Match(climate, climate, intro=False), Match(climate, boss, intro=False)
-    plain.fighters[1].health, big.fighters[1].health = 150, 300
+    plain.fighters[1].health, big.fighters[1].health = climate.stats.health // 2, climate.stats.health
     assert (span(boxes_of(hud.Hud().layout(plain), hud.BAR_FILL), hud.BAR_Y + 3)
             == span(boxes_of(hud.Hud().layout(big), hud.BAR_FILL), hud.BAR_Y + 3))
 

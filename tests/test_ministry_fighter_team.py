@@ -64,12 +64,12 @@ def test_the_loser_is_replaced_and_the_winner_stays(characters):
     assert [f.character.id for f in bout.match.fighters] == ["climate", "climate"]
 
 
-@pytest.mark.parametrize("health, expected", [(100, 137), (280, 300)])
+@pytest.mark.parametrize("health, expected", [(100, 130), (230, 240)])
 def test_the_winner_recovers_an_eighth_of_its_health(characters, health, expected):
     bout = fighting(TeamBout(characters, (MINE, THEIRS)))
     bout.match.fighters[0].health = health
     finish_round(bout, right=True)
-    assert bout.match.fighters[0].health == expected            # 최대 체력 300의 1/8 = 37, 최대를 넘지 않는다
+    assert bout.match.fighters[0].health == expected            # 최대 체력 240의 1/8 = 30, 최대를 넘지 않는다
 
 
 def test_meter_carries_over_for_both_teams(characters):
@@ -203,20 +203,20 @@ def test_knocked_out_counts_both_on_a_drawn_last_round(characters):
     assert bout.decided == "draw" and (bout.knocked_out(0), bout.knocked_out(1)) == (3, 3)
 
 
-def test_a_normal_bout_takes_two_and_a_half_to_four_minutes():
-    """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2.5~4분(설계 3절: 다섯 번이면 20분 남짓).
+def test_a_normal_bout_takes_two_to_three_and_a_half_minutes():
+    """보통 컴퓨터끼리 3대3 한 겨루기(등장·판 사이 2초 포함)가 2~3.5분.
 
-    3단계에서 체력 300을 맞춘 기후부·국방부 짝으로 지킨다. 여섯 명 전체는 약 4.3분이다(설계 3절의 '3~5분' 안,
-    작업 기록 '과제 10'). 대회 길이는 사용자가 첫 묶음을 해 본 뒤 정한다.
+    기후부·국방부 짝으로 지킨다. 판 45초·체력 240(사용자 결정 2026-11-17, 5단계 ① 과제 4)에서 평균 10,995틱(약 3.1분)을
+    쟀다(60초·300 때는 2.5~4분).
     """
     from tools import dev_ministry_fighter_balance as balance
     ticks = balance.bout_ticks("normal", 8, 0, ids=("climate", "defense"))
-    assert 9000 <= sum(ticks) / len(ticks) <= 14400, ticks
+    assert 7200 <= sum(ticks) / len(ticks) <= 12600, ticks
 
 
 # ── 진화 보스(진화 보스 설계 7절): 보스 쪽은 판을 이겨도 체력을 되찾지 않는다 ──
 
-@pytest.mark.parametrize("recover, expected", [((True, True), 137), ((True, False), 100)])
+@pytest.mark.parametrize("recover, expected", [((True, True), 130), ((True, False), 100)])
 def test_a_side_without_recovery_keeps_its_damage(characters, recover, expected):
     """3:1 보스전: 보스 쪽(recover 거짓)은 판을 이겨도 입은 피해가 남는다. 기력은 그대로 잇는다. 팀 표는 한 칸이다."""
     bout = fighting(TeamBout(characters, (MINE, ("defense",)), recover=recover))

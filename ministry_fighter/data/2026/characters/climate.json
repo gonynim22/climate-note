@@ -3,7 +3,7 @@
  "stance": "equipped",
  "accent": "#25a797",
  "stats": {
-  "health": 300,
+  "health": 240,
   "walk_forward": 20, "walk_back": 16,
   "prejump": 4, "air_ticks": 38, "jump_height": 34, "jump_speed": 24,
   "width": 14, "throw_range": 18,

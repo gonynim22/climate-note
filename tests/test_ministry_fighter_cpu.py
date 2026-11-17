@@ -505,16 +505,22 @@ def test_a_final_computer_keeps_its_boost_when_the_level_changes():
     assert not Cpu("hard", SeededDice(1)).final
 
 
-# ── 판 길이(3단계: 체력 300, 한 판 약 50초) ──
+# ── 판 길이(5단계 ① 과제 4: 판 45초·체력 240, 한 판 약 42초) ──
 
-REFERENCE = ("climate", "defense")           # 3단계에서 체력 300을 맞춘 짝. 판 길이는 이 짝으로 지킨다
+REFERENCE = ("climate", "defense")           # 3단계에서 판 길이를 맞춘 짝. 판 길이는 이 짝으로 지킨다
 
 
-def test_rounds_last_about_fifty_seconds_at_normal():
-    """3단계 기준 짝의 판 길이. 여섯 명 전체는 더 길다(약 57초, 재정경제부가 낀 판은 대개 시간 끝. 작업 기록 '과제 10').
-    대회 길이는 사용자가 첫 묶음을 해 본 뒤 정한다(설계 16절 2026-11-14)."""
+def test_draws_stay_rare_at_normal():
+    """판 시간을 45초로 줄여 시간 끝 판정이 늘어도 보통 컴퓨터끼리 스무 명 40판에서 비긴 판은 2판(5%) 이하다(5단계 ① 과제 4)."""
+    _seconds, _timeouts, draws = balance.round_lengths("normal", 40, 0)
+    assert draws <= 2, draws
+
+
+def test_rounds_last_about_forty_seconds_at_normal():
+    """기준 짝의 판 길이. 판 시간 45초·체력 240(사용자 결정 2026-11-17, 5단계 ① 과제 4)에서 12판 평균 42.3초·시간 끝 5판을
+    쟀다(60초·300 때는 약 50초·3판 이하). 스무 명 전체는 판의 대부분이 시간 끝이다."""
     seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
-    assert 40 <= seconds <= 55 and timeouts <= 3, (seconds, timeouts)
+    assert 32 <= seconds <= 44 and timeouts <= 6, (seconds, timeouts)
 
 
 # ── 모으며 기다리기(3단계 진단: 보통·어려움 컴퓨터가 맞은 순간의 절반이 '아래만 쥐고 앉아 있던' 때였다) ──
@@ -1042,7 +1048,7 @@ def test_two_counter_fighters_do_not_stall():
         match = balance.play_match(Cpu("normal", SeededDice(index)), Cpu("normal", SeededDice(index + 500)),
                                    first, second)
         dealt = sum(fighter.stats.health - fighter.health for fighter in match.fighters)
-        assert dealt >= match.fighters[0].stats.health, (index, dealt)
+        assert dealt * 10 >= match.fighters[0].stats.health * 9, (index, dealt)   # 판 45초·체력 240(5단계 ① 과제 4): 0.9배
 
 
 def test_reaches_within_a_few_dots_count_as_the_same_length(edition):

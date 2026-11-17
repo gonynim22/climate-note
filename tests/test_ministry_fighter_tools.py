@@ -493,9 +493,10 @@ def test_length_options_reach_the_tournament_estimate(capsys, monkeypatch):
         return [balance.TournamentRun(30.0, 9, True, (1,) * 7)]
 
     monkeypatch.setattr(balance, "tournament_minutes", fake)
-    assert balance.main(["--tournament", "1", "--round-ticks", "2700", "--health-scale", "0.8"]) == 0
-    assert seen == [(2700, round(base * 0.8))]
-    assert match_module.ROUND_TICKS == 3600 and balance.edition().fighters["climate"].stats.health == base
+    game_ticks = match_module.ROUND_TICKS
+    assert balance.main(["--tournament", "1", "--round-ticks", "1800", "--health-scale", "0.5"]) == 0
+    assert seen == [(1800, round(base * 0.5))]
+    assert match_module.ROUND_TICKS == game_ticks and balance.edition().fighters["climate"].stats.health == base
 
 
 def test_finals_level_option_reaches_the_boss_bouts(capsys, monkeypatch):
