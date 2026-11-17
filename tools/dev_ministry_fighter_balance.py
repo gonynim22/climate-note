@@ -293,13 +293,17 @@ class TournamentRun:
     bouts: int                           # 치른 겨루기(다시 겨루기 포함)
     finished: bool                       # 우승까지 갔는가(겨루기 상한에 닿으면 거짓)
     by_stage: tuple                      # 회전마다 치른 겨루기(1회전 … 5회전, 중간 보스, 최종 보스)
+    team: tuple = ()                     # 내 팀(TOURNAMENT_TEAM, 명단이 그 셋을 갖지 않으면 명단 앞에서)
+
+
+TOURNAMENT_TEAM = ("climate", "defense", "budget")   # 대회 어림의 내 팀: 명단 순서와 무관하게 이름으로(5단계 ① 과제 1)
 
 
 def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
     """보통 컴퓨터가 내 쪽을 대신 쳐서 치른 대회 count번(TournamentRun). 상대도 보통이다.
 
-    시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 명단의 앞 셋(명단이 셋보다 적으면
-    기후부·국방부·기후부). ids를 주면 그 캐릭터만 든 명단으로 치른다.
+    시간은 겨루기 틱(판 사이 포함) + 대진 소개(3초) + 결과 화면을 읽는 3초다. 팀은 TOURNAMENT_TEAM(명단에 그 셋이
+    없으면 명단의 앞 셋, 명단이 셋보다 적으면 첫째·둘째·첫째). ids를 주면 그 캐릭터만 든 명단으로 치른다.
     """
     from dataclasses import replace
 
@@ -310,15 +314,23 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
 
     names = roster(ids)
     board = replace(edition(), characters={name: edition().characters[name] for name in names})
-    picks = ("main_light", "right", "main_light", "left", "main_light") if len(names) < TEAM_SIZE else (
-        "main_light", "right", "main_light", "right", "main_light")
+    if set(TOURNAMENT_TEAM) <= set(names):
+        team = TOURNAMENT_TEAM
+    elif len(names) >= TEAM_SIZE:
+        team = names[:TEAM_SIZE]
+    else:
+        team = (names[0], names[-1], names[0])
     runs = []
     for index in range(count):
         game = Game(board, dice=SeededDice(seed * 1000 + index),
                     autoplay=Cpu("normal", SeededDice(seed * 1000 + index + 500)))
-        for action in ("main_light",) + picks + ("main_light",):
-            game.key_down(action)                  # 새 대회 → 팀 셋 → 확정
-            game.key_up(action)
+        _press(game, "main_light")                 # 새 대회 → 팀 짜기
+        for ident in team:                         # 팀 셋 → 확정
+            while game.pick.cursor != game.pick.entries.index(ident):
+                _press(game, "right")
+            _press(game, "main_light")
+        _press(game, "main_light")
+        picked = game.progress.tournament.team     # 실제로 고른 팀(결과에 남긴다)
         ticks, by_stage, seen, bout_stage = 0, [0] * game.progress.tournament.stages, None, 0
         while game.mode != "champion" and sum(by_stage) < TOURNAMENT_BOUT_LIMIT:
             if game.mode == "result":
@@ -335,8 +347,13 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
             if game.mode in ("result", "champion"):                  # 이 틱에 겨루기 하나가 끝났다
                 by_stage[bout_stage] += 1
         runs.append(TournamentRun(ticks / TICKS_PER_SECOND / 60, sum(by_stage), game.mode == "champion",
-                                  tuple(by_stage)))
+                                  tuple(by_stage), picked))
     return runs
+
+
+def _press(game, action: str) -> None:
+    game.key_down(action)
+    game.key_up(action)
 
 
 def build_parser() -> argparse.ArgumentParser:

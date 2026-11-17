@@ -18,7 +18,7 @@
 
 ## 다음 계획(5단계 ②, 이 계획이 끝난 뒤 따로 쓴다)
 
-앱에 붙이기: 진화 보스·엔딩·오프닝·3단계 사소 가운데 화면·저장에 닿는 것 정리 → 선택형 미니앱 공용 연결에 '초기화 성공 때 자기 데이터 지우기'(선택 항목) → 아이콘 시안 2~3개 관문 → 주머니 등록 줄 → 라이선스 창에 Neo둥근모(OFL) → `build.spec` 폴더 조건 묶기·excludes 대조 → 문구·그림 전체 훑어보기 관문(설계 2절 위험) → `docs/MINISTRY_FIGHTER.md`·AGENTS.md·ARCHITECTURE·UI_PATTERNS·TESTING → `full`·PowerShell `release`·EXE 크기·시작 시간·메모리·`exe_handoff_check`. main 병합·push는 그 뒤 사용자가 요청할 때만.
+앱에 붙이기: **우리 기관 고르기**(설계 3절 2번. 저장 필드 `Progress.home`만 있고 화면·커서는 아직 없다, 5단계 ① 과제 1에서 확인) → 진화 보스·엔딩·오프닝·3단계 사소 가운데 화면·저장에 닿는 것 정리 → 선택형 미니앱 공용 연결에 '초기화 성공 때 자기 데이터 지우기'(선택 항목) → 아이콘 시안 2~3개 관문 → 주머니 등록 줄 → 라이선스 창에 Neo둥근모(OFL) → `build.spec` 폴더 조건 묶기·excludes 대조 → 문구·그림 전체 훑어보기 관문(설계 2절 위험) → `docs/MINISTRY_FIGHTER.md`·AGENTS.md·ARCHITECTURE·UI_PATTERNS·TESTING → `full`·PowerShell `release`·EXE 크기·시작 시간·메모리·`exe_handoff_check`. main 병합·push는 그 뒤 사용자가 요청할 때만.
 
 ## Global Constraints
 

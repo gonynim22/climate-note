@@ -290,6 +290,7 @@ def test_reel_tour_clip_keeps_the_start_and_end_of_each_round(mode, phase, fough
 def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     from tools import dev_ministry_fighter_balance as balance
     run = balance.tournament_minutes(1)[0]                  # 실제로 한 번 치른다(명단 전체)
+    assert run.team == ("climate", "defense", "budget")     # 명단 순서와 무관하게 이름으로 고른 팀(5단계 ① 과제 1)
     assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
     assert len(run.by_stage) == 5 + len(balance.edition().bosses) and sum(run.by_stage) == run.bouts
     assert all(run.by_stage)

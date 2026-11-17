@@ -128,6 +128,29 @@ def test_title_lists_new_practice_and_level(edition):
     assert game.animating and not saves.calls
 
 
+MADE_ORDER = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education", "veterans",
+              "labor", "land", "industry", "unification", "interior", "family", "sme", "ocean", "agriculture",
+              "welfare", "justice")                   # 5단계 ① 과제 1 전의 명단 순서(만든 순서)
+
+
+def test_a_tournament_saved_before_the_reorder_continues_the_same(edition):
+    """만든 순서 명단에서 저장한 진행 중 대회(2회전, beaten 1)를 정부조직법 순서 명단으로 읽으면 같은 팀·같은 남은
+    상대·같은 beaten으로 이어진다(대회 저장은 자리 번호가 아니라 식별자다, 5단계 ① 과제 1)."""
+    assert set(MADE_ORDER) == set(edition.characters) and MADE_ORDER != tuple(edition.characters)
+    rivals = (("budget", "finance", "science"), ("education", "foreign", "unification"), ("justice", "defense", "interior"),
+              ("veterans", "culture", "agriculture"), ("industry", "welfare", "family"))
+    before = Progress(level="hard", endings=("ocean",),
+                      tournament=Tournament(("labor", "climate", "sme"), rivals + BOSS_ROUNDS, 1, 1))
+    raw = progress.to_dict(before, edition.year)
+    after, dropped = progress.from_dict(raw, tuple(edition.characters), edition.year, tuple(edition.bosses))
+    assert not dropped and after == before
+    game, _ = make(edition, after)
+    assert game.menu_labels()[0] == "이어 하기 · 2회전"
+    press(game, "main_light")
+    assert game.mode == "versus" and game.progress.tournament.opponents[1] == rivals[1]
+    assert game.progress.tournament.beaten == 1
+
+
 def test_title_offers_to_continue_a_saved_tournament(edition):
     game, _ = make(edition, saved())
     assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
@@ -1443,25 +1466,26 @@ def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):
 def test_confirming_a_seen_ending_replays_it_and_returns(edition, shipped_ending):
     game, saves = make(edition, Progress(endings=("defense",)), ending=shipped_ending)
     to_gallery(game)
-    gallery_to(game, 1)
+    seat = tuple(edition.characters).index("defense")            # 명단 순서(정부조직법)의 국방부 칸
+    gallery_to(game, seat)
     calls = len(saves.calls)
     press(game, "main_light")
     assert (game.mode, game.ending_captain) == ("ending", "defense")
     run(game, shipped_ending.length)
-    assert (game.mode, game.gallery_cursor) == ("endings", 1)
+    assert (game.mode, game.gallery_cursor) == ("endings", seat)
     press(game, "main_light")
     run(game, flow.ENDING_SKIP_GUARD)
     press(game, "menu")                                           # Esc로 건너뛰어도 엔딩 모음으로
-    assert (game.mode, game.gallery_cursor) == ("endings", 1)
+    assert (game.mode, game.gallery_cursor) == ("endings", seat)
     assert len(saves.calls) == calls                              # 다시 보기는 저장하지 않는다
 
 
 def test_unseen_cells_do_nothing(edition, shipped_ending):
     game, _ = make(edition, Progress(endings=("defense",)), ending=shipped_ending)
     to_gallery(game)
-    press(game, "main_light")                                     # 기후부(아직 못 봄)
+    press(game, "main_light")                                     # 첫 칸 기획처(아직 못 봄)
     assert game.mode == "endings"
-    gallery_to(game, 19)                                          # 명단에 아직 없는 칸
+    gallery_to(game, 19)                                          # 마지막 칸(아직 못 봄)
     press(game, "main_light", "confirm")
     assert game.mode == "endings"
 
@@ -1482,6 +1506,7 @@ def test_a_real_ending_after_a_replay_still_goes_to_the_champion(edition, shippe
                      ending=shipped_ending)
     skip(game)
     to_gallery(game)
+    gallery_to(game, tuple(edition.characters).index("climate"))
     press(game, "main_light")
     assert game.mode == "ending"
     game.hidden()

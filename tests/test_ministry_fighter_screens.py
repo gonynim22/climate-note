@@ -217,12 +217,13 @@ def test_title_shows_climate_and_defense_whatever_the_roster_order(roster, expec
 
 def test_pick_numbers_follow_the_slots(edition):
     game = game_at(edition)
-    press(game, "main_light", "main_light", "right", "main_light")   # 팀 짜기 → 기후부, 국방부(명단이 셋 이상이면 겹치지 않는다)
+    press(game, "main_light", "main_light", "right", "main_light")   # 팀 짜기 → 첫째·둘째 칸(명단이 셋 이상이면 겹치지 않는다)
     layers = screens.layers(game)
     texts = [text for layout in layers for text in layout.texts]
     slots = [face for layout in layers for face in layout.portraits if face.y == screens.TEAM_SLOT_Y]
-    assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], "climate"),
-                                                               (screens.TEAM_SLOT_X[1], "defense")]
+    first, second = list(edition.characters)[:2]
+    assert [(face.x, face.character_id) for face in slots] == [(screens.TEAM_SLOT_X[0], first),
+                                                               (screens.TEAM_SLOT_X[1], second)]
     numbers = {text.text: text.x for text in texts if text.y == screens.TEAM_SLOT_Y + 5 and text.text.isdigit()}
     assert numbers == {str(slot + 1): screens.TEAM_SLOT_X[slot] - 6 for slot in range(3)}
     captain = [text for text in texts if text.text == labels.CAPTAIN]
@@ -234,7 +235,7 @@ def test_pick_numbers_follow_the_slots(edition):
     found = words(layers)
     assert labels.PICK_HEADINGS["team"] in found and not [word for word in found if labels.PICK_TEAM in word]
     assert labels.PICK_HINT in found
-    press(game, "right", "main_light")                          # 셋째(기획예산처)
+    press(game, "right", "main_light")                          # 셋째 칸
     assert labels.PICK_HINT_FULL in words(screens.layers(game))  # 다 차면 Z로 확정
 
 
@@ -246,10 +247,11 @@ def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(stat
     assert [face.character_id for face in seats] == roster and all(face.shade is None for face in seats)
     found = words(layers)
     assert found.count(labels.EMPTY_SEAT) == screens.GRID_CELLS - len(roster) + 3      # 빈 칸 + 빈 자리 셋
-    assert "기후에너지환경부" in found and "장비형 · 바람개비 봉" in found
-    assert not set(edition.characters["climate"].command_names.values()) & set(found)
+    assert "기획예산처" in found and "장비형 · 빨간 펜·계산기 방패" in found      # 첫 칸(정부조직법 순서)
+    assert not set(edition.characters["budget"].command_names.values()) & set(found)
     game = game_at(edition)
-    press(game, "main_light", "right")
+    press(game, "main_light")                                     # 팀 짜기
+    press(game, *["right"] * tuple(edition.characters).index("defense"))   # 커서를 국방부 칸으로
     assert "맨몸형 · 특공무술" in words(screens.layers(game))
     practice = words(screens.layers(states["pick_practice"]))
     assert labels.PICK_HEADINGS["practice"] in practice and not [word for word in practice
@@ -577,14 +579,14 @@ def test_repeated_picks_show_twice(edition):
 
 def test_the_panel_follows_the_cursor_even_when_full(edition):
     game = game_at(edition)
-    press(game, "main_light", "main_light", "right", "main_light", "right", "main_light")    # 기후부·국방부·기획처
+    press(game, "main_light", "main_light", "right", "main_light", "right", "main_light")    # 첫째~셋째 칸
     assert game.pick.full
     press(game, "right")
     layers = screens.layers(game)
-    finance = edition.characters["finance"]
-    assert finance.name in words(layers)
+    fourth = edition.characters[list(edition.characters)[3]]
+    assert fourth.name in words(layers)
     shown = [item.character_id for item in _arts(layers)] + [figure.character_id for figure in figures(layers)]
-    assert shown == ["finance"]
+    assert shown == [fourth.id]
 
 
 def test_the_art_is_painted_smoothly_inside_its_box(qapp, edition):
@@ -811,7 +813,9 @@ def more_states(edition) -> dict:
         found[f"movelist_{ident}"] = _movelist_game(edition, ident)
     shipped = opening.load_opening(DATA, edition)
     finale = ending.load_ending(DATA, edition, shipped.roll_call)
-    for name, cursor in (("endings_seen", 1), ("endings_unseen", 0), ("endings_empty", 19)):
+    seats = tuple(edition.characters)                                # 명단 순서(정부조직법) 칸 번호
+    for name, cursor in (("endings_seen", seats.index("defense")), ("endings_unseen", seats.index("budget")),
+                         ("endings_empty", 19)):
         gallery = game_at(edition, Progress(endings=("defense", "science")), ending=finale)
         choose(gallery, labels.TITLE_ENDINGS)
         while gallery.gallery_cursor != cursor:
@@ -819,7 +823,9 @@ def more_states(edition) -> dict:
         found[name] = gallery
     hinted = game_at(edition, Progress(endings=("science",)), ending=finale)
     choose(hinted, labels.TITLE_ENDINGS)
-    press(hinted, "right", "right", "right", "right", "right", "right", "main_light")
+    while hinted.gallery_cursor != tuple(edition.characters).index("science"):
+        press(hinted, "right")
+    press(hinted, "main_light")
     assert hinted.mode == "ending" and hinted.ending_captain == "science"
     run(hinted, 70)
     press(hinted, "main_light")
