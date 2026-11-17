@@ -194,7 +194,7 @@ def test_every_screen_has_layers_inside_the_view(states):
             for face in layout.portraits:
                 assert 0 <= face.x and face.x + face.w <= VIEW_W and 0 <= face.y and face.y + face.h <= VIEW_H, name
             for figure in layout.figures:
-                frames = game.edition.characters[figure.character_id].sheet.animations[figure.anim]
+                frames = game.edition.fighters[figure.character_id].sheet.animations[figure.anim]   # 보스 포함
                 assert 0 <= figure.frame < len(frames) and figure.facing in (1, -1), (name, figure)
                 assert 0 <= figure.x <= VIEW_W and 0 <= figure.y <= VIEW_H, (name, figure)
             for text in layout.texts:
