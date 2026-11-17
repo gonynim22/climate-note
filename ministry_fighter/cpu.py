@@ -13,7 +13,6 @@
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
 from collections import deque
-import copy
 from dataclasses import dataclass, replace
 import secrets
 
@@ -301,7 +300,7 @@ class Cpu:
             entering = marked is not None and any(item is marked[0] for item in self._plan)
             if entering or not (me.rereading() or (me.state in NEUTRAL and me.buffered())):
                 return frame
-            probe = copy.deepcopy(me.history)
+            probe = me.history.copy()
             probe.push(frame)
             name = me.special_next(probe, not own_shot)
             recent = self._recent[0] if self._recent[1] > 0 else None
@@ -309,7 +308,7 @@ class Cpu:
                 return frame
             return replace(frame, direction=5)
         chosen = marked[1] if marked is not None and frame is marked[0] else None
-        probe = copy.deepcopy(me.history)
+        probe = me.history.copy()
         probe.push(frame)
         name = me.special_next(probe, not own_shot)
         combo = me.state == "attack" and me.move is not None and me.move.name in NORMALS and me.move.cancel > 0

@@ -316,3 +316,20 @@ def test_inputs_module_does_not_use_qt():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert "PySide6" not in names and "random" not in names
+
+
+def test_a_history_copy_reads_the_same_and_stays_apart():
+    """History.copy(): 같은 커맨드를 읽고, 사본에 넣은 장·쓴 누름은 원본에 닿지 않는다(컴퓨터가 누르기 전에 미리 읽는다,
+    5단계 ① 과제 5: 깊은 복사가 짝 승률 표를 93→180초로 늘렸다)."""
+    from ministry_fighter.inputs import History, hold, tap
+    original = History()
+    for frame in [hold(2), hold(3)]:
+        original.push(frame)
+    copied = original.copy()
+    copied.push(tap(6, "main_light"))
+    original.push(tap(6, "main_light"))
+    assert copied.commands("main_light") == original.commands("main_light") == ("qcf",)
+    copied.consume("main_light")
+    assert original.pressed("main_light") and not copied.pressed("main_light")
+    copied.push(hold(5))
+    assert len(copied._frames) == len(original._frames) + 1

@@ -103,6 +103,14 @@ class History:
         self._frames.append(frame)
         self._tick += 1
 
+    def copy(self) -> "History":
+        """같은 입력을 기억하는 따로 된 사본(장은 바뀌지 않는 값이라 목록만 새로 만든다). 미리 읽기용(cpu)."""
+        twin = History.__new__(History)
+        twin._frames = deque(self._frames, maxlen=self._frames.maxlen)
+        twin._tick = self._tick
+        twin._consumed = dict(self._consumed)
+        return twin
+
     def _button_index(self, button: str, reuse: bool = False) -> int | None:
         """기억하고 있는 가장 최근 단추의 자리(기록 안 번호). reuse가 아니면 이미 쓴 누름은 건너뛴다."""
         frames = self._frames
