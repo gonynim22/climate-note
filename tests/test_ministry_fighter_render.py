@@ -1458,3 +1458,101 @@ def test_hd_sheet_is_read_on_first_use(edition):
     assert not atlas.loaded
     atlas.frame("idle", 0, 1, 3)
     assert atlas.loaded
+
+
+# ── 키운 화면에서 그리는 대전 장면(paint_scaled, 기후부 시험 교체 2026-11-18) ──
+def _ground(width: int, height: int) -> QImage:
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(QColor(*GROUND))
+    return image
+
+
+def _with_painter(image: QImage, draw) -> None:
+    brush = QPainter(image)
+    try:
+        draw(brush)
+    finally:
+        brush.end()
+
+
+def _climate_and_defense(edition) -> Match:
+    return Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+
+
+@pytest.mark.parametrize("k", [3, 6])
+def test_paint_scaled_is_the_upscaled_scene_without_hd(painter, game, k):
+    assert np.array_equal(rgb(painter.paint_scaled(game, k)), rgb(render.upscale(painter.paint(game), k)))
+
+
+def test_hd_painter_leaves_matches_without_fine_sheets_alone(edition):
+    game = Match(edition.characters["defense"], edition.characters["culture"], intro=False)
+    hd = render.ScenePainter(edition, hd=True)
+    assert np.array_equal(rgb(hd.paint_scaled(game, 4)), rgb(render.ScenePainter(edition).paint_scaled(game, 4)))
+    assert not hd.hd_atlas("climate").loaded                         # 기후부가 없는 판은 새 시트를 펼치지 않는다
+    assert render.ScenePainter(edition).hd_atlas("climate") is None   # hd를 켜지 않으면 없다
+    assert hd.hd_atlas("defense") is None                             # 새 시트가 없는 캐릭터
+
+
+def test_hd_climate_is_drawn_from_the_fine_sheet_and_defense_is_unchanged(edition):
+    game = _climate_and_defense(edition)
+    hd, old = render.ScenePainter(edition, hd=True), render.ScenePainter(edition)
+    new, before = rgb(hd.paint_scaled(game, 3)), rgb(old.paint_scaled(game, 3))
+    fighter = game.fighters[0]
+    atlas = hd.hd_atlas("climate")
+    frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing, 3)
+    left, top = atlas.place(render.screen_x(game, fighter.x), GROUND_Y - fighter.y // SUB, fighter.facing, 3)
+    solid = rgba_alpha(frame) == 255
+    drawn = new[top:top + frame.height(), left:left + frame.width()]
+    assert np.array_equal(drawn[solid], rgb(frame)[solid])
+    assert not np.array_equal(new, before)
+    mid = (render.screen_x(game, game.fighters[0].x) + render.screen_x(game, game.fighters[1].x)) * 3 // 2
+    assert np.array_equal(new[HUD_ROWS * 3:, mid:], before[HUD_ROWS * 3:, mid:])   # 국방부 쪽 절반(상태 표시 아래)
+
+
+def test_health_bar_stays_above_a_jumping_hd_fighter(edition):
+    game = _climate_and_defense(edition)
+    fighter = game.fighters[0]
+    fighter.y = 70 * SUB                                             # 머리가 체력 줄 위로 올라간다
+    scene = render.ScenePainter(edition, hd=True)
+    image = rgb(scene.paint_scaled(game, 3))
+    atlas = scene.hd_atlas("climate")
+    left, top = atlas.place(render.screen_x(game, fighter.x), GROUND_Y - fighter.y // SUB, fighter.facing, 3)
+    row = hud.BAR_Y * 3 + 1
+    body = np.flatnonzero(rgba_alpha(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing, 3))[row - top]) + left
+    under_bar = body[(body >= hud.BAR_X * 3) & (body < (hud.BAR_X + hud.BAR_W) * 3)]
+    assert under_bar.size > 20                                       # 몸이 정말 체력 줄 자리에 있다
+    assert np.all(image[row, under_bar] == color(hud.BAR_LIGHT))
+
+
+def test_hd_climate_wades_like_the_dot_climate(qapp, wet_and_dry):
+    game = _climate_and_defense(wet_and_dry)
+    scene = render.ScenePainter(wet_and_dry, hd=True)
+    wet, dry = rgb(scene.paint_scaled(game, 6, arena="wet")), rgb(scene.paint_scaled(game, 6, arena="dry"))
+    surface = (GROUND_Y - 4) * 6
+    x = render.screen_x(game, game.fighters[0].x) * 6
+    assert np.array_equal(wet[HUD_ROWS * 6:surface - 6, x - 90:x + 90], dry[HUD_ROWS * 6:surface - 6, x - 90:x + 90])
+    assert np.any(np.all(wet[surface + 6:GROUND_Y * 6, x - 90:x + 90] == color(WATER), axis=2))
+    assert np.any(np.all(wet[surface:surface + 6, x - 120:x + 120] == color(RIPPLE), axis=2))
+
+
+def test_a_jumping_hd_climate_is_not_tinted(qapp, wet_and_dry):
+    game = _climate_and_defense(wet_and_dry)
+    game.fighters[0].y = 30 * SUB
+    scene = render.ScenePainter(wet_and_dry, hd=True)
+    x = render.screen_x(game, game.fighters[0].x) * 6
+    wet = rgb(scene.paint_scaled(game, 6, arena="wet"))[:, x - 90:x + 90]
+    assert not np.any(np.all(wet == color(WATER), axis=2)) and not np.any(np.all(wet == color(RIPPLE), axis=2))
+
+
+@pytest.mark.parametrize("k", [3, 6])
+def test_wade_in_screen_pixels_matches_the_upscaled_dot_wade(qapp, wet_and_dry, k):
+    """unit=k로 키운 화면에 그린 옛 도트 잠기기 = 도트 판에 그린 잠기기를 k배 한 것."""
+    wade = wet_and_dry.arenas["wet"].wade
+    atlas = render.Atlas(wet_and_dry.characters["defense"].sheet)
+    left, top = 100, GROUND_Y - atlas.sheet.origin[1]
+    small = _ground(VIEW_W, VIEW_H)
+    big = _ground(VIEW_W * k, VIEW_H * k)
+    _with_painter(small, lambda p: render.wade_fighter(p, atlas.frame("idle", 0), left, top, wade, tick=10, motion=True))
+    _with_painter(big, lambda p: render.wade_fighter(p, atlas.scaled("idle", 0, 1, k), left * k, top * k, wade,
+                                                     tick=10, motion=True, unit=k))
+    assert np.array_equal(rgb(big), rgb(render.upscale(small, k)))

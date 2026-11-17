@@ -398,14 +398,18 @@ class Backdrop:
                 painter.drawImage(-left, 0, image)
 
 
-def wade_fighter(painter: QPainter, frame: QImage, left: int, top: int, wade: Wade, *, tick: int, motion: bool) -> None:
+def wade_fighter(painter: QPainter, frame: QImage, left: int, top: int, wade: Wade, *, tick: int, motion: bool,
+                 unit: int = 1) -> None:
     """몸 그림을 그리고 수면(GROUND_Y − depth)부터 아래 칸을 물 색(알파)으로 덮는다(무대 설계 8절).
 
     몸이 수면을 걸치면 수면 줄에 물결선을 긋는다: 물에 잠긴 몸 폭 ± 2, 10틱마다 ±1로 넓어졌다 줄어든다(움직임을 끄면
     멈춤). 뛰어올라 몸이 모두 수면 위면 덮개도 물결선도 없다.
+
+    unit은 도트 하나의 화면 화소 수다(키운 화면에 그릴 때 k, frame·left·top도 화면 화소). 잠긴 몸 폭은 잠긴 부분을
+    unit분의 1로(보간 없이) 줄여 도트로 잰다. unit=1이면 도트 판에 그리던 그대로다.
     """
     painter.drawImage(left, top, frame)
-    surface = GROUND_Y - wade.depth
+    surface = (GROUND_Y - wade.depth) * unit
     first = max(0, surface - top)
     if first >= frame.height():
         return
@@ -422,20 +426,25 @@ def wade_fighter(painter: QPainter, frame: QImage, left: int, top: int, wade: Wa
     painter.drawImage(left, top + first, under)
     if top > surface:                                                # 몸이 통째로 수면 아래에서 시작한다
         return
-    xs = [x for x in range(under.width()) if any(under.pixelColor(x, y).alpha() for y in range(under.height()))]
+    mask = under if unit == 1 else under.scaled(max(1, round(under.width() / unit)),
+                                                max(1, round(under.height() / unit)),
+                                                Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    xs = [x for x in range(mask.width()) if any(mask.pixelColor(x, y).alpha() for y in range(mask.height()))]
     if not xs:
         return
     pulse = tick // 10 % 3 if motion else 0
-    a, b = left + xs[0] - 2 - pulse, left + xs[-1] + 2 + pulse
+    a, b = left + (xs[0] - 2 - pulse) * unit, left + (xs[-1] + 2 + pulse) * unit   # 물결선 첫 도트·끝 도트의 왼쪽
     ripple = QColor(wade.ripple)
-    painter.fillRect(a, surface, b - a + 1, 1, ripple)
-    painter.fillRect(a - 2, surface + 1, 3, 1, ripple)
-    painter.fillRect(b, surface + 1, 3, 1, ripple)
+    painter.fillRect(a, surface, b - a + unit, unit, ripple)
+    painter.fillRect(a - 2 * unit, surface + unit, 3 * unit, unit, ripple)
+    painter.fillRect(b, surface + unit, 3 * unit, unit, ripple)
 
 
 class ScenePainter:
-    def __init__(self, edition: Edition):
+    def __init__(self, edition: Edition, *, hd: bool = False):
         self.edition = edition
+        self.hd = hd                             # 새 그림 시트(sprites_hd)로 대전 캐릭터를 그린다(2026-11-18 시험 교체)
+        self._hd_atlases: dict = {}              # 캐릭터 → HdAtlas 또는 None(hd_atlas가 처음 부를 때 채운다)
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.fighters.items()}
         self.effects = Atlas(edition.effects)
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
@@ -461,12 +470,7 @@ class ScenePainter:
 
         새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장(메뉴 화면이 만든 것)을 버린다.
         """
-        if match is not self._match:
-            self._match = match
-            playing = {fighter.character.id for fighter in match.fighters}
-            for identity, atlas in self.atlases.items():
-                if identity not in playing:
-                    atlas.forget_scaled()
+        self._new_match(match)
         image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
         a, b = match.fighters
         camera = camera_x(a.x, b.x)
@@ -474,29 +478,101 @@ class ScenePainter:
         backdrop = self.backdrop(arena)
         wade = backdrop.arena.wade if backdrop is not None else None
         try:
-            if backdrop is not None:
-                backdrop.paint(painter, camera, match.tick, motion)
-            else:
-                self._backdrop(painter, camera)
-            if match.flash > 0:
-                painter.fillRect(0, 0, VIEW_W, GROUND_Y, DIM)
-            if wade is None:                                         # 물 무대는 그림자 대신 물결선
-                for fighter in match.fighters:
-                    self._shadow(painter, fighter, camera)
-            order = (b, a) if a.state == "attack" and b.state != "attack" else (a, b)   # 공격하는 쪽을 앞에
-            for fighter in order:
+            self._paint_ground(painter, match, camera, backdrop, motion)
+            for fighter in self._order(match):
                 self._fighter(painter, fighter, camera, wade, match.tick, motion)
-            for shot in match.projectiles:
-                frames = self.effects.sheet.animations[shot.spec.effect]
-                self._effect(painter, shot.spec.effect, shot.age // EFFECT_FRAME_TICKS % len(frames),
-                             shot.x // SUB - camera, GROUND_Y - shot.y // SUB, shot.direction)
-            for effect in match.effects:
-                self._effect(painter, effect.name, effect.age // EFFECT_FRAME_TICKS,
-                             effect.x - camera, GROUND_Y - effect.y, 1)
-            self._hud(painter, match, marks, again, final, outcome, motion)
+            self._paint_top(painter, match, camera, marks, again, final, outcome, motion)
         finally:
             painter.end()
         return image
+
+    def paint_scaled(self, match, k: int, *, marks: tuple | None = None, again: bool = True, final: bool = True,
+                     outcome: str | None = None, arena: str | None = None, motion: bool = True) -> QImage:
+        """k배로 키운 판 장면(상태 표시 글자·일러스트 얼굴은 여전히 overlay가 얹는다).
+
+        판의 두 캐릭터 모두 새 그림 시트가 없으면(hd를 켜지 않았을 때도) paint를 k배 한 것과 같다. 있으면 바닥(무대·
+        어둡게·그림자)을 도트 판에 그려 키우고, 그 위에 캐릭터를 키운 화면 크기로(새 시트면 HdAtlas, 아니면 도트를 k배)
+        그린 뒤, 위층(탄·효과·상태 표시)을 투명 도트 판에 그려 키워 얹는다(2026-11-18 기후부 시험 교체).
+        """
+        fine = {fighter.character.id: self.hd_atlas(fighter.character.id) for fighter in match.fighters}
+        if not any(fine.values()):
+            return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
+                                      motion=motion), k)
+        self._new_match(match)
+        a, b = match.fighters
+        camera = camera_x(a.x, b.x)
+        backdrop = self.backdrop(arena)
+        wade = backdrop.arena.wade if backdrop is not None else None
+        ground = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
+        painter = QPainter(ground)
+        try:
+            self._paint_ground(painter, match, camera, backdrop, motion)
+        finally:
+            painter.end()
+        above = QImage(VIEW_W, VIEW_H, QImage.Format_ARGB32_Premultiplied)
+        above.fill(Qt.transparent)
+        painter = QPainter(above)
+        try:
+            self._paint_top(painter, match, camera, marks, again, final, outcome, motion)
+        finally:
+            painter.end()
+        image = upscale(ground, k)
+        painter = QPainter(image)
+        try:
+            for fighter in self._order(match):
+                self._fighter_scaled(painter, fighter, camera, k, fine[fighter.character.id], wade, match.tick,
+                                     motion)
+            painter.drawImage(0, 0, upscale(above, k))
+        finally:
+            painter.end()
+        return image
+
+    def hd_atlas(self, ident: str) -> HdAtlas | None:
+        """그 캐릭터의 새 그림 시트. hd를 켜지 않았거나 시트가 없으면 None. 처음 부를 때 만들고 그림은 처음 그릴 때 읽는다."""
+        if not self.hd:
+            return None
+        if ident not in self._hd_atlases:
+            character = self.edition.fighters.get(ident)
+            sheet = character.sheet_hd if character is not None else None
+            self._hd_atlases[ident] = HdAtlas(sheet) if sheet is not None else None
+        return self._hd_atlases[ident]
+
+    def _new_match(self, match) -> None:
+        if match is not self._match:
+            self._match = match
+            playing = {fighter.character.id for fighter in match.fighters}
+            for identity, atlas in self.atlases.items():
+                if identity not in playing:
+                    atlas.forget_scaled()
+
+    @staticmethod
+    def _order(match) -> tuple:
+        a, b = match.fighters
+        return (b, a) if a.state == "attack" and b.state != "attack" else (a, b)   # 공격하는 쪽을 앞에
+
+    def _paint_ground(self, painter: QPainter, match, camera: int, backdrop: Backdrop | None, motion: bool) -> None:
+        """무대, 번쩍일 때 어둡게, 그림자(물 무대는 그림자 대신 물결선)."""
+        if backdrop is not None:
+            backdrop.paint(painter, camera, match.tick, motion)
+        else:
+            self._backdrop(painter, camera)
+        if match.flash > 0:
+            painter.fillRect(0, 0, VIEW_W, GROUND_Y, DIM)
+        if backdrop is None or backdrop.arena.wade is None:
+            for fighter in match.fighters:
+                self._shadow(painter, fighter, camera)
+
+    def _paint_top(self, painter: QPainter, match, camera: int, marks: tuple | None, again: bool, final: bool,
+                   outcome: str | None, motion: bool) -> None:
+        """캐릭터 위의 층: 탄, 효과, 상태 표시."""
+        for shot in match.projectiles:
+            frames = self.effects.sheet.animations[shot.spec.effect]
+            self._effect(painter, shot.spec.effect, shot.age // EFFECT_FRAME_TICKS % len(frames),
+                         shot.x // SUB - camera, GROUND_Y - shot.y // SUB, shot.direction)
+        for effect in match.effects:
+            self._effect(painter, effect.name, effect.age // EFFECT_FRAME_TICKS,
+                         effect.x - camera, GROUND_Y - effect.y, 1)
+        self._hud(painter, match, marks, again, final, outcome, motion)
 
     def _backdrop(self, painter: QPainter, camera: int) -> None:
         paint_backdrop(painter, camera)
@@ -518,6 +594,23 @@ class ScenePainter:
             painter.drawImage(left, top, frame)
         else:
             wade_fighter(painter, frame, left, top, wade, tick=tick, motion=motion)
+
+    def _fighter_scaled(self, painter: QPainter, fighter, camera: int, k: int, fine: HdAtlas | None,
+                        wade: Wade | None, tick: int, motion: bool) -> None:
+        """k배 화면에 캐릭터 하나: 새 시트면 HdAtlas 장, 아니면 도트 장을 k배 해 같은 자리에."""
+        x, y = fighter.x // SUB - camera, GROUND_Y - fighter.y // SUB
+        if fine is not None:
+            frame = fine.frame(fighter.anim, fighter.anim_frame, fighter.facing, k)
+            left, top = fine.place(x, y, fighter.facing, k)
+        else:
+            atlas = self.atlases[fighter.character.id]
+            origin_x, origin_y = atlas.origin(fighter.facing)
+            frame = atlas.scaled(fighter.anim, fighter.anim_frame, fighter.facing, k)
+            left, top = (x - origin_x) * k, (y - origin_y) * k
+        if wade is None:
+            painter.drawImage(left, top, frame)
+        else:
+            wade_fighter(painter, frame, left, top, wade, tick=tick, motion=motion, unit=k)
 
     def _effect(self, painter: QPainter, name: str, index: int, x: int, y: int, facing: int) -> None:
         origin_x, origin_y = self.effects.origin(facing)
@@ -625,13 +718,13 @@ class GamePainter:
     키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
     """
 
-    def __init__(self, edition: Edition | None, opening=None, ending=None):
+    def __init__(self, edition: Edition | None, opening=None, ending=None, *, hd: bool = False):
         """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다), ending은 엔딩
-        자료(ending.Ending, 없으면 None)."""
+        자료(ending.Ending, 없으면 None). hd면 판 화면의 캐릭터를 새 그림 시트로 그린다(2026-11-18 시험 교체)."""
         self.edition = edition
         self.opening = opening if edition is not None else None
         self.ending = ending if edition is not None else None
-        self.scene = ScenePainter(edition) if edition is not None else None
+        self.scene = ScenePainter(edition, hd=hd) if edition is not None else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
         self._pictures: dict = {}            # 그림 이름 → 읽은 원본(못 읽으면 None). 오프닝이 끝나면 로고 둘만 남긴다
@@ -757,7 +850,7 @@ class GamePainter:
         on_stage = self.scene is not None and match is not None and game.mode in _ON_STAGE
         if on_stage:
             options = screens.scene_options(game)
-            image = upscale(self.scene.paint(match, **options, arena=getattr(game, "arena", None), motion=motion), k)
+            image = self.scene.paint_scaled(match, k, **options, arena=getattr(game, "arena", None), motion=motion)
         else:
             small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
             menu = self.scene.backdrop(screens.backdrop_arena(game)) if self.scene is not None else None
