@@ -30,7 +30,7 @@ else:
 # 앱의 ui_main.UPGRADE_NOTICE_TITLE과 같아야 한다(tests/test_upgrade_notice.py가 대조한다).
 UPGRADE_NOTICE_TITLE = "기후노트 업데이트 안내"
 NOTICE_SETTLE_SECONDS = 2.0  # 안내창 지연(0.8초)보다 넉넉히 더 지켜보는 시간
-SCENARIOS = ("fresh", "existing", "blocked", "upgrade", "upgrade_v18", "update_check", "screen_text")
+SCENARIOS = ("fresh", "existing", "blocked", "upgrade", "upgrade_v18", "update_check", "screen_text", "ministry_fighter")
 # 새 버전 확인: 실패가 화면에 보이지 않는 기능이라 EXE에서 안 돌아도 로그로만 알 수 있다.
 # 로컬 프록시가 터널 요청(CONNECT)에 407로 답한다. EXE가 프록시를 읽고 WinHTTP로 실제로 나가야만
 # 'http-407'이 남는다(winhttp.dll을 못 열거나 ctypes 호출이 깨지면 'connection'이라 구별된다). 인터넷은 쓰지 않는다.
@@ -732,11 +732,66 @@ def screen_text_scenario(exe, run_dir):
     return {"status": "passed", "read": check_screen_text(read or "")}
 
 
+MINISTRY_FIGHTER_TITLE = "정부대전 2026 · 기후노트"      # 게임 창 제목(창 모듈의 TITLE + 앱 이름)
+MINISTRY_FIGHTER_SECONDS = 6                         # 창이 뜬 뒤 오프닝을 돌리며 지켜보는 시간
+
+
+def check_ministry_fighter_log(data_root) -> int:
+    """합성 데이터 폴더의 오류 기록(error.log)에 정부대전 줄이 있으면 RuntimeError. 본 기록 파일 수를 돌려준다."""
+    logs = sorted(Path(data_root).rglob("error.log*"))
+    for log in logs:
+        text = log.read_text(encoding="utf-8", errors="replace")
+        if "정부대전" in text or "ministry_fighter" in text:
+            raise RuntimeError(f"ministry_fighter: 오류 기록에 정부대전 줄이 있습니다: {log.name}")
+    return len(logs)
+
+
+def ministry_fighter_scenario(exe, run_dir):
+    """EXE에서 주머니의 정부대전 타일을 눌러 게임 창이 뜨고 오프닝이 도는 동안 멈추지 않는지 본다. 게임을 걷어낸
+    빌드는 건너뛴다. 끝나면 오류 기록에 정부대전 줄이 없어야 한다(자료·글꼴·그림을 EXE에서 읽지 못하면 남는다)."""
+    if not (ROOT / "ministry_fighter").is_dir():
+        return {"status": "skipped", "reason": "선택형 미니게임을 걷어낸 빌드"}
+    folder = run_dir / "smoke" / "ministry_fighter"
+    folder.mkdir(parents=True)
+    data_root = folder / "appdata"
+    data_root.mkdir()
+    uia = folder / "uia.ps1"
+    uia.write_text("\ufeff" + SCREEN_TEXT_UIA, encoding="utf-8")
+    command = [sys.executable, str(Path(__file__).resolve()), "_launch", str(exe)]
+    with managed_launch(command, data_env(data_root), folder / "exe.log") as (job, process):
+        setup = _wait_for(lambda: next((w for w in windows_in_job(job) if w["title"] == "기후노트 — 처음 설정" and w["responding"]), None), 60)
+        if setup is None or process.poll() is not None:
+            raise TimeoutError("ministry_fighter: 처음 설정 창이 뜨지 않았습니다.")
+        accept_first_run_setup(job, setup)
+        main_window = _wait_for(lambda: next((w for w in windows_in_job(job) if w["title"] == "기후노트" and w["width"] >= 350 and w["height"] >= 450 and w["responding"]), None), 60)
+        if main_window is None or process.poll() is not None:
+            raise TimeoutError("ministry_fighter: 메인 창이 뜨지 않았습니다.")
+        time.sleep(2)
+        pid = main_window["pid"]
+        if _uia(uia, "invoke", "미니앱 주머니", pid) != "invoked":
+            raise RuntimeError("ministry_fighter: 미니앱 주머니를 찾지 못했습니다.")
+        time.sleep(1)
+        if _uia(uia, "invoke", "정부대전 2026 실행", pid) != "invoked":
+            raise RuntimeError("ministry_fighter: 정부대전 타일을 찾지 못했습니다.")
+        game = _wait_for(lambda: next((w for w in windows_in_job(job) if w["title"] == MINISTRY_FIGHTER_TITLE), None), 20)
+        if game is None:
+            raise TimeoutError("ministry_fighter: 게임 창이 뜨지 않았습니다.")
+        time.sleep(MINISTRY_FIGHTER_SECONDS)
+        still = next((w for w in windows_in_job(job) if w["title"] == MINISTRY_FIGHTER_TITLE), None)
+        if still is None or not still["responding"] or process.poll() is not None:
+            raise RuntimeError("ministry_fighter: 게임 창이 오프닝 도중 멈추거나 사라졌습니다.")
+        size = (still["width"], still["height"])
+    logs = check_ministry_fighter_log(data_root)
+    return {"status": "passed", "window": size, "error_logs": logs}
+
+
 def scenario(exe, run_dir, name):
     if name == "update_check":
         return update_check_scenario(exe, run_dir)
     if name == "screen_text":
         return screen_text_scenario(exe, run_dir)
+    if name == "ministry_fighter":
+        return ministry_fighter_scenario(exe, run_dir)
     folder = run_dir / "smoke" / name
     folder.mkdir(parents=True)  # 기존 시나리오 폴더는 재사용하지 않는다.
     data_root = folder / "appdata"

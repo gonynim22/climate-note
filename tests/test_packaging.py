@@ -354,3 +354,18 @@ def test_qt_webp_reader_is_not_excluded():
     """정부대전 엔딩 그림은 WebP다. Qt의 WebP 읽기(imageformats/qwebp)를 빼면 EXE에서만 엔딩이 사라진다."""
     spec = (ROOT / "build.spec").read_text(encoding="utf-8")
     assert "qwebp" not in spec and "imageformats" not in spec
+
+
+def test_build_spec_bundles_ministry_fighter_only_when_folder_exists(tmp_path):
+    """정부대전(선택형 미니앱, 5단계 ② 과제 7): 폴더가 있을 때만 자료·글꼴·아이콘·고지를 묶는다. 걷어내면 원래 빌드."""
+    present_dir = tmp_path / "present"
+    (present_dir / "ministry_fighter").mkdir(parents=True)
+    absent_dir = tmp_path / "absent"
+    absent_dir.mkdir()
+    present = _spec_analysis(present_dir)
+    for pair in (("ministry_fighter/data", "ministry_fighter/data"), ("ministry_fighter/fonts", "ministry_fighter/fonts"),
+                 ("ministry_fighter/icon.png", "ministry_fighter"),
+                 ("ministry_fighter/licenses", "ministry_fighter/licenses")):
+        assert pair in present["datas"], pair
+    absent = _spec_analysis(absent_dir)
+    assert not any("ministry_fighter" in source for source, _ in absent["datas"])

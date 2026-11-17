@@ -27,6 +27,16 @@ _SCREEN_TEXT_DATAS = [
 ] if _SCREEN_TEXT else []
 _SCREEN_TEXT_IMPORTS = ['onnxruntime', 'numpy'] if _SCREEN_TEXT else []
 
+# 정부대전 2026(걷어낼 수 있는 선택형 미니게임): 폴더가 있을 때만 게임 자료·글꼴·아이콘·고지를 넣는다.
+# 엔딩 그림이 WebP라 PySide6 훅이 모으는 Qt의 WebP 읽기 플러그인이 EXE에 있어야 한다(release 묶음 검사가 본다).
+_MINISTRY_FIGHTER = (_SPEC_DIR / "ministry_fighter").is_dir()
+_MINISTRY_FIGHTER_DATAS = [
+    ('ministry_fighter/data', 'ministry_fighter/data'),
+    ('ministry_fighter/fonts', 'ministry_fighter/fonts'),
+    ('ministry_fighter/icon.png', 'ministry_fighter'),
+    ('ministry_fighter/licenses', 'ministry_fighter/licenses'),
+] if _MINISTRY_FIGHTER else []
+
 a = Analysis(
     ['main.py'],
     pathex=[str(_SPEC_DIR), str(_SPEC_DIR / "src")],
@@ -37,7 +47,7 @@ a = Analysis(
         ('resources', 'resources'),
         ('licenses', 'licenses'),
         ('LICENSE', '.'),
-    ] + _SCREEN_TEXT_DATAS,
+    ] + _SCREEN_TEXT_DATAS + _MINISTRY_FIGHTER_DATAS,
     hiddenimports=[
         'PySide6.QtCore',
         'PySide6.QtGui',

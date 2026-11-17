@@ -1,0 +1,17 @@
+[
+  {
+    "id": "neodgm",
+    "name": "Neo둥근모(NeoDunggeunmo)",
+    "version": "v1.600",
+    "license": "SIL OFL 1.1",
+    "description": "정부대전 2026 게임 글꼴입니다. 글꼴 파일을 바꾸지 않고 그대로 넣었습니다.",
+    "sources": [
+      "https://neodgm.dalgona.dev/",
+      "https://github.com/neodgm/neodgm/releases/tag/v1.600"
+    ],
+    "files": [
+      "ministry_fighter/fonts/LICENSE.txt",
+      "ministry_fighter/fonts/NOTICE.txt"
+    ]
+  }
+]

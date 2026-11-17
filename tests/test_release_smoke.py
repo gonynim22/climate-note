@@ -180,7 +180,8 @@ def test_smoke_failure_and_interruption_are_recorded(tmp_path, monkeypatch):
 
 
 def test_update_check_scenario_runs_in_release():
-    assert smoke.SCENARIOS == ("fresh", "existing", "blocked", "upgrade", "upgrade_v18", "update_check", "screen_text")
+    assert smoke.SCENARIOS == ("fresh", "existing", "blocked", "upgrade", "upgrade_v18", "update_check", "screen_text",
+                               "ministry_fighter")
 
 
 def test_enable_internet_access_writes_only_that_key():
@@ -395,3 +396,22 @@ def test_screen_text_result_needs_digits_units_and_numbers():
 def test_screen_text_scenario_is_skipped_without_the_optional_app(monkeypatch, tmp_path):
     monkeypatch.setattr(smoke, "ROOT", tmp_path)
     assert smoke.screen_text_scenario("x.exe", tmp_path)["status"] == "skipped"
+
+
+def test_ministry_fighter_scenario_is_skipped_without_the_game(monkeypatch, tmp_path):
+    monkeypatch.setattr(smoke, "ROOT", tmp_path)
+    assert smoke.ministry_fighter_scenario("x.exe", tmp_path)["status"] == "skipped"
+
+
+def test_ministry_fighter_log_check_finds_game_errors(tmp_path):
+    """EXE 시나리오 뒤 오류 기록(error.log)에 정부대전 줄이 있으면 실패, 다른 줄만 있으면 통과."""
+    folder = tmp_path / "app"
+    folder.mkdir()
+    log = folder / "error.log"
+    log.write_text("[2026-11-17 10:00:00] ERROR\n정부대전 자료 오류: 1건\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="정부대전"):
+        smoke.check_ministry_fighter_log(tmp_path)
+    log.write_text("[2026-11-17 10:00:00] ERROR\n새 버전 확인: connection\n", encoding="utf-8")
+    assert smoke.check_ministry_fighter_log(tmp_path) == 1          # 본 기록 파일 하나, 정부대전 줄 없음
+    log.unlink()
+    assert smoke.check_ministry_fighter_log(tmp_path) == 0

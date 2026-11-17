@@ -544,6 +544,45 @@ def _pyz_module_names(exe):
     return set(archive.open_embedded_archive(pyz[0]).toc)
 
 
+# 정부대전 2026(선택형 미니게임)이 든 EXE에 있어야 하는 파일. 엔딩 그림이 WebP라 Qt WebP 플러그인이 빠지면 빌드는
+# 성공하고 EXE에서만 엔딩이 검다. 창 모듈은 타일을 누를 때 import하므로 PYZ 목록도 직접 본다.
+MINISTRY_FIGHTER_FILES = (
+    "ministry_fighter/fonts/neodgm.ttf",
+    "ministry_fighter/icon.png",
+    "ministry_fighter/licenses/components.json",
+    "PySide6/plugins/imageformats/qwebp.dll",
+)
+MINISTRY_FIGHTER_ENDING_PICTURES = 23
+
+
+def _embedded_names(exe):
+    # PyInstaller는 release 단계에서만 가져온다.
+    from PyInstaller.archive.readers import CArchiveReader
+    return {name.replace("\\", "/") for name in CArchiveReader(str(exe)).toc}
+
+
+def ministry_fighter_check(exe, root=ROOT):
+    """게임 폴더가 있으면 EXE에 게임 파일·엔딩 WebP·Qt WebP 플러그인·게임 모듈이 모두 있는지 확인한다."""
+    if not (Path(root) / "ministry_fighter").is_dir():
+        return {"status": "skipped"}
+    names = _embedded_names(exe)
+    missing = [name for name in MINISTRY_FIGHTER_FILES if name not in names]
+    if missing:
+        raise VerificationFailure(f"EXE에 없는 정부대전 파일: {missing}")
+    endings = [name for name in names if name.startswith("ministry_fighter/data/") and "/ending/" in name
+               and name.endswith(".webp")]
+    if len(endings) != MINISTRY_FIGHTER_ENDING_PICTURES:
+        raise VerificationFailure(f"EXE의 정부대전 엔딩 WebP가 {len(endings)}장입니다"
+                                  f"({MINISTRY_FIGHTER_ENDING_PICTURES}장이어야 합니다).")
+    tracked = git_output("ls-files", "--", "ministry_fighter/*.py", root=root).splitlines()
+    expected = sorted("ministry_fighter" if Path(name).stem == "__init__" else f"ministry_fighter.{Path(name).stem}"
+                      for name in tracked if name.count("/") == 1)
+    gone = sorted(set(expected) - _pyz_module_names(exe))
+    if not expected or gone:
+        raise VerificationFailure(f"EXE에 없는 정부대전 모듈: {gone or '목록 없음'}")
+    return {"status": "passed", "endings": len(endings), "modules": len(expected)}
+
+
 def app_module_check(exe, root=ROOT):
     """추적 중인 src/ 앱 모듈이 모두 EXE의 PYZ에 들어갔는지 확인한다.
 
@@ -682,6 +721,7 @@ def execute(profile, extra=()):
                 report["bundle"] = bundle_check(analysis[0], exe)
                 report["bundle"]["app_modules"] = app_module_check(exe)
                 report["bundle"]["openssl"] = openssl_check(analysis[0], exe)
+                report["bundle"]["ministry_fighter"] = ministry_fighter_check(exe)
                 save_report(run_dir, report)
                 print("격리된 EXE 창이 잠시 표시됩니다. 검사 후 전용 프로세스를 정리합니다.", flush=True)
                 step = run_step("smoke", [sys.executable, str(ROOT / "tools/smoke_release.py"),

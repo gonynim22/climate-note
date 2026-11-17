@@ -853,6 +853,7 @@ def _release_until_bundle(runner, monkeypatch, openssl):
     monkeypatch.setattr(verify, "bundle_check", lambda _toc, _exe: {
         "binary_entries": 1, "outside_environment": [], "qt_dlls": []})
     monkeypatch.setattr(verify, "app_module_check", lambda _exe: {"expected": 1, "missing": []})
+    monkeypatch.setattr(verify, "ministry_fighter_check", lambda _exe: {"status": "skipped"})
     monkeypatch.setattr(verify, "openssl_check", openssl)
     code = verify.execute("release")
     return code, steps, verify.read_json(runner / "result.json")
@@ -877,3 +878,29 @@ def test_release_openssl_failure_has_exit_one_and_skips_smoke(runner, monkeypatc
     code, steps, report = _release_until_bundle(runner, monkeypatch, failed)
     assert code == 1 and steps == ["pytest", "pytest-no-openssl", "build"]
     assert "libcrypto-3.dll" in report["error"]
+
+
+def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_path, monkeypatch):
+    """정부대전이 든 EXE: 글꼴·아이콘·고지·엔딩 WebP 스물셋·Qt WebP 플러그인(없으면 EXE에서만 엔딩이 검다)과
+    게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7)."""
+    root = tmp_path / "repo"
+    (root / "ministry_fighter").mkdir(parents=True)
+    names = {*verify.MINISTRY_FIGHTER_FILES, *(f"ministry_fighter/data/2026/ending/e{i}.webp" for i in range(23))}
+    modules = {"ministry_fighter", "ministry_fighter.window"}
+    monkeypatch.setattr(verify, "git_output",
+                        lambda *args, root: "ministry_fighter/__init__.py\nministry_fighter/window.py\n")
+    monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: modules)
+    monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
+    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 23, "modules": 2}
+    for missing in verify.MINISTRY_FIGHTER_FILES:
+        monkeypatch.setattr(verify, "_embedded_names", lambda _exe, gone=missing: names - {gone})
+        with pytest.raises(verify.VerificationFailure, match=missing.rsplit("/", 1)[-1]):
+            verify.ministry_fighter_check("app.exe", root=root)
+    monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names - {"ministry_fighter/data/2026/ending/e0.webp"})
+    with pytest.raises(verify.VerificationFailure, match="WebP"):
+        verify.ministry_fighter_check("app.exe", root=root)
+    monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
+    monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: {"ministry_fighter"})
+    with pytest.raises(verify.VerificationFailure, match="ministry_fighter.window"):
+        verify.ministry_fighter_check("app.exe", root=root)
+    assert verify.ministry_fighter_check("app.exe", root=tmp_path / "absent")["status"] == "skipped"

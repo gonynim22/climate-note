@@ -192,3 +192,15 @@ def test_openssl_notice_covers_only_the_copy_inside_cryptography():
         assert "3.0.16" not in (ROOT / "licenses" / name).read_text(encoding="utf-8")
     assert not (ROOT / "licenses/OpenSSL-3.0.16-AUTHORS.txt").exists()
     assert "OpenSSL-3.0.16" not in (ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+
+def test_license_entries_include_neodgm_only_with_game_folder(tmp_path):
+    """정부대전 글꼴 Neo둥근모(SIL OFL 1.1) 고지는 게임 폴더가 있을 때만 목록에 든다(5단계 ② 과제 7)."""
+    shutil.copytree(ROOT / "licenses", tmp_path / "licenses")
+    shutil.copyfile(ROOT / "LICENSE", tmp_path / "LICENSE")
+    assert "neodgm" not in {x["id"] for x in license_entries(tmp_path)}
+    shutil.copytree(ROOT / "ministry_fighter/licenses", tmp_path / "ministry_fighter/licenses")
+    entries = {x["id"]: x for x in license_entries(tmp_path)}
+    assert entries["neodgm"]["license"] == "SIL OFL 1.1"
+    document = license_document(ROOT, entries["neodgm"])
+    assert "OPEN FONT LICENSE" in document.upper() and "Neo둥근모" in document

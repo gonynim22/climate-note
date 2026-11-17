@@ -12,11 +12,15 @@ from app_info import APP_DISPLAY_NAME, APP_VERSION
 from app_paths import resource_root
 
 
+OPTIONAL_LICENSE_FOLDERS = ("screen_text", "ministry_fighter")   # 선택형 미니앱(걷어낼 수 있다)
+
+
 def license_entries(root: Path) -> list[dict]:
-    """빌드와 같은 폴더 기준으로 선택형 앱의 고지도 함께 걷어낸다."""
+    """빌드와 같은 폴더 기준으로 선택형 앱의 고지도 함께 걷어낸다(폴더가 없으면 빠진다)."""
     catalogs = [root / "licenses/components.json"]
-    if (root / "screen_text").is_dir():
-        catalogs.append(root / "screen_text/licenses/components.json")
+    for folder in OPTIONAL_LICENSE_FOLDERS:
+        if (root / folder / "licenses/components.json").is_file():
+            catalogs.append(root / folder / "licenses/components.json")
     entries = []
     for catalog in catalogs:
         with open(catalog, encoding="utf-8") as stream:
