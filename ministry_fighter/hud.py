@@ -164,10 +164,11 @@ class Hud:
         self._trails: list = [None, None]
 
     def layout(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
-               motion: bool = True) -> Layout:
+               outcome: str | None = None, motion: bool = True) -> Layout:
         """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 아직 나갈 수 있는가. again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다.
-        final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), motion이 거짓이면(Windows
-        '애니메이션 효과' 끔) 도장이 움직이지 않는다."""
+        final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), outcome은 겨루기 결과
+        ("left"·"right"·"draw", 1대1은 None: 판 결과를 쓴다. 끝내는 판이 무승부여도 겨루기 결과를 보인다), motion이
+        거짓이면(Windows '애니메이션 효과' 끔) 도장이 움직이지 않는다."""
         if match is not self._match:
             self._match, self._trails = match, [None, None]
         under, over = _result_boxes(match, final)
@@ -178,8 +179,8 @@ class Hud:
             self._side(side, fighter, trail, lamps, boxes, portraits, texts)
         self._clock(match, boxes, texts)
         boxes += over
-        texts += _result_texts(match, again, final)
-        pictures = _start_pictures(match) + _result_pictures(match, final, motion)
+        texts += _result_texts(match, again, final, outcome)
+        pictures = _start_pictures(match) + _result_pictures(match, final, motion, outcome)
         return Layout(tuple(boxes), tuple(portraits), tuple(texts), pictures=tuple(pictures))
 
     def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
@@ -313,13 +314,14 @@ def _result_boxes(match, final: bool = True) -> tuple:
             [Box(0, 24, VIEW_W, 37, INK, RESULT_BAND), Box(0, 62, VIEW_W, 18, INK, RESULT_BAND)])
 
 
-def _result_pictures(match, final: bool = True, motion: bool = True) -> list:
-    """끝난 판의 그림: 겨루기 중간 판은 KO면 K.O.(시간 끝이면 없음), 끝내는 판은 큰 글자와 STAMP_DELAY틱 뒤 도장."""
+def _result_pictures(match, final: bool = True, motion: bool = True, outcome: str | None = None) -> list:
+    """끝난 판의 그림: 겨루기 중간 판은 KO면 K.O.(시간 끝이면 없음), 끝내는 판은 큰 글자와 STAMP_DELAY틱 뒤 도장
+    (outcome이 있으면 판 결과보다 겨루기 결과)."""
     if match.phase != "over":
         return []
     if not final:
         return [_banner("ko", VIEW_W / 2, BANNER_Y)] if match.reason == "ko" else []
-    banner, stamp, _line = _RESULT_NAMES.get(match.result, _RESULT_NAMES["draw"])
+    banner, stamp, _line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])
     pictures = [_banner(banner, VIEW_W / 2, BANNER_Y)]
     since = match.tick - match.over_tick if match.over_tick is not None else STAMP_DELAY + STAMP_LAND
     if motion and since < STAMP_DELAY:
@@ -334,7 +336,7 @@ def _result_pictures(match, final: bool = True, motion: bool = True) -> list:
     return pictures
 
 
-def _result_texts(match, again: bool = True, final: bool = True) -> list:
+def _result_texts(match, again: bool = True, final: bool = True, outcome: str | None = None) -> list:
     """끝난 판의 글: 시간 끝이면 '기한 만료'(띠 맨 위), 끝내는 판이면 재치 글과 'Z: 다시 겨루기'. 결과는 상태 표시
     아래(y 24)부터 y 92까지만 쓴다(그 아래 '필살기 준비!'·기력 줄)."""
     if match.phase != "over":
@@ -345,7 +347,7 @@ def _result_texts(match, again: bool = True, final: bool = True) -> list:
         result.append(Text(middle, 25, TEXT_TIME, 7, "center", WHITE, outline=INK))
     if not final:
         return result
-    line = _RESULT_NAMES.get(match.result, _RESULT_NAMES["draw"])[2]
+    line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])[2]
     result.append(Text(middle, 63, line, 14, "center", WHITE, outline=INK))
     if again:
         result.append(Text(middle, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))

@@ -411,7 +411,7 @@ class ScenePainter:
         return found if found.usable else None
 
     def paint(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
-              arena: str | None = None, motion: bool = True) -> QImage:
+              outcome: str | None = None, arena: str | None = None, motion: bool = True) -> QImage:
         """marks·again·final은 상태 표시에 그대로 넘긴다(3대3 팀 표, 'Z: 다시 겨루기', 결과 그림). arena는 무대 식별자,
         motion이 거짓이면 무대의 꾸밈 움직임(장 바꾸기·흐르기·물결선)과 도장 움직임을 멈춘다.
 
@@ -449,7 +449,7 @@ class ScenePainter:
             for effect in match.effects:
                 self._effect(painter, effect.name, effect.age // EFFECT_FRAME_TICKS,
                              effect.x - camera, GROUND_Y - effect.y, 1)
-            self._hud(painter, match, marks, again, final, motion)
+            self._hud(painter, match, marks, again, final, outcome, motion)
         finally:
             painter.end()
         return image
@@ -480,8 +480,8 @@ class ScenePainter:
         painter.drawImage(x - origin_x, y - origin_y, self.effects.frame(name, index, facing))
 
     def _hud(self, painter: QPainter, match, marks: tuple | None, again: bool, final: bool = True,
-             motion: bool = True) -> None:
-        layout = self.hud.layout(match, marks=marks, again=again, final=final, motion=motion)
+             outcome: str | None = None, motion: bool = True) -> None:
+        layout = self.hud.layout(match, marks=marks, again=again, final=final, outcome=outcome, motion=motion)
         for box in layout.boxes:
             color = QColor(box.color)
             color.setAlpha(box.alpha)                                # 결과 때 가라앉힘·띠는 반투명
@@ -495,9 +495,10 @@ class ScenePainter:
             painter.restore()
 
     # ── 글자 ──
-    def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True) -> list:
+    def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
+              outcome: str | None = None) -> list:
         """상태 표시와 판 결과의 글자(같은 틱에 다시 불러도 상태가 바뀌지 않는다)."""
-        return list(self.hud.layout(match, marks=marks, again=again, final=final).texts)
+        return list(self.hud.layout(match, marks=marks, again=again, final=final, outcome=outcome).texts)
 
     def banner(self, name: str) -> QImage | None:
         """시작·결과 그림('banner:<이름>'): data/banners/<이름>.png를 한 번 읽어 둔다. 없거나 읽지 못하면 None(그 그림은
@@ -508,9 +509,9 @@ class ScenePainter:
         return self._banners[name]
 
     def overlay(self, painter: QPainter, match, k: int, *, marks: tuple | None = None, again: bool = True,
-                final: bool = True, motion: bool = True) -> None:
+                final: bool = True, outcome: str | None = None, motion: bool = True) -> None:
         """k배로 키운 장면 위에 이번 틱의 시작·결과 그림(보간 없이)을 그린 뒤 상태 표시·결과 글자를 얹는다."""
-        layout = self.hud.layout(match, marks=marks, again=again, final=final, motion=motion)
+        layout = self.hud.layout(match, marks=marks, again=again, final=final, outcome=outcome, motion=motion)
         for item in layout.pictures:
             image = self.banner(item.name)
             if image is not None:

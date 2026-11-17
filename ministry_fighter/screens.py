@@ -63,9 +63,12 @@ EVOLVE_TWINKLE = ((0.12, 0.18, 0), (0.88, 0.3, 2), (0.8, 0.72, 4), (0.2, 0.62, 6
 
 def scene_options(game) -> dict:
     """판이 있는 화면의 상태 표시 선택: 3대3 팀 표, 'Z: 다시 겨루기'는 자유 대전만, 결과 그림(final)은 겨루기를 끝내는
-    판에서만(겨루기가 없는 연습·자유 대전은 늘). TeamBout.decided는 끝내는 판이 끝난 그 틱에 정해진다."""
+    판에서만(겨루기가 없는 연습·자유 대전은 늘), 결과 그림이 따를 겨루기 결과(outcome, 끝내는 판이 무승부여도 겨루기
+    결과를 보인다. 1대1은 None). TeamBout.decided는 끝내는 판이 끝난 그 틱에 정해진다."""
     bout = game.bout
-    return {"marks": game.hud_marks(), "again": game.kind == "free", "final": bout is None or bout.decided is not None}
+    decided = bout.decided if bout is not None else None
+    return {"marks": game.hud_marks(), "again": game.kind == "free", "final": bout is None or decided is not None,
+            "outcome": decided}
 
 
 def layers(game) -> tuple:

@@ -381,3 +381,18 @@ def test_new_match_starts_clean(edition, game):
     assert len(shared.layout(game).pictures) == 2
     climate = edition.characters["climate"]
     assert shared.layout(Match(climate, climate)).pictures == ()
+
+
+@pytest.mark.parametrize("outcome, banner, stamp, line", [
+    ("right", "defeat", "stamp_reject", hud.TEXT_LOSE),
+    ("left", "victory", "stamp_approve", hud.TEXT_WIN),
+])
+def test_bout_outcome_wins_over_a_drawn_last_round(game, outcome, banner, stamp, line):
+    """최종 검토 중요 1: 겨루기를 끝내는 판이 무승부여도(같이 쓰러짐·시간 끝 동률) 결과 그림은 겨루기 결과를 따른다
+    (내 마지막 사람과 상대가 같이 쓰러지면 DRAW가 아니라 DEFEAT, 보스와 같이 쓰러지면 VICTORY)."""
+    ended(game, "both")
+    assert game.result == "draw"
+    layout = hud.Hud().layout(game, final=True, outcome=outcome, motion=False)
+    assert names(layout) == [f"banner:{banner}", f"banner:{stamp}"]
+    words = [text.text for text in layout.texts]
+    assert line in words and hud.TEXT_DRAW not in words

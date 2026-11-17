@@ -483,10 +483,10 @@ def test_hud_team_marks_follow_the_bout(edition):
 
 
 def test_free_match_alone_says_press_z_again(states, edition):
-    assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True}
+    assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True, "outcome": None}
     tour = screens.scene_options(states["fight"])
-    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False, "final": False}
-    assert screens.scene_options(states["practice"]) == {"marks": None, "again": False, "final": True}
+    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False, "final": False, "outcome": None}
+    assert screens.scene_options(states["practice"]) == {"marks": None, "again": False, "final": True, "outcome": None}
     climate = edition.characters["climate"]
     match = Match(climate, climate, intro=False)
     match.fighters[1].health = 0
@@ -523,6 +523,28 @@ def test_scene_options_final_follows_bout_decided(edition):
                             Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, 5))))
     over_now(boss, 1)                                         # 3대1 보스가 짐: 겨루기 끝
     assert boss.mode == "fight" and screens.scene_options(boss)["final"] is True
+
+
+
+def test_drawn_last_round_shows_the_bout_outcome(edition):
+    """최종 검토 중요 1: 내 마지막 사람과 상대 첫 사람이 같이 쓰러지면 겨루기는 짐(decided "right")이고 판은 무승부다.
+    상태 표시의 결과 그림은 겨루기 결과(DEFEAT·반려)를 따른다."""
+    game = to_fight(game_at(edition, saved()))
+    finish_round(game, 0)
+    finish_round(game, 0)                                     # 내 앞 두 사람이 졌다
+    for _ in range(3000):
+        if game.match.phase == "fight":
+            for fighter in game.match.fighters:
+                fighter.health = 0
+        game.tick()
+        if game.match.phase == "over":
+            break
+    assert game.match.result == "draw" and game.bout.decided == "right"
+    options = screens.scene_options(game)
+    assert options["final"] is True and options["outcome"] == "right"
+    layout = hud.Hud().layout(game.match, **options)
+    assert [picture.name for picture in layout.pictures] == ["banner:defeat"]
+    assert hud.TEXT_LOSE in [text.text for text in layout.texts]
 
 
 # ── 칠하기(Qt) ──
