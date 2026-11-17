@@ -321,6 +321,46 @@ class Atlas:
         self._scaled.clear()
 
 
+class HdAtlas:
+    """새 그림 시트(sprites_hd, 2026-11-18 기후부 시험 교체)에서 장을 꺼내 키운 화면 크기로 만든다.
+
+    시트의 칸·기준점은 새 그림 화소이고 dot_scale 화소가 대전 도트 1칸이다. 그림은 처음 꺼낼 때 한 번 읽고, 키운 장은
+    쌓아 두지 않는다(펼친 시트 한 장이 약 41MB라 장까지 쌓으면 메모리가 크게 는다).
+    """
+
+    def __init__(self, sheet: Sheet):
+        self.sheet = sheet
+        self._image: QImage | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self._image is not None
+
+    def origin(self, facing: int = 1) -> tuple:
+        x, y = self.sheet.origin
+        return (x if facing >= 0 else self.sheet.cell[0] - 1 - x), y
+
+    def frame(self, anim: str, index: int, facing: int, k: int) -> QImage:
+        """칸 하나를 (칸 폭·k/s, 칸 높이·k/s)로 보간 없이 키운 장(왼쪽을 보면 뒤집은 장)."""
+        if self._image is None:
+            self._image = QImage(str(self.sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        cells = self.sheet.animations[anim]
+        cell = cells[min(index, len(cells) - 1)]
+        width, height = self.sheet.cell
+        scale = self.sheet.dot_scale
+        found = self._image.copy((cell % self.sheet.columns) * width, (cell // self.sheet.columns) * height,
+                                 width, height)
+        found = found.scaled(round(width * k / scale), round(height * k / scale), Qt.IgnoreAspectRatio,
+                             Qt.FastTransformation)
+        return found.flipped(Qt.Horizontal) if facing < 0 else found
+
+    def place(self, x: int, y: int, facing: int, k: int) -> tuple:
+        """기준점(발)이 도트 (x, y)에 오도록 한 장의 왼쪽 위(키운 화면 화소)."""
+        origin_x, origin_y = self.origin(facing)
+        scale = self.sheet.dot_scale
+        return round(x * k - origin_x * k / scale), round(y * k - origin_y * k / scale)
+
+
 class Backdrop:
     """무대 하나의 층 그림(무대 설계 8절). 장을 하나라도 읽지 못하면 usable이 거짓이고 그 무대는 임시 배경이다.
 

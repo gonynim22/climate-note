@@ -21,6 +21,13 @@ def rgb(image: QImage) -> np.ndarray:
     return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, :3].copy()
 
 
+def rgba_alpha(image: QImage) -> np.ndarray:
+    """그림의 알파 채널(높이 × 폭)."""
+    image = image.convertToFormat(QImage.Format_RGBA8888)
+    rows = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, 3].copy()
+
+
 def color(text: str) -> tuple:
     return int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16)
 
@@ -1421,3 +1428,33 @@ def test_missing_face_keeps_the_dot_face(edition, monkeypatch, tmp_path):
     assert plain.face("climate") is None
     dotted = rgb(plain.paint(match))[4:25, 4:25]
     assert len({tuple(pixel) for row in dotted for pixel in row}) > 4               # 도트 얼굴이 그대로
+
+
+# ── 128픽셀 새 시트(HdAtlas, 기후부 시험 교체 2026-11-18) ──
+@pytest.mark.parametrize("k", [3, 4, 5, 6])
+def test_hd_feet_land_on_the_ground_line(edition, k):
+    atlas = render.HdAtlas(edition.characters["climate"].sheet_hd)
+    alpha = rgba_alpha(atlas.frame("idle", 0, 1, k))
+    _left, top = atlas.place(100, GROUND_Y, 1, k)
+    lowest = int(np.flatnonzero(alpha.any(axis=1))[-1])
+    assert abs(top + lowest - (GROUND_Y * k - 1)) <= 1
+
+
+def test_hd_frame_is_one_to_one_at_three_and_two_by_two_at_six(edition):
+    atlas = render.HdAtlas(edition.characters["climate"].sheet_hd)
+    small, big = rgb(atlas.frame("idle", 0, 1, 3)), rgb(atlas.frame("idle", 0, 1, 6))
+    assert small.shape[:2] == (208, 256) and big.shape[:2] == (416, 512)
+    assert np.array_equal(big[::2, ::2], small) and np.array_equal(big[1::2, 1::2], small)
+
+
+def test_hd_left_facing_is_the_mirror(edition):
+    atlas = render.HdAtlas(edition.characters["climate"].sheet_hd)
+    assert np.array_equal(rgb(atlas.frame("idle", 0, -1, 3)), rgb(atlas.frame("idle", 0, 1, 3))[:, ::-1])
+    assert atlas.place(100, GROUND_Y, -1, 3) == (100 * 3 - (255 - 128), GROUND_Y * 3 - 184)
+
+
+def test_hd_sheet_is_read_on_first_use(edition):
+    atlas = render.HdAtlas(edition.characters["climate"].sheet_hd)
+    assert not atlas.loaded
+    atlas.frame("idle", 0, 1, 3)
+    assert atlas.loaded
