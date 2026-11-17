@@ -504,7 +504,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     advance = raw.get("advance", [])
     if not (isinstance(advance, list) and all(
             isinstance(item, list) and len(item) == 3 and _window(item[:2], total) and _is_int(item[2])
-            for item in advance)):
+            and item[0] >= 1 for item in advance)):          # 엔진은 동작 틱 1부터 민다(첫 틱 0은 쓰이지 않는다)
         problems.append(f"{where}: 전진(advance)이 맞지 않습니다")
     invulnerable = raw.get("invulnerable")
     if invulnerable is not None and not _window(invulnerable, total):

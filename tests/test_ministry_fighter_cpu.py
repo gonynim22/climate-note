@@ -1314,17 +1314,17 @@ def test_a_full_meter_justice_computer_keeps_its_counter_super(edition, kind):
     assert specials > 0                                  # 특수기는 여전히 쓴다
 
 
-def test_the_stray_super_guard_keeps_chosen_supers_and_other_characters(edition):
-    """5묶음 최종 검토 I2: 단추를 떼는 것은 받아넘기기 필살기 캐릭터가 기력이 가득할 때 고르지 않은 필살기뿐이다. 고른 필살기
-    입력(↓↘→↓↘→ + 단추)은 그대로 나가고, 다른 캐릭터의 입력은 바뀌지 않는다."""
+def test_the_stray_command_guard_keeps_chosen_commands_and_drops_others(edition):
+    """5단계 ① 과제 3(5묶음 최종 검토 I2를 모든 캐릭터로): 컴퓨터가 고른 커맨드 입력(_mark로 표시한 마지막 누름)은 그대로
+    나가고, 고르지 않은 누름이 앞선 입력과 이어져 커맨드로 읽히면 단추를 뗀다(기후부도 이제 뗀다)."""
     justice, climate = edition.characters["justice"], edition.characters["climate"]
     game = Match(justice, climate, intro=False)
     place(game, 40, 30)
     me = game.fighters[0]
     me.meter = 100
     player = Cpu("normal", SeededDice(0))
-    for frame in cpu.motion_frames("super", ("main_heavy",)):
-        assert player._no_stray_super(me, frame) == frame
+    for frame in player._mark("super", cpu.motion_frames("super", ("main_heavy",))):
+        assert player._no_stray_command(me, frame) == frame
         game.step(frame, InputFrame())
     assert me.move is not None and me.move.name == "super"
     other = Match(climate, justice, intro=False)
@@ -1333,4 +1333,109 @@ def test_the_stray_super_guard_keeps_chosen_supers_and_other_characters(edition)
     mine.meter = 100
     stray = [hold(2)] * 6 + [hold(6)] * 3 + [hold(2)] * 4 + [hold(3), tap(6, "main_light")]
     keeper = Cpu("normal", SeededDice(0))
-    assert [keeper._no_stray_super(mine, frame) for frame in stray] == stray       # 기후부는 그대로
+    kept = []
+    for frame in stray:
+        kept.append(keeper._no_stray_command(mine, frame))
+        other.step(kept[-1], InputFrame())
+    assert kept[:-1] == stray[:-1] and kept[-1] == InputFrame(6)       # 마지막 누름만 뗀다
+    assert mine.move is None or mine.move.name != "super"
+
+
+ROSTER_AND_BOSSES = tuple(content.load_edition(DATA).fighters)          # 명단 스무 명과 보스 둘
+
+
+@pytest.mark.parametrize("who", ROSTER_AND_BOSSES)
+def test_a_computer_starts_only_the_command_moves_it_chose(edition, who):
+    """5단계 ① 과제 3: 보통 컴퓨터가 기력 가득(매 틱 채움)으로 보통 컴퓨터와 1,800틱 × 씨앗 2개를 겨루는 동안 시작한
+    특수기·필살기·강화판은 모두 컴퓨터가 고른 커맨드다: 고른 마지막 누름(_mark)을 낸 틱부터 단추를 기억하는 틱(BUTTON_BUFFER)
+    안에 나온 같은 모양. 막기(↙)→물러서기(←)→단추가 ↓↙←로, 앉았다 달려 ↓↘→가 필살기로 읽혀 고르지 않은 기술이 나가던
+    것(작업 기록 '20명 뒤 균형')."""
+    from ministry_fighter.inputs import BUTTON_BUFFER
+    character = edition.fighters[who]
+    motion_of = {name: motion for motion, versions in character.commands.items() for name in versions.values()}
+    stray = []
+    for seed in range(2):
+        game = Match(character, edition.characters["climate"], intro=False)
+        player, rival = Cpu("normal", SeededDice(seed)), Cpu("normal", SeededDice(seed + 50))
+        me, chosen = game.fighters[0], (None, -99)
+        for tick in range(1800):
+            for fighter in game.fighters:                     # 판이 끝나지 않게
+                fighter.health = fighter.stats.health
+            if me.move is None or me.move.name not in motion_of:
+                me.meter = 100
+            was = me.move
+            frame = player.frame(game, 0)
+            marked = getattr(player, "_command_press", None)
+            if marked is not None and frame is marked[0]:
+                chosen = (marked[1], tick)
+            game.step(frame, rival.frame(game, 1))
+            if me.move is not was and me.move is not None and me.move.name in motion_of:
+                picked = chosen[0] if tick - chosen[1] <= BUTTON_BUFFER else None
+                if picked != motion_of[me.move.name]:
+                    stray.append((seed, tick, me.move.name, picked))
+    assert not stray, stray[:5]
+
+
+CANCELS_BEFORE = {"climate": 22, "defense": 14}        # 과제 3 고치기 전(cbcf66d)에 잰 수
+
+
+def test_chosen_cancels_still_come_out(edition):
+    """5단계 ① 과제 3: 우연한 커맨드를 막아도 기본기가 닿은 뒤 고른 특수기로 잇는 수는 고치기 전(기후부·국방부 어려움
+    씨앗 0~9 합)의 80% 이상이다. 같은 수가 아닌 것은 우연한 기술이 사라져 판의 흐름이 바뀌기 때문이다(기후부 씨앗 8은
+    300틱 안에 흐름이 갈려 뒤의 두 번이 다른 판이 됐다)."""
+    for who in ("climate", "defense"):
+        count = sum(_cancels(edition, who, "hard", seed) for seed in range(10))
+        assert count * 10 >= CANCELS_BEFORE[who] * 8, (who, count)
+
+
+def test_calm_does_not_count_while_the_other_is_down_held_or_getting_up(edition):
+    """몸 다양화 사소 4: 상대가 넘어짐·잡힘·일어서기인 틱에는 Cpu._calm(위협이 보이지 않은 틱)이 늘지 않는다(늘 막는 상대를
+    일어선 뒤 40틱 안에 25→73번 잡던 것)."""
+    for state in ("down", "held", "getup", "fall"):
+        game = Match(edition.characters["unification"], edition.characters["climate"], intro=False)
+        place(game, 40, 60)
+        player = Cpu("normal", SeededDice(0))
+        for _ in range(120):
+            game.fighters[1].state = state
+            player.frame(game, 0)
+        assert player._calm == 0, (state, player._calm)
+
+
+def test_grab_reach_counts_the_grab_advance(edition):
+    """3묶음 사소 2: 붙잡기 손이 닿는 거리는 판정 앞끝 + 전진 + 몸 반 폭이다. 통일부 보통 컴퓨터는 약은 닿지 않고 강이
+    전진까지 더해 닿는 거리에서 강 붙잡기를 고른다."""
+    unification = edition.characters["unification"]
+    motion = next(name for name, role in cpu.roles(unification).items() if role == "grab")
+    light, heavy = (unification.moves[unification.commands[motion][version]] for version in ("light", "heavy"))
+
+    def reach(move, advance=True):
+        return max(hit.box[2] for hit in move.hits) + (cpu._advance(move) if advance else 0) + cpu.HALF_BODY
+
+    far = max(reach(light), reach(heavy, advance=False)) + 1
+    assert far <= reach(heavy)                                         # 강만 전진으로 닿는 거리가 있다
+    game = Match(unification, edition.characters["climate"], intro=False)
+    player = Cpu("normal", Lucky())
+    me = game.fighters[0]
+    seen = cpu._Seen(me.x + far * SUB, 0, "idle", None, 0, ())
+    plan = player._grab_input(me, player._kit_for(unification), seen, far)
+    assert plan is not None and plan[-1].pressed == frozenset({"main_heavy"}), plan
+
+
+def test_a_full_meter_counter_super_waits_for_an_approaching_jump(edition):
+    """5묶음 사소 ③: 기력 가득한 법무부 보통 컴퓨터는 거리 70에서 제자리 점프만 되풀이하는 상대에게 900틱 × 씨앗 4개 동안
+    법 앞에 평등을 쓰지 않는다(빈 점프로 기력을 털 수 있었다). 뛰어드는 상대를 받는 시험은 그대로 통과한다."""
+    justice = edition.characters["justice"]
+    starts = 0
+    for seed in range(4):
+        game = Match(justice, edition.characters["climate"], intro=False)
+        place(game, 40, 70)
+        player, jumper = Cpu("normal", SeededDice(seed)), Dummy("jump")
+        me = game.fighters[0]
+        for _ in range(900):
+            if me.move is None or me.move.name not in ("super", "super_toss"):
+                me.meter = 100
+            was = me.move.name if me.move is not None else None
+            step(game, player, jumper)
+            name = me.move.name if me.move is not None else None
+            starts += name != was and name == "super"
+    assert starts == 0, starts

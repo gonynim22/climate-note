@@ -293,10 +293,41 @@ class Fighter:
                 return True
         return False
 
-    def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False) -> str | None:
+    def special_next(self, history, projectile_free: bool) -> str | None:
+        """history(이 싸움꾼의 입력 기록 사본에 다음 장을 더한 것)로 다음 틱에 시작될 특수기·필살기 동작(없으면 None).
+        엔진이 특수기를 내는 세 길과 같다: 움직일 수 있을 때 누른 단추(기억한 단추 포함), 닿은 기본기의 이어 넣기, 기본기를
+        막 낸 뒤 커맨드를 마저 넣은 다시 읽기(누르는 장이면 기본기가 나간 다음 틱에 다시 읽힐 것도). 컴퓨터가 고르지 않은
+        커맨드가 나갈 판인지 미리 본다(cpu._no_stray_command)."""
+        pressed = [button for button in _ORDER if history.pressed(button)]
+        if self.state in NEUTRAL or (self.state == "attack" and self._cancel_left > 0):
+            for button in pressed:
+                name = self._special_for(button, projectile_free, history=history)
+                if name is not None:
+                    return name
+        if self.state in NEUTRAL:
+            for button in pressed:
+                name = self._special_for(button, projectile_free, reuse=True, history=history)
+                if name is not None:
+                    return name
+        if self.rereading():
+            return self._special_for(self._button, projectile_free, reuse=True, history=history)
+        return None
+
+    def rereading(self) -> bool:
+        """막 낸 기본기가 아직 닿지 않았고, 커맨드를 마저 넣으면 특수기로 바뀔 수 있는 틱인가(다시 읽기)."""
+        move = self.move
+        return (self.state == "attack" and move is not None and move.name in NORMALS and not self.connected
+                and self.move_tick + 1 < BUTTON_BUFFER)
+
+    def buffered(self) -> bool:
+        """아직 쓰지 않은 누름을 기억하고 있는가(움직일 수 있게 되면 그 누름으로 공격을 고른다)."""
+        return any(self.history.pressed(button) for button in _ORDER)
+
+    def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False, history=None) -> str | None:
         """단추에 붙은 커맨드의 동작. 같은 줄의 약·강을 함께 눌렀고 기력이 되면 강화판을 먼저 고른다."""
-        together = not reuse and self.history.together(button)
-        for motion in self.history.commands(button, reuse=reuse):
+        history = self.history if history is None else history
+        together = not reuse and history.together(button)
+        for motion in history.commands(button, reuse=reuse):
             versions = self.character.commands.get(motion, {})
             for version in (("ex", STRENGTH[button]) if together else (STRENGTH[button],)):
                 if self._usable(versions.get(version), self.meter, projectile_free):

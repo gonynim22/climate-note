@@ -18,8 +18,8 @@ from dataclasses import dataclass, replace
 import secrets
 
 from ministry_fighter.content import NORMALS
-from ministry_fighter.fighter import LOCKED
-from ministry_fighter.inputs import CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
+from ministry_fighter.fighter import LOCKED, NEUTRAL
+from ministry_fighter.inputs import BUTTON_BUFFER, CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
 from ministry_fighter.match import MAX_SPREAD, WALL
 from ministry_fighter.view_math import STAGE_W, SUB
 
@@ -49,6 +49,7 @@ READ_TICKS = 60         # 받아넘기기형: 상대가 이만큼(틱) 안에 �
 READ_SHARE = 3          # 미리 받는 자세는 special 확률을 이만큼 나눈 확률로 낸다(그대로면 기획처가 다른 컴퓨터를 85% 이겼다)
 AIR_COUNTER_SHARE = 2   # 뛰어든 상대를 받아넘기기로 받는 확률: 맞받아치기(anti_air) 확률을 이만큼 나눈다
 _DOWNED = ("held", "fall", "down", "getup")                     # 잡히거나 넘어진 상대(잡을 수 없다)
+_PRESSABLE = NEUTRAL + ("air", "prejump")                       # 고르지 않은 단추를 눌러도 되는 내 상태(바로 나간다)
 _STUNNED_SEEN = ("hit_high", "hit_low", "block_stand", "block_crouch")
 
 _MOTIONS = {
@@ -192,6 +193,12 @@ class _Kit:
     counter_super: bool = False    # 필살기가 받는 자세다(법무부 법 앞에 평등): 받는 창에 닿을 타격을 읽었을 때만(5묶음)
 
 
+def _grab_reach(move) -> int:
+    """붙잡기 손이 닿는 거리: 판정 앞끝 + 앞으로 가는 전진 + 상대 몸 반 폭(3묶음 사소 2: 전진을 세지 않아 통일부가 강을
+    거의 쓰지 않았다)."""
+    return max(hit.box[2] for hit in move.hits) + max(0, _advance(move)) + HALF_BODY
+
+
 def _advance(move) -> int:
     """동작이 앞으로 나가는 거리(도트)."""
     return sum((last - first + 1) * speed for first, last, speed in move.advance) // SUB
@@ -257,7 +264,8 @@ class Cpu:
         self._struck = READ_TICKS + 1        # 상대가 치는 것을 마지막으로 본 뒤 지난 틱(받아넘기기형이 미리 받는다)
         self._seen_air = 0                   # 상대가 뛰어(뛰기 직전·공중) 있는 것을 이어서 본 틱
         self._air_counter = False            # 뛰어든 상대를 받아넘기기로 받으려고 때를 기다리는 중
-        self._emitted: deque = deque(maxlen=8)   # 최근에 낸 방향(고른 필살기 입력인지 본다, _no_stray_super)
+        self._command_press = None           # (고른 커맨드의 마지막 누름 장, 커맨드 모양) — _mark가 남긴다(_no_stray_command)
+        self._recent = (None, 0)             # (방금 낸 고른 커맨드 모양, 남은 틱) — 기억된 누름·다시 읽기로 늦게 나와도 고른 것
 
     @property
     def busy(self) -> bool:
@@ -267,23 +275,60 @@ class Cpu:
     # ── 틱 ──
     def frame(self, match, side: int) -> InputFrame:
         chosen = self._frame(match, side)
-        return self._no_stray_super(match.fighters[side], chosen)
+        own_shot = any(shot.owner == side for shot in match.projectiles)
+        return self._no_stray_command(match.fighters[side], chosen, own_shot)
 
-    def _no_stray_super(self, me, frame: InputFrame) -> InputFrame:
-        """받아넘기기 필살기 캐릭터(법무부)가 기력이 가득할 때, 고르지 않은 커맨드가 앞선 입력과 이어져 필살기로 읽히면 이번
-        단추를 떼고 계획을 버린다(5묶음 최종 검토 I2: 앉았다 달려 다시 ↓↘→를 넣으면 입력 기록이 ↓→ ↓↘→로 읽혀 받아넘기기
-        필살기를 헛쳤다). 고른 필살기(마지막 여섯 장이 ↓↘→↓↘→)와 다른 캐릭터의 입력은 그대로다."""
-        self._emitted.append(frame.direction)
-        if not frame.pressed or me.meter < 100 or not self._kit_for(me.character).counter_super:
-            return frame
-        if tuple(self._emitted)[-len(_MOTIONS["super"]):] == _MOTIONS["super"]:
-            return frame
+    def _mark(self, motion: str, frames: list) -> list:
+        """고른 커맨드 입력: 마지막 누름 장을 이 계획만의 장으로 바꿔 (장, 모양)을 남긴다(_no_stray_command가 알아본다)."""
+        frames = list(frames)
+        frames[-1] = replace(frames[-1])                 # 같은 값의 다른 장(계획마다 하나)
+        self._command_press = (frames[-1], motion)
+        return frames
+
+    def _no_stray_command(self, me, frame: InputFrame, own_shot: bool = False) -> InputFrame:
+        """고르지 않은 커맨드 기술(특수기·필살기·강화판)이 나가지 않게 이번 장을 고친다(5묶음 최종 검토 I2를 모든 캐릭터로,
+        5단계 ① 과제 3). 막기(↙)→물러서기(←)→단추가 ↓↙←로, 앉았다 달려 ↓↘→가 필살기로 읽혀 고르지 않은 기술이 나갔다.
+
+        - 누르는 장: 싸움꾼의 입력 기록 사본으로 미리 읽어(Fighter.special_next) 고른 커맨드(_mark한 마지막 누름)와 다른
+          커맨드가 나갈 판이면 단추를 떼고 계획을 버린다.
+        - 바로 나가지 못하는 누름(경직·넘어짐·제 공격 중)은 떼고 계획을 버린다: 기억된 누름이 뒤의 방향과 이어져 다른
+          커맨드가 된다. 닿으면 이을 수 있는 기본기를 치는 동안 넣은 고른 커맨드(이어 넣기)만 남긴다.
+        - 누르지 않는 장: 막 낸 기본기나 기억된 누름이 이 방향으로 고르지 않은 커맨드가 될 판이면 방향을 중립으로 둔다.
+        """
+        marked = self._command_press
+        if not frame.pressed:
+            self._recent = (self._recent[0], max(0, self._recent[1] - 1))
+            entering = marked is not None and any(item is marked[0] for item in self._plan)
+            if entering or not (me.rereading() or (me.state in NEUTRAL and me.buffered())):
+                return frame
+            probe = copy.deepcopy(me.history)
+            probe.push(frame)
+            name = me.special_next(probe, not own_shot)
+            recent = self._recent[0] if self._recent[1] > 0 else None
+            if name is None or self._motion_of(me, name) == recent:
+                return frame
+            return replace(frame, direction=5)
+        chosen = marked[1] if marked is not None and frame is marked[0] else None
         probe = copy.deepcopy(me.history)
         probe.push(frame)
-        if not any(probe.commands(button)[:1] == ("super",) for button in frame.pressed):
-            return frame
-        self._plan.clear()
-        return InputFrame(frame.direction)
+        name = me.special_next(probe, not own_shot)
+        combo = me.state == "attack" and me.move is not None and me.move.name in NORMALS and me.move.cancel > 0
+        if name is not None and self._motion_of(me, name) == chosen:
+            keep = True
+        elif name is None:
+            keep = me.state in _PRESSABLE or (chosen is not None and combo)
+        else:
+            keep = False
+        if not keep:
+            self._plan.clear()
+            return InputFrame(frame.direction)
+        if chosen is not None:
+            self._recent = (chosen, BUTTON_BUFFER + 1)
+        return frame
+
+    @staticmethod
+    def _motion_of(me, name: str) -> str:
+        return next(motion for motion, versions in me.character.commands.items() if name in versions.values())
 
     def _frame(self, match, side: int) -> InputFrame:
         if match is not self._match:                  # 새 판(3대3의 다음 사람): 모은 틱·본 기록·계획을 잊는다
@@ -316,7 +361,10 @@ class Cpu:
         self._struck = 0 if striking else self._struck + 1
         self._seen_air = self._seen_air + 1 if seen.state in ("prejump", "air") else 0
         threat = self._threat_of(me, other, seen)
-        self._calm = 0 if threat is not None else self._calm + 1
+        if threat is not None:
+            self._calm = 0
+        elif seen.state not in _DOWNED:               # 넘어짐·잡힘·일어서기는 '치지 않고 기다림'이 아니다(몸 다양화 사소 4)
+            self._calm += 1
         if me.state in ("air", "prejump"):            # 공중에서는 막을 수 없다: 하던 것을 이어 가고 땅에서 다시 정한다
             threat = None
         identity = None if threat is None else (seen.state, seen.move.name if seen.move is not None else None)
@@ -437,7 +485,7 @@ class Cpu:
                 return [hold(6)] * self._between(4, 10)
             return [self._waiting(me)] * self._between(4, 10)        # 아니면 막으며 기다린다(걸어 들어가다 맞았다)
         if level.meter != "none" and me.meter >= 100 and self._super_now(me, kit, seen, gap):
-            return motion_frames("super", (self._strength(),))
+            return self._mark("super", motion_frames("super", (self._strength(),)))
         grab = self._grab_input(me, kit, seen, gap)
         if grab is not None:
             return grab
@@ -549,8 +597,8 @@ class Cpu:
         else:
             buttons = (strength or self._strength(),)
         if motion == "charge_up" and self._charged():
-            return [tap(8, *buttons)]                 # 이미 모았다
-        return motion_frames(motion, buttons)
+            return self._mark(motion, [tap(8, *buttons)])     # 이미 모았다
+        return self._mark(motion, motion_frames(motion, buttons))
 
     @staticmethod
     def _shot_button(me, motion: str, gap: int) -> str | None:
@@ -592,7 +640,7 @@ class Cpu:
         versions = me.character.commands[motion]
         reaches = [button for version, button in (("light", "main_light"), ("heavy", "main_heavy"))
                    if me.character.moves[versions[version]].throw
-                   and gap <= max(hit.box[2] for hit in me.character.moves[versions[version]].hits) + HALF_BODY]
+                   and gap <= _grab_reach(me.character.moves[versions[version]])]
         # 한동안 치지 않고 막기만 하는 상대에게는 치기 확률로 잡는다(붙잡기는 막기를 이기는 수단이다. 몸 다양화 과제 8:
         # 국방부 키가 줄자 막는 상대를 잡는 판이 10번 중 7번으로 줄었다). 보통·어려움만이고 쉬움은 그대로 둔다(최종 검토:
         # 쉬움에도 걸려 막기만 하는 초보가 쉬움에서 세 배 자주 잡혔다)
@@ -623,8 +671,10 @@ class Cpu:
         낸다. 이제 낼 때면 그 입력, 아직 이르면 None, 창이 그때를 덮지 못할 만큼 늦었으면 'late'."""
         motion = self._counter_motion(me)
         counter = me.character.moves[me.character.commands[motion]["heavy"]].counter
-        if self._kit_for(me.character).counter_super and self._level.meter != "none" and me.meter >= 100:
-            motion = "super"                      # 받아넘기기 필살기(5묶음): 기력이 가득하면 뛰어든 상대를 필살기로 받는다
+        if (self._kit_for(me.character).counter_super and self._level.meter != "none" and me.meter >= 100
+                and self._approaching):
+            motion = "super"                      # 받아넘기기 필살기(5묶음): 기력이 가득하면 다가오는 상대를 필살기로 받는다
+            # 제자리 점프에는 쓰지 않는다(5단계 ① 과제 3: 빈 점프로 기력을 털 수 있었다)
             counter = me.character.moves[me.character.commands["super"]["light"]].counter
         frames = len(motion_frames(motion, ("main_heavy",)))
         opens, closes = frames + counter.window[0], frames + counter.window[1]
@@ -633,7 +683,7 @@ class Cpu:
         if elapsed > hit_at - opens:
             return "late"
         if elapsed >= hit_at - (opens + closes) // 2:
-            return motion_frames(motion, ("main_heavy",))
+            return self._mark(motion, motion_frames(motion, ("main_heavy",)))
         return None
 
     def _counter_input(self, me, seen: _Seen) -> list | None:
@@ -654,7 +704,7 @@ class Cpu:
             counter = me.character.moves[me.character.commands["super"]["light"]].counter
             opens = len(frames) + counter.window[0]
             if opens <= first - now <= opens + counter.window[1] - counter.window[0]:
-                return frames
+                return self._mark("super", frames)
         for version, button in (("light", "main_light"), ("heavy", "main_heavy")):
             counter = me.character.moves[me.character.commands[motion][version]].counter
             if counter is None:
@@ -663,7 +713,7 @@ class Cpu:
             closes = opens + counter.window[1] - counter.window[0]
             first = min(hit.active[0] for hit in move.hits)
             if opens <= first - now <= closes:
-                return motion_frames(motion, (button,))
+                return self._mark(motion, motion_frames(motion, (button,)))
         return None
 
     def _throwing(self) -> bool:

@@ -2804,3 +2804,31 @@ def test_repeated_visits_do_not_lock_a_blocker(climate, welfare, button, cornere
             freed = True
             break
     assert blocked and freed
+
+
+# ── 5단계 ① 과제 3: 넘어진 상대와 겹친 몸은 천천히 떨어진다(4묶음 사소 ①) ──
+
+@pytest.mark.parametrize("who, motion, gap", [("veterans", "charge_up", 26), ("veterans", "qcf", 26),
+                                              ("unification", "qcb", 26)])
+def test_a_fallen_fighter_does_not_snap_off_an_overlapping_attacker(who, motion, gap):
+    """벽 앞에서 넘어뜨린 상대가 넘어지는 동안 겹친 공격자는, 상대가 땅에 닿은 틱부터 한 틱에 SETTLE_STEP 도트까지만
+    밀려나며 30틱 안에 떨어진다(예전에는 땅에 닿는 틱에 7~13도트를 한 번에 튕겼다)."""
+    from ministry_fighter import cpu
+    edition = content.load_edition(content.data_folder())
+    game = Match(edition.characters[who], edition.characters["climate"], intro=False)
+    right = STAGE_W - match_module.WALL - 2
+    game.fighters[0].x, game.fighters[1].x = (right - gap) * SUB, right * SUB
+    frames = cpu.motion_frames(motion, ("main_heavy",))
+    attacker, target = game.fighters
+    landed, steps = None, []
+    for tick in range(200):
+        before, falling = attacker.x, target.state == "fall"
+        game.step(frames.pop(0) if frames else NEUTRAL, NEUTRAL)
+        if falling and target.state != "fall":
+            landed = tick
+        if landed is not None and tick - landed < 30 and attacker.state == "idle":
+            steps.append(abs(attacker.x - before))
+    need = (attacker.stats.width + target.stats.width) * SUB // 2
+    assert landed is not None and steps
+    assert max(steps) <= match_module.SETTLE_STEP * SUB, (max(steps) / SUB, steps)
+    assert abs(target.x - attacker.x) >= need

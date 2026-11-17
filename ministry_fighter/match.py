@@ -20,6 +20,7 @@ START_GAP = 70          # 시작할 때 두 사람 사이(도트)
 WALL = 18               # 무대 끝에서 이만큼(도트) 안쪽까지만 간다. 끝에 서도 몸이 화면에 다 보인다
 MAX_SPREAD = 188        # 두 사람이 벌어질 수 있는 거리(도트). 화면 224에서 양쪽 18씩 남는다
 JUMP_OVER = 20          # 높이가 이만큼(도트) 다르면 몸이 부딪히지 않는다
+SETTLE_STEP = 3         # 넘어지는 동안 겹친 몸이 땅에 닿은 뒤 한 틱에 벌어지는 거리(도트, 둘 합). 한 번에 튕기지 않게(5단계 ①)
 HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
 EFFECT_TICKS = 12
 SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
@@ -98,6 +99,8 @@ class Match:
         self.projectiles: list[Shot] = []
         self.effects: list[Effect] = []
         self.round_ticks = ROUND_TICKS if round_ticks is None else round_ticks
+        self._was_falling = False        # 지난 틱에 누가 넘어지는 중이었는가(_keep_apart)
+        self._settling = False           # 넘어지며 겹친 몸을 천천히 떼는 중
         self.tick = 0                    # 지나간 모든 틱
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
         self.phase = "intro" if any(intros) else "fight"
@@ -189,21 +192,28 @@ class Match:
         a, b = self.fighters
         low, high = WALL * SUB, (STAGE_W - WALL) * SUB
         a.x, b.x = min(max(a.x, low), high), min(max(b.x, low), high)
+        falling = any(fighter.state == "fall" for fighter in self.fighters)
         solid = (abs(a.y - b.y) < JUMP_OVER * SUB
                  and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
         need = (a.stats.width + b.stats.width) * SUB // 2
-        if solid and abs(b.x - a.x) < need:
+        overlapping = solid and abs(b.x - a.x) < need
+        # 넘어지는 동안은 몸이 부딪히지 않아 겹칠 수 있다: 땅에 닿은 뒤에는 한 번에 튕기지 않고 SETTLE_STEP씩 뗀다(4묶음 사소 ①)
+        self._settling = overlapping and (self._settling or self._was_falling)
+        self._was_falling = falling
+        if overlapping:
             side = _side(b.x - a.x) or (_side(before[1] - before[0]) if before else 0) or _parting(a, b)
             # b가 있는 쪽. 같은 자리면 움직이기 전의 순서로, 그것도 같으면 _parting으로
-            half = (need - abs(b.x - a.x) + 1) // 2                              # 홀수면 올려서 양쪽에 똑같이
+            gap = abs(b.x - a.x)
+            shove = min(need - gap, SETTLE_STEP * SUB) if self._settling else need - gap     # 이 틱에 벌릴 거리
+            half = (shove + 1) // 2                                              # 홀수면 올려서 양쪽에 똑같이
             a.x -= side * half
             b.x += side * half
             if a.x < low or a.x > high:                                          # 벽에 막힌 쪽 대신 다른 쪽이 물러난다
                 a.x = min(max(a.x, low), high)
-                b.x = a.x + side * need
+                b.x = a.x + side * (gap + shove)
             elif b.x < low or b.x > high:
                 b.x = min(max(b.x, low), high)
-                a.x = b.x - side * need
+                a.x = b.x - side * (gap + shove)
         spread = abs(b.x - a.x) - MAX_SPREAD * SUB
         if spread > 0:                                                           # 멀어진 쪽을 되돌린다
             side = 1 if b.x > a.x else -1

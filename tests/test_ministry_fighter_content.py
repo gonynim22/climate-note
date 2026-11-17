@@ -1078,3 +1078,27 @@ def test_bosses_join_the_edition_with_their_moves(edition):
                for version in ("light", "heavy", "ex"))
     assert (middle.accent, last.accent) == ("#d9a520", "#c8202a")
     assert edition.boss_bases == {"boss_finance": "finance", "boss_budget": "budget"}     # 진화 장면의 보통 모습
+
+
+# ── 5단계 ① 과제 3: 결과를 바꾸는 자료 결함 ──
+
+def test_every_advance_starts_from_tick_one(edition):
+    """엔진은 동작 틱 1부터 민다. 모든 캐릭터·보스 동작의 전진 구간 첫 틱은 1 이상이다(3묶음 사소 4: 질서 있는 대피
+    [0, 9, -23]의 첫 틱 0은 쓰이지 않아 자료와 실제 거리가 달랐다)."""
+    for ident, character in edition.fighters.items():
+        for move in character.moves.values():
+            assert all(first >= 1 for first, _last, _speed in move.advance), (ident, move.name, move.advance)
+
+
+def test_an_advance_from_tick_zero_is_refused(copy):
+    _edit(copy, "characters/climate.json",
+          lambda data: data["moves"]["stand_main_light"].__setitem__("advance", [[0, 3, 10]]))
+    assert "stand_main_light" in _problems(copy) and "전진(advance)" in _problems(copy)
+
+
+def test_heart_embers_do_not_linger(edition):
+    """4묶음 사소 ④: 성평등부 따뜻한 안부의 하트 불씨는 맞지 않으면 다 살 때까지 다음 ↓↘→가 기본기로 나간다. 약·강·강화판
+    life는 100·90·90 이하다(기후부 바람은 최대 거리에서도 약 95틱)."""
+    family = edition.characters["family"]
+    lives = {version: family.moves[f"special_regards_{version}"].projectile.life for version in ("light", "heavy", "ex")}
+    assert lives["light"] <= 100 and lives["heavy"] <= 90 and lives["ex"] <= 90, lives
