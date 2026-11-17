@@ -5,6 +5,9 @@
 없거나 그림을 읽지 못하면 임시 배경(하늘·언덕·바닥)이다. 물 무대는 발목까지 잠기고(wade_fighter) 그림자가 없다.
 
 메뉴 화면은 Qt 없는 screens.py가 낸 층을 GamePainter가 k배 화면에 바로 칠한다(상자·그림은 k배 정수 확대).
+
+시작·결과 그림(READY·FIGHT!·K.O.·결과 큰 글자·도장, 손질 1묶음)은 hud가 'banner:<이름>' 그림으로 내고 ScenePainter.overlay가
+키운 장면 위에 보간 없이(crisp) 그린 뒤 글자를 얹는다. 그림은 data/banners/<이름>.png(개발 도구가 굽는다)다.
 """
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -207,7 +210,7 @@ def paint_picture(painter: QPainter, item: Picture, k: int, image: QImage) -> No
         if item.clip is not None:
             x, y, w, h = item.clip
             painter.setClipRect(QRectF(x * k, y * k, w * k, h * k))
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, not item.crisp)   # 도트 그림은 보간 없이
         painter.setOpacity(item.alpha / 255)
         painter.translate((item.x + item.w / 2) * k, (item.y + item.h / 2) * k)
         if item.angle:
@@ -395,6 +398,7 @@ class ScenePainter:
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
         self._backdrops: dict = {}               # 무대 식별자 → Backdrop(무대마다 한 번 읽는다)
         self._match = None                       # 지난번에 그린 판
+        self._banners: dict = {}                 # 'banner:<이름>' → 시작·결과 그림(열두 장, 한 번 읽고 버리지 않는다)
 
     # ── 그림 ──
     def backdrop(self, arena: str | None) -> Backdrop | None:
@@ -479,7 +483,9 @@ class ScenePainter:
              motion: bool = True) -> None:
         layout = self.hud.layout(match, marks=marks, again=again, final=final, motion=motion)
         for box in layout.boxes:
-            painter.fillRect(box.x, box.y, box.w, box.h, QColor(box.color))
+            color = QColor(box.color)
+            color.setAlpha(box.alpha)                                # 결과 때 가라앉힘·띠는 반투명
+            painter.fillRect(box.x, box.y, box.w, box.h, color)
         for face in layout.portraits:
             atlas = self.atlases[face.character_id]
             x, y = _portrait_at(face, atlas)
@@ -492,6 +498,25 @@ class ScenePainter:
     def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True) -> list:
         """상태 표시와 판 결과의 글자(같은 틱에 다시 불러도 상태가 바뀌지 않는다)."""
         return list(self.hud.layout(match, marks=marks, again=again, final=final).texts)
+
+    def banner(self, name: str) -> QImage | None:
+        """시작·결과 그림('banner:<이름>'): data/banners/<이름>.png를 한 번 읽어 둔다. 없거나 읽지 못하면 None(그 그림은
+        비어 보인다)."""
+        if name not in self._banners:
+            path = content.data_folder() / "banners" / f"{name[len(hud.BANNER):]}.png"
+            self._banners[name] = _decoded(path) if path.is_file() else None
+        return self._banners[name]
+
+    def overlay(self, painter: QPainter, match, k: int, *, marks: tuple | None = None, again: bool = True,
+                final: bool = True, motion: bool = True) -> None:
+        """k배로 키운 장면 위에 이번 틱의 시작·결과 그림(보간 없이)을 그린 뒤 상태 표시·결과 글자를 얹는다."""
+        layout = self.hud.layout(match, marks=marks, again=again, final=final, motion=motion)
+        for item in layout.pictures:
+            image = self.banner(item.name)
+            if image is not None:
+                paint_picture(painter, item, k, image)
+        for text in layout.texts:
+            draw_text(painter, text, k)
 
 
 def _warm_text() -> None:
@@ -649,10 +674,10 @@ class GamePainter:
         elif game.mode != "endings" and self.picture_cache_size() > len(LOGOS):   # 엔딩 모음에서는 다시 볼 그림을 둔다
             self.forget_opening()
         match = game.match
-        if self.scene is not None and match is not None and game.mode in _ON_STAGE:
+        on_stage = self.scene is not None and match is not None and game.mode in _ON_STAGE
+        if on_stage:
             options = screens.scene_options(game)
             image = upscale(self.scene.paint(match, **options, arena=getattr(game, "arena", None), motion=motion), k)
-            texts = self.scene.texts(match, **options)
         else:
             small = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
             menu = self.scene.backdrop(screens.backdrop_arena(game)) if self.scene is not None else None
@@ -664,11 +689,11 @@ class GamePainter:
                     paint_backdrop(backdrop, MENU_CAMERA)
             finally:
                 backdrop.end()
-            image, texts = upscale(small, k), []
+            image = upscale(small, k)
         painter = QPainter(image)
         try:
-            for text in texts:
-                draw_text(painter, text, k)
+            if on_stage:                                             # 시작·결과 그림과 글자, 그 위에 멈춤 층
+                self.scene.overlay(painter, match, k, **options, motion=motion)
             paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture)
         finally:
             painter.end()

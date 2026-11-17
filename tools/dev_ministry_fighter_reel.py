@@ -408,8 +408,7 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
             image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
             brush = QPainter(image)
             try:
-                for text in painter.texts(match):
-                    render.draw_text(brush, text, MATCH_ZOOM)
+                painter.overlay(brush, match, MATCH_ZOOM)            # 시작·결과 그림과 글자(게임 창과 같다)
             finally:
                 brush.end()
             image.save(str(folder / f"{written[0]:04d}.png"))
@@ -470,8 +469,7 @@ def write_arenas(ids: tuple, out: Path) -> Path:
         image = render.upscale(painter.paint(match, arena=arena), MATCH_ZOOM)
         brush = QPainter(image)
         try:
-            for text in painter.texts(match):
-                render.draw_text(brush, text, MATCH_ZOOM)
+            painter.overlay(brush, match, MATCH_ZOOM)                # 시작·결과 그림과 글자(게임 창과 같다)
         finally:
             brush.end()
         image.save(str(folder / f"{count:04d}.png"))

@@ -1280,3 +1280,92 @@ def test_gallery_replays_keep_one_captain_picture(edition, shipped, shipped_endi
         painter.frame(game, 1)
         sizes.append(painter.picture_cache_size())
     assert sizes[0] == sizes[1] == sizes[2], sizes
+
+
+# ── 시작·결과 그림을 보간 없이 그린다(손질 1묶음 과제 4) ──
+def _won(edition, ticks: int = 0) -> Match:
+    """왼쪽이 KO로 이긴 1대1 판, 끝난 뒤 ticks틱."""
+    climate = edition.characters["climate"]
+    match = Match(climate, climate, intro=False)
+    match.fighters[1].health = 0
+    for _ in range(1 + ticks):
+        match.step(InputFrame(), InputFrame())
+    assert match.phase == "over"
+    return match
+
+
+def _banner_pixels(name: str) -> np.ndarray:
+    from PIL import Image
+    return np.array(Image.open(DATA / "banners" / f"{name}.png").convert("RGBA"))
+
+
+@pytest.mark.parametrize("k", [2, 3, 5, 6])
+def test_overlay_banner_is_crisp_at_every_scale(painter, edition, k):
+    match = _won(edition, hud.STAMP_DELAY + hud.STAMP_LAND)
+    image = render.upscale(painter.paint(match), k)
+    canvas = QPainter(image)
+    try:
+        painter.overlay(canvas, match, k)
+    finally:
+        canvas.end()
+    pictures = hud.Hud().layout(match).pictures
+    assert [picture.name for picture in pictures] == ["banner:victory", "banner:stamp_approve"]
+    for picture in pictures:
+        assert 0 <= picture.x * k and picture.y * k >= 0, picture
+        assert (picture.x + picture.w) * k <= VIEW_W * k and (picture.y + picture.h) * k <= VIEW_H * k, picture
+    banner, drawn = pictures[0], rgb(image)
+    source = _banner_pixels("victory")
+    left, top = round(banner.x * k), round(banner.y * k)
+    solid = np.argwhere(source[:, :, 3] == 255)
+    assert len(solid) > 100
+    for sy, sx in solid:                                 # 불투명한 화소마다 k×k 칸 전체가 그 색(보간한 중간색 없음)
+        block = drawn[top + sy * k: top + (sy + 1) * k, left + sx * k: left + (sx + 1) * k]
+        assert (block == source[sy, sx, :3]).all(), (k, sy, sx)
+
+
+def test_hud_boxes_keep_their_alpha(painter, edition):
+    match = _won(edition)
+    dimmed = rgb(painter.paint(match))[100, 112]          # 띠 밖 바닥(y 100): 결과 때 가라앉힌다
+    plain = rgb(painter.paint(match, final=False))[100, 112]
+    assert tuple(dimmed) != tuple(plain) and tuple(dimmed) != color(hud.INK)
+    assert sum(dimmed) < sum(plain)
+
+
+def test_pause_menu_is_painted_over_banners(edition):
+    from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    game = Game(edition, Progress(home="none"))
+    game.free_match("climate", "defense")
+    while game.match.tick < hud.READY_FROM:
+        game.tick()
+    assert [picture.name for picture in hud.Hud().layout(game.match).pictures] == ["banner:ready"]
+    painter = render.GamePainter(edition)
+    fighting = rgb(painter.frame(game, 3))
+    game.key_down("menu")
+    game.key_up("menu")
+    assert game.mode == "paused"
+    paused = rgb(painter.frame(game, 3))
+    source = _banner_pixels("ready")
+    sy, sx = np.unravel_index(np.argmax(np.where(source[:, :, 3] == 255, source[:, :, :3].astype(int).sum(axis=2), -1)),
+                              source.shape[:2])          # 가장 밝은 불투명 화소
+    y, x = round(hud.BANNER_Y * 3) + sy * 3 + 1, round((VIEW_W / 2 - hud.BANNER_SIZES["ready"][0] / 2) * 3) + sx * 3 + 1
+    assert tuple(fighting[y, x]) == tuple(source[sy, sx, :3])          # 겨루는 화면: READY가 그대로
+    assert sum(paused[y, x]) < sum(fighting[y, x])                     # 멈춤: 멈춤 층의 가라앉힘이 READY 위에
+
+
+def test_missing_banner_file_leaves_the_picture_empty(edition, monkeypatch, tmp_path):
+    monkeypatch.setattr(render.content, "data_folder", lambda: tmp_path)
+    scene = render.ScenePainter(edition)
+    assert scene.banner("banner:victory") is None
+    match = _won(edition, hud.STAMP_DELAY + hud.STAMP_LAND)
+    base = render.upscale(scene.paint(match), 3)
+    image = base.copy()
+    canvas = QPainter(image)
+    try:
+        scene.overlay(canvas, match, 3)
+    finally:
+        canvas.end()
+    banner = hud.Hud().layout(match).pictures[0]
+    rows = slice(round(banner.y * 3), round((banner.y + banner.h) * 3))
+    columns = slice(round(banner.x * 3), round((banner.x + banner.w) * 3))
+    assert (rgb(image)[rows, columns] == rgb(base)[rows, columns]).all()   # 그림 자리는 비어 있다(글자는 그 아래)

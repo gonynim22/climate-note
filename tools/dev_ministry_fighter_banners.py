@@ -46,7 +46,7 @@ SPECS = {
     "draw_small": ("word", "DRAW", 16, SILVER),
     "stamp_approve": ("stamp", "승인", 16, (40, 110, 220)),
     "stamp_reject": ("stamp", "반려", 16, (215, 40, 40)),
-    "stamp_hold": ("stamp", "보류", 16, (110, 116, 130)),
+    "stamp_hold": ("stamp", "보류", 16, (176, 182, 196)),   # 어두운 띠 위에서 보이게 밝은 회색
 }
 
 
