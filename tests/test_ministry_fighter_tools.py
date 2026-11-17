@@ -1380,3 +1380,48 @@ def test_review_page_shows_arena_names_and_fight_texts(tmp_path, qapp):
     assert all(html.escape(arena.name) in page for arena in edition.arenas.values())
     for name in ("TEXT_WIN", "TEXT_LOSE", "TEXT_DRAW", "TEXT_TIME", "TEXT_AGAIN", "TEXT_READY", "TEXT_METER"):
         assert html.escape(getattr(hud, name)) in page, name
+
+
+# ── 시작·결과 글 그림(손질 1묶음 과제 1) ──
+BANNERS = ROOT / "ministry_fighter" / "data" / "banners"
+
+
+def test_committed_banners_are_what_the_tool_bakes(capsys):
+    from tools import dev_ministry_fighter_banners as banners
+    assert banners.main(["--check"]) == 0, capsys.readouterr().out
+
+
+def test_banner_check_reports_a_changed_picture(tmp_path, capsys):
+    from tools import dev_ministry_fighter_banners as banners
+    folder = tmp_path / "b"
+    shutil.copytree(BANNERS, folder)
+    (folder / "ko.png").unlink()
+    assert banners.main(["--check", "--out", str(folder)]) == 1
+    assert "ko" in capsys.readouterr().out
+
+
+def test_banner_check_reports_a_leftover_picture(tmp_path, capsys):
+    from tools import dev_ministry_fighter_banners as banners
+    folder = tmp_path / "b"
+    shutil.copytree(BANNERS, folder)
+    shutil.copy(folder / "ko.png", folder / "old.png")
+    assert banners.main(["--check", "--out", str(folder)]) == 1
+    assert "old" in capsys.readouterr().out
+
+
+def test_banner_sizes_fit_the_screen_and_the_result_panel():
+    from PIL import Image
+    from tools import dev_ministry_fighter_banners as banners
+    assert {path.stem for path in BANNERS.glob("*.png")} == set(banners.SPECS)
+    for name in banners.SPECS:
+        image = Image.open(BANNERS / f"{name}.png")
+        w, h = image.size
+        if name.endswith("_small"):
+            assert w <= 108 and h <= 22, (name, w, h)          # 결과 판(짐 112칸) 안
+        elif name.startswith("stamp_"):
+            assert w <= 64 and h <= 40, (name, w, h)
+        else:
+            assert w <= 200 and h <= 40, (name, w, h)          # 224칸 화면, 띠 높이 40
+        assert image.mode == "RGBA", name
+        alpha = image.getchannel("A")
+        assert alpha.getbbox() == (0, 0, w, h), name         # 글자에 딱 맞게 자른다(바깥 투명 여백 없음)
