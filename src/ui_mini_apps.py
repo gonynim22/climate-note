@@ -24,13 +24,18 @@ MAX_VISIBLE_ROWS = 3
 @dataclass(frozen=True)
 class MiniAppSpec:
     """걷어낼 수 있는 선택형 미니앱 정보. 창은 show_near·hide_owned_popups·cancel_work·
-    fit_to_screen·shutdown을 제공한다 (optional_mini_apps.py 참고)."""
+    fit_to_screen·shutdown을 제공한다 (optional_mini_apps.py 참고). 저장하는 앱의 창은 discard()도 둔다:
+    데이터 초기화가 성공하면 저장하지 않고 폐기한다(없으면 shutdown). clear_data는 그 뒤 앱 자기 데이터를
+    지운다(그 실행에서 창을 연 적이 없어도 부른다. 실패는 앱이 기록하고 초기화를 실패로 보이지 않는다).
+    reset_note는 초기화 확인 문구에 '… 기록도 함께 지워집니다'로 넣을 이름이다."""
     app_id: str
     title: str
     accessible_name: str
     description: str
     icon_path: Path
     create_window: Callable
+    clear_data: Callable | None = None
+    reset_note: str = ""
 
 
 def pocket_body_height(app_count: int) -> int:

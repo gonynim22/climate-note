@@ -181,3 +181,90 @@ def test_main_window_hide_cancels_and_hides(qtbot):
     win.hide()
     assert fake.calls[:2] == ["cancel_work", "hide_owned_popups"]
     assert not fake.isVisible()
+
+
+# ── 초기화 성공 때 자기 데이터 지우기(정부대전 5단계 ② 과제 6: clear_data·discard·reset_note) ──
+ORDER: list = []
+
+
+class FakeDiscardWindow(FakeOptionalWindow):
+    """저장하지 않고 폐기하는 discard()를 둔 가짜 창."""
+
+    def discard(self):
+        self.calls.append("discard")
+        ORDER.append("discard")
+
+
+FAKE_GAME = MiniAppSpec(
+    app_id="fake_game", title="가짜\n게임", accessible_name="가짜 게임 실행", description="초기화 지우기 검사용",
+    icon_path=resource_root() / "resources" / "icons" / "mini_apps" / "upcoming.svg",
+    create_window=FakeDiscardWindow, clear_data=lambda: ORDER.append("clear"), reset_note="가짜 게임 진행",
+)
+
+
+@pytest.fixture
+def with_game(monkeypatch):
+    monkeypatch.setattr(optional_mini_apps, "OPTIONAL_MINI_APPS", (FAKE, FAKE_GAME))
+    ORDER.clear()
+
+
+def open_card(qtbot, win, app_id):
+    popup = open_pocket(qtbot, win)
+    qtbot.mouseClick(popup.optional_cards[app_id], Qt.LeftButton)
+    qtbot.waitUntil(lambda: app_id in win._optional_windows)
+    return win._optional_windows[app_id]
+
+
+def test_reset_success_discards_without_saving_then_clears_data(qtbot, with_game):
+    win = window(qtbot)
+    game = open_card(qtbot, win, "fake_game")
+    plain = open_card(qtbot, win, "fake")
+    game.calls.clear()
+    plain.calls.clear()
+    win._on_settings()
+    win._settings_window.reset_succeeded.emit()
+    assert "discard" in game.calls and "shutdown" not in game.calls and "cancel_work" not in game.calls
+    assert "shutdown" in plain.calls                          # discard가 없는 창은 지금처럼 shutdown
+    assert ORDER == ["discard", "clear"] and win._optional_windows == {}
+
+
+def test_reset_success_clears_data_even_if_never_opened(qtbot, with_game):
+    win = window(qtbot)
+    win._on_settings()
+    win._settings_window.reset_succeeded.emit()
+    assert ORDER == ["clear"]
+
+
+def test_reset_failure_keeps_data(qtbot, with_game, monkeypatch):
+    import sqlite3
+    import ui_settings
+    win = window(qtbot)
+    win._on_settings()
+    monkeypatch.setattr(ui_settings.MessageBox, "exec", lambda self: 1)
+
+    def broken():
+        raise sqlite3.OperationalError("초기화 실패 흉내")
+
+    monkeypatch.setattr(ui_settings.db, "reset_database", broken)
+    monkeypatch.setattr(ui_settings.InfoBar, "error", lambda **kw: None)
+    win._settings_window._on_reset()
+    assert "clear" not in ORDER
+
+
+@pytest.mark.parametrize("apps, note", [((FAKE, FAKE_GAME), "가짜 게임 진행 기록도 함께 지워집니다."), ((FAKE,), None)])
+def test_reset_confirm_lists_registered_notes(qtbot, monkeypatch, apps, note):
+    import ui_settings
+    monkeypatch.setattr(optional_mini_apps, "OPTIONAL_MINI_APPS", apps)
+    shown = []
+
+    def capture(self):
+        shown.append(self.contentLabel.text())
+        return 0
+
+    monkeypatch.setattr(ui_settings.MessageBox, "exec", capture)
+    win = window(qtbot)
+    win._on_settings()
+    win._settings_window._on_reset()
+    base = "모든 일정, 메모, 스티키 노트가 영구적으로 삭제됩니다."
+    expected = f"{base}\n{note}\n정말 초기화하시겠습니까?" if note else f"{base}\n정말 초기화하시겠습니까?"
+    assert shown == [expected]

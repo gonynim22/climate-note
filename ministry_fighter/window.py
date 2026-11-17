@@ -34,7 +34,8 @@ from ministry_fighter.content import ContentError
 from ministry_fighter.flow import AGAIN_DELAY, Game  # noqa: F401 (AGAIN_DELAY: 시험이 창 이름으로 본다)
 from ministry_fighter.progress import Progress, ProgressError
 import security
-from ui_mini_app_frame import FRAME_SURFACE, MiniAppTitleBar, mini_app_icon_path
+from app_paths import resource_root
+from ui_mini_app_frame import FRAME_SURFACE, MiniAppTitleBar
 
 _logger = logging.getLogger("app_error")
 
@@ -182,7 +183,8 @@ class MinistryFighterWindow(QWidget):
         layout = QVBoxLayout(self.surface)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        self.title_bar = MiniAppTitleBar(TITLE, mini_app_icon_path("upcoming"), self.close, self.surface)
+        self.title_bar = MiniAppTitleBar(TITLE, resource_root() / "ministry_fighter" / "icon.png", self.close,
+                                         self.surface)                     # 주머니와 같은 아이콘(사용자 선택)
         self.title_bar.close_button.setToolTip("닫기")  # Esc는 멈춤 메뉴다
         self.title_bar.close_button.setFocusPolicy(Qt.NoFocus)  # Tab으로 닫기 버튼에 가면 방향키·Space가 먹힌다
         self.title_bar.installEventFilter(self)
@@ -407,6 +409,12 @@ class MinistryFighterWindow(QWidget):
             return
         self.cancel_work()
         self._closed = True
+        self.timer.stop()
+
+    def discard(self) -> None:
+        """데이터 초기화 성공: 저장하지 않고 폐기한다(그 뒤 게임 저장을 지운다, 설계 9절). 다시 쓰지 않는다."""
+        self._closed = True
+        self._down.clear()
         self.timer.stop()
 
     def closeEvent(self, event):

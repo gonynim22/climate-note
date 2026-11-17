@@ -4384,12 +4384,14 @@ class MainCalendarWindow(QWidget):
                 on_holiday_theme_changed=self._on_holiday_theme_setting_changed,
                 on_grid_lines_changed=self._on_grid_lines_setting_changed,
                 on_internet_access_changed=self._update_check.apply_setting,
+                reset_notes=tuple(spec.reset_note for spec in optional_mini_apps.OPTIONAL_MINI_APPS
+                                  if spec.reset_note),
             )
             self._settings_window.reset_succeeded.connect(self._discard_unit_converter)
             self._settings_window.reset_succeeded.connect(self._discard_date_time_calculator)
             self._settings_window.reset_succeeded.connect(self._discard_money_notation)
             self._settings_window.reset_succeeded.connect(self._discard_document_converter)
-            self._settings_window.reset_succeeded.connect(self._discard_optional_mini_apps)
+            self._settings_window.reset_succeeded.connect(self._reset_optional_mini_apps)
         # 스티키/위젯(Qt.Tool)이 앞에 있어도 설정창을 확실히 포그라운드로:
         # raise_()만으로는 Windows에서 활성 창이 바뀌지 않으므로 최소화 해제 + activateWindow.
         win = self._settings_window
@@ -4987,13 +4989,23 @@ class MainCalendarWindow(QWidget):
             win.hide_owned_popups(restore=True)  # 화면 변경은 창을 숨기지 않는다
             win.fit_to_screen()
 
-    def _discard_optional_mini_apps(self) -> None:
+    def _discard_optional_mini_apps(self, *, reset: bool = False) -> None:
         windows, self._optional_windows = self._optional_windows, {}
         for win in windows.values():
-            win.shutdown()
+            if reset and hasattr(win, "discard"):
+                win.discard()                    # 초기화 성공: 저장하지 않고 폐기(그 뒤 clear_data가 지운다)
+            else:
+                win.shutdown()
             win.hide_owned_popups()
             win.hide()
             win.deleteLater()
+
+    def _reset_optional_mini_apps(self) -> None:
+        """데이터 초기화 성공 뒤: 창을 저장 없이 폐기하고, 등록된 앱마다 자기 데이터를 지운다(열지 않았어도)."""
+        self._discard_optional_mini_apps(reset=True)
+        for spec in optional_mini_apps.OPTIONAL_MINI_APPS:
+            if spec.clear_data is not None:
+                spec.clear_data()
 
     def _restore_mini_apps_focus(self) -> None:
         target = self._mini_apps_previous_focus

@@ -576,8 +576,9 @@ class SettingsWindow(QWidget):
                  on_keep_changed=None, on_schedule_colors_changed=None,
                  on_prepare_data_change=None, on_before_reset=None,
                  on_monitor_selected=None, on_holiday_theme_changed=None,
-                 on_internet_access_changed=None, on_grid_lines_changed=None):
+                 on_internet_access_changed=None, on_grid_lines_changed=None, reset_notes=()):
         super().__init__(parent)
+        self.reset_notes = tuple(reset_notes)       # 선택형 미니앱이 초기화 때 함께 지우는 기록 이름(확인 문구)
         self.on_reset_callback = on_reset_callback
         self.on_import_callback = on_import_callback
         self.on_quit_callback = on_quit_callback
@@ -1339,11 +1340,11 @@ class SettingsWindow(QWidget):
         if not self.isEnabled():
             return
         # 데이터 초기화: PIN 없이 확인 팝업만 거친다(사용성 결정, 0011_IMPRAUTH 완화).
-        dlg = MessageBox(
-            "초기화 확인",
-            "모든 일정, 메모, 스티키 노트가 영구적으로 삭제됩니다.\n정말 초기화하시겠습니까?",
-            self
-        )
+        message = "모든 일정, 메모, 스티키 노트가 영구적으로 삭제됩니다.\n"
+        if self.reset_notes:
+            message += f"{'·'.join(self.reset_notes)} 기록도 함께 지워집니다.\n"
+        message += "정말 초기화하시겠습니까?"
+        dlg = MessageBox("초기화 확인", message, self)
         dlg.yesButton.setText("초기화")
         dlg.cancelButton.setText("취소")
         confirmed = dlg.exec()
