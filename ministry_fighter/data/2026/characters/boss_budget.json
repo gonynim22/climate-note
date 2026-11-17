@@ -3,7 +3,7 @@
  "stance": "equipped",
  "accent": "#c8202a",
  "stats": {
-  "health": 680,
+  "health": 620,
   "walk_forward": 19,
   "walk_back": 16,
   "prejump": 4,

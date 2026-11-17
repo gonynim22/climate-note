@@ -1070,7 +1070,7 @@ def test_bosses_join_the_edition_with_their_moves(edition):
                                   "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
     assert middle.command_names == {"qcf": "복리 효과", "qcb": "튼튼한 곳간", "charge_up": "경제 활력", "super": "안정 성장"}
     assert last.command_names == {"qcf": "꼼꼼한 검토", "qcb": "원안 가결", "charge_up": "큰 그림", "super": "나라 살림"}
-    assert (middle.stats.health, last.stats.health) == (680, 680)                      # 승률 맞추기(5단계 ① 과제 5)
+    assert (middle.stats.health, last.stats.health) == (620, 620)                      # 대회 길이(사용자 결정 2026-11-17)
     rain = middle.moves["super"]
     assert rain.projectile.effect == "coin_rain" and rain.projectile.hits == 6 and not rain.hits
     assert len(last.moves["super"].hits) == 9 and last.moves["super"].invulnerable[0] == 0
