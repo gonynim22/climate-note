@@ -372,12 +372,15 @@ def test_a_masher_gets_past_both_bosses_on_easy():
 
 def test_bosses_sit_in_the_normal_band():
     """보통: 보통 컴퓨터 대역이 중간 보스를 40~70%(80번 중 32~56), 최종 보스를 30~60%(24~48) 이기고, 아무 단추 대역은
-    최종 보스를 35%(28번) 넘게 이기지 못한다(5단계 ① 과제 5, 특수기를 익힌 사람이 몇 번 안에 넘는 벽. 보스는 아무 단추에
-    특히 강해 아래 한계는 두지 않는다: 처음 하는 사람은 쉬움으로 넘는다, 장부 Ruling)."""
+    중간·최종 보스를 각각 35%(28번) 넘게 이기지 못한다(5단계 ① 과제 5, 특수기를 익힌 사람이 몇 번 안에 넘는 벽. 보스는
+    아무 단추에 특히 강해 아래 한계는 두지 않는다: 체력 620에서 중간 8·최종 2/80. 처음 하는 사람은 쉬움으로 넘고, 보스에게
+    지면 난이도를 낮추라는 안내를 띄운다. 사용자 결정 2026-11-17 '안내 넣기')."""
     middle = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
     final = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
+    masher_middle = balance.boss_table("masher", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
     masher = balance.boss_table("masher", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
-    assert 32 <= middle <= 56 and 24 <= final <= 48 and masher <= 28, (middle, final, masher)
+    assert 32 <= middle <= 56 and 24 <= final <= 48 and masher_middle <= 28 and masher <= 28, (
+        middle, final, masher_middle, masher)
 
 
 @pytest.mark.timeout(400)        # 대역 고정물(난이도 넷 × 스무 명 × 80판)이 약 100초다
