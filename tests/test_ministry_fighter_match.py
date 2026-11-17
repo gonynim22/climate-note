@@ -2844,3 +2844,20 @@ def test_a_fallen_fighter_does_not_snap_off_an_overlapping_attacker(who, motion,
     assert landed is not None and steps
     assert max(steps) <= match_module.SETTLE_STEP * SUB, (max(steps) / SUB, steps)
     assert abs(target.x - attacker.x) >= need
+
+
+def test_match_remembers_intro_and_the_tick_it_ended(climate):
+    """손질 1묶음 과제 2: 상태 표시가 READY·FIGHT!(등장이 있던 판만)와 도장(끝난 뒤 지난 틱)을 정한다."""
+    assert Match(climate, climate).has_intro
+    assert Match(climate, climate, intro=(False, True)).has_intro
+    assert not Match(climate, climate, intro=False).has_intro
+    match = Match(climate, climate, intro=False)
+    assert match.over_tick is None
+    match.step(InputFrame(), InputFrame())
+    assert match.over_tick is None
+    match.fighters[1].health = 0
+    match.step(InputFrame(), InputFrame())
+    assert match.phase == "over" and match.over_tick == match.tick
+    ended = match.over_tick
+    match.step(InputFrame(), InputFrame())
+    assert match.over_tick == ended

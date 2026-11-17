@@ -104,6 +104,8 @@ class Match:
         self.tick = 0                    # 지나간 모든 틱
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
         self.phase = "intro" if any(intros) else "fight"
+        self.has_intro = any(intros)     # 등장이 있던 판인가(상태 표시의 READY·FIGHT!)
+        self.over_tick: int | None = None   # phase가 "over"가 된 틱(상태 표시의 도장이 이 틱부터 센다)
         self.result: str | None = None   # "left"·"right"·"draw"
         self.reason: str | None = None   # "ko"·"time"
         self.freeze = 0                  # 화면이 멈춘 남은 틱(필살기·타격 순간)
@@ -374,6 +376,7 @@ class Match:
 
     def _finish(self, result: str, reason: str) -> None:
         self.phase, self.result, self.reason = "over", result, reason
+        self.over_tick = self.tick
         self.projectiles = []
         for index, fighter in enumerate(self.fighters):
             won = result == ("left", "right")[index]
