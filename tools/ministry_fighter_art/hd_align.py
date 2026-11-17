@@ -1,0 +1,292 @@
+"""Codex가 그린 128 새 그림 시트를 옛 도트의 몸통 자리에 맞춰 게임 시트(sprites_hd)로 굽고, 판정과 대 본다.
+
+옛 도트(sprites/)는 판정 상자에 맞춰 그렸고, 공격하면 몸이 앞으로 나가고 맞으면 뒤로 밀린다. Codex 시험판은
+모든 자세의 몸통을 칸의 기준점에 두고(대기만 승인 그림 자리) 같은 자세를 여러 장에 다시 쓴다. 그래서 장마다 새
+그림의 몸통이 옛 도트의 몸통 자리에 오도록 칸 안에서 가로로만 옮긴다. 키·발 줄·판정·장 수는 바꾸지 않는다.
+
+몸통은 '얼굴(가장 큰 피부색 덩어리) 가운데 줄부터 얼굴 아래 얼굴 키 두 배까지'의 겉옷 색 화소 열 중앙값이다.
+Codex 시험판 build_pilot.py의 torso_center와 같은 규칙이고, 옛 도트에도 같은 규칙을 쓴다. 겉옷 색은 캐릭터마다
+달라 TORSO에 둔다. 다른 캐릭터의 새 그림이 나오면 그 겉옷 색을 더한다.
+"""
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtGui import QImage
+from scipy import ndimage
+
+from ministry_fighter.match import WALL
+from ministry_fighter.view_math import STAGE_W, SUB, VIEW_W, camera_x
+
+ROOT = Path(__file__).resolve().parents[2]
+SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
+FINE = ROOT / "ministry_fighter" / "data" / "2026" / "sprites_hd"
+MIN_PIXELS = 4                           # 몸통 화소가 이보다 적으면 모른다(옮기지 않는다)
+REACH_SLACK = 3                          # 그림 앞끝이 판정 상자 앞끝과 이 칸 넘게 다르면 대조표에 따로 적는다
+WALL_SLACK = 2                           # 옛 도트도 벽에 붙으면 봉 끝이 2칸까지 화면 밖으로 나갔다
+OPAQUE = 200                             # 시험판과 같은 불투명 기준(시트는 0·255뿐이다)
+
+
+def _climate_jacket(r, g, b):
+    """기후부 청록 겉옷(build_pilot.py torso_center와 같은 색 범위)."""
+    return (g > r * 1.3) & (g > b * .95) & (b > g * .65) & (r < 140) & (g > 45)
+
+
+TORSO = {"climate": _climate_jacket}
+
+
+def _skin(r, g, b):
+    return (r > 190) & (g > 105) & (g < 235) & (b > 70) & (b < 200) & (r - g > 24) & (g - b > 8) & (r - b > 60)
+
+
+def rgba(image: QImage) -> np.ndarray:
+    image = image.convertToFormat(QImage.Format_RGBA8888)
+    rows = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    return rows[:, :image.width() * 4].reshape(image.height(), image.width(), 4).copy()
+
+
+def _image(pixels: np.ndarray) -> QImage:
+    pixels = np.ascontiguousarray(pixels)
+    h, w = pixels.shape[:2]
+    return QImage(pixels.data, w, h, w * 4, QImage.Format_RGBA8888).copy()
+
+
+def cell_pixels(pixels: np.ndarray, manifest: dict, index: int) -> np.ndarray:
+    """시트 배열에서 칸 번호 index의 칸(목록의 cell·columns로 자른다)."""
+    (w, h), columns = manifest["cell"], manifest["columns"]
+    x, y = (index % columns) * w, (index // columns) * h
+    return pixels[y:y + h, x:x + w]
+
+
+def face_box(cell: np.ndarray) -> tuple | None:
+    """가장 큰 피부색 덩어리의 (x0, y0, x1, y1), 끝은 포함하지 않는다. 너무 작으면 None."""
+    r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
+    labels, _count = ndimage.label((a >= OPAQUE) & _skin(r, g, b))
+    best = None
+    for number, box in enumerate(ndimage.find_objects(labels), 1):
+        if box is None:
+            continue
+        area = int((labels[box] == number).sum())
+        x0, y0, x1, y1 = box[1].start, box[0].start, box[1].stop, box[0].stop
+        if area > 4 and y1 - y0 > 2 and x1 - x0 > 2 and (best is None or area > best[0]):
+            best = (area, (x0, y0, x1, y1))
+    return best[1] if best else None
+
+
+def torso_x(cell: np.ndarray, character: str) -> float | None:
+    """칸 안 몸통(겉옷) 화소 열의 중앙값(칸 x). 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 키 두 배 아래까지만 본다."""
+    try:
+        rule = TORSO[character]
+    except KeyError:
+        raise ValueError(f"{character}: 몸통 색 규칙이 없습니다(hd_align.TORSO에 겉옷 색을 더한다)") from None
+    r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
+    mask = (a >= OPAQUE) & rule(r, g, b)
+    box = face_box(cell)
+    if box:
+        _x0, y0, _x1, y1 = box
+        mask[:(y0 + y1 + 1) // 2] = False
+        mask[y1 + (y1 - y0) * 2:] = False
+    xs = np.nonzero(mask)[1]
+    return float(np.median(xs)) if xs.size >= MIN_PIXELS else None
+
+
+def _nearest(value: float) -> int:
+    """가장 가까운 정수, 딱 .5는 0 쪽으로. 맞춘 뒤 남는 차이가 ±0.5 안이라 다시 맞춰도 옮기지 않는다."""
+    return int(math.copysign(math.ceil(abs(value) - 0.5), value))
+
+
+def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, character: str,
+           dot_scale: int) -> dict[str, list[int]]:
+    """동작마다 장별로, 새 그림 몸통이 옛 도트 몸통 자리에 오도록 옮길 새 그림 화소(+는 오른쪽 = 앞)."""
+    if set(old_manifest["animations"]) != set(new_manifest["animations"]):
+        raise ValueError("새 그림과 옛 도트의 동작이 다릅니다")
+    old_px, new_px = rgba(old), rgba(new)
+    old_x, new_x = old_manifest["origin"][0], new_manifest["origin"][0]
+    moves = {}
+    for anim, cells in old_manifest["animations"].items():
+        fine = new_manifest["animations"][anim]
+        if len(fine) != len(cells):
+            raise ValueError(f"{anim}: 새 그림 {len(fine)}장, 옛 도트 {len(cells)}장")
+        row = []
+        for a, b in zip(cells, fine):
+            dot = torso_x(cell_pixels(old_px, old_manifest, a), character)
+            art = torso_x(cell_pixels(new_px, new_manifest, b), character)
+            row.append(0 if dot is None or art is None else _nearest(dot_scale * (dot - old_x) - (art - new_x)))
+        moves[anim] = row
+    return moves
+
+
+def aligned(image: QImage, manifest: dict, moves: dict[str, list[int]]) -> QImage:
+    """칸마다 그림을 moves만큼 가로로 옮긴 새 시트. 칸 밖으로 나가거나 한 칸을 두 양으로 옮기면 ValueError."""
+    pixels = rgba(image)
+    out = pixels.copy()
+    width = manifest["cell"][0]
+    by_cell, names = {}, {}
+    for anim, cells in manifest["animations"].items():
+        for index, (cell, dx) in enumerate(zip(cells, moves.get(anim, [0] * len(cells)))):
+            if by_cell.setdefault(cell, dx) != dx:
+                raise ValueError(f"{anim} {index}장: 같은 칸({cell})을 다른 양으로 옮기려 합니다")
+            names.setdefault(cell, f"{anim} {index}장")
+    for cell, dx in by_cell.items():
+        if not dx:
+            continue
+        source = cell_pixels(pixels, manifest, cell)
+        filled = np.flatnonzero(source[:, :, 3].any(axis=0))
+        if filled.size and (filled[0] + dx < 0 or filled[-1] + dx >= width):
+            raise ValueError(f"{names[cell]}: {dx:+d}화소 옮기면 그림이 칸 밖으로 나갑니다")
+        moved = np.zeros_like(source)
+        if dx > 0:
+            moved[:, dx:] = source[:, :width - dx]
+        else:
+            moved[:, :width + dx] = source[:, -dx:]
+        cell_pixels(out, manifest, cell)[:] = moved
+    return _image(out)
+
+
+def fine_manifest(source: dict, dot_scale: int) -> dict:
+    """게임이 읽는 sprites_hd 목록: 시험판 목록에서 칸·기준점·열·동작만 두고 dot_scale을 적는다."""
+    return {"cell": list(source["cell"]), "origin": list(source["origin"]), "columns": source["columns"],
+            "dot_scale": dot_scale, "animations": {name: list(cells) for name, cells in source["animations"].items()}}
+
+
+def _load(folder: Path, name: str) -> tuple[QImage, dict]:
+    image = QImage(str(folder / f"{name}.png"))
+    if image.isNull():
+        raise OSError(f"그림을 읽지 못했습니다: {folder / (name + '.png')}")
+    with open(folder / f"{name}.json", encoding="utf-8") as handle:
+        return image, json.load(handle)
+
+
+@dataclass(frozen=True)
+class Baked:
+    moves: dict
+    dot_scale: int
+
+    @property
+    def moved(self) -> int:
+        return sum(1 for row in self.moves.values() for dx in row if dx)
+
+    @property
+    def largest(self) -> float:
+        return max((abs(dx) for row in self.moves.values() for dx in row), default=0) / self.dot_scale
+
+
+def bake(source: Path, character: str, out: Path, dot_scale: int, sprites: Path = SPRITES) -> Baked:
+    """source/<캐릭터>.png·.json(Codex 시험판)을 sprites/의 옛 도트 몸통에 맞춰 out/<캐릭터>.png·.json으로 쓴다."""
+    new, new_manifest = _load(Path(source), character)
+    old, old_manifest = _load(Path(sprites), character)
+    moves = shifts(old, old_manifest, new, new_manifest, character, dot_scale)
+    image = aligned(new, new_manifest, moves)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    if not image.save(str(out / f"{character}.png")):
+        raise OSError(f"시트를 쓰지 못했습니다: {out / (character + '.png')}")
+    with open(out / f"{character}.json", "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(fine_manifest(new_manifest, dot_scale), handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+    return Baked(moves, dot_scale)
+
+
+def pilot_poses(source: Path) -> dict | None:
+    """시험판 animations.json의 동작별 자세 이름(없으면 None). 대조표에서 Codex에 다시 그려 달랄 자세를 가리킨다."""
+    path = Path(source) / "animations.json"
+    if not path.is_file():
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return {item["id"]: list(item["poses"]) for item in json.load(handle)["animations"]}
+
+
+def _sheet_cell(pixels: np.ndarray, sheet, anim: str, frame: int) -> np.ndarray:
+    return cell_pixels(pixels, {"cell": sheet.cell, "columns": sheet.columns}, sheet.animations[anim][frame])
+
+
+def _frame_at(ticks: tuple, tick: int) -> int:
+    total = 0
+    for frame, length in enumerate(ticks):
+        if total + length > tick:
+            return frame
+        total += length
+    return len(ticks) - 1
+
+
+def _front(pixels: np.ndarray, sheet, anim: str, frame: int, bottom: int, top: int) -> float | None:
+    """판정 상자 높이 띠 안에서 그림의 앞끝(기준점에서 앞쪽 도트)."""
+    scale, (x, feet) = sheet.dot_scale, sheet.origin
+    band = _sheet_cell(pixels, sheet, anim, frame)[max(0, feet - top * scale):feet - bottom * scale + 1]
+    cols = np.flatnonzero((band[:, :, 3] >= OPAQUE).any(axis=0))
+    return round((int(cols[-1]) - x) / scale, 1) if cols.size else None
+
+
+def _overflow(pixels: np.ndarray, sheet, anim: str, frame: int, screen: int, facing: int) -> float:
+    """화면 x screen(도트)에 서서 facing을 볼 때 그림이 화면(0~VIEW_W-1) 밖으로 나가는 칸."""
+    cols = np.flatnonzero((_sheet_cell(pixels, sheet, anim, frame)[:, :, 3] >= OPAQUE).any(axis=0))
+    if not cols.size:
+        return 0.0
+    ends = [screen + facing * (int(c) - sheet.origin[0]) / sheet.dot_scale for c in (cols[0], cols[-1])]
+    return round(max(0.0, -min(ends), max(ends) - (VIEW_W - 1)), 1)
+
+
+def reach(character, poses: dict | None = None) -> list[dict]:
+    """기술의 타마다 첫 타격 장에서 판정 상자 앞끝과 옛 도트·새 그림의 앞끝(기준점에서 앞쪽 도트)."""
+    dot, fine = character.sheet, character.sheet_hd
+    dot_px, fine_px = rgba(QImage(str(dot.path))), rgba(QImage(str(fine.path)))
+    rows = []
+    for name, move in character.moves.items():
+        for number, hit in enumerate(move.hits, 1):
+            frame = _frame_at(move.ticks, hit.active[0])
+            _left, bottom, right, top = hit.box
+            row = {"move": name, "anim": move.anim, "hit": number, "frame": frame, "box": right,
+                   "dot": _front(dot_px, dot, move.anim, frame, bottom, top),
+                   "fine": _front(fine_px, fine, move.anim, frame, bottom, top)}
+            if poses:
+                row["pose"] = poses[move.anim][frame]
+            rows.append(row)
+    return rows
+
+
+def walls(character, poses: dict | None = None) -> list[dict]:
+    """벽에 붙어 설 때 새 그림이 화면 밖으로 옛 도트보다(또 WALL_SLACK보다) 더 나가는 장, 많이 나가는 순."""
+    dot, fine = character.sheet, character.sheet_hd
+    dot_px, fine_px = rgba(QImage(str(dot.path))), rgba(QImage(str(fine.path)))
+    rows = []
+    for x, other, facing, side in ((WALL, WALL + 70, 1, "왼쪽 벽"), (STAGE_W - WALL, STAGE_W - WALL - 70, -1, "오른쪽 벽")):
+        screen = x - camera_x(x * SUB, other * SUB)
+        for anim, cells in fine.animations.items():
+            for frame in range(len(cells)):
+                was = _overflow(dot_px, dot, anim, frame, screen, facing)
+                now = _overflow(fine_px, fine, anim, frame, screen, facing)
+                if now > max(WALL_SLACK, was):
+                    row = {"anim": anim, "frame": frame, "side": side, "dot": was, "fine": now}
+                    if poses:
+                        row["pose"] = poses[anim][frame]
+                    rows.append(row)
+    rows.sort(key=lambda row: -row["fine"])
+    return rows
+
+
+def report(character, poses: dict | None = None) -> str:
+    """판정 대조표와 벽 표(마크다운)."""
+    scale = character.sheet_hd.dot_scale
+    hits = reach(character, poses)
+    edges = walls(character, poses)
+    far = [row for row in hits if row["fine"] is None or abs(row["fine"] - row["box"]) > REACH_SLACK]
+    pose = (lambda row: f" {row['pose']} |") if poses else (lambda row: "")
+    head = " 자세 |" if poses else ""
+    lines = [f"# {character.short_name} 128 판정 대조표", "",
+             f"기준점에서 앞쪽으로 잰 도트(새 그림 {scale}화소 = 1칸). 첫 타격 장, 판정 상자 높이 띠 안의 그림 앞끝이다.", "",
+             f"| 기술 | 타 | 장 |{head} 상자 앞끝 | 옛 도트 | 새 그림 | 새−상자 |",
+             "|---|---|---|" + ("---|" if poses else "") + "---|---|---|---|"]
+    for row in hits:
+        gap = "" if row["fine"] is None else f"{row['fine'] - row['box']:+.1f}"
+        lines.append(f"| {row['move']} | {row['hit']} | {row['frame']} |{pose(row)} {row['box']} | {row['dot']} | "
+                     f"{row['fine']} | {gap} |")
+    lines += ["", f"## 판정 상자 앞끝과 {REACH_SLACK}칸 넘게 다른 타격: {len(far)}개", ""]
+    lines += [f"- {row['move']} {row['hit']}타 ({row['anim']} {row['frame']}장{', ' + row['pose'] if poses else ''}): "
+              f"상자 {row['box']}, 옛 도트 {row['dot']}, 새 그림 {row['fine']}" for row in far]
+    lines += ["", f"## 벽에서 화면 밖으로 옛 도트보다(또 {WALL_SLACK}칸보다) 더 나가는 장: {len(edges)}개", "",
+              f"| 동작 | 장 |{head} 벽 | 옛 도트 | 새 그림 |", "|---|---|" + ("---|" if poses else "") + "---|---|---|"]
+    lines += [f"| {row['anim']} | {row['frame']} |{pose(row)} {row['side']} | {row['dot']} | {row['fine']} |"
+              for row in edges]
+    return "\n".join(lines) + "\n"
