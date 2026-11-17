@@ -949,6 +949,23 @@ def test_real_arena_pngs_are_binary_alpha_and_the_first_layer_is_full(edition):
         assert len(colors) <= 128, (ident, len(colors))
 
 
+def test_floor_layers_have_nothing_floating_above_them(edition):
+    """바닥 층(첫 층이 아니고 speed 1000)의 불투명 화소는 꽉 찬 첫 줄보다 2줄 넘게 위에 없다(무대 도구가 위 끝을
+    2도트까지 늘린다). 강가 바닥 층에 징검다리 물 조각(y 72~87)이 들어가 화면이 움직일 때 뒤 층의 징검다리와 따로
+    떠다녔다(사용자 2026-11-17 '가운데 부분 물로 보이는 도트가 떠있음')."""
+    import numpy as np
+    from PIL import Image
+    for ident, arena in edition.arenas.items():
+        for index, layer in enumerate(arena.layers):
+            if index == 0 or layer.speed != 1000:
+                continue
+            for path in layer.frames:
+                solid = np.asarray(Image.open(path).convert("RGBA"))[:, :, 3] == 255
+                full = int(np.flatnonzero(solid.all(axis=1))[0])
+                top = int(np.flatnonzero(solid.any(axis=1))[0])
+                assert top >= full - 2, (ident, path.name, top, full)
+
+
 def test_the_six_arenas_are_listed(edition):
     """무대 다섯과 결승 무대, 메뉴는 세종청사 앞(무대 설계 5·7절). 물 무대는 강물 하나다."""
     assert edition.regular_arenas == ("assembly", "sejong", "parade", "river", "gym")
