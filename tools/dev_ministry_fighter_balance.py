@@ -407,8 +407,7 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
     from dataclasses import replace
 
     from ministry_fighter.cpu import Cpu
-    from ministry_fighter.flow import RESULT_DELAY, Game
-    from ministry_fighter.match import TICKS_PER_SECOND
+    from ministry_fighter.flow import RESULT_DELAY, TICK_RATE, Game
     from ministry_fighter.progress import HOME_NONE, Progress
     from ministry_fighter.tournament import TEAM_SIZE
 
@@ -431,22 +430,22 @@ def tournament_minutes(count: int, seed: int = 0, ids=None) -> list:
             _press(game, "main_light")
         _press(game, "main_light")
         picked = game.progress.tournament.team     # 실제로 고른 팀(결과에 남긴다)
-        ticks, by_stage, seen, bout_stage = 0, [0] * game.progress.tournament.stages, None, 0
+        seconds, by_stage, seen, bout_stage = 0.0, [0] * game.progress.tournament.stages, None, 0
         while game.mode != "champion" and sum(by_stage) < TOURNAMENT_BOUT_LIMIT:
             if game.mode == "result":
                 for _ in range(RESULT_DELAY):
                     game.tick()
-                ticks += READ_TICKS
+                seconds += READ_TICKS / TICK_RATE
                 game.key_down("main_light")        # 이겼으면 다음 상대, 졌으면 첫 줄 '다시 겨루기'
                 game.key_up("main_light")
                 continue
+            seconds += 1 / game.tick_rate                  # 실제 시간: 겨루는 화면은 초당 48틱(2026-11-18)
             game.tick()
-            ticks += 1
             if game.bout is not None and game.bout is not seen:      # 새 겨루기: 그 회전을 기억한다
                 seen, bout_stage = game.bout, game.progress.tournament.stage
             if game.mode in ("result", "champion"):                  # 이 틱에 겨루기 하나가 끝났다
                 by_stage[bout_stage] += 1
-        runs.append(TournamentRun(ticks / TICKS_PER_SECOND / 60, sum(by_stage), game.mode == "champion",
+        runs.append(TournamentRun(seconds / 60, sum(by_stage), game.mode == "champion",
                                   tuple(by_stage), picked))
     return runs
 

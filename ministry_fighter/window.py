@@ -2,7 +2,8 @@
 키·시간·그리기·수명·저장 파일 쓰기만 다룬다.
 
 - 게임 화면은 224×126 도트를 기기 픽셀 정수배(dot_scale)로 키운다. 글자는 키운 뒤 시스템 글꼴로 그린다.
-- 규칙은 초당 60틱으로 흐른다. 타이머가 늦게 와도 한 번에 MAX_CATCH_UP 틱까지만 따라잡는다.
+- 규칙은 flow.Game.tick_rate(겨루는 화면 초당 48틱, 나머지 60틱, 2026-11-18 빠르기 설계)로 흐른다. 타이머가 늦게 와도
+  한 번에 MAX_CATCH_UP 틱까지만 따라잡는다.
 - 타이머는 창이 보이고 활성이고 움직이는 화면(멈춤·기술표·안내가 아닌 화면)일 때만 돈다. 비활성·숨김이면 누른
   키를 잊고, 겨루는 중이면 멈춤 메뉴로 간다.
 - 한글 입력 상태에서도 글자 키가 되도록 게임 화면은 입력기를 끄고, 키 값이 다르면 가상 키 코드로 본다.
@@ -498,13 +499,15 @@ class MinistryFighterWindow(QWidget):
         self._refresh()
 
     def catch_up(self, elapsed: float) -> int:
-        """지난 시간(초)만큼 틱을 진행하고 그 수를 돌려준다. 오래 멈췄다 와도 MAX_CATCH_UP 틱까지만."""
+        """지난 시간(초)만큼 지금 화면의 빠르기(game.tick_rate)로 틱을 진행하고 그 수를 돌려준다. 오래 멈췄다 와도
+        MAX_CATCH_UP 틱까지만."""
+        rate = self.game.tick_rate
         self._carry += elapsed
-        ticks = int(self._carry * TICKS_PER_SECOND + 1e-9)
+        ticks = int(self._carry * rate + 1e-9)
         if ticks > MAX_CATCH_UP:
             ticks, self._carry = MAX_CATCH_UP, 0.0
         else:
-            self._carry -= ticks / TICKS_PER_SECOND
+            self._carry -= ticks / rate
         if ticks:
             self.advance(ticks)
         return ticks

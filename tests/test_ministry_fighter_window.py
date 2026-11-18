@@ -175,11 +175,20 @@ def test_a_long_stall_runs_at_most_five_ticks(make):
     assert win.match.tick == tick + 5
 
 
-def test_elapsed_time_becomes_sixty_ticks_a_second(make):
+def test_elapsed_time_in_a_fight_becomes_forty_eight_ticks_a_second(make):
+    """겨루는 화면은 0.8배(초당 48틱, 사용자 2026-11-18 '조작이 너무 빠르다')."""
     win = fighting(make())
     tick = win.match.tick
     total = sum(win.catch_up(0.016) for _ in range(125))  # 2초
-    assert total == 120 and win.match.tick == tick + 120
+    assert total == 96 and win.match.tick == tick + 96
+
+
+def test_elapsed_time_on_menus_stays_sixty_ticks_a_second(make):
+    """오프닝·메뉴·엔딩은 그대로 초당 60틱(연출 시각표·음악을 바꾸지 않는다)."""
+    win = shown(make(start="title"))
+    clock = win.game.clock
+    total = sum(win.catch_up(0.016) for _ in range(125))  # 2초
+    assert win.game.mode == "title" and total == 120 and win.game.clock == clock + 120
 
 
 def test_timer_runs_only_while_visible_active_and_fighting(make):

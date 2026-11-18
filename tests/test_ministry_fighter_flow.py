@@ -139,6 +139,19 @@ def test_title_lists_new_practice_and_level(edition):
     assert game.animating and not saves.calls
 
 
+def test_only_the_fight_runs_at_four_fifths_speed(edition):
+    """겨루는 화면만 초당 48틱(0.8배, 사용자 2026-11-18 '조작이 너무 빨라서 기술을 제대로 쓸 수 없다'), 메뉴·대진 소개는 60틱."""
+    game, _ = make(edition)
+    assert (game.mode, game.tick_rate) == ("title", flow.TICK_RATE) and flow.TICK_RATE == 60
+    practicing(game)
+    assert (game.mode, game.tick_rate) == ("fight", flow.FIGHT_TICK_RATE) and flow.FIGHT_TICK_RATE == 48
+    press(game, "menu")
+    assert (game.mode, game.tick_rate) == ("paused", 60)
+    tour, _ = make(edition, saved())
+    press(tour, "main_light")                                  # 이어 하기 → 대진 소개
+    assert (tour.mode, tour.tick_rate) == ("versus", 60)
+
+
 MADE_ORDER = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education", "veterans",
               "labor", "land", "industry", "unification", "interior", "family", "sme", "ocean", "agriculture",
               "welfare", "justice")                   # 5단계 ① 과제 1 전의 명단 순서(만든 순서)

@@ -27,6 +27,8 @@ from ministry_fighter.team import TEAM_SIZE, TeamBout
 
 _logger = logging.getLogger("app_error")
 
+TICK_RATE = 60          # 화면 흐름·연출의 틱/초(오프닝·메뉴·대진 소개·진화 장면·엔딩)
+FIGHT_TICK_RATE = 48    # 겨루는 화면의 틱/초: 0.8배(사용자 2026-11-18 '조작이 너무 빨라서 기술을 제대로 쓸 수 없다')
 VERSUS_TICKS = 180      # 대진 소개(3초) 뒤 겨루기가 시작된다
 SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
@@ -168,6 +170,12 @@ class Game:
     @property
     def animating(self) -> bool:
         return self.mode not in ("paused", "movelist", "notice")
+
+    @property
+    def tick_rate(self) -> int:
+        """창·체험판이 1초에 진행할 틱 수. 겨루는 화면(등장·겨루기·판 끝, 연습·자유 대전 포함)만 FIGHT_TICK_RATE이고
+        나머지는 TICK_RATE다(오프닝·엔딩 시각표와 음악을 그대로 둔다). 판 시계는 게임 초로 센다(빠르기 설계 3.1)."""
+        return FIGHT_TICK_RATE if self.mode == "fight" else TICK_RATE
 
     def menu_labels(self) -> list:
         if self.mode == "paused":
