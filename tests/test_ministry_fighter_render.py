@@ -1626,3 +1626,93 @@ def test_hd_left_facing_puts_the_origin_dot_on_the_same_screen_dot(tmp_path):
         left, _top = atlas.place(100, 50, facing, 3)
         columns[facing] = (np.flatnonzero(alpha.any(axis=0)) + left).tolist()
     assert columns[1] == columns[-1] == [300, 301, 302]
+
+
+# ── 메뉴·오프닝·엔딩 층의 새 그림(MenuSprites, 2026-11-18 오프닝·선택 화면이 옛 도트였던 것) ──
+def _layers_image(edition, layouts, k: int, sprites) -> QImage:
+    image = _ground(VIEW_W * k, VIEW_H * k)
+    atlases = {ident: render.Atlas(character.sheet) for ident, character in edition.fighters.items()}
+    _with_painter(image, lambda brush: render.paint_layers(brush, layouts, k, atlases, sprites=sprites))
+    return image
+
+
+@pytest.mark.parametrize("k", [3, 6])
+@pytest.mark.parametrize("facing", [1, -1])
+def test_menu_figure_is_the_fine_sheet_frame_on_the_same_feet(edition, k, facing):
+    """메뉴 층의 몸 그림은 메뉴 시트에서 꺼내지만 대전 새 시트의 같은 장을 같은 발 자리에 그린 것과 화소까지 같다."""
+    figure = hud.Figure(112, GROUND_Y, "climate", "win", 3, facing)
+    drawn = rgb(_layers_image(edition, (hud.Layout((), (), (), (figure,)),), k, render.MenuSprites(edition)))
+    full = render.HdAtlas(edition.characters["climate"].sheet_hd)
+    expected = _ground(VIEW_W * k, VIEW_H * k)
+    _with_painter(expected, lambda brush: brush.drawImage(*full.place(112, GROUND_Y, facing, k),
+                                                          full.frame("win", 3, facing, k)))
+    assert np.array_equal(drawn, rgb(expected))
+    dots = rgb(_layers_image(edition, (hud.Layout((), (), (), (figure,)),), k, None))
+    assert not np.array_equal(drawn, dots)                                          # 옛 도트가 아니다
+
+
+def test_menu_figure_without_a_menu_animation_stays_on_dots(edition):
+    figure = hud.Figure(112, GROUND_Y, "climate", "walk_f", 0, 1)                   # 메뉴 시트에 없는 동작
+    layouts = (hud.Layout((), (), (), (figure,)),)
+    assert np.array_equal(rgb(_layers_image(edition, layouts, 3, render.MenuSprites(edition))),
+                          rgb(_layers_image(edition, layouts, 3, None)))
+
+
+def test_menu_sprites_keep_only_the_recent_menu_sheets(edition):
+    sprites = render.MenuSprites(edition)
+    idents = list(edition.fighters)[:render.RECENT_MENU + 3]
+    for ident in idents:
+        assert sprites.figure(ident, "idle").loaded
+    assert sprites.menu_count() == render.RECENT_MENU
+    assert sprites.figure(idents[-1], "idle").loaded                               # 최근 것은 그대로
+    sprites.release()
+    assert sprites.menu_count() == 0
+
+
+def test_portrait_puts_the_face_centre_in_the_cell(edition):
+    sprites = render.MenuSprites(edition)
+    face = hud.Portrait(10, 20, 18, 18, "climate", 1)
+    left, top, image = sprites.portrait(face, 3)
+    origin_x, origin_y = edition.portraits.origin
+    assert (left, top) == (round(19 * 3 - origin_x), round((20 + 18 * render.PORTRAIT_FACE_Y) * 3 - origin_y))
+    assert (image.width(), image.height()) == edition.portraits.cell                 # 배율 3은 새 그림 화소 하나 = 화면 화소 하나
+    flipped = sprites.portrait(hud.Portrait(10, 20, 18, 18, "climate", -1), 3)
+    assert np.array_equal(rgb(flipped[2]), rgb(image)[:, ::-1])
+    assert flipped[:2] == (left, top)                                               # 얼굴 가운데가 같은 자리
+
+
+def test_portrait_cells_are_drawn_from_the_face_atlas_and_clipped(edition):
+    face = hud.Portrait(40, 30, 18, 18, "defense", 1)
+    layouts = (hud.Layout((), (face,), ()),)
+    fine = rgb(_layers_image(edition, layouts, 3, render.MenuSprites(edition)))
+    dots = rgb(_layers_image(edition, layouts, 3, None))
+    inside = (slice(30 * 3, 48 * 3), slice(40 * 3, 58 * 3))
+    assert not np.array_equal(fine[inside], dots[inside])
+    outside = np.ones(fine.shape[:2], bool)
+    outside[inside] = False
+    assert np.all(fine[outside] == GROUND)                                          # 칸 밖은 칠하지 않는다
+
+
+def test_missing_portraits_fall_back_to_dots(edition):
+    from dataclasses import replace
+    sprites = render.MenuSprites(replace(edition, portraits=None))
+    assert sprites.portrait(hud.Portrait(10, 20, 18, 18, "climate", 1), 3) is None
+
+
+def test_game_painter_uses_menu_sprites_only_with_hd(edition):
+    assert render.GamePainter(edition).sprites is None
+    assert isinstance(render.GamePainter(edition, hd=True).sprites, render.MenuSprites)
+
+
+def test_title_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edition):
+    from ministry_fighter.flow import Game
+    from tools.dev_ministry_fighter_balance import SeededDice
+
+    game = Game(edition, dice=SeededDice(0))
+    game.show(True)
+    fine, dots = render.GamePainter(edition, hd=True), render.GamePainter(edition)
+    assert not np.array_equal(rgb(fine.frame(game, 3)), rgb(dots.frame(game, 3)))
+    assert fine.sprites.menu_count() == 2                                           # 제목 양옆 두 사람
+    game.free_match("climate", "defense", "cpu", "normal")
+    fine.frame(game, 3)
+    assert fine.sprites.menu_count() == 0                                           # 판 화면에서는 놓는다

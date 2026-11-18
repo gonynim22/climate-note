@@ -1,0 +1,80 @@
+{
+ "cell": [
+  96,
+  96
+ ],
+ "origin": [
+  48,
+  48
+ ],
+ "columns": 8,
+ "dot_scale": 3,
+ "animations": {
+  "agriculture": [
+   0
+  ],
+  "boss_budget": [
+   1
+  ],
+  "boss_finance": [
+   2
+  ],
+  "budget": [
+   3
+  ],
+  "climate": [
+   4
+  ],
+  "culture": [
+   5
+  ],
+  "defense": [
+   6
+  ],
+  "education": [
+   7
+  ],
+  "family": [
+   8
+  ],
+  "finance": [
+   9
+  ],
+  "foreign": [
+   10
+  ],
+  "industry": [
+   11
+  ],
+  "interior": [
+   12
+  ],
+  "justice": [
+   13
+  ],
+  "labor": [
+   14
+  ],
+  "land": [
+   15
+  ],
+  "ocean": [
+   16
+  ],
+  "science": [
+   17
+  ],
+  "sme": [
+   18
+  ],
+  "unification": [
+   19
+  ],
+  "veterans": [
+   20
+  ],
+  "welfare": [
+   21
+  ]
+ }
+}

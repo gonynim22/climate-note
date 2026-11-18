@@ -43,6 +43,8 @@ VERSIONS = ("light", "heavy", "ex")        # 커맨드에 붙는 판(약·강·�
 MIN_AIR_TICKS = 6                        # 점프 그림을 세 구간으로 나눠 보인다
 MAX_ARENA_LAYERS, MAX_ARENA_FRAMES = 6, 4  # 무대 층 수, 층마다 번갈아 보이는 장 수(무대 설계 7절)
 MAX_WADE_DEPTH = 12                      # 발이 잠기는 깊이(도트)의 상한
+MENU_ANIMATIONS = ("idle", "win", "exhausted", "run", "stand_main_heavy")   # 메뉴·오프닝·엔딩 층이 그리는 동작(sprites_hd/menu)
+PORTRAITS = "portraits"                  # sprites_hd/menu의 얼굴 모음(동작 이름 = 캐릭터 id, 서 있기 첫 장 하나씩)
 
 
 class ContentError(Exception):
@@ -175,6 +177,7 @@ class Character:
     art_size: tuple | None = None        # 일러스트 PNG의 (폭, 높이). 일러스트가 없으면 None
     tag: str = ""                        # 진화 보스의 딱지(`진화`, 화면에서 `약칭 · 딱지`). 명단 캐릭터는 빈 글
     sheet_hd: Sheet | None = None        # 새 그림 시트(sprites_hd/<id>, 2026-11-18 시험 교체). 없으면 None
+    sheet_menu: Sheet | None = None      # 메뉴·오프닝·엔딩용 작은 새 그림 시트(sprites_hd/menu/<id>, MENU_ANIMATIONS만). 없으면 None
 
 
 @dataclass(frozen=True)
@@ -215,6 +218,7 @@ class Edition:
     bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 6·7회전, 명단 밖)
     boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
     boss_bases: dict = field(default_factory=dict)   # 진화 보스 식별자 → 바탕 캐릭터(진화 장면의 보통 모습)
+    portraits: Sheet | None = None       # 얼굴 칸용 새 그림 모음(sprites_hd/menu/portraits, 2026-11-18). 없으면 None(옛 도트)
 
     @property
     def fighters(self) -> dict:
@@ -438,6 +442,39 @@ def _fine_sheet(folder: Path, identity: str, sheet: Sheet | None, problems: list
     return hd
 
 
+def _menu_sheet(folder: Path, identity: str, sheet: Sheet | None, problems: list[str]) -> Sheet | None:
+    """sprites_hd/menu/<id>의 메뉴용 작은 새 그림 시트(2026-11-18). 없으면 None. MENU_ANIMATIONS 동작이 모두 있고
+    동작마다 장 수가 도트 시트와 같아야 한다(메뉴 화면이 도트 시트의 장 수로 장을 고른다)."""
+    menu = folder / "sprites_hd" / "menu"
+    if not (menu / f"{identity}.json").is_file():
+        return None
+    local: list[str] = []
+    found = _sheet(menu, identity, MENU_ANIMATIONS, local, min_scale=2)
+    if found is not None and sheet is not None:
+        differ = [name for name in MENU_ANIMATIONS
+                  if len(sheet.animations.get(name, ())) != len(found.animations.get(name, ()))]
+        if differ:
+            local.append(f"{identity}.json: 장 수가 도트 시트와 다릅니다({', '.join(differ)})")
+    problems.extend(f"{identity}: sprites_hd/menu/{problem}" for problem in local)
+    return found
+
+
+def _portraits(base: Path, fighters: dict, problems: list[str]) -> Sheet | None:
+    """sprites_hd/menu/portraits의 얼굴 모음(2026-11-18). 없으면 None. 메뉴 시트가 있는 캐릭터는 모두 한 장씩 있어야 한다."""
+    menu = base / "sprites_hd" / "menu"
+    if not (menu / f"{PORTRAITS}.json").is_file():
+        return None
+    local: list[str] = []
+    wanted = tuple(ident for ident, character in fighters.items() if character.sheet_menu is not None)
+    found = _sheet(menu, PORTRAITS, wanted, local, min_scale=2)
+    if found is not None:
+        single = [ident for ident, cells in found.animations.items() if len(cells) != 1]
+        if single:
+            local.append(f"{PORTRAITS}.json: 캐릭터마다 한 장이어야 합니다({', '.join(single)})")
+    problems.extend(f"sprites_hd/menu/{problem}" for problem in local)
+    return found
+
+
 def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: 타격 형식이 맞지 않습니다")
@@ -585,6 +622,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     raw = _read(folder / "characters" / f"{identity}.json", problems)
     sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems, face=True)
     sheet_hd = _fine_sheet(folder, identity, sheet, problems)
+    sheet_menu = _menu_sheet(folder, identity, sheet, problems)
     if not isinstance(raw, dict):
         if raw is not None:
             problems.append(f"{identity}.json: 형식이 맞지 않습니다")
@@ -643,7 +681,8 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     return Character(identity, entry["name"], entry["short_name"], tuple(entry.get("lineage", ())), raw["stance"],
                      stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()},
                      {motion: names[motion] for motion in commands}, sheet, entry.get("gear", ""),
-                     art if art.exists() else None, accent=raw["accent"], art_size=art_size, sheet_hd=sheet_hd)
+                     art if art.exists() else None, accent=raw["accent"], art_size=art_size, sheet_hd=sheet_hd,
+                     sheet_menu=sheet_menu)
 
 
 def load_edition(folder: Path, year: int = 2026) -> Edition:
@@ -673,10 +712,11 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
         if character is not None:
             characters[entry["id"]] = character
     bosses, boss_lines, boss_bases = _bosses(base, raw.get("bosses", []), seen, effects, problems)
+    portraits = _portraits(base, {**characters, **bosses}, problems)
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
-                   bosses, boss_lines, boss_bases)
+                   bosses, boss_lines, boss_bases, portraits)
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")

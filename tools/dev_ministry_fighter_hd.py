@@ -4,11 +4,15 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --source <폴더> --report reach.md     # 굽고 대조표
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --report reach.md                     # 대조표만
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --character all --source-root <motion-128> --report-dir <폴더>
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --menu            # 메뉴용 작은 시트·얼굴 모음 다시 만들기
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --menu --check    # 대전 시트와 맞는지만 본다
 
 - 시험판 폴더에는 `<캐릭터>.png`·`.json`(칸 256×208 같은 Codex 결과)이 있어야 한다. `animations.json`이 있으면
   대조표에 자세 이름을 적는다(Codex에 다시 그려 달랄 자세를 가리킨다).
 - 결과는 `ministry_fighter/data/2026/sprites_hd/<캐릭터>.png`·`.json`이다(`--out`으로 바꾼다). 맞추는 규칙은
   `tools/ministry_fighter_art/hd_align.py` 머리말.
+- 대전 시트를 구운 뒤에는 `--menu`로 메뉴·오프닝·엔딩용 작은 시트(`sprites_hd/menu/`)도 다시 만든다
+  (`tools/ministry_fighter_art/hd_menu.py` 머리말). 시험이 대전 시트와 장마다 화소를 대 본다.
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -31,6 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--report", metavar="MD", help="판정 대조표를 쓸 파일(--out 폴더의 시트를 잰다).")
     parser.add_argument("--report-dir", metavar="DIR",
                         help="--character all: 캐릭터마다 <DIR>/<캐릭터>.md와 요약 <DIR>/summary.md.")
+    parser.add_argument("--menu", action="store_true",
+                        help="sprites_hd의 대전 시트에서 메뉴용 작은 시트·얼굴 모음(sprites_hd/menu)을 다시 만든다.")
+    parser.add_argument("--check", action="store_true", help="--menu와 함께: 쓰지 않고 맞는지만 본다(다르면 1).")
     return parser
 
 
@@ -78,8 +85,29 @@ def _bake_all(args, out: Path) -> int:
     return 0
 
 
+def _menu(check: bool) -> int:
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))          # ministry_fighter.content가 app_paths를 쓴다
+    from tools.ministry_fighter_art import hd_menu
+
+    if check:
+        problems = hd_menu.stale()
+        for problem in problems:
+            print(problem)
+        print("메뉴 시트가 대전 시트와 맞습니다" if not problems else f"다른 곳 {len(problems)}개")
+        return 1 if problems else 0
+    for line in hd_menu.build():
+        print(line)
+    print(f"→ {hd_menu.MENU}")
+    return 0
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.check and not args.menu:
+        build_parser().error("--check는 --menu와 함께 씁니다")
+    if args.menu:
+        return _menu(args.check)
     every = args.character == "all"
     if every and not args.source_root:
         build_parser().error("--character all에는 --source-root가 있어야 합니다")

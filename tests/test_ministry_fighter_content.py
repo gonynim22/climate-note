@@ -1226,6 +1226,47 @@ def test_fine_sheet_must_match_the_dot_sheet(copy):
     assert "도트 시트와 다릅니다" in _problems(copy)
 
 
+# ── 메뉴용 작은 새 그림 시트·얼굴 모음(sprites_hd/menu, 2026-11-18 오프닝·선택 화면 새 그림) ──
+def test_every_fighter_has_a_menu_sheet_with_the_menu_animations(edition):
+    for ident, character in edition.fighters.items():
+        menu = character.sheet_menu
+        assert menu is not None, ident
+        assert tuple(menu.animations) == content.MENU_ANIMATIONS, ident
+        assert all(len(menu.animations[anim]) == len(character.sheet.animations[anim])
+                   for anim in content.MENU_ANIMATIONS), ident
+        assert menu.dot_scale == 3 and menu.cell[0] < character.sheet_hd.cell[0], ident   # 메뉴 장만, 작게 자른다
+
+
+def test_portraits_hold_one_face_for_every_fighter(edition):
+    portraits = edition.portraits
+    assert portraits is not None and portraits.dot_scale == 3
+    assert set(portraits.animations) == set(edition.fighters)
+    assert all(len(cells) == 1 for cells in portraits.animations.values())
+    assert portraits.origin == (portraits.cell[0] // 2, portraits.cell[1] // 2)    # 기준점 = 얼굴 가운데 = 칸 가운데
+
+
+def test_menu_sheet_must_have_the_dot_sheet_frame_counts(copy):
+    _edit(copy, "sprites_hd/menu/climate.json", lambda data: data["animations"]["win"].pop())
+    assert "장 수가 도트 시트와 다릅니다(win)" in _problems(copy)
+
+
+def test_menu_sheet_needs_every_menu_animation(copy):
+    _edit(copy, "sprites_hd/menu/climate.json", lambda data: data["animations"].pop("run"))
+    assert "동작 그림이 없습니다(run)" in _problems(copy)
+
+
+def test_portraits_must_hold_every_fighter_with_a_menu_sheet(copy):
+    _edit(copy, "sprites_hd/menu/portraits.json", lambda data: data["animations"].pop("defense"))
+    assert "portraits.json: 동작 그림이 없습니다(defense)" in _problems(copy)
+
+
+def test_menu_sheets_are_optional(copy):
+    shutil.rmtree(copy / "2026" / "sprites_hd" / "menu")
+    edition = content.load_edition(copy)
+    assert edition.portraits is None
+    assert all(character.sheet_menu is None for character in edition.fighters.values())
+
+
 @pytest.mark.parametrize("value", [None, 0, 1, "3"])
 def test_fine_sheet_needs_a_dot_scale_of_two_or_more(copy, value):
     def change(data):

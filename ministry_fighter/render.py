@@ -226,13 +226,18 @@ def paint_picture(painter: QPainter, item: Picture, k: int, image: QImage) -> No
         painter.restore()
 
 
-def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, picture=None) -> None:
+PORTRAIT_FACE_Y = 0.55     # 새 그림 얼굴 칸: 얼굴 가운데를 둘 줄(칸 위에서 칸 높이의 몫). 머리카락이 위에 조금 보인다
+
+
+def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, picture=None,
+                 sprites: "MenuSprites | None" = None) -> None:
     """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 일러스트 → 그림 → 몸 그림 → 얼굴 칸 → 글자.
 
     상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다. 일러스트는
     art(캐릭터, 폭, 높이)가 상자 크기(화면 화소)에 맞춰 부드럽게 줄인 그림을 상자 아래 가운데에 붙여 그린다
     (art가 없거나 그림을 읽지 못하면 그리지 않는다). 그림(Picture)은 picture(이름)이 준 원본을 paint_picture로
-    그린다(없으면 그리지 않는다).
+    그린다(없으면 그리지 않는다). sprites가 있으면 몸 그림·얼굴 칸을 새 그림으로(그 캐릭터·동작의 새 그림이 없으면
+    옛 도트로) 그린다(2026-11-18).
     """
     for layout in layers:
         for box in layout.boxes:
@@ -255,16 +260,25 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, pic
             if image is not None:
                 paint_picture(painter, item, k, image)
         for figure in layout.figures:
+            fine = sprites.figure(figure.character_id, figure.anim) if sprites is not None else None
+            if fine is not None:
+                left, top = fine.place(figure.x, figure.y, figure.facing, k)
+                painter.drawImage(left, top, fine.frame(figure.anim, figure.frame, figure.facing, k))
+                continue
             atlas = atlases[figure.character_id]
             origin_x, origin_y = atlas.origin(figure.facing)
             painter.drawImage((figure.x - origin_x) * k, (figure.y - origin_y) * k,
                               atlas.scaled(figure.anim, figure.frame, figure.facing, k))
         for face in layout.portraits:
             atlas = atlases[face.character_id]
-            x, y = _portrait_at(face, atlas)
             painter.save()
             painter.setClipRect(QRect(face.x * k, face.y * k, face.w * k, face.h * k))
-            painter.drawImage(x * k, y * k, atlas.scaled("idle", 0, face.facing, k, face.shade))
+            fine = sprites.portrait(face, k) if sprites is not None else None
+            if fine is not None:
+                painter.drawImage(*fine)
+            else:
+                x, y = _portrait_at(face, atlas)
+                painter.drawImage(x * k, y * k, atlas.scaled("idle", 0, face.facing, k, face.shade))
             painter.restore()
         for text in layout.texts:
             draw_text(painter, text, k)
@@ -375,6 +389,79 @@ class HdAtlas:
         origin_x, origin_y = self.origin(facing)
         scale = self.sheet.dot_scale
         return round(x * k - origin_x * k / scale), round(y * k - origin_y * k / scale)
+
+
+RECENT_MENU = 8                          # 메뉴 시트를 펼쳐 두는 캐릭터 수(대진 화면이 한 번에 여섯 명을 세운다)
+
+
+class MenuSprites:
+    """메뉴·오프닝·엔딩 층(screens·opening_scenes·ending_scenes)의 몸 그림과 얼굴 칸을 새 그림으로(2026-11-18).
+
+    몸 그림은 캐릭터마다 작은 메뉴 시트(sprites_hd/menu/<id>, content.MENU_ANIMATIONS 동작만, 한 장 펼치면 2~5MB)를
+    최근 RECENT_MENU명만 펼쳐 둔다. 얼굴 칸은 모든 캐릭터의 서 있기 첫 장을 모은 한 장(sprites_hd/menu/portraits)에서
+    꺼내 지금 배율로 키운 것을 둔다(선택 화면 얼굴 칸 스무 개가 대전 시트 스무 장을 펼치지 않게). 그 캐릭터·동작의
+    새 그림이 없거나 시트를 읽지 못하면 None이고 paint_layers가 옛 도트로 그린다.
+    """
+
+    def __init__(self, edition: Edition):
+        self.edition = edition
+        self._menus: dict = {}               # 캐릭터 → HdAtlas(읽지 못했으면 None). 최근 RECENT_MENU명, 오래된 것부터
+        self._portraits = HdAtlas(edition.portraits) if edition.portraits is not None else None
+        self._faces: dict = {}               # (캐릭터, 오른쪽을 봄, 그림자 색) → 지금 배율로 키운 얼굴 칸 장
+        self._zoom: int | None = None        # _faces의 배율
+
+    def figure(self, ident: str, anim: str) -> HdAtlas | None:
+        """그 캐릭터의 메뉴 시트(그 동작이 없거나 시트가 없거나 읽지 못하면 None). 부를 때마다 가장 최근으로 올린다."""
+        character = self.edition.fighters.get(ident)
+        sheet = character.sheet_menu if character is not None else None
+        if sheet is None or anim not in sheet.animations:
+            return None
+        if ident in self._menus:
+            self._menus[ident] = atlas = self._menus.pop(ident)
+            return atlas
+        atlas = HdAtlas(sheet)
+        self._menus[ident] = atlas if atlas.load() else None
+        while len(self._menus) > RECENT_MENU:
+            dropped = self._menus.pop(next(iter(self._menus)))
+            if dropped is not None:
+                dropped.release()
+        return self._menus[ident]
+
+    def portrait(self, face, k: int) -> tuple | None:
+        """얼굴 칸(hud.Portrait) 하나를 그릴 (왼쪽, 위, 장)(키운 화면 화소): 얼굴 모음의 기준점(얼굴 가운데)을 칸 가운데,
+        위에서 PORTRAIT_FACE_Y 줄에 둔다. 얼굴 모음이 없거나 읽지 못했거나 그 캐릭터가 없으면 None."""
+        if self._portraits is None or face.character_id not in self._portraits.sheet.animations:
+            return None
+        if not self._portraits.load():
+            self._portraits = None
+            return None
+        if k != self._zoom:
+            self._faces.clear()
+            self._zoom = k
+        key = (face.character_id, face.facing >= 0, face.shade)
+        image = self._faces.get(key)
+        if image is None:
+            image = self._portraits.frame(face.character_id, 0, face.facing, k)
+            if face.shade:
+                image = silhouette(image, face.shade)
+            self._faces[key] = image
+        sheet = self._portraits.sheet
+        origin_x, origin_y = sheet.origin                            # 얼굴 가운데(화소 사이 점): 뒤집으면 폭에서 뺀다
+        if face.facing < 0:
+            origin_x = sheet.cell[0] - origin_x
+        x, y = face.x + face.w / 2, face.y + face.h * PORTRAIT_FACE_Y
+        return round(x * k - origin_x * k / sheet.dot_scale), round(y * k - origin_y * k / sheet.dot_scale), image
+
+    def release(self) -> None:
+        """펼친 메뉴 시트를 모두 놓는다(판 화면에서는 쓰지 않는다). 얼굴 모음은 작아서 둔다."""
+        for atlas in self._menus.values():
+            if atlas is not None:
+                atlas.release()
+        self._menus.clear()
+
+    def menu_count(self) -> int:
+        """펼쳐 둔 메뉴 시트 수(시험용)."""
+        return sum(1 for atlas in self._menus.values() if atlas is not None and atlas.loaded)
 
 
 class Backdrop:
@@ -747,11 +834,12 @@ class GamePainter:
 
     def __init__(self, edition: Edition | None, opening=None, ending=None, *, hd: bool = False):
         """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다), ending은 엔딩
-        자료(ending.Ending, 없으면 None). hd면 판 화면의 캐릭터를 새 그림 시트로 그린다(2026-11-18 시험 교체)."""
+        자료(ending.Ending, 없으면 None). hd면 판 화면의 캐릭터와 메뉴·오프닝·엔딩의 몸 그림·얼굴 칸을 새 그림으로 그린다."""
         self.edition = edition
         self.opening = opening if edition is not None else None
         self.ending = ending if edition is not None else None
         self.scene = ScenePainter(edition, hd=hd) if edition is not None else None
+        self.sprites = MenuSprites(edition) if edition is not None and hd else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
         self._fitted: dict = {}              # (캐릭터, 폭, 높이) → 줄인 그림. 지금 상자 크기·_arts에 남은 캐릭터의 것만 둔다
         self._pictures: dict = {}            # 그림 이름 → 읽은 원본(못 읽으면 None). 오프닝이 끝나면 로고 둘만 남긴다
@@ -876,6 +964,8 @@ class GamePainter:
         match = game.match
         on_stage = self.scene is not None and match is not None and game.mode in _ON_STAGE
         if on_stage:
+            if self.sprites is not None:                             # 판 화면에서는 메뉴 시트를 놓는다(대전 시트를 펼친다)
+                self.sprites.release()
             options = screens.scene_options(game)
             image = self.scene.paint_scaled(match, k, **options, arena=getattr(game, "arena", None), motion=motion)
         else:
@@ -894,7 +984,7 @@ class GamePainter:
         try:
             if on_stage:                                             # 시작·결과 그림과 글자, 그 위에 멈춤 층
                 self.scene.overlay(painter, match, k, **options, motion=motion)
-            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites)
         finally:
             painter.end()
         return image
@@ -917,7 +1007,7 @@ class GamePainter:
         image = self._scene_frame(game, k, motion, shot)
         painter = QPainter(image)
         try:
-            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites)
         finally:
             painter.end()
         return image
@@ -946,7 +1036,7 @@ class GamePainter:
         try:
             painter.translate(shot.shake[0] * k, shot.shake[1] * k)
             painter.drawImage(0, 0, upscale(small, k))
-            paint_layers(painter, shot.layers, k, self.atlases, self.art, self.picture)
+            paint_layers(painter, shot.layers, k, self.atlases, self.art, self.picture, self.sprites)
         finally:
             painter.end()
         return image
