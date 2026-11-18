@@ -327,6 +327,54 @@ def test_fine_sheet_reads_a_baked_folder(tmp_path):
     assert sheet.animations["idle"] == tuple(range(16)) and sheet.cell == (256, 208)
 
 
+def test_save_sheet_writes_an_indexed_png_with_the_same_pixels(tmp_path):
+    from PIL import Image
+    px = _cell(30, 20, (JACKET, 2, 2, 10, 10), (SKIN, 12, 2, 20, 8), ((10, 10, 10, 255), 22, 5, 28, 18))
+    assert hd_align.save_sheet(px, tmp_path / "a.png") == "indexed"
+    assert Image.open(tmp_path / "a.png").mode == "P"
+    assert np.array_equal(_rgba(QImage(str(tmp_path / "a.png"))), px)
+
+
+def test_save_sheet_keeps_rgba_past_256_colors(tmp_path):
+    px = np.zeros((20, 20, 4), np.uint8)
+    px[:, :, 0] = np.arange(400).reshape(20, 20) % 256
+    px[:, :, 1] = np.arange(400).reshape(20, 20) // 256
+    px[:, :, 3] = 255
+    assert hd_align.save_sheet(px, tmp_path / "b.png") == "rgba"
+    assert np.array_equal(_rgba(QImage(str(tmp_path / "b.png"))), px)
+
+
+def test_save_sheet_clears_the_colour_of_transparent_pixels(tmp_path):
+    px = _cell(10, 10, (JACKET, 2, 2, 6, 6))
+    px[0, 0] = (90, 90, 90, 0)                                                       # 보이지 않는 색
+    hd_align.save_sheet(px, tmp_path / "c.png")
+    assert tuple(_rgba(QImage(str(tmp_path / "c.png")))[0, 0]) == (0, 0, 0, 0)
+
+
+def test_the_shipped_climate_sheet_is_indexed():
+    from PIL import Image
+    assert Image.open(DATA / "sprites_hd" / "climate.png").mode == "P"
+
+
+def test_the_tool_bakes_every_character_under_a_source_root(tmp_path):
+    import shutil
+    source = tmp_path / "src" / "climate"
+    source.mkdir(parents=True)
+    for name in ("climate.png", "climate.json"):
+        shutil.copyfile(DATA / "sprites_hd" / name, source / name)
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_hd.py"),
+                           "--character", "all", "--source-root", str(tmp_path / "src"),
+                           "--out", str(tmp_path / "out"), "--report-dir", str(tmp_path / "rep")],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=300,
+                          env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8",
+                               "QT_QPA_PLATFORM": "offscreen"})
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "out" / "climate.png").is_file()
+    assert (tmp_path / "rep" / "climate.md").read_text(encoding="utf-8").startswith("# 기후부 128 판정 대조표")
+    summary = (tmp_path / "rep" / "summary.md").read_text(encoding="utf-8")
+    assert "| 기후부 | climate | 0 |" in summary                                       # 옮긴 장 0
+
+
 def test_the_tool_bakes_into_a_folder_and_writes_the_report(tmp_path):
     out = tmp_path / "sprites_hd"
     done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_hd.py"),

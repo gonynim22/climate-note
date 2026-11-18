@@ -3,6 +3,7 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --source <Codex 시험판 폴더>           # 굽기
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --source <폴더> --report reach.md     # 굽고 대조표
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --report reach.md                     # 대조표만
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_hd.py --character all --source-root <motion-128> --report-dir <폴더>
 
 - 시험판 폴더에는 `<캐릭터>.png`·`.json`(칸 256×208 같은 Codex 결과)이 있어야 한다. `animations.json`이 있으면
   대조표에 자세 이름을 적는다(Codex에 다시 그려 달랄 자세를 가리킨다).
@@ -21,17 +22,64 @@ if str(ROOT) not in sys.path:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--character", default="climate", help="캐릭터 id(기본: climate).")
+    parser.add_argument("--character", default="climate",
+                        help="캐릭터 id(기본: climate). all이면 --source-root 아래 시험판이 있는 캐릭터 모두.")
     parser.add_argument("--source", metavar="DIR", help="Codex 시험판 폴더(<캐릭터>.png·.json). 없으면 굽지 않는다.")
+    parser.add_argument("--source-root", metavar="DIR", help="--character all: <DIR>/<캐릭터>/ 시험판 폴더들.")
     parser.add_argument("--out", metavar="DIR", help="시트 폴더(기본: ministry_fighter/data/2026/sprites_hd).")
     parser.add_argument("--dot-scale", type=int, default=3, help="새 그림 몇 화소가 도트 1칸인지(기본 3).")
     parser.add_argument("--report", metavar="MD", help="판정 대조표를 쓸 파일(--out 폴더의 시트를 잰다).")
+    parser.add_argument("--report-dir", metavar="DIR",
+                        help="--character all: 캐릭터마다 <DIR>/<캐릭터>.md와 요약 <DIR>/summary.md.")
     return parser
+
+
+def _bake_all(args, out: Path) -> int:
+    from dataclasses import replace
+
+    from ministry_fighter import content
+    from tools.ministry_fighter_art import hd_align
+
+    root = Path(args.source_root)
+    edition = content.load_edition(content.data_folder())
+    reports = Path(args.report_dir) if args.report_dir else None
+    rows = []
+    for ident, fighter in edition.fighters.items():
+        source = root / ident
+        if not (source / f"{ident}.png").is_file():
+            continue
+        baked = hd_align.bake(source, ident, out, args.dot_scale)
+        poses = hd_align.pilot_poses(source)
+        fighter = replace(fighter, sheet_hd=hd_align.fine_sheet(out, ident))
+        row = hd_align.summary_row(fighter, baked, poses)
+        rows.append(row)
+        print(f"{ident}: 옮긴 장 {baked.moved}, 가장 크게 {baked.largest:.1f}칸, 판정 {hd_align.REACH_SLACK}칸 넘게 "
+              f"다른 타격 {row['far']}, 벽 {row['walls']}")
+        if reports:
+            reports.mkdir(parents=True, exist_ok=True)
+            with open(reports / f"{ident}.md", "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(hd_align.report(fighter, poses))
+    if not rows:
+        print(f"{root}: 구울 시험판이 없습니다")
+        return 1
+    if reports:
+        lines = ["# 128 한꺼번에 굽기 요약", "", f"시험판: `{root}`, 시트: `{out}`", "",
+                 f"| 캐릭터 | id | 옮긴 장 | 가장 크게(칸) | 판정 {hd_align.REACH_SLACK}칸 넘게 다른 타격 | 벽 장 |",
+                 "|---|---|---|---|---|---|"]
+        lines += [f"| {r['name']} | {r['id']} | {r['moved']} | {r['largest']:.1f} | {r['far']} | {r['walls']} |"
+                  for r in rows]
+        with open(reports / "summary.md", "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("\n".join(lines) + "\n")
+        print(f"요약 → {reports / 'summary.md'}")
+    return 0
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    if not args.source and not args.report:
+    every = args.character == "all"
+    if every and not args.source_root:
+        build_parser().error("--character all에는 --source-root가 있어야 합니다")
+    if not every and not args.source and not args.report:
         build_parser().error("--source나 --report 중 하나는 있어야 합니다")
     if args.dot_scale < 2:
         build_parser().error("--dot-scale은 2 이상이어야 합니다")
@@ -43,6 +91,8 @@ def main(argv=None) -> int:
     from tools.ministry_fighter_art import hd_align
 
     out = Path(args.out) if args.out else hd_align.FINE
+    if every:
+        return _bake_all(args, out)
     poses = None
     if args.source:
         baked = hd_align.bake(Path(args.source), args.character, out, args.dot_scale)

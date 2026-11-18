@@ -187,6 +187,26 @@ class Baked:
         return max((abs(dx) for row in self.moves.values() for dx in row), default=0) / self.dot_scale
 
 
+def save_sheet(pixels: np.ndarray, path: Path) -> str:
+    """시트를 PNG로 쓴다. 색(RGBA)이 256개 이하면 색 목록(인덱스) PNG, 넘으면 RGBA. 화소는 같다.
+
+    보이지 않는 화소(알파 0)는 색을 0으로 지운다(어차피 안 보이고, 색 수를 늘리지 않는다). "indexed"/"rgba".
+    """
+    from PIL import Image                 # 개발 도구라 Pillow를 쓴다(게임은 QImage로 읽는다)
+
+    pixels = np.ascontiguousarray(pixels, np.uint8).copy()
+    pixels[pixels[:, :, 3] == 0] = 0
+    flat = pixels.reshape(-1, 4)
+    colors, index = np.unique(flat, axis=0, return_inverse=True)
+    if len(colors) > 256:
+        Image.fromarray(pixels, "RGBA").save(path, optimize=True)
+        return "rgba"
+    image = Image.fromarray(index.reshape(pixels.shape[:2]).astype(np.uint8), "P")
+    image.putpalette(colors[:, :3].flatten().tolist())
+    image.save(path, transparency=bytes(colors[:, 3].tolist()), optimize=True)
+    return "indexed"
+
+
 def bake(source: Path, character: str, out: Path, dot_scale: int, sprites: Path = SPRITES) -> Baked:
     """source/<캐릭터>.png·.json(Codex 시험판)을 sprites/의 옛 도트 몸통에 맞춰 out/<캐릭터>.png·.json으로 쓴다."""
     new, new_manifest = _load(Path(source), character)
@@ -195,8 +215,7 @@ def bake(source: Path, character: str, out: Path, dot_scale: int, sprites: Path 
     image = aligned(new, new_manifest, moves)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    if not image.save(str(out / f"{character}.png")):
-        raise OSError(f"시트를 쓰지 못했습니다: {out / (character + '.png')}")
+    save_sheet(rgba(image), out / f"{character}.png")
     with open(out / f"{character}.json", "w", encoding="utf-8", newline="\n") as handle:
         json.dump(fine_manifest(new_manifest, dot_scale), handle, ensure_ascii=False, indent=1)
         handle.write("\n")
@@ -308,6 +327,15 @@ def walls(character, poses: dict | None = None) -> list[dict]:
                     rows.append(row)
     rows.sort(key=lambda row: -row["fine"])
     return rows
+
+
+def summary_row(character, baked: Baked | None, poses: dict | None = None) -> dict:
+    """한꺼번에 굽기 요약표 한 줄: 옮긴 장·가장 크게(칸)·판정 REACH_SLACK칸 넘게 다른 타격 수·벽 장 수."""
+    hits = reach(character, poses)
+    far = [row for row in hits if row["fine"] is None or abs(row["fine"] - row["box"]) > REACH_SLACK]
+    return {"name": character.short_name, "id": character.id,
+            "moved": baked.moved if baked else None, "largest": baked.largest if baked else None,
+            "far": len(far), "walls": len(walls(character, poses))}
 
 
 def report(character, poses: dict | None = None) -> str:
