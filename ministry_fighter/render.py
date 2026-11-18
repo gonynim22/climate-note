@@ -325,7 +325,8 @@ class HdAtlas:
     """새 그림 시트(sprites_hd, 2026-11-18 기후부 시험 교체)에서 장을 꺼내 키운 화면 크기로 만든다.
 
     시트의 칸·기준점은 새 그림 화소이고 dot_scale 화소가 대전 도트 1칸이다. 그림은 처음 꺼낼 때 한 번 읽고, 키운 장은
-    쌓아 두지 않는다(펼친 시트 한 장이 약 41MB라 장까지 쌓으면 메모리가 크게 는다).
+    쌓아 두지 않는다(펼친 시트 한 장이 54~75MB라 장까지 쌓으면 메모리가 크게 는다). 판에서 빠지면 release로 놓는다.
+    읽지 못하면(파일 없음·깨짐) load가 거짓이고 ScenePainter가 그 캐릭터를 옛 도트로 그린다.
     """
 
     def __init__(self, sheet: Sheet):
@@ -336,14 +337,29 @@ class HdAtlas:
     def loaded(self) -> bool:
         return self._image is not None
 
+    def load(self) -> bool:
+        """시트 그림을 읽어 둔다(이미 읽었으면 그대로). 읽지 못하면 거짓."""
+        if self._image is None:
+            image = QImage(str(self.sheet.path))
+            if image.isNull():
+                return False
+            self._image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        return True
+
+    def release(self) -> None:
+        """펼친 시트를 놓는다(다시 그리면 다시 읽는다)."""
+        self._image = None
+
     def origin(self, facing: int = 1) -> tuple:
+        """기준점(왼쪽 위에서 잰 새 그림 화소). 왼쪽을 보면 기준점 도트(dot_scale 화소)의 왼쪽 가장자리를 뒤집는다:
+        cell_w − dot_scale − x(1을 빼면 dot_scale > 1에서 도트 (dot_scale − 1)/dot_scale칸 어긋난다)."""
         x, y = self.sheet.origin
-        return (x if facing >= 0 else self.sheet.cell[0] - 1 - x), y
+        return (x if facing >= 0 else self.sheet.cell[0] - self.sheet.dot_scale - x), y
 
     def frame(self, anim: str, index: int, facing: int, k: int) -> QImage:
         """칸 하나를 (칸 폭·k/s, 칸 높이·k/s)로 보간 없이 키운 장(왼쪽을 보면 뒤집은 장)."""
-        if self._image is None:
-            self._image = QImage(str(self.sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        if not self.load():
+            raise OSError(f"새 그림 시트를 읽지 못했습니다: {self.sheet.path}")
         cells = self.sheet.animations[anim]
         cell = cells[min(index, len(cells) - 1)]
         width, height = self.sheet.cell
@@ -443,7 +459,7 @@ def wade_fighter(painter: QPainter, frame: QImage, left: int, top: int, wade: Wa
 class ScenePainter:
     def __init__(self, edition: Edition, *, hd: bool = False):
         self.edition = edition
-        self.hd = hd                             # 새 그림 시트(sprites_hd)로 대전 캐릭터를 그린다(2026-11-18 시험 교체)
+        self.hd = hd                             # 새 그림 시트(sprites_hd)로 대전 캐릭터를 그린다(창은 2026-11-18부터 기본 켬)
         self._hd_atlases: dict = {}              # 캐릭터 → HdAtlas 또는 None(hd_atlas가 처음 부를 때 채운다)
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.fighters.items()}
         self.effects = Atlas(edition.effects)
@@ -494,7 +510,7 @@ class ScenePainter:
         어둡게·그림자)을 도트 판에 그려 키우고, 그 위에 캐릭터를 키운 화면 크기로(새 시트면 HdAtlas, 아니면 도트를 k배)
         그린 뒤, 위층(탄·효과·상태 표시)을 투명 도트 판에 그려 키워 얹는다(2026-11-18 기후부 시험 교체).
         """
-        fine = {fighter.character.id: self.hd_atlas(fighter.character.id) for fighter in match.fighters}
+        fine = {fighter.character.id: self._usable_hd(fighter.character.id) for fighter in match.fighters}
         if not any(fine.values()):
             return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
                                       motion=motion), k)
@@ -537,13 +553,24 @@ class ScenePainter:
             self._hd_atlases[ident] = HdAtlas(sheet) if sheet is not None else None
         return self._hd_atlases[ident]
 
+    def _usable_hd(self, ident: str) -> HdAtlas | None:
+        """그릴 수 있는 새 그림 시트(읽어 둔다). 읽지 못하면 그 캐릭터는 이 그림판에서 옛 도트로 그린다."""
+        atlas = self.hd_atlas(ident)
+        if atlas is not None and not atlas.load():
+            self._hd_atlases[ident] = atlas = None
+        return atlas
+
     def _new_match(self, match) -> None:
+        """새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장과 펼친 새 그림 시트를 놓는다."""
         if match is not self._match:
             self._match = match
             playing = {fighter.character.id for fighter in match.fighters}
             for identity, atlas in self.atlases.items():
                 if identity not in playing:
                     atlas.forget_scaled()
+            for identity, fine in self._hd_atlases.items():
+                if fine is not None and identity not in playing:
+                    fine.release()
 
     @staticmethod
     def _order(match) -> tuple:

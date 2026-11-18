@@ -184,9 +184,9 @@ def test_overflow_measures_pixel_edges_on_both_walls():
     pixels, sheet = _one_cell_sheet(_cell(60, 30, (JACKET, 21, 20, 45, 27)), (30, 27), 3)
     assert hd_align.overflow(pixels, sheet, "a", 0, 2, 1) == 1.0                     # 왼쪽 벽: 2 − 3 = −1
     assert hd_align.overflow(pixels, sheet, "a", 0, 221, 1) == 2.0                   # 오른쪽: 221 + 5 = 226 > 224
-    # 왼쪽을 보면 render.HdAtlas처럼 칸을 뒤집는다(기준 x는 cell_w − 1 − x). 21열이 앞이 되어 30 − 21 + 1 = 10화소.
-    assert hd_align.overflow(pixels, sheet, "a", 0, 221, -1) == 0.3                  # 221 + 10/3 = 224.33
-    assert hd_align.overflow(pixels, sheet, "a", 0, 2, -1) == 2.7                    # 2 + (30 − 44)/3 = −2.67
+    # 왼쪽을 보면 render.HdAtlas처럼 칸을 뒤집는다(기준 x는 cell_w − 3 − x, 0.67칸 고침). 21열이 앞이 되어 30 − 21 + 3 = 12화소.
+    assert hd_align.overflow(pixels, sheet, "a", 0, 221, -1) == 1.0                  # 221 + 12/3 = 225
+    assert hd_align.overflow(pixels, sheet, "a", 0, 2, -1) == 2.0                    # 2 + (30 − 44 + 2)/3 = −2
     # 옛 도트(1화소 = 1칸): 2~12열, 기준 5.
     pixels, sheet = _one_cell_sheet(_cell(20, 10, (JACKET, 2, 5, 13, 9)), (5, 9), 1)
     assert hd_align.overflow(pixels, sheet, "a", 0, 1, 1) == 2.0

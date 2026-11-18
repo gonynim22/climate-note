@@ -1450,7 +1450,7 @@ def test_hd_frame_is_one_to_one_at_three_and_two_by_two_at_six(edition):
 def test_hd_left_facing_is_the_mirror(edition):
     atlas = render.HdAtlas(edition.characters["climate"].sheet_hd)
     assert np.array_equal(rgb(atlas.frame("idle", 0, -1, 3)), rgb(atlas.frame("idle", 0, 1, 3))[:, ::-1])
-    assert atlas.place(100, GROUND_Y, -1, 3) == (100 * 3 - (255 - 128), GROUND_Y * 3 - 184)
+    assert atlas.place(100, GROUND_Y, -1, 3) == (100 * 3 - (256 - 3 - 128), GROUND_Y * 3 - 184)   # 0.67칸 고침
 
 
 def test_hd_sheet_is_read_on_first_use(edition):
@@ -1584,3 +1584,45 @@ def test_hd_match_does_not_keep_scaled_frames_of_the_dot_opponent(edition):
         game.step(InputFrame(), InputFrame())
         scene.paint_scaled(game, 6)
     assert scene.atlases["defense"]._scaled == {}
+
+
+# ── 기본값을 새 그림으로(2026-11-18 사용자 승인): 읽지 못하면 옛 도트, 판에 없는 시트 놓기, 왼쪽 볼 때 ──
+def test_hd_falls_back_to_dots_when_the_fine_sheet_cannot_be_read(edition, tmp_path):
+    from dataclasses import replace
+    broken = tmp_path / "climate.png"
+    broken.write_bytes(b"not a png")
+    climate = edition.characters["climate"]
+    damaged = replace(edition, characters={**edition.characters,
+                                           "climate": replace(climate, sheet_hd=replace(climate.sheet_hd, path=broken))})
+    game = Match(damaged.characters["climate"], damaged.characters["defense"], intro=False)
+    hd = render.ScenePainter(only_climate_hd(damaged), hd=True)
+    drawn = rgb(hd.paint_scaled(game, 3))
+    assert np.array_equal(drawn, rgb(render.ScenePainter(damaged).paint_scaled(game, 3)))   # 못 읽으면 옛 도트
+    assert hd.hd_atlas("climate") is None                                           # 다음 판부터 다시 읽지 않는다
+
+
+def test_a_new_match_lets_go_of_the_fine_sheets_of_absent_fighters(edition):
+    scene = render.ScenePainter(edition, hd=True)
+    scene.paint_scaled(Match(edition.characters["climate"], edition.characters["defense"], intro=False), 3)
+    assert scene.hd_atlas("climate").loaded and scene.hd_atlas("defense").loaded
+    scene.paint_scaled(Match(edition.characters["budget"], edition.characters["defense"], intro=False), 3)
+    assert not scene.hd_atlas("climate").loaded                                    # 판에 없는 캐릭터는 놓는다
+    assert scene.hd_atlas("defense").loaded and scene.hd_atlas("budget").loaded
+
+
+def test_hd_left_facing_puts_the_origin_dot_on_the_same_screen_dot(tmp_path):
+    """기준점 칸(새 그림 dot_scale 화소)이 오른쪽·왼쪽을 볼 때 같은 화면 도트를 덮는다(0.67칸 어긋남 고침)."""
+    from ministry_fighter.content import Sheet
+    pixels = np.zeros((6, 12, 4), np.uint8)
+    pixels[:, 6:9] = (200, 40, 40, 255)                                             # 기준점 x 6의 도트(6~8 화소)
+    path = tmp_path / "one.png"
+    image = QImage(pixels.data, 12, 6, 48, QImage.Format_RGBA8888).copy()
+    assert image.save(str(path))
+    atlas = render.HdAtlas(Sheet(path=path, cell=(12, 6), origin=(6, 5), columns=1, animations={"idle": (0,)},
+                                 dot_scale=3))
+    columns = {}
+    for facing in (1, -1):
+        alpha = rgba_alpha(atlas.frame("idle", 0, facing, 3))
+        left, _top = atlas.place(100, 50, facing, 3)
+        columns[facing] = (np.flatnonzero(alpha.any(axis=0)) + left).tolist()
+    assert columns[1] == columns[-1] == [300, 301, 302]

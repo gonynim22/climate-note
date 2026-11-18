@@ -1526,3 +1526,18 @@ def test_roster_names_the_evolved_bosses_apart_from_their_ministry():
     fighters = content.load_edition(content.data_folder()).fighters
     assert roster.title(fighters["boss_finance"]) == f"{fighters['boss_finance'].short_name} · {fighters['boss_finance'].tag}"
     assert roster.title(fighters["finance"]) == fighters["finance"].short_name
+
+
+def test_preview_tool_draws_fine_sheets_unless_dots_is_asked():
+    """2026-11-18 기본이 새 그림: 미리보기도 기본은 새 그림, --dots면 옛 도트."""
+    for extra, expected in (([], True), (["--dots"], False)):
+        done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_preview.py"),
+                               "--start", "match", "--check-only", *extra],
+                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        assert done.returncode == 0, done.stderr
+        report = json.loads(done.stdout.strip().splitlines()[-1])
+        try:
+            assert report["hd"] is expected
+        finally:
+            shutil.rmtree(Path(report["run_dir"]).resolve(), ignore_errors=True)

@@ -251,7 +251,8 @@ def front(pixels: np.ndarray, sheet, anim: str, frame: int, bottom: int, top: in
 def overflow(pixels: np.ndarray, sheet, anim: str, frame: int, screen: int, facing: int) -> float:
     """화면 x screen(도트)에 서서 facing을 볼 때 그림이 화면(0~VIEW_W 가장자리) 밖으로 나가는 칸.
 
-    왼쪽을 보면 render.HdAtlas·Atlas처럼 칸을 좌우로 뒤집는다(기준 x는 cell_w − 1 − x, 화소 c는 ox − c에 온다).
+    왼쪽을 보면 render.HdAtlas·Atlas처럼 칸을 좌우로 뒤집는다(기준 x는 cell_w − dot_scale − x, 2026-11-18 0.67칸 고침).
+    화소 c는 기준에서 x − c + dot_scale − 1 화소에 온다(옛 도트는 dot_scale 1이라 전과 같다).
     """
     cols = np.flatnonzero((_sheet_cell(pixels, sheet, anim, frame)[:, :, 3] >= OPAQUE).any(axis=0))
     if not cols.size:
@@ -260,7 +261,7 @@ def overflow(pixels: np.ndarray, sheet, anim: str, frame: int, screen: int, faci
     if facing > 0:
         low, high = (int(cols[0]) - x) / scale, (int(cols[-1]) + 1 - x) / scale
     else:
-        low, high = (x - int(cols[-1])) / scale, (x - int(cols[0]) + 1) / scale
+        low, high = (x - int(cols[-1]) + scale - 1) / scale, (x - int(cols[0]) + scale) / scale
     return round(max(0.0, -(screen + low), screen + high - VIEW_W), 1)
 
 
