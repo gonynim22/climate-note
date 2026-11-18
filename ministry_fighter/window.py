@@ -9,6 +9,9 @@
 - 저장은 <앱 데이터>/ministry_fighter/의 저장 파일(savefile)뿐이다. 창을 만들 때 한 번 읽고, 흐름이 저장 시점에
   부른다. 숨김·잠금·종료(cancel_work) 때도 바뀐 것이 있으면 쓴다. 닫은(shutdown) 뒤에는 쓰지 않는다.
   일정 DB·설정에 손대지 않는다.
+- 음악(음악 설계 7·8절): 화면이 바뀔 때마다 sound.Music.follow(cues가 고른 곡, 저장의 music, 보이고 활성인가, 멈춤 메뉴인가).
+  초점을 잃으면 일시정지, 숨김·잠금·트레이·닫기는 장치를 닫고(다시 보이면 처음부터), shutdown·discard는 음악을 끝낸다.
+  M 키(한글 입력 상태의 가상 키 0x4D도)는 어느 화면에서나 켬·끔이다.
 - 배포 창은 오프닝부터 시작한다(start="opening", 오프닝 설계 7절): 창이 보일 때 flow.Game.show, 숨을 때
   flow.Game.hidden을 부르고, 게임 화면 클릭은 건너뛰기다(활성화 직후 ACTIVATE_GRACE초 안의 누름은 활성화 클릭이라
   넘기지 않는다). start="title"(오프닝 없이 제목)·"match"(1대1)·"ending"(captain의 엔딩을 다시 보기로)은 개발 미리보기·시험
@@ -28,7 +31,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayo
 from ministry_fighter import content as game_content
 from ministry_fighter import ending as game_ending
 from ministry_fighter import opening as game_opening
-from ministry_fighter import inputs, labels, render, savefile, view_math
+from ministry_fighter import cues, inputs, labels, render, savefile, sound, view_math
 from ministry_fighter import progress as progress_store
 from ministry_fighter.content import ContentError
 from ministry_fighter.flow import AGAIN_DELAY, Game  # noqa: F401 (AGAIN_DELAY: 시험이 창 이름으로 본다)
@@ -42,6 +45,7 @@ _logger = logging.getLogger("app_error")
 TITLE = "정부대전 2026"
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
+MUSIC_POLL_MS = 50             # 곡을 굽는 동안 다 됐는지 보는 간격(밀리초)
 ACTIVATE_GRACE = 0.25          # 창이 활성화된 뒤 이만큼(초) 안의 게임 화면 누름은 활성화 클릭이다(건너뛰지 않는다)
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
                                                      labels.MENU_RESTART)
@@ -56,10 +60,11 @@ _KEYS = {
     Qt.Key_Up: "up", Qt.Key_Down: "down", Qt.Key_Left: "left", Qt.Key_Right: "right",
     Qt.Key_Z: "main_light", Qt.Key_X: "main_heavy", Qt.Key_A: "sub_light", Qt.Key_S: "sub_heavy",
     Qt.Key_Escape: "menu", Qt.Key_Return: "confirm", Qt.Key_Enter: "confirm",
+    Qt.Key_M: "music",                     # 음악 켬·끔(어느 화면에서나, 음악 설계 8절)
 }
 _KEYS = {int(key.value if hasattr(key, "value") else key): action for key, action in _KEYS.items()}
 # 한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 한 번 더 본다.
-_NATIVE = {0x5A: "main_light", 0x58: "main_heavy", 0x41: "sub_light", 0x53: "sub_heavy"}
+_NATIVE = {0x5A: "main_light", 0x58: "main_heavy", 0x41: "sub_light", 0x53: "sub_heavy", 0x4D: "music"}
 
 STYLE = f"""
     QWidget#ministryFighterSurface {{ background:{FRAME_SURFACE}; border-radius:16px; }}
@@ -164,6 +169,12 @@ class MinistryFighterWindow(QWidget):
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setInterval(FRAME_MS)
         self.timer.timeout.connect(self._on_timer)
+        # 음악(음악 설계 7·8절): 화면이 바뀔 때마다 follow, 굽는 동안은 짧은 타이머가 거둔다
+        self.music = sound.Music(self.content_folder / "music")
+        self._music_timer = QTimer(self)
+        self._music_timer.setInterval(MUSIC_POLL_MS)
+        self._music_timer.timeout.connect(self._poll_music)
+        self.music.startup_check()
         self._build()
         self._motion = motion_allowed()            # Windows '애니메이션 효과'(무대의 꾸밈 움직임). 다시 보일 때 다시 읽는다
         self._load(start, player, rival, opponent, level, arena, captain)
@@ -411,16 +422,19 @@ class MinistryFighterWindow(QWidget):
         self.cancel_work()
         self._closed = True
         self.timer.stop()
+        self._end_music()
 
     def discard(self) -> None:
         """데이터 초기화 성공: 저장하지 않고 폐기한다(그 뒤 게임 저장을 지운다, 설계 9절). 다시 쓰지 않는다."""
         self._closed = True
         self._down.clear()
         self.timer.stop()
+        self._end_music()
 
     def closeEvent(self, event):
         if not self._closed:
             self.cancel_work()
+        self.music.stop()                       # 닫은 창은 다시 열 수 있다: 숨김처럼 멈추기만(끝은 shutdown·discard)
         super().closeEvent(event)
 
     # ── 입력 ──
@@ -504,6 +518,28 @@ class MinistryFighterWindow(QWidget):
         self._show_status()
         self.view.update()
         self._update_timer()
+        self._follow_music()
+
+    # ── 음악 ──
+    def _follow_music(self) -> None:
+        """지금 화면의 곡을 튼다(켬·들림·멈춤 메뉴 줄임). 들림은 창이 보이고 활성일 때만."""
+        if self._closed:
+            return
+        game = self.game
+        self.music.follow(cues.track_for(game), enabled=game.progress.music,
+                          audible=self._active and self.isVisible(), ducked=cues.ducked(game),
+                          upcoming=cues.upcoming_for(game))
+        if self.music.busy and not self._music_timer.isActive():
+            self._music_timer.start()
+
+    def _poll_music(self) -> None:
+        self.music.update()
+        if not self.music.busy:
+            self._music_timer.stop()
+
+    def _end_music(self) -> None:
+        self._music_timer.stop()
+        self.music.close()
 
     def _update_timer(self):
         running = not self._closed and self._active and self.isVisible() and self.game.animating
@@ -542,9 +578,11 @@ class MinistryFighterWindow(QWidget):
             self._active = True
             self._activated_at = time.perf_counter()
             self._update_timer()
+            self._follow_music()
         elif kind == QEvent.WindowDeactivate:
             self._active = False
             self._lose_focus()
+            self._follow_music()            # 다른 창으로 갔다: 음악 일시정지
         return super().event(event)
 
     def eventFilter(self, watched, event):
@@ -581,6 +619,7 @@ class MinistryFighterWindow(QWidget):
             self.cancel_work()
             self.game.hidden()
             self._painter.forget_opening()      # 오프닝 도중에 숨겨도 그림(약 57MB)을 들고 있지 않는다(로고 둘만)
+        self.music.stop()                       # 숨김·잠금·트레이: 장치를 닫는다(다시 보이면 지금 곡을 처음부터)
         super().hideEvent(event)
 
     # ── 그리기 ──

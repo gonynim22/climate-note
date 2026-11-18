@@ -1014,3 +1014,95 @@ def test_window_paints_fighters_from_the_fine_sheets_by_default(make):
     """2026-11-18 사용자 승인: 기본은 새 그림 시트. 옛 도트는 미리보기 --dots(hd=False)로만."""
     assert make()._painter.scene.hd
     assert not make(hd=False)._painter.scene.hd
+
+
+# ── 음악(음악 설계 7·8절): tests/conftest.py가 실제 장치 대신 SilentPlayer를 넣는다 ──
+from ministry_fighter import sound  # noqa: E402
+
+
+def _plays(win):
+    return [call for call in win.music.player.calls if call[0] == "play"]
+
+
+def playing(win, qtbot, track):
+    qtbot.waitUntil(lambda: win.music.playing == track, timeout=5000)     # 작업 스레드에서 굽고 짧은 타이머가 튼다
+    return win.music.player
+
+
+def test_title_plays_the_title_track(make, qtbot):
+    win = shown(make(start="title"))
+    player = playing(win, qtbot, "title")
+    assert _plays(win) == [("play", sound.VOLUME)]
+    win.advance(30)
+    assert win.music.player is player and len(_plays(win)) == 1        # 같은 곡은 다시 시작하지 않는다
+
+
+def test_a_fight_plays_its_arena_track(make, qtbot):
+    win = fighting(make())
+    assert win.game.arena == "sejong"
+    playing(win, qtbot, "stage_sejong")
+
+
+def test_deactivate_pauses_and_activate_resumes_the_music(make, qtbot):
+    win = shown(make(start="title"))
+    player = playing(win, qtbot, "title")
+    QApplication.sendEvent(win, QEvent(QEvent.WindowDeactivate))
+    assert player.calls[-1] == ("pause",)
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    assert player.calls[-1] == ("resume",) and win.music.player is player
+
+
+def test_hide_stops_and_show_restarts_from_the_start(make, qtbot):
+    win = shown(make(start="title"))
+    first = playing(win, qtbot, "title")
+    win.hide()
+    assert first.calls[-1] == ("stop",) and win.music.player is None and win.music.playing is None
+    second = playing(shown(win), qtbot, "title")
+    assert second is not first and second.calls == [("play", sound.VOLUME)]
+
+
+@pytest.mark.parametrize("end", ["close", "shutdown", "discard"])
+def test_close_shutdown_and_discard_end_the_music(make, qtbot, end):
+    win = shown(make(start="title"))
+    player = playing(win, qtbot, "title")
+    getattr(win, end)()
+    assert player.calls[-1] == ("stop",) and win.music.player is None
+    win.keyPressEvent(key(Qt.Key_M))
+    win.keyPressEvent(key(Qt.Key_M))
+    QApplication.sendEvent(win, QEvent(QEvent.WindowActivate))
+    win.music.update()
+    assert win.music.player is None and win.music.playing is None
+
+
+@pytest.mark.parametrize("event", [key(Qt.Key_M), key(0, 0x4D), key(0x3147, 0x4D)])   # 한글 입력 상태에서도
+def test_m_key_turns_music_off_and_on_and_saves(make, qtbot, event):
+    assert w.key_action(event) == "music"
+    win = shown(make(start="title"))
+    player = playing(win, qtbot, "title")
+    win.keyPressEvent(event)
+    assert win.game.progress.music is False and player.calls[-1] == ("stop",) and win.music.player is None
+    assert savefile.read(win.save_folder).data["music"] is False
+    win.keyPressEvent(event)
+    playing(win, qtbot, "title")
+    assert savefile.read(win.save_folder).data["music"] is True
+
+
+def test_paused_menu_ducks_the_arena_track(make, qtbot):
+    win = fighting(make())
+    player = playing(win, qtbot, "stage_sejong")
+    win.press("menu")
+    assert player.calls[-1] == ("volume", sound.VOLUME * sound.DUCK)
+    win.press("menu")
+    assert player.calls[-1] == ("volume", sound.VOLUME) and len(_plays(win)) == 1
+
+
+def test_music_off_in_the_save_stays_silent(make, qtbot, app_dir):
+    from ministry_fighter import progress as progress_store
+    from ministry_fighter.progress import Progress
+    folder = app_dir / savefile.SUBFOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    savefile.write(folder, progress_store.to_dict(Progress(music=False), 2026))
+    win = shown(make(start="title"))
+    win.advance(30)
+    win.music.update()
+    assert win.game.progress.music is False and win.music.player is None
