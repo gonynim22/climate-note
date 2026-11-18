@@ -1040,8 +1040,10 @@ def _add_bosses(folder: Path, entries) -> None:
         raw = json.loads((base / "characters" / f"{origin}.json").read_text(encoding="utf-8"))
         raw["id"] = ident
         (base / "characters" / f"{ident}.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-        for suffix in (".png", ".json"):
-            shutil.copyfile(base / "sprites" / f"{origin}{suffix}", base / "sprites" / f"{ident}{suffix}")
+        for sheets in ("sprites", "sprites_hd"):                      # 새 시트도 같은 바탕으로(2026-11-18부터 보스도 있다)
+            for suffix in (".png", ".json"):
+                if (base / sheets / f"{origin}{suffix}").is_file():
+                    shutil.copyfile(base / sheets / f"{origin}{suffix}", base / sheets / f"{ident}{suffix}")
     _edit(folder, "edition.json", lambda raw: raw.update(bosses=[dict(entry) for entry in entries]))
 
 
@@ -1212,12 +1214,11 @@ def test_climate_has_a_fine_sheet_three_art_pixels_per_dot(edition):
     assert climate.sheet.dot_scale == 1
 
 
-def test_characters_without_a_fine_sheet_have_none(edition):
-    """새 시트가 있는 캐릭터 = sprites_hd에 시트 파일이 있는 캐릭터(2026-11-18부터 하나씩 더한다)."""
-    shipped = {path.stem for path in (content.data_folder() / str(edition.year) / "sprites_hd").glob("*.json")}
-    assert {ident for ident, c in edition.fighters.items() if c.sheet_hd is not None} == shipped
-    assert {"climate", "defense"} <= shipped
-    assert all(edition.fighters[ident].sheet_hd.dot_scale == 3 for ident in shipped)
+def test_every_fighter_and_boss_has_a_fine_sheet(edition):
+    """2026-11-18 나머지 21명(진화 보스 둘 포함)도 128 새 그림 시트를 받았다. 모두 새 그림 3화소 = 도트 1칸."""
+    assert len(edition.fighters) == 22
+    assert [ident for ident, c in edition.fighters.items() if c.sheet_hd is None] == []
+    assert {c.sheet_hd.dot_scale for c in edition.fighters.values()} == {3}
 
 
 def test_fine_sheet_must_match_the_dot_sheet(copy):
