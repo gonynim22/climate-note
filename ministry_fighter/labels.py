@@ -55,12 +55,14 @@ MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
 MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르면 무대가 차례로 바뀐다(무대 설계 9절)
+MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 멈춤 메뉴의 음악 줄. 고르거나 M 키로 바꾼다(음악 설계 8절)
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
 MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
 
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
 HINT_MENU = "↑↓ 고르기 · Z 확인"
+HINT_TITLE = "↑↓ 고르기 · Z 확인 · M 음악"     # 제목 화면 아래(제목 메뉴에는 음악 줄을 두지 않는다, 사용자 2026-11-18 '가')
 PICK_HEADINGS = {"team": "팀 짜기", "order": "순서 바꾸기", "practice": "연습", "home": HOME_PROMPT}
 PICK_HINT = "방향키 고르기 · Z 넣기 · X 빼기"
 PICK_HINT_FULL = "Z 확정 · X 빼기"

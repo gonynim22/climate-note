@@ -223,7 +223,8 @@ def test_every_screen_has_layers_inside_the_view(states):
 def test_title_shows_the_name_year_and_menu(states):
     layers = screens.layers(states["title_continue"])
     found = words(layers)
-    assert {labels.GAME_NAME, "2026", labels.SUBTITLE, labels.HINT_MENU} <= set(found)
+    assert {labels.GAME_NAME, "2026", labels.SUBTITLE, labels.HINT_TITLE} <= set(found)
+    assert labels.HINT_MENU not in found and not any(word.lstrip("▶ ").startswith(labels.MENU_MUSIC) for word in found)
     assert ["▶ 이어 하기 · 5회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"] == [
         word for word in found if word.lstrip("▶ ").startswith((labels.TITLE_CONTINUE, labels.TITLE_NEW,
                                                                 labels.TITLE_PRACTICE, labels.MENU_LEVEL))]
@@ -368,7 +369,7 @@ def test_title_six_lines_fit(states):
     texts = sorted((text for layout in layers for text in layout.texts), key=lambda text: text.y)
     for upper, lower in zip(texts, texts[1:]):
         assert upper.y + upper.px <= lower.y, (upper.text, lower.text)
-    hint = next(text for text in texts if text.text == labels.HINT_MENU)
+    hint = next(text for text in texts if text.text == labels.HINT_TITLE)
     assert max(box.y + box.h for layout in layers for box in layout.boxes) <= hint.y
 
 
@@ -438,7 +439,7 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     assert paused[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
     found = words(paused)
     assert found[0] == labels.MENU_TITLE and found[-1] == labels.MENU_HINT
-    assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", labels.MENU_QUIT]
+    assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", "음악 켬", labels.MENU_QUIT]
     assert words(screens.layers(states["practice_paused"]))[3] == "상대 가만히"
     moves = words(screens.layers(states["movelist"]))
     assert moves[0] == f"{labels.MENU_MOVES} · 기후부 {labels.MOVES_FACING}" and moves[-1] == labels.MOVES_HINT
@@ -446,16 +447,19 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
 
 
 def test_every_pause_menu_ends_above_its_hint(states):
-    """연습 방 멈춤 메뉴는 무대 줄이 더해져 다섯 줄이다(무대 설계 9절): 마지막 줄이 아래 안내 줄과 겹치지 않는다.
-    네 줄 메뉴(대회)의 자리는 그대로다(A안)."""
+    """연습 방 멈춤 메뉴는 무대·음악 줄이 더해져 여섯 줄, 대회는 음악 줄이 더해져 다섯 줄이다(무대 설계 9절, 음악 설계
+    8절): 마지막 줄이 아래 안내 줄과 겹치지 않는다. 다섯 줄 넘는 메뉴는 42부터 안내 줄 위에 들게 좁힌다."""
     for name in ("paused", "practice_paused"):
         texts = [text for layout in screens.layers(states[name]) for text in layout.texts]
         hint = next(text for text in texts if text.text == labels.MENU_HINT)
         lines = [text for text in texts if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
         assert lines[-1].y + lines[-1].px + 2 <= hint.y, (name, [(line.text, line.y) for line in lines], hint.y)
-    four = [text.y for layout in screens.layers(states["paused"]) for text in layout.texts
+    five = [text.y for layout in screens.layers(states["paused"]) for text in layout.texts
             if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
-    assert four == [48, 62, 76, 90]
+    assert five == [42, 54, 66, 78, 90]
+    six = [text.y for layout in screens.layers(states["practice_paused"]) for text in layout.texts
+           if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+    assert six == [42, 52, 62, 72, 82, 92]
 
 
 def test_confirm_and_notice_screens(states):
@@ -1082,3 +1086,9 @@ def test_every_screen_text_fits_its_panel_at_scales_7_and_8(qapp, states, more_s
     for name, game in {**states, **more_states}.items():
         problems += _misfits(name, _all_layers(game), k)
     assert not problems, "\n".join(map(str, problems))
+
+
+def test_title_hint_mentions_music_and_fits():
+    """제목 아래 안내 글에 M 음악(음악 설계 8절). 게임 화면 폭 안에 들어간다."""
+    assert labels.HINT_TITLE == "↑↓ 고르기 · Z 확인 · M 음악"
+    assert screens.text_width(labels.HINT_TITLE, 5) <= VIEW_W - 8

@@ -185,7 +185,7 @@ class Game:
             else:
                 cpu = isinstance(self.opponent, Cpu)
                 middle, last = [self._level_line(self._free_level)] if cpu else [], labels.MENU_RESTART
-            return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, last]
+            return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, self._music_line(), last]
         if self.mode == "title":
             return self.title_lines()
         if self.mode == "confirm_new":
@@ -251,6 +251,14 @@ class Game:
         index = order.index(self.progress.level)
         return order[index - 1] if index > 0 else None
 
+    def _music_line(self) -> str:
+        return f"{labels.MENU_MUSIC} {labels.MUSIC_STATES[self.progress.music]}"
+
+    def toggle_music(self) -> None:
+        """음악 켬·끔을 바꾸고 저장한다(M 키·멈춤 메뉴, 음악 설계 8절). 소리는 창이 progress.music을 보고 낸다."""
+        self.progress = replace(self.progress, music=not self.progress.music)
+        self.save_now()
+
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
 
@@ -308,6 +316,9 @@ class Game:
 
     # ── 입력 ──
     def key_down(self, action: str) -> None:
+        if action == "music":                    # M: 어느 화면에서나 음악만 켜고 끈다(누름으로 남기지 않는다)
+            self.toggle_music()
+            return
         self._held.pop(action, None)
         self._held[action] = None
         self._idle = 0
@@ -448,6 +459,8 @@ class Game:
             self.mode = "movelist"
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
+        elif line.startswith(labels.MENU_MUSIC):
+            self.toggle_music()
         elif line.startswith(labels.MENU_DUMMY):
             self.opponent = Dummy(KINDS[(KINDS.index(self.opponent.kind) + 1) % len(KINDS)])
         elif line.startswith(labels.MENU_ARENA):

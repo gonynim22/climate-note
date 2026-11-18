@@ -206,7 +206,7 @@ def _title(game) -> tuple:
     lines = game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
     layer.menu(lines, picked, top=58, px=6, step=10 if len(lines) <= 5 else 8, minimum=76)   # 여섯 줄이면 좁혀 안내 위에 둔다
-    layer.text(MIDDLE, 114, labels.HINT_MENU, 5)
+    layer.text(MIDDLE, 114, labels.HINT_TITLE, 5)
     return (layer.done(),)
 
 

@@ -853,7 +853,7 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     to_fight(tour)
     press(tour, "menu")
     assert tour.mode == "paused" and not tour.animating
-    assert tour.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 보통", labels.MENU_QUIT]
+    assert tour.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 보통", "음악 켬", labels.MENU_QUIT]
     ticked = tour.match.tick
     run(tour, 30)
     assert tour.match.tick == ticked                          # 멈춘 동안 판이 흐르지 않는다
@@ -863,15 +863,74 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     practicing(practice)
     press(practice, "menu")
     assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", "무대 세종청사 앞",
-                                      labels.MENU_TO_TITLE]
+                                      "음악 켬", labels.MENU_TO_TITLE]
     free, _ = make(edition)
     free.free_match("climate", "defense", "cpu", "hard")
     press(free, "menu")
-    assert free.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 어려움", labels.MENU_RESTART]
+    assert free.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 어려움", "음악 켬",
+                                  labels.MENU_RESTART]
     plain, _ = make(edition)
     plain.free_match("climate", "climate")
     press(plain, "menu")
-    assert plain.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, labels.MENU_RESTART]
+    assert plain.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "음악 켬", labels.MENU_RESTART]
+
+
+# ── 음악 켬끔(음악 설계 8절, 사용자 2026-11-18 '가': M 키 + 멈춤 메뉴 줄, 제목 메뉴에는 줄이 없다) ──
+def test_old_save_without_music_reads_on(edition):
+    raw = progress.to_dict(Progress(level="hard"), edition.year)
+    del raw["music"]
+    after, _ = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after.music is True and after.level == "hard"
+
+
+def test_music_round_trips(edition):
+    raw = progress.to_dict(Progress(music=False), edition.year)
+    assert raw["music"] is False
+    after, _ = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after.music is False
+
+
+@pytest.mark.parametrize("value", ["no", 0, 1, None, [False]])
+def test_wrong_music_value_reads_on_and_keeps_progress(edition, value):
+    """음악 값 하나 때문에 진행 전체를 '읽지 못한 저장'으로 돌리지 않는다(데이터 보존 우선)."""
+    raw = {**progress.to_dict(Progress(level="easy", endings=("ocean",)), edition.year), "music": value}
+    after, dropped = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after == Progress(level="easy", endings=("ocean",), music=True) and not dropped
+
+
+def test_m_toggles_on_the_title_and_saves(edition):
+    game, saves = make(edition)
+    press(game, "music")
+    assert game.mode == "title" and game.progress.music is False and saves.last["music"] is False
+    assert not any(line.startswith(labels.MENU_MUSIC) for line in game.menu_labels())
+    press(game, "music")
+    assert game.progress.music is True and [call["music"] for call in saves.calls] == [False, True]
+
+
+def test_m_during_a_fight_does_not_pause_or_press(edition):
+    game, saves = make(edition, saved())
+    to_fight(game)
+    game.key_down("music")
+    assert game.mode == "fight" and game.progress.music is False and saves.last["music"] is False
+    assert "music" not in game._held
+    game.key_up("music")
+
+
+def test_m_without_edition_does_not_break(edition):
+    game = Game(None, notice=labels.NOTICE_NEWER)
+    press(game, "music")
+    assert game.mode == "notice" and game.progress.music is False
+
+
+def test_pause_menu_music_line_toggles(edition):
+    game, saves = make(edition, saved())
+    to_fight(game)
+    press(game, "menu")
+    choose(game, labels.MENU_MUSIC)
+    assert game.mode == "paused" and game.progress.music is False and saves.last["music"] is False
+    assert game.menu_labels()[game.menu_index] == "음악 끔"           # 줄에 남는다
+    press(game, "main_light")
+    assert game.progress.music is True and game.menu_labels()[game.menu_index] == "음악 켬"
 
 
 def test_quitting_a_bout_keeps_the_tournament(edition):

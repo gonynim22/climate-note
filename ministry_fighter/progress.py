@@ -1,13 +1,17 @@
 """게임 저장 내용(설계 9절). Qt·파일·시계를 쓰지 않는다(파일은 savefile.py).
 
     {"edition": 2026, "level": "normal", "home": null, "endings": [], "bosses_open": false, "unlock_notice": false,
-     "tournament": null 또는 {team, opponents, stage, beaten, arenas}}
+     "music": true, "tournament": null 또는 {team, opponents, stage, beaten, arenas}}
 
 - bosses_open(진화 보스 설계 9·13절): 보스 회전이 있는 대회를 처음 우승하면 참. 연습에서 보스를 고를 수 있다. 없는
   저장은 닫힘이고, 참·거짓이 아니면 모양이 틀린 저장이다.
 
 - unlock_notice(엔딩 설계 7.4): 보스가 처음 열린 우승 뒤 '숨은 캐릭터가 열렸습니다' 알림을 아직 보이지 않았으면 참.
   엔딩 도중 창을 닫거나 앱을 꺼도 다음에 오프닝 뒤 한 번 보인다. 없는 저장은 거짓, 참·거짓이 아니면 모양이 틀린 저장이다.
+
+- music(음악 설계 8절): 음악 켬. 없는 저장은 켬이다. 참·거짓이 아니면 켬으로 보고 나머지는 그대로 읽는다(다른 키와 달리
+  저장 전체를 틀린 저장으로 돌리지 않는다: 소리 설정 하나 때문에 진행을 새로 시작하라고 묻지 않는다). 옛 판은 모르는 키를
+  읽지 않으므로 새 저장을 읽어도 깨지지 않는다.
 - endings(엔딩 설계 7.2): 엔딩을 본 주장 식별자들(본 차례). 지금 명단·엔딩 자료에 없는 식별자도 읽는다(엔딩 모음이
   세지 않을 뿐). home(우리 기관)은 명단 식별자이거나 HOME_NONE(고르지 않음), None은 아직 묻지 않음이다.
   명단에 없는 식별자는 None으로 읽는다(시작을 막지 않는다).
@@ -39,11 +43,12 @@ class Progress:
     tournament: Tournament | None = None
     bosses_open: bool = False
     unlock_notice: bool = False
+    music: bool = True
 
 
 def to_dict(p: Progress, year: int) -> dict:
     return {"edition": year, "level": p.level, "home": p.home, "endings": list(p.endings), "bosses_open": p.bosses_open,
-            "unlock_notice": p.unlock_notice,
+            "unlock_notice": p.unlock_notice, "music": p.music,
             "tournament": None if p.tournament is None else tournament.to_dict(p.tournament)}
 
 
@@ -84,4 +89,7 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
     if home is not None and home != HOME_NONE and home not in roster:
         home = None                          # 이 판 명단에 없는 우리 기관(연도판에서 이름이 바뀐 부처)은 다시 묻는다
     endings = tuple(dict.fromkeys(endings))  # 손으로 고쳐 같은 엔딩이 두 번 든 저장도 한 번만 센다(본 차례 그대로)
-    return Progress(level, home, endings, saved, opened, notice), dropped
+    music = raw.get("music", True)
+    if not isinstance(music, bool):
+        music = True                         # 음악 값만 틀렸으면 켬으로 본다(진행은 그대로, 음악 설계 8절)
+    return Progress(level, home, endings, saved, opened, notice, music), dropped
