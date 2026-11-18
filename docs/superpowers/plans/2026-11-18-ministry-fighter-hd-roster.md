@@ -8,6 +8,8 @@
 
 **Tech Stack:** Python 3.13, numpy·scipy·Pillow(개발 도구, 게임 런타임 아님), PySide6 QImage(기존 굽기), pytest, Codex CLI 0.169(`gpt-6.2-sol`, 추론 medium, built-in image_gen), ffmpeg(영상)
 
+**상태(2026-11-18):** 과제 1~8 구현·최종 검토 고침 끝(시트 `c483b0f`), 사용자 확인 대기. 계획과 달라진 판단(몸통 색 뽑기 방식, 다시 그리기 기준, 얼굴 규칙, 해수부 스웨터)은 작업 기록 '나머지 21명 128' 절.
+
 **Spec:** 작업 기록 `docs/work/2026-11-13-ministry-fighter.md`의 '기후부 128 Codex v2' 절 끝 '다음 세션' 항목, 기후부 시험판 `output/design/ministry-fighter-sprite-redraw/climate-motion-128-v1/`(README·build_pilot.py·generated/*.prompt.txt)와 v2 요청서 `climate-motion-128-v2-request/REQUEST.md`(메인 작업 폴더), 그리고 아래 '정한 것'.
 
 ## 정한 것
