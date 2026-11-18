@@ -105,3 +105,13 @@ def test_missing_numpy_raises_synth_error(monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", None)
     with pytest.raises(SynthError):
         render(one_shot([Note(0, 72, 100, 0, 480)], 0.6))
+
+
+def test_drums_need_no_numpy_random(monkeypatch):
+    """북 잡음은 numpy.random 없이 정수 섞기로 만든다(EXE에 숨은 의존을 늘리지 않는다, 최종 검토 I2)."""
+    song = one_shot([Note(9, drum, 100, index * 120, 60) for index, drum in enumerate((36, 38, 42, 46, 49))], 1.0)
+    before = render(song)
+    monkeypatch.setattr(np, "random", None)
+    assert render(song) == before
+    noise = np.frombuffer(render(one_shot([Note(9, 49, 127, 0, 60)], 0.7)).intro, "<i2")
+    assert np.abs(noise).max() > 1000 and abs(float(noise.mean())) < 200       # 잡음답게 고르게 흩어진다

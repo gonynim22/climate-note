@@ -289,3 +289,29 @@ def test_default_factory_is_looked_up_when_opening(folder, monkeypatch):
 
 def test_tests_never_open_the_real_device():
     assert sound.make_player is sound.SilentPlayer       # tests/conftest.py가 바꿔 둔다
+
+
+def _all_tracks(folder):
+    from ministry_fighter.cues import TRACKS
+    for ident in TRACKS:
+        write_song(folder, ident, loop=ident.startswith(("title", "pick", "stage", "ending")))
+
+
+def test_startup_check_bakes_a_small_song_without_playing(tmp_path, caplog):
+    """시작 점검은 작은 곡(lose)을 작업 스레드에서 굽기만 한다: EXE 안의 numpy·미디 읽기·합성을 실제로 거친다(최종 검토 I2)."""
+    _all_tracks(tmp_path)
+    made = []
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        Music(tmp_path, lambda: made.append(SilentPlayer()) or made[-1], executor=NowExecutor()).startup_check()
+    assert not caplog.records and made == []
+
+
+def test_startup_check_logs_when_baking_fails(tmp_path, caplog, monkeypatch):
+    _all_tracks(tmp_path)
+    def broken(song, gain=1.0):
+        raise synth.SynthError("합성 모듈을 읽지 못함")
+    monkeypatch.setattr(synth, "render", broken)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        Music(tmp_path, SilentPlayer, executor=NowExecutor()).startup_check()
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 1 and "정부대전" in messages[0] and "굽지" in messages[0]

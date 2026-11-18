@@ -24,6 +24,7 @@ from ministry_fighter import cues, midi, synth
 _logger = logging.getLogger("app_error")
 
 VOLUME = 0.55                   # 표본에 곱하는 소리 크기(곡 최고 크기 synth.PEAK × 이 값)
+CHECK_TRACK = "lose"            # 시작 점검에서 굽기만 해 보는 작은 곡(211바이트)
 
 
 class SoundError(RuntimeError):
@@ -170,6 +171,14 @@ def _bake(path: Path):
     return synth.render(midi.read(data), VOLUME)
 
 
+def _check_bake(path: Path) -> None:
+    """시작 점검(작업 스레드): 곡 하나를 굽기만 한다. EXE 안의 numpy·미디 읽기·합성을 실제로 거친다."""
+    try:
+        _bake(path)
+    except Exception as error:  # 점검이라 어떤 실패든(numpy·합성·읽기) 기록만 한다. 게임은 그대로 논다
+        _logger.error("정부대전 음악: 시작 점검에서 곡을 굽지 못했습니다: %s (%s)", path.name, type(error).__name__)
+
+
 class Music:
     def __init__(self, folder: Path, player_factory=None, *, executor=None):
         self._folder = Path(folder)
@@ -251,22 +260,24 @@ class Music:
             self._executor.shutdown(wait=False, cancel_futures=True)
 
     def startup_check(self) -> None:
-        """EXE 안에 numpy와 곡 파일이 모두 있는지(없으면 기록만, EXE 시나리오가 오류 기록으로 본다)."""
-        try:
-            import numpy  # noqa: F401
-        except ImportError:
-            _logger.error("정부대전 음악: numpy를 읽지 못해 음악이 나오지 않습니다")
+        """곡 파일 열셋이 있는지 보고, 작은 곡 하나를 작업 스레드에서 굽기만 한다(재생하지 않는다). 실패는 기록만 한다
+        (EXE 시나리오가 오류 기록으로 본다, 음악 설계 11절·최종 검토 I2)."""
         missing = [ident for ident in cues.TRACKS if not (self._folder / f"{ident}.mid").is_file()]
         if missing:
             _logger.error("정부대전 음악: 곡 파일이 없습니다: %s", ", ".join(missing))
+        if CHECK_TRACK not in missing and not self._closed:
+            self._pool().submit(_check_bake, self._folder / f"{CHECK_TRACK}.mid")
 
     # ── 안쪽 ──
     def _request(self, ident: str | None) -> None:
         if ident is None or ident in self._ready or ident in self._jobs or ident in self._failed:
             return
+        self._jobs[ident] = self._pool().submit(_bake, self._folder / f"{ident}.mid")
+
+    def _pool(self):
         if self._executor is None:
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ministry-fighter-music")
-        self._jobs[ident] = self._executor.submit(_bake, self._folder / f"{ident}.mid")
+        return self._executor
 
     def _collect(self) -> None:
         for ident, job in list(self._jobs.items()):

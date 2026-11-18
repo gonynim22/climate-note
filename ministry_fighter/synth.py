@@ -5,7 +5,8 @@
 - 음마다 짧은 어택·릴리스를 붙여 딸깍 소리를 없앤다. 합친 소리는 tanh로 부드럽게 눌러 PEAK(−6dBFS)를 넘지 않는다.
 - 되풀이 곡은 둘로 굽는다: intro = 처음 한 번(앞부분 + 첫 되풀이, 앞부분 음의 꼬리가 첫 되풀이에만 들린다), loop = 그 뒤
   끝없이 되풀이할 부분(되풀이 구간의 음만, 끝을 넘어 울린 꼬리는 처음에 겹쳐 이음매를 잇는다).
-- 잡음은 북 종류마다 정해진 씨앗(numpy default_rng)이라 같은 곡은 언제나 같은 바이트다.
+- 잡음은 표본 번호를 정수 섞기(해시)로 흩어 만든다. 북 종류마다 정해진 씨앗이라 같은 곡은 언제나 같은 바이트다. numpy.random은
+  쓰지 않는다(EXE에 숨은 의존을 늘리지 않는다, 최종 검토 I2).
 - numpy는 render 안에서 읽는다. 읽지 못하면 SynthError(게임은 음악만 끈다).
 """
 from dataclasses import dataclass
@@ -66,10 +67,21 @@ def _tone(np, channel: int, pitch: int, velocity: int, length: int):
     return wave * envelope * _LEVELS[channel] * velocity / 127
 
 
+def _noise(np, count: int, seed: int):
+    """[-1, 1)에 고르게 흩어진 잡음 count개(같은 씨앗이면 같은 값)."""
+    x = np.arange(count, dtype=np.uint32) + np.uint32(seed * 2654435761 % 2**32)
+    x ^= x >> np.uint32(16)
+    x *= np.uint32(0x7FEB352D)
+    x ^= x >> np.uint32(15)
+    x *= np.uint32(0x846CA68B)
+    x ^= x >> np.uint32(16)
+    return x.astype(np.float64) / 2**31 - 1.0
+
+
 def _drum(np, kind: str, velocity: int, seed: int):
     count = round(_DRUM_SECONDS[kind] * RATE)
     t = np.arange(count) / RATE
-    noise = np.random.default_rng(seed).uniform(-1, 1, count)
+    noise = _noise(np, count, seed)
     if kind == "kick":
         phase = np.cumsum(50 + 100 * np.exp(-t / 0.03)) / RATE
         wave = (2 * np.abs(2 * (phase % 1.0) - 1) - 1) * np.exp(-t / 0.08)
