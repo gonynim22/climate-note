@@ -1,5 +1,8 @@
 """「정부대전」 128 동작 시험판 도구: 캐릭터 준비물(brief)·조립(build)·검사(check). Qt 없이 numpy·Pillow만 쓴다.
 
+폴더 하나가 캐릭터 하나다: brief.json·idle.png(이 도구) → poses.json·generated/(Codex) → poses/·<id>.png·<id>.json·
+animations.json·pose-index.json·review.png(build) → check.md(check).
+
 Codex는 그림만 그린다. 이 도구가 캐릭터마다 준비물 폴더를 만들고(목표 키의 대기 자세, 옛 도트 동작 띠, 판정
 목표, 요청서), Codex가 그린 묶음을 잘라 크기·색·몸통 자리를 맞춰 게임 시트 모양으로 조립하고, 판정 목표와 대 본다.
 조립한 시트는 hd_align.bake가 옛 도트 몸통 자리로 다시 맞춰 sprites_hd로 굽는다.
@@ -7,7 +10,9 @@ Codex는 그림만 그린다. 이 도구가 캐릭터마다 준비물 폴더를 
 키: 128 대기 모음은 장비까지 128화소로 맞춘 그림이라 게임 크기가 아니다. 옛 도트 대기 자세와 실루엣이 가장
 잘 겹치는 키를 골라(fit_height) 같은 원본에서 다시 줄인다(derive_idle). 모든 캐릭터가 새 그림 3화소 = 도트 1칸.
 """
+from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import shutil
 
@@ -303,3 +308,248 @@ def brief(character: str, out: Path, *, roster: Path = ROSTER, edition=None) -> 
         shutil.copyfile(CANON / f"{character}.png", out / "refs" / f"{character}.png")
     (out / "REQUEST.md").write_text(_request(fighter, data, out), encoding="utf-8", newline="\n")
     return data
+
+
+# ── 조립 ──
+@dataclass(frozen=True)
+class Built:
+    poses: int                           # 쓴 고유 자세(대기 포함)
+    sheets: int                          # 읽은 그림 묶음
+    slots: int                           # 채운 장
+
+
+@dataclass(frozen=True)
+class Miss:
+    kind: str                            # reach(타격 앞끝) · front(앞 한계) · back(뒤 한계)
+    pose: str
+    anim: str
+    frame: int
+    measured: float                      # 몸통(기준점 x)에서 잰 화소
+    target: str
+
+
+def _read_json(path: Path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _write_json(path: Path, data) -> None:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(data, handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+
+
+def gap_cuts(projection: np.ndarray, parts: int) -> list[int]:
+    """칸 경계: 이름뿐인 경계 ±1/4칸 안에서 가장 넓은 투명 틈의 가운데(기후부 build_pilot.py와 같다)."""
+    length = len(projection)
+    cuts = [0]
+    for part in range(1, parts):
+        nominal = length * part / parts
+        lo, hi = round(nominal - length / parts * .25), round(nominal + length / parts * .25)
+        gaps, start = [], None
+        for x in range(lo, hi + 1):
+            if x < hi and projection[x] == 0:
+                if start is None:
+                    start = x
+            elif start is not None:
+                gaps.append((x - start, -abs((x + start) / 2 - nominal), round((x + start) / 2)))
+                start = None
+        cuts.append(max(gaps)[2] if gaps else round(nominal))
+    return cuts + [length]
+
+
+def _palette(idle: np.ndarray) -> Image.Image:
+    colors = list(dict.fromkeys(map(tuple, idle[idle[:, :, 3] >= OPAQUE][:, :3].tolist())))
+    palette = Image.new("P", (1, 1))
+    palette.putpalette([v for color in colors for v in color] + list(colors[0]) * (256 - len(colors)))
+    return palette
+
+
+def _fit(art: np.ndarray, scale: float, palette: Image.Image) -> np.ndarray:
+    """그림 상자로 자른 art를 scale배 최근접으로 줄이고 이진 투명도, 대기 색으로 바꾼다."""
+    height, width = art.shape[:2]
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    small = np.asarray(Image.fromarray(np.ascontiguousarray(art), "RGBA").resize(size, Image.Resampling.NEAREST))
+    solid = small[:, :, 3] >= OPAQUE
+    rgb = Image.fromarray(np.ascontiguousarray(small[:, :, :3]), "RGB").quantize(
+        palette=palette, dither=Image.Dither.NONE).convert("RGB")
+    out = np.dstack([np.asarray(rgb), np.where(solid, 255, 0)]).astype(np.uint8)
+    out[~solid] = 0
+    return out
+
+
+def _box(art: np.ndarray) -> tuple[int, int, int, int] | None:
+    ys, xs = np.nonzero(art[:, :, 3] >= OPAQUE)
+    return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if xs.size else None
+
+
+def _place(art: np.ndarray, cell, origin, colors: np.ndarray, where: str) -> tuple[np.ndarray, float]:
+    """칸 크기 판에 몸통이 기준점 x, 그림 맨 아래가 기준점 y 바로 위에 오게 놓는다. 몸통을 모르면 그림 가운데."""
+    x = torso.torso_x(art, colors)
+    anchor = art.shape[1] / 2 if x is None else x
+    left, top = origin[0] - round(anchor), origin[1] - art.shape[0]
+    width, height = cell
+    if left < 2 or top < 2 or left + art.shape[1] > width - 2 or top + art.shape[0] > height - 2:
+        raise PilotError(f"{where}: 칸({width}×{height}) 밖으로 나갑니다(놓은 자리 {left},{top}, 크기 "
+                         f"{art.shape[1]}×{art.shape[0]}). 덜 뻗게 다시 그린다")
+    canvas = np.zeros((height, width, 4), np.uint8)
+    canvas[top:top + art.shape[0], left:left + art.shape[1]] = art
+    return canvas, anchor
+
+
+def _cut(raw: np.ndarray, columns: int, rows: int) -> list[tuple[int, int, int, int]]:
+    occupied = raw[:, :, 3] >= OPAQUE
+    ycuts = gap_cuts(occupied.sum(axis=1), rows)
+    boxes = []
+    for row in range(rows):
+        xcuts = gap_cuts(occupied[ycuts[row]:ycuts[row + 1]].sum(axis=0), columns)
+        boxes += [(xcuts[col], ycuts[row], xcuts[col + 1], ycuts[row + 1]) for col in range(columns)]
+    return boxes
+
+
+def _sheet_poses(folder: Path, sheet: dict, data: dict, palette, colors) -> dict:
+    """묶음 하나의 자세 id → (칸 판, 기록). 기준 칸 키로 배율을 정한다."""
+    name = sheet["file"]
+    with Image.open(folder / "generated" / name) as image:
+        raw = np.asarray(image.convert("RGBA"))
+    columns, rows, ref = sheet["columns"], sheet["rows"], sheet.get("reference_cell", 0)
+    boxes = _cut(raw, columns, rows)
+    order = [index for index in range(columns * rows) if index != ref]
+    if len(sheet["poses"]) > len(order):
+        raise PilotError(f"{name}: 자세 {len(sheet['poses'])}개가 칸 {len(order)}개보다 많습니다")
+    used = [(ref, "기준 대기")] + [(order[i], pose["id"]) for i, pose in enumerate(sheet["poses"])]
+    arts = {}
+    for index, pose in used:
+        x0, y0, x1, y1 = boxes[index]
+        cell = raw[y0:y1, x0:x1]
+        box = _box(cell)
+        if box is None:
+            raise PilotError(f"{name} {index}번째 칸({pose}): 비어 있습니다")
+        if box[0] == 0 or box[1] == 0 or box[2] == cell.shape[1] or box[3] == cell.shape[0]:
+            raise PilotError(f"{name} {index}번째 칸({pose}): 그림이 칸 경계에 닿습니다(옆 자세와 붙었거나 "
+                             "잘렸다). 이 묶음을 칸 사이를 넓혀 다시 그린다")
+        arts[pose] = (cell[box[1]:box[3], box[0]:box[2]], [x0 + box[0], y0 + box[1], x0 + box[2], y0 + box[3]])
+    reference = arts.pop("기준 대기")[0]
+    scale = data["target_height"] / reference.shape[0]
+    out = {}
+    for pose, (art, source_box) in arts.items():
+        fitted = _fit(art, scale, palette)
+        canvas, anchor = _place(fitted, data["cell"], data["origin"], colors, f"{name} {pose}")
+        out[pose] = (canvas, {"id": pose, "sheet": name, "source_box": source_box, "scale": round(scale, 4),
+                              "torso_x": anchor, "size": [fitted.shape[1], fitted.shape[0]]})
+    return out
+
+
+def _review(poses: dict, cell, path: Path) -> None:
+    columns = 8
+    tile_w, tile_h = cell[0] + 8, cell[1] + 22
+    rows = math.ceil(len(poses) / columns)
+    board = Image.new("RGBA", (columns * tile_w, rows * tile_h), (236, 238, 242, 255))
+    draw = ImageDraw.Draw(board)
+    font = ImageFont.load_default()
+    for index, (pose, canvas) in enumerate(poses.items()):
+        x, y = (index % columns) * tile_w, (index // columns) * tile_h
+        draw.rectangle((x + 2, y + 18, x + 2 + cell[0], y + 18 + cell[1]), fill=(169, 176, 186, 255))
+        board.alpha_composite(Image.fromarray(canvas, "RGBA"), (x + 2, y + 18))
+        draw.text((x + 4, y + 3), f"{index:02} {pose}", font=font, fill=(32, 40, 59, 255))
+    board.save(path)
+
+
+def build(folder: Path) -> Built:
+    """Codex 그림 묶음을 잘라 크기·색·몸통 자리를 맞춰 시트로 조립한다. 막히면 PilotError."""
+    folder = Path(folder)
+    data = _read_json(folder / "brief.json")
+    sequences = _read_json(folder / "poses.json")["sequences"]
+    sheets = _read_json(folder / "generated" / "manifest.json")["sheets"]
+    for anim, spec in data["anims"].items():
+        if anim not in sequences or len(sequences[anim]) != spec["slots"]:
+            got = len(sequences.get(anim, ()))
+            raise PilotError(f"poses.json: {anim}은 {spec['slots']}장이어야 합니다(지금 {got}장)")
+    extra = sorted(set(sequences) - set(data["anims"]))
+    if extra:
+        raise PilotError(f"poses.json: 게임에 없는 동작 {', '.join(extra)}")
+    with Image.open(folder / "idle.png") as image:
+        idle = np.asarray(image.convert("RGBA"))
+    palette, colors = _palette(idle), torso.sample_colors(idle)
+    canvas, anchor = _place(idle, data["cell"], data["origin"], colors, "idle.png")
+    poses = {"idle": canvas}
+    records = {"idle": {"id": "idle", "sheet": "idle.png", "torso_x": anchor, "size": [idle.shape[1], idle.shape[0]]}}
+    for sheet in sheets:
+        for pose, (canvas, record) in _sheet_poses(folder, sheet, data, palette, colors).items():
+            poses[pose], records[pose] = canvas, record                         # 뒤 묶음이 이긴다
+    missing = sorted({pose for seq in sequences.values() for pose in seq} - set(poses))
+    if missing:
+        raise PilotError(f"어느 묶음에도 없는 자세: {', '.join(missing)}")
+    (folder / "poses").mkdir(exist_ok=True)
+    used = {pose: poses[pose] for pose in dict.fromkeys(p for seq in sequences.values() for p in seq)}
+    for pose, canvas in used.items():
+        Image.fromarray(canvas, "RGBA").save(folder / "poses" / f"{pose}.png")
+    width, height = data["cell"]
+    columns = data["columns"]
+    last = max(cell for spec in data["anims"].values() for cell in spec["cells"])
+    atlas = np.zeros((math.ceil((last + 1) / columns) * height, columns * width, 4), np.uint8)
+    for anim, spec in data["anims"].items():
+        for cell, pose in zip(spec["cells"], sequences[anim]):
+            x, y = (cell % columns) * width, (cell // columns) * height
+            atlas[y:y + height, x:x + width] = poses[pose]
+    name = data["character"]
+    Image.fromarray(atlas, "RGBA").save(folder / f"{name}.png")
+    _write_json(folder / f"{name}.json", {"cell": data["cell"], "origin": data["origin"], "columns": columns,
+                                          "animations": {a: spec["cells"] for a, spec in data["anims"].items()}})
+    _write_json(folder / "animations.json",
+                {"animations": [{"id": anim, "poses": sequences[anim]} for anim in data["anims"]]})
+    _write_json(folder / "pose-index.json", [records[pose] for pose in used])
+    _review(used, data["cell"], folder / "review.png")
+    return Built(poses=len(used), sheets=len(sheets), slots=sum(spec["slots"] for spec in data["anims"].values()))
+
+
+# ── 검사 ──
+def _front_in_band(canvas: np.ndarray, origin, band) -> float | None:
+    lo, hi = band
+    rows = canvas[max(0, origin[1] - hi):origin[1] - lo]
+    cols = np.flatnonzero((rows[:, :, 3] >= OPAQUE).any(axis=0))
+    return float(cols[-1] + 1 - origin[0]) if cols.size else None
+
+
+def check(folder: Path) -> list[Miss]:
+    """조립한 자세를 brief의 판정 목표·앞뒤 한계와 대 보고 check.md를 쓴다. 대기(idle)는 한계에서 뺀다."""
+    folder = Path(folder)
+    data = _read_json(folder / "brief.json")
+    sequences = _read_json(folder / "poses.json")["sequences"]
+    origin = data["origin"]
+    canvases = {}
+
+    def canvas(pose: str) -> np.ndarray:
+        if pose not in canvases:
+            with Image.open(folder / "poses" / f"{pose}.png") as image:
+                canvases[pose] = np.asarray(image.convert("RGBA"))
+        return canvases[pose]
+
+    misses = []
+    for row in data["hits"]:
+        pose = sequences[row["anim"]][row["frame"]]
+        front = _front_in_band(canvas(pose), origin, row["band_px"])
+        if front is None or abs(front - row["front_px"]) > SLACK_PX:
+            misses.append(Miss("reach", pose, row["anim"], row["frame"], -1.0 if front is None else front,
+                               f"{row['front_px']:g}±{SLACK_PX} (높이 {row['band_px'][0]}~{row['band_px'][1]})"))
+    worst = {}
+    for anim, spec in data["anims"].items():
+        for frame, (pose, limits) in enumerate(zip(sequences[anim], spec["frames"])):
+            if pose == "idle":
+                continue
+            cols = np.flatnonzero((canvas(pose)[:, :, 3] >= OPAQUE).any(axis=0))
+            if not cols.size:
+                continue
+            for kind, value, limit in (("front", float(cols[-1] + 1 - origin[0]), limits["front_limit_px"]),
+                                       ("back", float(origin[0] - cols[0]), limits["back_limit_px"])):
+                if limit is not None and value > limit:
+                    over = value - limit
+                    if over > worst.get((kind, pose), (0, None))[0]:
+                        worst[(kind, pose)] = (over, Miss(kind, pose, anim, frame, value, f"≤{limit}"))
+    misses += [miss for _over, miss in worst.values()]
+    lines = [f"# {data.get('short_name', data['character'])} 검사", "", f"어긋남 {len(misses)}", "",
+             "몸통(기준점 x)에서 앞(+)·뒤로 잰 화소. reach는 타격 장의 높이 띠 안 앞끝, front·back은 장마다 앞·뒤 한계.",
+             "", "| 종류 | 자세 | 동작 | 장 | 잰 값 | 목표 |", "|---|---|---|---|---|---|"]
+    lines += [f"| {m.kind} | {m.pose} | {m.anim} | {m.frame} | {m.measured:g} | {m.target} |" for m in misses]
+    (folder / "check.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return misses

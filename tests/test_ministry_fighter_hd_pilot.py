@@ -109,3 +109,162 @@ def test_brief_draws_one_old_strip_per_animation(tmp_path, edition):
 def test_brief_for_a_boss_fits_its_idle_in_the_cell(tmp_path, edition):
     data = hd_pilot.brief("boss_budget", tmp_path, edition=edition)
     assert data["target_height"] + 2 <= data["origin"][1]
+
+
+# ── 조립·검사(합성 시험판) ──
+SKIN = (240, 190, 150, 255)
+JACKET = (40, 150, 140, 255)
+LEG = (40, 40, 90, 255)
+PROP = (200, 60, 60, 255)
+ROOT = hd_pilot.ROOT
+
+
+def _person(zoom: int = 1, arm: int = 0, back: int = 0) -> np.ndarray:
+    """키 20칸 인형(얼굴·겉옷·다리), arm칸 앞으로 뻗은 팔, back칸 뒤로 든 소품. zoom배로 그린다."""
+    px = np.zeros((20, 10 + arm + back, 4), np.uint8)
+    x = back
+    px[0:6, x + 2:x + 8] = SKIN
+    px[6:14, x + 1:x + 9] = JACKET
+    px[14:20, x + 2:x + 4] = LEG
+    px[14:20, x + 6:x + 8] = LEG
+    if arm:
+        px[8:10, x + 9:x + 9 + arm] = SKIN
+    if back:
+        px[7:9, 0:x + 1] = PROP
+    return np.kron(px, np.ones((zoom, zoom, 1), np.uint8))
+
+
+def _sheet(figures: list, size=(400, 200)) -> np.ndarray:
+    """4열×2줄(칸 100×100), 칸마다 인형을 가운데 아래쪽에."""
+    sheet = np.zeros((size[1], size[0], 4), np.uint8)
+    for index, figure in enumerate(figures):
+        if figure is None:
+            continue
+        h, w = figure.shape[:2]
+        x0, y0 = (index % 4) * 100 + (100 - w) // 2, (index // 4) * 100 + 90 - h
+        sheet[y0:y0 + h, x0:x0 + w] = figure
+    return sheet
+
+
+def _write(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.fixture
+def pilot(tmp_path):
+    """기준 칸(대기 40칸 키)과 자세 둘(서 있기·주먹, 팔 8칸)이 든 묶음 하나, 목표 키 20."""
+    frame = {"ticks": 4, "phase": "loop", "hit": None, "old_torso_dx": 0.0, "front_limit_px": 20, "back_limit_px": 12}
+    brief = {"character": "test", "short_name": "시험부", "stance": "bare", "dot_scale": 3, "cell": [60, 80],
+             "origin": [30, 70], "columns": 4, "target_height": 20,
+             "anims": {"idle": {"slots": 2, "cells": [0, 1], "frames": [frame, frame]},
+                       "stand_main_light": {"slots": 3, "cells": [2, 3, 4], "frames": [
+                           {**frame, "phase": "startup"}, {**frame, "phase": "active", "hit": 1},
+                           {**frame, "phase": "recovery"}]}},
+             "hits": [{"move": "jab", "anim": "stand_main_light", "hit": 1, "frame": 1, "band_px": [6, 15],
+                       "front_px": 12}]}
+    _write(tmp_path / "brief.json", brief)
+    _png(tmp_path / "idle.png", _person())
+    _write(tmp_path / "poses.json", {"poses": {"stand": "standing", "punch": "punch"},
+                                     "sequences": {"idle": ["idle", "idle"],
+                                                   "stand_main_light": ["stand", "punch", "stand"]}})
+    (tmp_path / "generated").mkdir()
+    _png(tmp_path / "generated" / "01-a.png", _sheet([_person(2), _person(2), _person(2, arm=8)]))
+    _write(tmp_path / "generated" / "manifest.json",
+           {"sheets": [{"file": "01-a.png", "columns": 4, "rows": 2, "reference_cell": 0,
+                        "poses": [{"id": "stand", "description": "s"}, {"id": "punch", "description": "p"}]}]})
+    return tmp_path
+
+
+def _pose(pilot, name: str) -> np.ndarray:
+    return np.asarray(Image.open(pilot / "poses" / f"{name}.png").convert("RGBA"))
+
+
+def test_build_scales_each_sheet_by_its_reference_idle(pilot):
+    hd_pilot.build(pilot)
+    ys = np.flatnonzero(_pose(pilot, "stand")[:, :, 3].any(axis=1))
+    assert ys[-1] + 1 - ys[0] == 20                                              # 기준 칸 40 → 목표 20
+
+
+def test_build_puts_the_torso_on_the_origin_and_the_feet_on_the_floor(pilot):
+    hd_pilot.build(pilot)
+    stand = _pose(pilot, "stand")
+    colors = torso_colors = hd_pilot.torso.sample_colors(np.asarray(Image.open(pilot / "idle.png").convert("RGBA")))
+    assert abs(hd_pilot.torso.torso_x(stand, torso_colors) - 30) <= 0.5
+    assert np.flatnonzero(stand[:, :, 3].any(axis=1))[-1] == 69                  # 발 줄(기준 y 70) 바로 위
+    assert len(colors)
+
+
+def test_build_keeps_the_old_cell_numbers(pilot):
+    built = hd_pilot.build(pilot)
+    manifest = json.loads((pilot / "test.json").read_text(encoding="utf-8"))
+    assert manifest["animations"] == {"idle": [0, 1], "stand_main_light": [2, 3, 4]}
+    assert (manifest["cell"], manifest["origin"], manifest["columns"]) == ([60, 80], [30, 70], 4)
+    assert Image.open(pilot / "test.png").size == (4 * 60, 2 * 80)
+    assert (built.poses, built.sheets, built.slots) == (3, 1, 5)
+    names = json.loads((pilot / "animations.json").read_text(encoding="utf-8"))
+    assert {row["id"]: row["poses"] for row in names["animations"]}["stand_main_light"] == ["stand", "punch", "stand"]
+
+
+def test_build_uses_the_later_sheet_for_a_redrawn_pose(pilot):
+    _png(pilot / "generated" / "01-a.png", _sheet([_person(2), _person(2), _person(2)]))          # 팔 없는 주먹
+    _png(pilot / "generated" / "02-fix.png", _sheet([_person(2), _person(2, arm=8)]))
+    manifest = json.loads((pilot / "generated" / "manifest.json").read_text(encoding="utf-8"))
+    manifest["sheets"].append({"file": "02-fix.png", "columns": 4, "rows": 2, "reference_cell": 0,
+                               "poses": [{"id": "punch", "description": "p2"}]})
+    _write(pilot / "generated" / "manifest.json", manifest)
+    hd_pilot.build(pilot)
+    assert hd_pilot.check(pilot) == []
+
+
+def test_build_refuses_two_figures_touching(pilot):
+    sheet = _sheet([_person(2), _person(2), _person(2, arm=8)])
+    sheet[60:64, 120:250] = JACKET                                               # 둘째·셋째 칸 인형을 잇는 막대
+    _png(pilot / "generated" / "01-a.png", sheet)
+    with pytest.raises(hd_pilot.PilotError, match="01-a.png"):
+        hd_pilot.build(pilot)
+
+
+def test_build_refuses_a_wrong_slot_count(pilot):
+    _write(pilot / "poses.json", {"poses": {}, "sequences": {"idle": ["idle", "idle"],
+                                                            "stand_main_light": ["stand", "punch"]}})
+    with pytest.raises(hd_pilot.PilotError, match="stand_main_light"):
+        hd_pilot.build(pilot)
+
+
+def test_build_refuses_a_pose_that_no_sheet_drew(pilot):
+    _write(pilot / "poses.json", {"poses": {}, "sequences": {"idle": ["idle", "idle"],
+                                                            "stand_main_light": ["stand", "kick", "stand"]}})
+    with pytest.raises(hd_pilot.PilotError, match="kick"):
+        hd_pilot.build(pilot)
+
+
+def test_check_reports_a_short_reach(pilot):
+    _png(pilot / "generated" / "01-a.png", _sheet([_person(2), _person(2), _person(2)]))    # 앞끝 5, 목표 12±6
+    hd_pilot.build(pilot)
+    misses = hd_pilot.check(pilot)
+    assert [(m.kind, m.pose, m.anim, m.frame) for m in misses] == [("reach", "punch", "stand_main_light", 1)]
+    assert "punch" in (pilot / "check.md").read_text(encoding="utf-8")
+
+
+def test_check_reports_art_past_the_back_limit(pilot):
+    _png(pilot / "generated" / "01-a.png", _sheet([_person(2), _person(2, back=12), _person(2, arm=8)]))
+    hd_pilot.build(pilot)
+    assert {(m.kind, m.pose) for m in hd_pilot.check(pilot)} == {("back", "stand")}
+
+
+def test_check_is_clean_when_the_reach_is_on_target(pilot):
+    hd_pilot.build(pilot)
+    assert hd_pilot.check(pilot) == []
+    assert "어긋남 0" in (pilot / "check.md").read_text(encoding="utf-8")
+
+
+def test_the_pilot_command_builds_and_checks(pilot):
+    import subprocess
+    import sys
+    tool = ROOT / "tools" / "dev_ministry_fighter_pilot.py"
+    for step, code in (("build", 0), ("check", 0)):
+        done = subprocess.run([sys.executable, "-B", str(tool), step, "--out", str(pilot)], cwd=ROOT,
+                              capture_output=True, text=True, encoding="utf-8", timeout=120,
+                              env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+        assert done.returncode == code, done.stderr
+    assert (pilot / "check.md").is_file() and (pilot / "review.png").is_file()
