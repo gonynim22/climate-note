@@ -275,3 +275,14 @@ def test_build_records_whether_each_torso_was_found(pilot):
     hd_pilot.build(pilot)
     records = {row["id"]: row for row in json.loads((pilot / "pose-index.json").read_text(encoding="utf-8"))}
     assert records["stand"]["torso_known"] is True and records["idle"]["torso_known"] is True
+
+
+@needs_roster
+def test_brief_measures_the_old_torso_with_the_same_rule_as_baking(tmp_path, edition):
+    """해수부처럼 손으로 적은 몸통 규칙이 있으면 준비물의 옛 몸통도 그 규칙으로 잰다(굽기와 같은 기준)."""
+    data = hd_pilot.brief("ocean", tmp_path, edition=edition)
+    ocean = edition.fighters["ocean"]
+    cells = hd_pilot.sheet_cells(ocean.sheet)
+    idle = cells[ocean.sheet.animations["idle"][0]]
+    expected = hd_pilot.torso.torso_rule("ocean", idle)(idle) - ocean.sheet.origin[0]
+    assert data["anims"]["idle"]["frames"][0]["old_torso_dx"] == round(expected, 1)

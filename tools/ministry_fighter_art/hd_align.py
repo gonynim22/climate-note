@@ -31,12 +31,8 @@ WORSE_SLACK = 1                          # 그중 옛 도트보다 이 칸 넘�
 WALL_SLACK = 2                           # 옛 도트도 벽에 붙으면 봉 끝이 2칸까지 화면 밖으로 나갔다
 
 
-def _climate_jacket(r, g, b):
-    """기후부 청록 겉옷(build_pilot.py torso_center와 같은 색 범위)."""
-    return (g > r * 1.3) & (g > b * .95) & (b > g * .65) & (r < 140) & (g > 45)
-
-
-TORSO = {"climate": _climate_jacket}     # 손으로 적은 몸통 색 규칙(덮어쓰기). 없으면 대기 자세에서 뽑는다
+TORSO = torso.COLOR_RULES                 # 손으로 적은 몸통 색 규칙(덮어쓰기, torso.py). 없으면 대기 자세에서 뽑는다
+TORSO_FACE = torso.FACE_RULES
 face_box = torso.face_box
 
 
@@ -59,28 +55,14 @@ def cell_pixels(pixels: np.ndarray, manifest: dict, index: int) -> np.ndarray:
     return pixels[y:y + h, x:x + w]
 
 
-def _override_x(cell: np.ndarray, rule) -> float | None:
-    """손으로 적은 색 규칙의 몸통 x. 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 키 두 배 아래까지만 본다."""
-    r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
-    mask = (a >= OPAQUE) & rule(r, g, b)
-    box = torso.largest_skin_box(cell)          # 기후부는 승인 시트가 맞춰진 옛 얼굴 규칙 그대로
-    if box:
-        _x0, y0, _x1, y1 = box
-        mask[:(y0 + y1 + 1) // 2] = False
-        mask[y1 + (y1 - y0) * 2:] = False
-    xs = np.nonzero(mask)[1]
-    return float(np.median(xs)) if xs.size >= MIN_PIXELS else None
+_override_x = torso.rule_x
 
 
 def torso_rule(character: str, idle: np.ndarray | None) -> Callable[[np.ndarray], float | None]:
-    """칸 하나의 몸통 x를 재는 함수. TORSO에 있으면 그 색 규칙, 없으면 idle(그 시트의 대기 첫 장)에서 뽑은 색."""
-    if character in TORSO:
-        rule = TORSO[character]
-        return lambda cell: _override_x(cell, rule)
-    if idle is None:
+    """칸 하나의 몸통 x를 재는 함수(torso.torso_rule). 덮어쓰기 없는 캐릭터에 idle이 없으면 ValueError."""
+    if character not in TORSO and idle is None:
         raise ValueError(f"{character}: 몸통 색을 뽑을 대기 자세가 없습니다(idle 장을 준다)")
-    colors = torso.sample_colors(idle)
-    return lambda cell: torso.torso_x(cell, colors)
+    return torso.torso_rule(character, idle)
 
 
 def torso_x(cell: np.ndarray, character: str, idle: np.ndarray | None = None) -> float | None:
@@ -378,7 +360,8 @@ def _check_panel(cell: np.ndarray, character: str, zoom: int) -> np.ndarray:
     x = rule(idle)
     if character in TORSO:
         r, g, b, a = (idle[:, :, i].astype(np.int16) for i in range(4))
-        mask, box = (a >= OPAQUE) & TORSO[character](r, g, b), torso.largest_skin_box(idle)
+        mask = (a >= OPAQUE) & TORSO[character](r, g, b)
+        box = TORSO_FACE.get(character, torso.face_box)(idle)
     else:
         colors = torso.sample_colors(idle)
         keys = (idle[:, :, 0].astype(np.int32) << 16) | (idle[:, :, 1].astype(np.int32) << 8) | idle[:, :, 2]

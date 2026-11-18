@@ -481,3 +481,16 @@ def test_torso_check_draws_both_idles_with_the_face_and_torso_marks(climate):
     assert board.ndim == 3 and board.shape[2] == 4
     assert (np.all(board[:, :, :3] == hd_align.CHECK_FACE, axis=2)).any()             # 얼굴 상자
     assert (np.all(board[:, :, :3] == hd_align.CHECK_TORSO, axis=2)).any()            # 몸통 색 칠
+
+
+def test_ocean_torso_is_the_cream_sweater_not_the_white_beard():
+    """해수부는 흰 수염이 가슴 줄을 덮어 수염 색을 몸통으로 뽑았다(머리를 따라 움직인다). 크림 스웨터 규칙을 쓴다."""
+    for folder in ("sprites", "sprites_hd"):
+        idle = dict(_idles(DATA / folder))["ocean"]
+        rule = hd_align.TORSO["ocean"]
+        r, g, b, a = (idle[:, :, i].astype(np.int16) for i in range(4))
+        picked = idle[(a >= 200) & rule(r, g, b)][:, :3]
+        assert len(picked) > 20, folder
+        saturation = (picked.max(axis=1).astype(int) - picked.min(axis=1)) / np.maximum(picked.max(axis=1), 1)
+        assert saturation.min() >= 0.1, folder                                       # 무채색(수염·흰 테두리) 없음
+        assert hd_align.torso_x(idle, "ocean") is not None

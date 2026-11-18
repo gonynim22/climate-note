@@ -163,7 +163,7 @@ def sheet_cells(sheet) -> dict[int, np.ndarray]:
 
 
 # ── 준비물 ──
-def _frames(character, anim: str, cells: list, pixels: dict, colors: np.ndarray) -> list[dict]:
+def _frames(character, anim: str, cells: list, pixels: dict, measure) -> list[dict]:
     moves = [move for move in character.moves.values() if move.anim == anim]
     slots = len(cells)
     active, starts = set(), {}
@@ -179,7 +179,7 @@ def _frames(character, anim: str, cells: list, pixels: dict, colors: np.ndarray)
     frames = []
     for index, cell in enumerate(cells):
         art = pixels[cell]
-        x = torso.torso_x(art, colors)
+        x = measure(art)
         anchor = ox if x is None else x
         filled = np.flatnonzero((art[:, :, 3] >= OPAQUE).any(axis=0))
         if not active:
@@ -209,7 +209,7 @@ def _hits(character, anims: dict) -> list[dict]:
     return rows
 
 
-def _strip(character, anim: str, cells: list, pixels: dict, colors: np.ndarray) -> Image.Image:
+def _strip(character, anim: str, cells: list, pixels: dict, measure) -> Image.Image:
     """옛 도트 장을 STRIP_ZOOM배로 나란히: 파란 십자 = 발 기준점, 초록 = 몸통, 빨강 = 그 장에 켜진 타격 상자."""
     (w, h), (ox, oy), z = character.sheet.cell, character.sheet.origin, STRIP_ZOOM
     strip = Image.new("RGBA", (w * z * len(cells), h * z), (169, 176, 186, 255))
@@ -223,7 +223,7 @@ def _strip(character, anim: str, cells: list, pixels: dict, colors: np.ndarray) 
         cx, cy = x0 + ox * z, oy * z
         draw.line((cx - 6, cy, cx + 6, cy), fill=(30, 60, 220, 255))
         draw.line((cx, cy - 6, cx, cy + 6), fill=(30, 60, 220, 255))
-        x = torso.torso_x(pixels[cell], colors)
+        x = measure(pixels[cell])
         if x is not None:
             draw.line((x0 + (x + 0.5) * z, 0, x0 + (x + 0.5) * z, h * z), fill=(0, 200, 0, 255))
         for move in moves[:1]:
@@ -279,7 +279,7 @@ def brief(character: str, out: Path, *, roster: Path = ROSTER, edition=None) -> 
     (out / "refs").mkdir(exist_ok=True)
     pixels = sheet_cells(fighter.sheet)
     old_idle = pixels[fighter.sheet.animations["idle"][0]]
-    colors = torso.sample_colors(old_idle)
+    measure = torso.torso_rule(character, old_idle)       # 굽기(hd_align)와 같은 몸통 규칙
     entry = roster_entry(character, roster)
     source, bbox, threshold = entry["source"], entry["source_bbox"], entry["source_alpha_threshold"]
     height, iou = fit_height(old_idle, source, bbox, threshold)
@@ -288,7 +288,7 @@ def brief(character: str, out: Path, *, roster: Path = ROSTER, edition=None) -> 
     cell, origin = geometry(fighter.sheet.cell, fighter.sheet.origin)
     ys = np.flatnonzero((old_idle[:, :, 3] >= OPAQUE).any(axis=1))
     anims = {anim: {"slots": len(cells), "cells": list(cells),
-                    "frames": _frames(fighter, anim, list(cells), pixels, colors)}
+                    "frames": _frames(fighter, anim, list(cells), pixels, measure)}
              for anim, cells in fighter.sheet.animations.items()}
     data = {"character": character, "short_name": fighter.short_name, "stance": fighter.stance,
             "dot_scale": DOT_SCALE, "cell": list(cell), "origin": list(origin), "columns": fighter.sheet.columns,
@@ -299,7 +299,7 @@ def brief(character: str, out: Path, *, roster: Path = ROSTER, edition=None) -> 
         json.dump(data, handle, ensure_ascii=False, indent=1)
         handle.write("\n")
     for anim, cells in fighter.sheet.animations.items():
-        _strip(fighter, anim, list(cells), pixels, colors).save(out / "old" / f"{anim}.png")
+        _strip(fighter, anim, list(cells), pixels, measure).save(out / "old" / f"{anim}.png")
     characters = Path(roster).parent / "characters" / character
     for name in ("idle-128.png", "idle-4x.png"):
         if (characters / name).is_file():
@@ -383,10 +383,10 @@ def _box(art: np.ndarray) -> tuple[int, int, int, int] | None:
     return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if xs.size else None
 
 
-def _place(art: np.ndarray, cell, origin, colors: np.ndarray, where: str) -> tuple[np.ndarray, float, bool]:
+def _place(art: np.ndarray, cell, origin, measure, where: str) -> tuple[np.ndarray, float, bool]:
     """칸 크기 판에 몸통이 기준점 x, 그림 맨 아래가 기준점 y 바로 위에 오게 놓는다. 몸통을 모르면 그림 가운데.
     (판, 놓은 기준 x, 몸통을 찾았는가)."""
-    x = torso.torso_x(art, colors)
+    x = measure(art)
     anchor = art.shape[1] / 2 if x is None else x
     left, top = origin[0] - round(anchor), origin[1] - art.shape[0]
     width, height = cell
@@ -408,7 +408,7 @@ def _cut(raw: np.ndarray, columns: int, rows: int) -> list[tuple[int, int, int, 
     return boxes
 
 
-def _sheet_poses(folder: Path, sheet: dict, data: dict, palette, colors) -> dict:
+def _sheet_poses(folder: Path, sheet: dict, data: dict, palette, measure) -> dict:
     """묶음 하나의 자세 id → (칸 판, 기록). 기준 칸 키로 배율을 정한다."""
     name = sheet["file"]
     with Image.open(folder / "generated" / name) as image:
@@ -435,7 +435,7 @@ def _sheet_poses(folder: Path, sheet: dict, data: dict, palette, colors) -> dict
     out = {}
     for pose, (art, source_box) in arts.items():
         fitted = _fit(art, scale, palette)
-        canvas, anchor, known = _place(fitted, data["cell"], data["origin"], colors, f"{name} {pose}")
+        canvas, anchor, known = _place(fitted, data["cell"], data["origin"], measure, f"{name} {pose}")
         out[pose] = (canvas, {"id": pose, "sheet": name, "source_box": source_box, "scale": round(scale, 4),
                               "torso_x": anchor, "torso_known": known, "size": [fitted.shape[1], fitted.shape[0]]})
     return out
@@ -471,13 +471,13 @@ def build(folder: Path) -> Built:
         raise PilotError(f"poses.json: 게임에 없는 동작 {', '.join(extra)}")
     with Image.open(folder / "idle.png") as image:
         idle = np.asarray(image.convert("RGBA"))
-    palette, colors = _palette(idle), torso.sample_colors(idle)
-    canvas, anchor, known = _place(idle, data["cell"], data["origin"], colors, "idle.png")
+    palette, measure = _palette(idle), torso.torso_rule(data["character"], idle)   # 굽기와 같은 몸통 규칙
+    canvas, anchor, known = _place(idle, data["cell"], data["origin"], measure, "idle.png")
     poses = {"idle": canvas}
     records = {"idle": {"id": "idle", "sheet": "idle.png", "torso_x": anchor, "torso_known": known,
                         "size": [idle.shape[1], idle.shape[0]]}}
     for sheet in sheets:
-        for pose, (canvas, record) in _sheet_poses(folder, sheet, data, palette, colors).items():
+        for pose, (canvas, record) in _sheet_poses(folder, sheet, data, palette, measure).items():
             poses[pose], records[pose] = canvas, record                         # 뒤 묶음이 이긴다
     missing = sorted({pose for seq in sequences.values() for pose in seq} - set(poses))
     if missing:

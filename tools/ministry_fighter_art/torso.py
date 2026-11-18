@@ -165,3 +165,42 @@ def torso_x(px: np.ndarray, colors: np.ndarray) -> float | None:
     mask &= keep[:, None]
     xs = np.nonzero(mask)[1]
     return float(np.median(xs)) if xs.size >= MIN_PIXELS else None
+
+
+# ── 손으로 적은 몸통 색 규칙(덮어쓰기). 준비물·조립(hd_pilot)과 굽기(hd_align)가 함께 쓴다 ──
+def climate_jacket(r, g, b):
+    """기후부 청록 겉옷(기후부 시험판 build_pilot.py torso_center와 같은 색 범위)."""
+    return (g > r * 1.3) & (g > b * .95) & (b > g * .65) & (r < 140) & (g > 45)
+
+
+def ocean_sweater(r, g, b):
+    """해수부 크림·황갈 스웨터(채도 0.12~0.40, 노랑 쪽 주황). 흰 수염(무채색)과 피부는 뺀다(2026-11-18).
+    흰 수염이 가슴 줄을 덮어 색 뽑기가 수염을 골랐고, 수염은 머리를 따라 움직여 몸통이 틀어졌다."""
+    return ((r >= g) & (g >= b) & (r >= 178) & (r - b >= 0.12 * r) & (r - b <= 0.40 * r)
+            & (g - b >= 0.36 * (r - b)) & ~skin(r, g, b))
+
+
+COLOR_RULES = {"climate": climate_jacket, "ocean": ocean_sweater}
+FACE_RULES = {"climate": largest_skin_box}   # 덮어쓰기의 얼굴 규칙(없으면 face_box). 기후부는 승인 시트 그대로
+
+
+def rule_x(px: np.ndarray, rule, face=face_box) -> float | None:
+    """색 규칙 rule의 몸통 x. 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 아래 얼굴 키 두 배까지만 본다."""
+    r, g, b, a = _channels(px)
+    mask = (a >= OPAQUE) & rule(r, g, b)
+    box = face(px)
+    if box:
+        _x0, y0, _x1, y1 = box
+        mask[:(y0 + y1 + 1) // 2] = False
+        mask[y1 + (y1 - y0) * 2:] = False
+    xs = np.nonzero(mask)[1]
+    return float(np.median(xs)) if xs.size >= MIN_PIXELS else None
+
+
+def torso_rule(character: str, idle: np.ndarray | None):
+    """칸 하나(RGBA)의 몸통 x를 재는 함수. COLOR_RULES에 있으면 그 규칙, 없으면 idle에서 뽑은 색(sample_colors)."""
+    if character in COLOR_RULES:
+        rule, face = COLOR_RULES[character], FACE_RULES.get(character, face_box)
+        return lambda px: rule_x(px, rule, face)
+    colors = sample_colors(idle) if idle is not None else np.zeros((0, 3), np.uint8)
+    return lambda px: torso_x(px, colors)
