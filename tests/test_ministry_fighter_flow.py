@@ -1789,3 +1789,107 @@ def test_m_on_an_unreadable_save_notice_writes_nothing(edition, keeps):
     assert saves.calls == []
 
 
+
+
+
+# ── 휴대폰 [기술]·[초필살](2026-11-18 빠르기·휴대폰 단추 설계 3.2) ──
+def _ready(game: Game) -> None:
+    me = game.match.fighters[0]
+    for _ in range(600):
+        if game.match.phase == "fight" and me.actionable() and not game.match.projectiles:
+            return
+        game.tick()
+    raise AssertionError("움직일 수 있게 되지 않았다")
+
+
+def _skill(game: Game, kind: str, lever: str | None = None) -> str | None:
+    """레버(lever 키)를 쥔 채 단추를 누르고 한 틱 뒤 내 동작 이름."""
+    _ready(game)
+    if lever is not None:
+        game.key_down(lever)
+    game.skill(kind)
+    game.tick()
+    if lever is not None:
+        game.key_up(lever)
+    move = game.match.fighters[0].move
+    return move.name if move is not None else None
+
+
+def test_the_skill_button_picks_the_special_from_the_lever(edition):
+    game, _ = make(edition)
+    practicing(game, "climate")
+    commands = edition.characters["climate"].commands
+    assert _skill(game, "special") == commands["qcf"]["heavy"]                    # 중립: ↓↘→
+    assert _skill(game, "special", "left") == commands["qcb"]["heavy"]            # 뒤: ↓↙←
+    assert _skill(game, "special", "down") == commands["charge_up"]["heavy"]      # 아래: ↓↑(모으지 않아도)
+
+
+def test_the_super_button_needs_a_full_meter(edition):
+    game, _ = make(edition)
+    practicing(game, "climate")
+    _ready(game)
+    me = game.match.fighters[0]
+    me.meter = 50
+    assert _skill(game, "super") is None and me.meter == 50                       # 모자라면 아무것도 하지 않는다
+    me.meter = 100
+    assert _skill(game, "super") == "super"
+
+
+def test_skill_buttons_do_nothing_outside_a_fight(edition):
+    game, _ = make(edition)
+    game.skill("special")
+    game.skill("super")
+    assert game.mode == "title" and game.keys.frame(1).shortcut is None
+    practicing(game, "climate")
+    _ready(game)
+    press(game, "menu")
+    game.skill("special")
+    assert game.mode == "paused" and game.keys.frame(1).shortcut is None
+
+
+def test_skill_buttons_never_leak_into_normal_attacks(edition):
+    """기술을 낼 수 없을 때(탄이 아직 화면에 있다, 공중이다) 휴대폰 단추는 강 공격·공중 공격이 되지 않고 버린다(검토 2026-11-18)."""
+    game, _ = make(edition)
+    practicing(game, "climate")
+    _ready(game)
+    me, dummy = game.match.fighters
+    me.x, dummy.x = 50 * 16, 236 * 16                      # 탄이 오래 날아가게 멀리(도트 × SUB)
+    game.skill("special")                                  # ↓↘→ 탄
+    game.tick()
+    for _ in range(80):                                    # 탄이 화면에 남은 채 움직일 수 있게 될 때까지
+        if me.actionable() and game.match.projectiles:
+            break
+        game.tick()
+    assert me.actionable() and game.match.projectiles
+    me.meter = 100
+    for kind in ("super", "special"):                       # 기후부 초필살기·↓↘→는 탄이라 지금은 못 낸다
+        game.skill(kind)
+        game.tick()
+        assert me.move is None and me.meter == 100, kind
+    _ready(game)
+    game.key_down("up")
+    for _ in range(10):
+        game.tick()
+    game.key_up("up")
+    assert me.state == "air"
+    game.skill("special")
+    game.tick()
+    assert me.move is None                                   # 공중 기본기가 나가지 않는다
+
+
+def test_skill_buttons_are_ignored_while_the_computer_plays_for_me(edition):
+    game = Game(edition, Progress(home=ANSWERED), dice=SeededDice(7), autoplay=Cpu("easy", SeededDice(11)))
+    practicing(game, "climate")
+    _ready(game)
+    game.skill("special")
+    assert game.keys.frame(1).shortcut is None
+
+
+def test_skill_buttons_work_in_a_tournament_bout(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    _ready(game)
+    me = game.match.fighters[0]
+    game.skill("special")
+    game.tick()
+    assert me.move is not None and me.move.name == me.character.commands["qcf"]["heavy"]

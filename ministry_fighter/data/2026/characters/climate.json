@@ -73,7 +73,7 @@
    {"active": [4, 7], "box": [2, 14, 22, 42], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4},
    {"active": [8, 13], "box": [2, 14, 22, 42], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
 
-  "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 20, "projectile":
+  "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 36, "projectile":
    {"at": 10, "effect": "gale", "x": 28, "y": 18, "speed": 40, "box": [-10, -11, 10, 11], "hits": 4, "gap": 6,
     "damage": 6, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 150}},
 

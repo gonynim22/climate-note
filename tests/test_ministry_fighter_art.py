@@ -122,7 +122,7 @@ UNIQUE = ("special_breeze", "special_spin", "special_rise", "super", "intro")
 ALL = COMMON + UNIQUE
 EFFECTS = ("breeze", "breeze_ex", "gale", "hit_star", "block_puff", "dust", "ex_spark", "coin", "coin_ex",
            "drone", "drone_ex", "sound", "sound_ex", "sound_low", "ribbon", "ribbon_ex", "coin_rain", "heart", "heart_ex",
-           "wave", "wave_ex")
+           "wave", "wave_ex", "super_star")            # super_star: 초필살기 큰 별(2026-11-18 컷인 설계)
 ARM_REACH, LEG_REACH = rig.UPPER_ARM + rig.FOREARM, rig.THIGH + rig.SHIN
 
 

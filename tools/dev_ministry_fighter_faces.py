@@ -5,7 +5,8 @@
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_faces.py --guess      # 표에 없는 캐릭터의 처음 값을 표에 더한다
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_faces.py --sheet 모음.png
 
-- 자를 자리는 표 `ministry_fighter_art/faces.json`({캐릭터: [왼쪽, 위, 변]}, 대표 일러스트 화소)다. 사용자 결정(2026-11-18):
+- 자를 자리는 표 `ministry_fighter/data/2026/face_boxes.json`({캐릭터: [왼쪽, 위, 변]}, 대표 일러스트 화소)다. 게임도 이
+  표로 초필살기 컷인의 얼굴을 맞춘다(2026-11-18 컷인 설계, 도구 폴더에서 옮겼다). 사용자 결정(2026-11-18):
   얼굴을 꽉 차게(이마~턱). 처음 값은 `--guess`가 머리 쪽 피부색 덩어리로 어림하고 모음 사진을 보며 손으로 고친다.
 - 결과는 `ministry_fighter/data/2026/faces/<캐릭터>.png`(126×126 = 얼굴 칸 21도트 × 배율 6, RGBA, LANCZOS)다. 게임은 키운
   화면에 칸 크기로 부드럽게 줄여 그리고(render.ScenePainter.overlay), 그림이 없으면 도트 얼굴을 그린다(손질 3묶음 설계).
@@ -23,7 +24,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "ministry_fighter" / "data" / "2026" / "art"
 OUT = ROOT / "ministry_fighter" / "data" / "2026" / "faces"
-TABLE = Path(__file__).resolve().parent / "ministry_fighter_art" / "faces.json"
+TABLE = ROOT / "ministry_fighter" / "data" / "2026" / "face_boxes.json"
 SIZE = 126
 
 

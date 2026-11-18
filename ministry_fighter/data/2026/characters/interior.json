@@ -43,7 +43,7 @@
   "special_alert_light": {"anim": "special_alert", "ticks": [3, 3, 4, 5, 5, 5, 4], "hits": [{"active": [5, 13], "box": [2, 23, 21, 45], "damage": 12, "chip": 1, "guard": "any", "hitstun": 18, "blockstun": 13, "push": 8}]},
   "special_alert_heavy": {"anim": "special_alert", "ticks": [4, 3, 4, 6, 5, 5, 5], "hits": [{"active": [6, 15], "box": [2, 23, 21, 45], "damage": 18, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 8, "knockdown": true}]},
   "special_alert_ex": {"anim": "special_alert", "ticks": [3, 3, 4, 6, 5, 5, 4], "cost": 50, "spark": "ex_spark", "hits": [{"active": [5, 8], "box": [2, 23, 21, 45], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 3}, {"active": [9, 14], "box": [2, 23, 21, 45], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 8, "knockdown": true}]},
-  "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 20, "projectile": {"at": 10, "effect": "sound_ex", "x": 25, "y": 23, "speed": 36, "box": [-7, -12, 7, 12], "hits": 5, "gap": 6, "damage": 7, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 120}},
+  "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 36, "projectile": {"at": 10, "effect": "sound_ex", "x": 25, "y": 23, "speed": 36, "box": [-7, -12, 7, 12], "hits": 5, "gap": 6, "damage": 7, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 120}},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {

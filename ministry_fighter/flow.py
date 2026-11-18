@@ -21,6 +21,7 @@ import logging
 from ministry_fighter import evolution, inputs, labels, progress as progress_store, tournament
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
+from ministry_fighter.fighter import MAX_METER
 from ministry_fighter.match import Match
 from ministry_fighter.progress import Progress
 from ministry_fighter.team import TEAM_SIZE, TeamBout
@@ -29,6 +30,7 @@ _logger = logging.getLogger("app_error")
 
 TICK_RATE = 60          # 화면 흐름·연출의 틱/초(오프닝·메뉴·대진 소개·진화 장면·엔딩)
 FIGHT_TICK_RATE = 48    # 겨루는 화면의 틱/초: 0.8배(사용자 2026-11-18 '조작이 너무 빨라서 기술을 제대로 쓸 수 없다')
+SKILL_BUTTON = "main_heavy"   # 휴대폰 [기술]·[초필살]이 누르는 단추(강판, 빠르기·휴대폰 단추 설계 3.2)
 VERSUS_TICKS = 180      # 대진 소개(3초) 뒤 겨루기가 시작된다
 SKIP_AFTER = 30         # 대진 소개를 Z로 건너뛸 수 있게 되는 틱
 RESULT_DELAY = 45       # 결과·우승 화면이 단추를 받기 시작하는 틱
@@ -313,6 +315,25 @@ class Game:
         handler = getattr(self, f"_key_{self.mode}", None)
         if handler is not None:
             handler(action)
+
+    def skill(self, kind: str) -> None:
+        """휴대폰 체험판 [기술]("special")·[초필살]("super") 단추(2026-11-18 빠르기·휴대폰 단추 설계 3.2). 겨루는 화면에서만
+        내 쪽(왼쪽)의 다음 장에 장비 강 단추를 그 커맨드로 누른다. [기술]은 지금 레버 방향으로 고른다: 아래(↙·↓·↘) →
+        ↓↑ 기술, 뒤(←·↖) → ↓↙← 기술, 그 밖 → ↓↘→ 기술. [초필살]은 기력이 가득일 때만(아니면 아무것도 하지 않는다)."""
+        match = self.match
+        if self.mode != "fight" or match is None or self._autoplay is not None:
+            return
+        if kind == "super":
+            if match.fighters[0].meter < MAX_METER:
+                return
+            command = "super"
+        elif kind == "special":
+            direction = self.keys.direction(match.facing_next(0))
+            command = "charge_up" if direction in (1, 2, 3) else "qcb" if direction in (4, 7) else "qcf"
+        else:
+            return
+        self._idle = 0
+        self.keys.shortcut(command, SKILL_BUTTON)
 
     def key_up(self, action: str) -> None:
         self._held.pop(action, None)

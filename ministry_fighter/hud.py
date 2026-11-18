@@ -11,11 +11,13 @@
 - 시작 글·결과 그림(손질 1묶음, 2026-11-17 사용자 C안): 등장하는 동안 READY, 겨루기 첫 1초 FIGHT!, 겨루기를 끝내는 판이면
   큰 글자(VICTORY·DEFEAT·DRAW) + 0.5초 뒤 쾅 찍히는 결재 도장 + 재치 글, 겨루기가 이어지는 판이면 K.O.만. 그림은
   'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
+- 초필살기(2026-11-18 컷인 설계 A안): 멈춤 동안 대표색 띠·일러스트 얼굴(`art:<캐릭터>`, 부드럽게)·기술 이름(컷인),
+  마지막 타격이 맞은 자리에 터짐·고리 그림과 가로 흔들림(stage_camera). 움직임 끄기면 띠가 제자리이고 흔들리지 않는다.
 """
 from dataclasses import dataclass
 import math
 
-from ministry_fighter.view_math import VIEW_H, VIEW_W
+from ministry_fighter.view_math import GROUND_Y, STAGE_W, VIEW_H, VIEW_W, camera_x
 
 INK, WHITE, GOLD = "#1b1b2a", "#ffffff", "#ffd84a"
 FRAME_LIGHT, FRAME_DARK = "#e7ebf3", "#69708a"
@@ -29,6 +31,7 @@ TEAM_ON, TEAM_ON_LIGHT, TEAM_OFF = "#ffd84a", "#fff6c2", "#59607a"
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
+TEXT_SUPER = "초필살기"                           # 초필살기 컷인 띠의 작은 금색 글
 
 BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)이 틀만 덮고 줄은 덮지 않게 73칸
 CELL_X, CELL_W, CELL_H = 20, 23, 4
@@ -44,6 +47,7 @@ BANNER_SIZES = {
     "victory_small": (58, 13), "defeat_small": (50, 13), "draw_small": (34, 13),
     "stamp_approve": (92, 59), "stamp_reject": (92, 59), "stamp_hold": (91, 57),                 # 2026-11-18 크게·기울여
     "stamp_approve_small": (56, 36), "stamp_reject_small": (56, 36), "stamp_hold_small": (56, 35),   # 결과 판 모서리
+    "super_burst": (128, 128), "super_ring": (256, 256),     # 초필살기 마무리(그림 화소, 상자 크기로 키워 그린다)
 }
 READY_FROM = 20                 # 등장 틱이 이 값 이상이면 READY(등장 첫 동작을 먼저 보인다)
 FIGHT_TICKS = 60                # 겨루기 첫 1초 FIGHT!(그동안에도 입력은 받는다)
@@ -184,6 +188,8 @@ class Hud:
         boxes += over
         texts += _result_texts(match, again, final, outcome)
         pictures = _start_pictures(match) + _result_pictures(match, final, motion, outcome)
+        pictures += _finish_pictures(match, motion)
+        _cutin(match, motion, boxes, pictures, texts)
         return Layout(tuple(boxes), tuple(portraits), tuple(texts), pictures=tuple(pictures))
 
     def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
@@ -303,9 +309,150 @@ def _start_pictures(match) -> list:
     """등장이 있던 판: 등장하는 동안(READY_FROM틱부터) READY, 겨루기 첫 FIGHT_TICKS틱 FIGHT!."""
     if match.phase == "intro" and match.tick >= READY_FROM:
         return [_banner("ready", VIEW_W / 2, BANNER_Y)]
-    if match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS:
-        return [_banner("fight", VIEW_W / 2, BANNER_Y)]
+    if match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS and _cutin_age(match) is None:
+        return [_banner("fight", VIEW_W / 2, BANNER_Y)]          # 첫 1초의 초필살기 컷인과 겹치지 않게(검토 2026-11-18)
     return []
+
+
+# ── 초필살기 컷인·마무리(2026-11-18 컷인 설계 A안) ──
+CUTIN_Y, CUTIN_H, CUTIN_SLANT = 33, 46, 16      # 띠: 위 끝·높이(도트), 앞쪽 끝이 비스듬한 폭
+CUTIN_IN, CUTIN_OUT, CUTIN_TEXT_LAG = 7, 9, 2    # 미끄러져 들어오는 틱, 마지막에 빠지는 틱, 글자가 늦게 따라오는 틱
+CUTIN_FACE = 0.8                                 # 띠 높이에 대한 일러스트 얼굴 변의 몫
+CUTIN_ART_X, CUTIN_TEXT_X = 46, 96               # 쓰는 쪽 끝에서 얼굴 가운데·글자 시작까지(도트)
+CUTIN_LINES, CUTIN_LINE_ALPHA, CUTIN_LINE_SPEED = 10, 60, 14   # 흐르는 속도선 수·불투명도·틱당 도트
+CUTIN_TOP, CUTIN_BOTTOM = 0.15, 0.45             # 띠 윗줄은 대표색을 이만큼 희게, 아랫줄은 이만큼 검게
+FINISH_BURST, FINISH_RING = 14, 16               # 마무리 터짐·고리가 보이는 틱
+SHAKE_TICKS, SHAKE_DOTS = 12, 3                  # 마무리 가로 흔들림(점점 줄어든다)
+
+
+def _ease_out(p: float) -> float:
+    p = min(max(p, 0.0), 1.0)
+    return 1 - (1 - p) ** 3
+
+
+def _ease_in(p: float) -> float:
+    p = min(max(p, 0.0), 1.0)
+    return p ** 3
+
+
+def _mix(color: str, other: str, amount: float) -> str:
+    """#rrggbb 두 색을 amount(0~1)만큼 섞는다."""
+    a = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(other[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+
+
+def super_shake(match, motion: bool = True) -> int:
+    """초필살기 마무리 흔들림(도트, 카메라 x에 더한다). 움직임 끄기면 0(설계 7절 꾸밈 움직임)."""
+    if not motion or match.super_finish is None:
+        return 0
+    age = match.tick - match.super_finish[0]
+    if not 0 <= age < SHAKE_TICKS:
+        return 0
+    size = round(SHAKE_DOTS * (1 - age / SHAKE_TICKS))
+    return size if age % 2 == 0 else -size
+
+
+def stage_camera(match, motion: bool = True) -> int:
+    """그리는 카메라(화면 왼쪽 끝의 무대 x, 도트): 두 사람 가운데에 마무리 흔들림을 더하고 무대 밖은 보이지 않는다.
+    앱(render)·브라우저 확인판이 같은 값을 쓴다."""
+    a, b = match.fighters
+    return max(0, min(camera_x(a.x, b.x) + super_shake(match, motion), STAGE_W - VIEW_W))
+
+
+def _cutin_age(match) -> int | None:
+    """초필살기 컷인이 보이는 틱이면 시작부터 지난 틱, 아니면 None(판이 끝났으면 None: 결과 그림과 겹치지 않게)."""
+    if match.super_from is None or match.phase == "over":
+        return None
+    _index, start, length = match.super_from
+    age = match.tick - start
+    return age if 0 <= age < length else None
+
+
+def _cutin(match, motion: bool, boxes: list, pictures: list, texts: list) -> None:
+    """초필살기 멈춤 동안: 대표색 띠가 쓰는 쪽에서 미끄러져 들어와 일러스트 얼굴·`초필살기`·기술 이름·약칭을 보이고
+    마지막 CUTIN_OUT틱에 반대쪽으로 빠진다. 오른쪽을 보고 있지 않으면(화면 오른쪽 사람) 좌우를 뒤집는다."""
+    age = _cutin_age(match)
+    if age is None:
+        return
+    index, _start, length = match.super_from
+    fighter = match.fighters[index]
+    character = fighter.character
+    mirror = fighter.facing < 0
+    if motion:
+        come = _ease_out(age / CUTIN_IN)
+        words = _ease_out((age - CUTIN_TEXT_LAG) / CUTIN_IN)
+        go = _ease_in((age - (length - CUTIN_OUT) + 1) / CUTIN_OUT) if age >= length - CUTIN_OUT else 0.0
+    else:                                        # 움직임 끄기: 제자리에 보였다가 사라진다
+        come, words, go = 1.0, 1.0, 0.0
+    off = (1 - come) * -(VIEW_W + 36) + go * (VIEW_W + 36)
+    words_off = (1 - words) * -(VIEW_W - 24) + go * (VIEW_W + 36)
+
+    def side(x: float) -> float:
+        return VIEW_W - x if mirror else x
+
+    def span(row: int, left: float, right: float) -> tuple | None:
+        """띠의 row줄에서 무대 좌표 [left, right)를 화면 안 상자 x 범위로(앞쪽 끝은 비스듬하다)."""
+        shift = -CUTIN_SLANT * row / (CUTIN_H - 1)
+        x0, x1 = sorted((side(left + shift), side(right + shift)))
+        x0, x1 = max(0, round(x0)), min(VIEW_W, round(x1))
+        return (x0, x1) if x1 > x0 else None
+
+    top, bottom = _mix(character.accent, WHITE, CUTIN_TOP), _mix(character.accent, "#000000", CUTIN_BOTTOM)
+    band_left, band_right = off - 40, off + VIEW_W + 40
+    for row in range(CUTIN_H):
+        found = span(row, band_left, band_right)
+        if found is not None:
+            boxes.append(Box(found[0], CUTIN_Y + row, found[1] - found[0], 1, _mix(top, bottom, row / (CUTIN_H - 1))))
+    for row, y in ((0, CUTIN_Y - 1), (CUTIN_H - 1, CUTIN_Y + CUTIN_H)):          # 위아래 금줄
+        found = span(row, band_left, band_right)
+        if found is not None:
+            boxes.append(Box(found[0], y, found[1] - found[0], 1, GOLD))
+    drift = age * CUTIN_LINE_SPEED if motion else 0
+    for number in range(CUTIN_LINES):                                          # 흐르는 속도선
+        row = 3 + round(number * (CUTIN_H - 7) / (CUTIN_LINES - 1))
+        length = 16 + number * 37 % 34
+        start_x = off + (number * 61 + drift) % 320 - 60
+        found = span(row, max(start_x, band_left), min(start_x + length, band_right))
+        if found is not None:
+            boxes.append(Box(found[0], CUTIN_Y + row, found[1] - found[0], 1, WHITE, CUTIN_LINE_ALPHA))
+    middle = span(CUTIN_H // 2, band_left, band_right)
+    if character.art is not None and character.art_size is not None and character.face_box is not None and middle:
+        left, upper, length = character.face_box
+        width, height = character.art_size
+        scale = CUTIN_FACE * CUTIN_H / length                  # 일러스트 화소 → 도트
+        face_x = (width - (left + length / 2)) if mirror else (left + length / 2)
+        cx, cy = side(off + CUTIN_ART_X), CUTIN_Y + CUTIN_H * 0.52
+        pictures.append(Picture(cx - face_x * scale, cy - (upper + length / 2) * scale, width * scale, height * scale,
+                                f"art:{character.id}", flip=mirror,
+                                clip=(middle[0], CUTIN_Y, middle[1] - middle[0], CUTIN_H)))
+    x = round(side(words_off + CUTIN_TEXT_X))
+    if -CUTIN_TEXT_X < x < VIEW_W + CUTIN_TEXT_X:
+        align = "right" if mirror else "left"
+        texts.append(Text(x, CUTIN_Y + 5, TEXT_SUPER, 8, align, GOLD, outline=INK))
+        texts.append(Text(x, CUTIN_Y + 17, character.command_names.get("super", ""), 11, align, WHITE, outline=INK))
+        texts.append(Text(x, CUTIN_Y + 32, character.short_name, 8, align, _mix(character.accent, WHITE, 0.75),
+                          outline=INK))
+
+
+def _finish_pictures(match, motion: bool) -> list:
+    """초필살기 마지막 타격이 맞은 자리: 커지며 도는 터짐(FINISH_BURST틱)과 퍼지는 흰 고리(FINISH_RING틱)."""
+    if match.super_finish is None:
+        return []
+    start, x, y = match.super_finish
+    age = match.tick - start
+    cx, cy = x - stage_camera(match, motion), GROUND_Y - y
+    pictures = []
+    if 0 <= age < FINISH_RING:
+        size = 20 + age * 12
+        pictures.append(Picture(cx - size / 2, cy - size / 2, size, size, BANNER + "super_ring",
+                                alpha=round(255 * (1 - age / FINISH_RING))))
+    if 0 <= age < FINISH_BURST:
+        size = 18 + age * 4
+        alpha = 255 if age < 8 else round(255 * (1 - (age - 7) / (FINISH_BURST - 7)))
+        pictures.append(Picture(cx - size / 2, cy - size / 2, size, size, BANNER + "super_burst", alpha=alpha,
+                                angle=age * 4.0 if motion else 0.0))
+    return pictures
 
 
 def _result_boxes(match, final: bool = True) -> tuple:

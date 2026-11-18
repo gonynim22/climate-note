@@ -10,6 +10,8 @@
 - 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
 - 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
+- 바로 기술(휴대폰 체험판 [기술]·[초필살] 단추, 2026-11-18): 장의 shortcut이 커맨드 이름이면 그 장에 누른 단추를 그
+  커맨드로 돌린 것으로 본다(모으기도 다 한 것으로). 키보드·컴퓨터 상대는 쓰지 않는다.
 """
 from collections import deque
 from dataclasses import dataclass
@@ -44,6 +46,7 @@ class InputFrame:
     direction: int = 5
     held: frozenset = _NONE
     pressed: frozenset = _NONE
+    shortcut: str | None = None          # 바로 기술: 이 장에 누른 단추를 이 커맨드(qcf·qcb·charge_up·super)로 본다
 
 
 def tap(direction: int = 5, *buttons: str) -> InputFrame:
@@ -63,6 +66,7 @@ class KeyState:
         self._held: dict[str, int] = {}      # 키 → 누른 순서
         self._fresh: dict[str, int] = {}     # 지난 틱 뒤에 새로 누른 키(그새 뗐어도 한 틱은 센다)
         self._order = 0
+        self._shortcut: str | None = None    # 다음 장에 실을 바로 기술 커맨드
 
     def press(self, key: str) -> None:
         if key not in KEYS or key in self._held:     # 누르고 있는 키의 자동 반복은 새 입력이 아니다
@@ -76,19 +80,37 @@ class KeyState:
     def clear(self) -> None:
         self._held.clear()
         self._fresh.clear()
+        self._shortcut = None
+
+    def shortcut(self, command: str, button: str) -> None:
+        """바로 기술: 다음 장에 button을 새로 누르고(누르고 있지는 않는다) 그 누름을 command로 돌린 것으로 실어 보낸다."""
+        if button not in BUTTONS:
+            return
+        self._order += 1
+        self._fresh[button] = self._order
+        self._shortcut = command
+
+    def direction(self, facing: int) -> int:
+        """지금 누르고 있는 방향(바라보는 쪽 기준 숫자판). 장을 내지 않고 본다(바로 기술이 방향으로 기술을 고른다)."""
+        return _direction({**self._fresh, **self._held}, facing)
 
     def frame(self, facing: int) -> InputFrame:
         active = {**self._fresh, **self._held}
         fresh, self._fresh = self._fresh, {}
-
-        def axis(negative: str, positive: str) -> int:
-            a, b = active.get(negative, 0), active.get(positive, 0)
-            return 0 if not a and not b else (1 if b > a else -1)
-
-        forward = axis("left", "right") * (1 if facing >= 0 else -1)
-        return InputFrame(_NUMPAD[(forward, axis("down", "up"))],
+        shortcut, self._shortcut = self._shortcut, None
+        return InputFrame(_direction(active, facing),
                           frozenset(button for button in BUTTONS if button in active),
-                          frozenset(button for button in BUTTONS if button in fresh))
+                          frozenset(button for button in BUTTONS if button in fresh), shortcut)
+
+
+def _direction(active: dict, facing: int) -> int:
+    """눌린 키(키 → 누른 순서)에서 방향. 좌우(상하)를 함께 누르면 나중에 누른 쪽."""
+    def axis(negative: str, positive: str) -> int:
+        a, b = active.get(negative, 0), active.get(positive, 0)
+        return 0 if not a and not b else (1 if b > a else -1)
+
+    forward = axis("left", "right") * (1 if facing >= 0 else -1)
+    return _NUMPAD[(forward, axis("down", "up"))]
 
 
 class History:
@@ -123,6 +145,11 @@ class History:
 
     def pressed(self, button: str) -> bool:
         return self._button_index(button) is not None
+
+    def shortcut_press(self, button: str) -> bool:
+        """아직 쓰지 않은 가장 최근 누름이 바로 기술(휴대폰 단추)인가. 그 누름은 기술이 아니면 아무것도 내지 않는다."""
+        index = self._button_index(button)
+        return index is not None and self._frames[index].shortcut is not None
 
     def consume(self, button: str) -> None:
         """이 단추를 동작에 썼다. 같은 누름이 다시 쓰이지 않게 한다."""
@@ -167,7 +194,8 @@ class History:
         if pressed_at is None:
             return ()
         directions = [frame.direction for frame in self._frames]
-        found = []
+        shortcut = self._frames[pressed_at].shortcut
+        found = [] if shortcut is None else [shortcut]             # 바로 기술이 먼저(돌린 커맨드는 그다음)
         forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=reuse)
         if forward is not None and _doubled(directions, forward, pressed_at):
             found.append("super")
@@ -177,7 +205,7 @@ class History:
             found.append("qcf")
         if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=reuse) is not None:
             found.append("qcb")
-        return tuple(found)
+        return tuple(dict.fromkeys(found))
 
 
 def _run_start(directions: list, index: int, members: tuple) -> int:

@@ -307,7 +307,7 @@ def test_super_spends_the_whole_meter_and_freezes_the_screen(me):
     me.meter = 100
     motion(me, 2, 3, 6, 2, 3, 6, button="main_heavy")
     assert (me.move.name, me.meter) == ("super", 0)
-    assert me.take_freeze() == 20
+    assert me.take_freeze() == 36                       # 컷인 0.75초(초당 48틱, 2026-11-18 컷인 설계, 전에는 20)
     assert me.take_freeze() == 0
 
 

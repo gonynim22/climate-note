@@ -11,7 +11,7 @@ import pytest
 from ministry_fighter import content, hud
 from ministry_fighter import match as match_module
 from ministry_fighter.match import Match
-from ministry_fighter.view_math import VIEW_H, VIEW_W
+from ministry_fighter.view_math import STAGE_W, VIEW_H, VIEW_W
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 
@@ -425,3 +425,98 @@ def test_final_stamp_is_big_tilted_and_slapped_on_the_banner(game):
     assert seal.name == "banner:stamp_approve" and seal.w >= 0.4 * hud.VIEW_W
     assert seal.x < banner.x + banner.w < seal.x + seal.w                  # 큰 글자 끝에 걸친다
     assert seal.x + seal.w <= hud.VIEW_W and seal.y >= 24 and seal.y + seal.h <= 92
+
+
+# ── 초필살기 컷인·마무리(2026-11-18 컷인 설계 A안) ──
+def _cutin_match(edition, left="defense", right="culture", *, start=1000, length=45):
+    game = Match(edition.fighters[left], edition.fighters[right], intro=False)
+    game.super_from = (0, start, length)
+    return game
+
+
+def _at(game, age, motion=True):
+    game.tick = game.super_from[1] + age
+    return hud.Hud().layout(game, motion=motion)
+
+
+def _cut_pictures(layout):
+    return [picture for picture in layout.pictures if picture.name.startswith("art:")]
+
+
+def test_the_cutin_shows_only_while_the_super_freezes(edition):
+    game = _cutin_match(edition)
+    name = edition.fighters["defense"].command_names["super"]
+    for age in (3, 10, 40):                                       # 0틱은 띠가 아직 화면 밖에서 들어오는 중
+        layout = _at(game, age)
+        assert _cut_pictures(layout) and any(text.text == name for text in layout.texts), age
+    for age in (-1, 45, 60):
+        layout = _at(game, age)
+        assert not _cut_pictures(layout) and not any(text.text == hud.TEXT_SUPER for text in layout.texts), age
+
+
+def test_the_cutin_band_slides_in_and_settles(edition):
+    game = _cutin_match(edition)
+    band = lambda layout: span([box for box in layout.boxes if hud.CUTIN_Y <= box.y < hud.CUTIN_Y + hud.CUTIN_H
+                                and box.alpha == 255], hud.CUTIN_Y + 1)
+    early, settled = band(_at(game, 1)), band(_at(game, 20))
+    assert len(early) < len(settled) == VIEW_W                    # 들어오는 중에는 화면 일부, 자리 잡으면 화면 폭 전부
+    still = band(_at(game, 1, motion=False))
+    assert still == settled                                       # 움직임 끄기: 처음부터 제자리
+
+
+def test_the_cutin_is_mirrored_for_the_right_side(edition):
+    left = _cutin_match(edition)
+    right = Match(edition.fighters["culture"], edition.fighters["defense"], intro=False)
+    right.super_from = (1, 1000, 45)
+    a, b = _at(left, 20), _at(right, 20)
+    art_a, art_b = _cut_pictures(a)[0], _cut_pictures(b)[0]
+    assert not art_a.flip and art_b.flip and art_a.x + art_a.w / 2 < VIEW_W / 2 < art_b.x + art_b.w / 2
+    name_a = next(text for text in a.texts if text.text == hud.TEXT_SUPER)
+    name_b = next(text for text in b.texts if text.text == hud.TEXT_SUPER)
+    assert (name_a.align, name_b.align) == ("left", "right") and name_a.x == VIEW_W - name_b.x
+
+
+def test_the_longest_super_name_fits_in_the_band(edition):
+    from ministry_fighter.screens import text_width
+    longest = max(edition.fighters.values(), key=lambda character: len(character.command_names["super"]))
+    game = Match(longest, edition.fighters["culture"], intro=False)
+    game.super_from = (0, 1000, 45)
+    layout = _at(game, 20)
+    for text in layout.texts:
+        if text.text in (longest.command_names["super"], hud.TEXT_SUPER, longest.short_name):
+            assert text.x + text_width(text.text, text.px) <= VIEW_W, text.text
+
+
+def test_a_character_without_illustration_gets_band_and_words_only(edition):
+    game = _cutin_match(edition)
+    bare = replace(game.fighters[0].character, face_box=None)
+    game.fighters[0].character = bare
+    layout = _at(game, 20)
+    assert not _cut_pictures(layout) and any(text.text == hud.TEXT_SUPER for text in layout.texts)
+
+
+def test_the_finish_bursts_and_shakes_unless_motion_is_off(edition):
+    game = _cutin_match(edition)
+    game.super_from = None
+    game.super_finish = (1000, 180, 20)
+    game.tick = 1000
+    names = [picture.name for picture in hud.Hud().layout(game).pictures]
+    assert names == [hud.BANNER + "super_ring", hud.BANNER + "super_burst"]
+    assert hud.super_shake(game) != 0 and hud.super_shake(game, motion=False) == 0
+    game.tick = 1000 + hud.FINISH_RING
+    assert not hud.Hud().layout(game).pictures and hud.super_shake(game) == 0
+    for tick in range(1000, 1000 + hud.SHAKE_TICKS):
+        game.tick = tick
+        assert 0 <= hud.stage_camera(game) <= STAGE_W - VIEW_W
+
+
+def test_fight_banner_and_results_never_overlap_the_cutin(edition):
+    game = Match(edition.fighters["defense"], edition.fighters["culture"])   # 등장이 있는 판
+    game.phase, game.clock = "fight", 10                                       # 겨루기 첫 1초(FIGHT!)
+    game.super_from = (0, 1000, 36)
+    game.tick = 1010
+    names = [picture.name for picture in hud.Hud().layout(game).pictures]
+    assert hud.BANNER + "fight" not in names and any(name.startswith("art:") for name in names)
+    game.phase = "over"
+    layout = hud.Hud().layout(game)
+    assert not _cut_pictures(layout) and not any(text.text == hud.TEXT_SUPER for text in layout.texts)

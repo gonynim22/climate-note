@@ -6,6 +6,8 @@
 - 두 사람은 서로 겹치지 않고, 무대 끝과 한 화면 폭(MAX_SPREAD) 밖으로 나가지 못한다.
 - 같은 틱의 타격은 양쪽 모두 판정한 뒤에 한꺼번에 적용한다(서로 때리면 둘 다 맞는다).
 - 체력이 다하거나 시간이 끝나면 phase가 "over"가 되고 그 뒤에는 입력이 먹지 않는다.
+- 초필살기(컷인 설계 2026-11-18): 시작한 사람·틱·멈춤 길이(super_from)와 마지막 타격(그 전에 KO면 KO시킨 타격)이 맞은
+  틱·자리(super_finish)를 적는다. 그리기(hud 컷인·마무리)만 쓰고 규칙에는 쓰지 않는다. 초필살기(그 탄 포함)가 맞힌 타격은 큰 별(super_star)이다.
 - 연습 판(practice)은 끝나지 않는다: 시간이 없고 체력은 1 밑으로 내려가지 않으며, 두 사람이 움직일 수 있는 자세로
   마지막으로 체력이 깎인 뒤 PRACTICE_REFILL틱이 지나면 두 사람 체력과 왼쪽(나) 기력이 가득 찬다.
 """
@@ -24,6 +26,8 @@ SETTLE_STEP = 3         # 넘어지는 동안 겹친 몸이 땅에 닿은 뒤 �
 HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
 EFFECT_TICKS = 12
 SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
+SUPER = "super"         # 초필살기 동작 이름(모든 캐릭터 같다)
+SUPER_LIVE = 20         # 초필살기 멈춤 가운데 끝쪽 이만큼(틱)만 입력을 기억한다(컷인 전 멈춤 길이). 그 앞은 연출 시간
 TICKS_PER_SECOND = 60
 ROUND_TICKS = 2700       # 한 판의 시간(틱, 45초). 60초에서 줄였다(사용자 결정 2026-11-17, 5단계 ① 과제 4: 대회 길이)
 PRACTICE_REFILL = 60    # 연습 판: 마지막으로 체력이 깎인 뒤 이만큼(틱) 지나면 가득 찬다
@@ -43,6 +47,7 @@ class Shot:
     cooldown: int = 0
     age: int = 0
     vy: int = 0                          # 올라가는 속도(포물선 탄, 1/16 도트/틱)
+    strong: bool = False                 # 초필살기가 낸 탄(맞히면 큰 별, 마지막 타격이 마무리)
 
     def box(self) -> tuple:
         x1, y1, x2, y2 = (value * SUB for value in self.spec.box)
@@ -74,6 +79,10 @@ def _parting(a, b) -> int:
     if a.y != b.y:
         return middle if b.y > a.y else -middle
     return 1 if a.facing > 0 else -1
+
+
+def _is_super(fighter: Fighter) -> bool:
+    return fighter.move is not None and fighter.move.name == SUPER
 
 
 def _overlap(a: tuple, b: tuple) -> bool:
@@ -110,6 +119,8 @@ class Match:
         self.reason: str | None = None   # "ko"·"time"
         self.freeze = 0                  # 화면이 멈춘 남은 틱(필살기·타격 순간)
         self.flash = 0                   # 필살기 번쩍임이 남은 틱(그리기용)
+        self.super_from: tuple | None = None     # (사람 번호, 시작 틱, 멈춤 틱): 초필살기 컷인(그리기용)
+        self.super_finish: tuple | None = None   # (틱, x, y 도트): 초필살기 마지막 타격이 맞은 순간(그리기용)
         self.practice = practice
         self._calm = 0                   # 연습 판: 마지막으로 체력이 깎인 뒤 지난 틱
         self._seen_health = tuple(fighter.health for fighter in self.fighters)
@@ -119,9 +130,10 @@ class Match:
         self.tick += 1
         self._age_effects()
         if self.freeze > 0:
+            cinematic = self.cinematic
             self.freeze -= 1
             self.flash = max(0, self.flash - 1)
-            if self.phase == "fight":                        # 멈춘 사이의 입력은 기억해 둔다
+            if self.phase == "fight" and not cinematic:      # 멈춘 사이의 입력은 기억해 둔다(컷인 연출 시간은 빼고)
                 for fighter, frame in zip(self.fighters, (left_frame, right_frame)):
                     fighter.remember(frame)
             return
@@ -153,13 +165,16 @@ class Match:
             shot = fighter.take_projectile()
             if shot is not None:
                 self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
-                                             shot.y * SUB, fighter.facing, shot.hits, vy=shot.rise))
+                                             shot.y * SUB, fighter.facing, shot.hits, vy=shot.rise,
+                                             strong=_is_super(fighter)))
             spark = fighter.take_spark()
             if spark is not None:
                 self.effects.append(Effect(spark, fighter.x // SUB, SPARK_HEIGHT))
             pause = fighter.take_freeze()
             if pause:
                 self.freeze = self.flash = pause
+                if _is_super(fighter):
+                    self.super_from = (index, self.tick, pause)
             if before[index] in ("air", "fall") and fighter.state in ("land", "down", "exhausted"):
                 self.effects.append(Effect("dust", fighter.x // SUB, 0))
         self._keep_apart(places)
@@ -167,6 +182,13 @@ class Match:
         self._move_shots()
         self.clock += 1
         self._judge()
+
+    @property
+    def cinematic(self) -> bool:
+        """이번 틱이 초필살기 컷인의 연출 시간인가: 멈춤 가운데 끝쪽 SUPER_LIVE틱 앞(2026-11-18, 멈춤 20 → 36틱).
+        이 틱의 입력은 기억하지 않고 컴퓨터 상대도 생각을 멈춘다. 그래서 끝쪽 SUPER_LIVE틱은 예전 멈춤과 똑같이 흐르고
+        멈춤 길이가 승률을 바꾸지 않는다. 사람은 컷인이 끝나 갈 때 누른 단추가 그대로 남는다."""
+        return self.phase == "fight" and self.flash > SUPER_LIVE
 
     def _turned(self, index: int) -> int:
         me, other = self.fighters[index], self.fighters[1 - index]
@@ -263,8 +285,11 @@ class Match:
         # 막았는지는 아무도 맞기 전의 자세로 정한다(서로 때리면 둘 다 맞는다)
         blocks = [_guarded(defender.blocking(), hit.guard) for _a, defender, _i, _b, _body, hit, _g in landed]
         standing = [attacker.grounded() for attacker, *_rest in landed]      # 되밀림도 맞기 전의 자세로 정한다
+        # 초필살기 타격인지·마지막 타격인지도 맞기 전에 본다(서로 때리면 먼저 맞은 쪽의 동작이 지워진다)
+        kinds = [(_is_super(attacker), index == len(attacker.move.hits) - 1) for attacker, _d, index, *_rest in landed]
         rebounds = []                    # 벽 앞 되밀림은 모두 맞은 뒤에 더한다(서로 때렸을 때 처리 순서와 무관하게)
-        for (attacker, defender, index, box, body, hit, grab), blocked, grounded in zip(landed, blocks, standing):
+        for (attacker, defender, index, box, body, hit, grab), blocked, grounded, (strong, last) in zip(
+                landed, blocks, standing, kinds):
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
             if grab:
@@ -274,10 +299,11 @@ class Match:
                 defender.take_hit(hit, blocked=blocked, toward=toward)
                 if self._at_wall(defender, toward) and grounded:
                     rebounds.append((attacker, hit.push * SUB, -toward))
+            last = last or (strong and not blocked and defender.health <= 0)    # 마지막 타격 전에 KO여도 마무리
             self._reward(attacker, defender, hit.damage, blocked)
             x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
             y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
-            self._impact(x, y, blocked)
+            self._impact(x, y, blocked, strong=strong, last=last)
         for attacker, distance, toward in rebounds:
             attacker.add_shove(distance, toward)
 
@@ -289,6 +315,7 @@ class Match:
         등 뒤의 타격(뛰어넘어 친 상대)을 받으면 받은 쪽이 먼저 공격자 쪽으로 돌아선다(몸을 뚫고 넘기지 않게, 4단계 M2).
         """
         counter = defender.move.counter
+        strong = _is_super(defender)                             # 붙드는 동작으로 바뀌기 전에 본다
         if (attacker.x - defender.x) * defender.facing < 0:
             defender.facing = -defender.facing
         attacker.connected.add(index)
@@ -297,8 +324,11 @@ class Match:
         self._reward(defender, attacker, counter.damage, False)
         x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
         y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
-        self.effects.append(Effect("block_puff", x, y))
-        self.freeze = max(self.freeze, HIT_PAUSE)
+        if strong:                                               # 받아넘기기 초필살기: 받은 순간이 마무리다
+            self._impact(x, y, False, strong=True, last=True)
+        else:
+            self.effects.append(Effect("block_puff", x, y))
+            self.freeze = max(self.freeze, HIT_PAUSE)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
         """기력은 맞은 쪽 최대 체력에 대한 피해의 비율로 번다: 맞히면 ×1.5, 막히면 ×0.5, 맞은 쪽은 ×1(체력 100이면 피해 그대로)."""
@@ -307,9 +337,13 @@ class Match:
         if not blocked:
             defender.gain_share(damage * 100, health)
 
-    def _impact(self, x: int, y: int, blocked: bool) -> None:
-        self.effects.append(Effect("block_puff" if blocked else "hit_star", x, y))
+    def _impact(self, x: int, y: int, blocked: bool, *, strong: bool = False, last: bool = False) -> None:
+        """닿은 자리의 효과와 멈춤. strong은 초필살기 타격(큰 별), 막히지 않은 마지막 타격이면 마무리로 적는다."""
+        name = "block_puff" if blocked else ("super_star" if strong else "hit_star")
+        self.effects.append(Effect(name, x, y))
         self.freeze = max(self.freeze, BLOCK_PAUSE if blocked else HIT_PAUSE)
+        if strong and last and not blocked:
+            self.super_finish = (self.tick, x, y)
 
     def _move_shots(self) -> None:
         for shot in self.projectiles:
@@ -343,7 +377,7 @@ class Match:
             blocked = _guarded(defender.blocking(), blow.guard)
             defender.take_hit(blow, blocked=blocked, toward=shot.direction)
             self._reward(self.fighters[shot.owner], defender, blow.damage, blocked)
-            self._impact(shot.x // SUB, shot.y // SUB, blocked)
+            self._impact(shot.x // SUB, shot.y // SUB, blocked, strong=shot.strong, last=last or defender.health <= 0)
             shot.hits_left -= 1
             shot.cooldown = shot.spec.gap
         self.projectiles = [shot for shot in self.projectiles

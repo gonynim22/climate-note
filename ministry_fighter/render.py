@@ -30,9 +30,10 @@ SKY, SKY_MID, SKY_LOW, CLOUD, HILL = "#6fb7ee", "#9bd0f5", "#cfeafc", "#ffffff",
 FLOOR, FLOOR_MARK = "#cfc6b8", "#a89e90"
 SHADOW = QColor(40, 32, 40, 110)                 # 반투명: 어느 무대 바닥 위에서도 발밑이 어둡게 보인다
 SHADOW_ROWS = ((-1, 4), (0, 1), (1, 0), (2, 3))  # (발 줄에서 떨어진 줄, 양쪽 안으로 들인 칸): 발밑에 붙은 둥근 덩어리
-DIM = QColor(20, 28, 56, 110)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다)
+DIM = QColor(20, 28, 56, 150)                    # 필살기 순간 배경을 가라앉힌다(번쩍이지 않는다, 컷인 설계로 110→150)
 EFFECT_FRAME_TICKS = 4
 MENU_CAMERA = (STAGE_W - VIEW_W) // 2           # 메뉴 화면 바닥은 무대 가운데
+ART = "art:"                                     # 대표 일러스트 그림 이름의 머리(초필살기 컷인)
 _ON_STAGE = ("fight", "paused", "movelist")     # 판(장면과 상태 표시) 위에 그리는 화면
 _CLOUDS = ((40, 30), (150, 35), (262, 29))
 
@@ -561,6 +562,7 @@ class ScenePainter:
         self.atlases = {identity: Atlas(character.sheet) for identity, character in edition.fighters.items()}
         self.effects = Atlas(edition.effects)
         self.hud = hud.Hud()                     # 붉은 꼬리(깎인 체력) 상태를 판마다 기억한다
+        self._arts: dict = {}                    # 캐릭터 → 대표 일러스트(초필살기 컷인, 판의 두 명 것만 둔다)
         self._backdrops: dict = {}               # 무대 식별자 → Backdrop(무대마다 한 번 읽는다)
         self._match = None                       # 지난번에 그린 판
         self._banners: dict = {}                 # 'banner:<이름>' → 시작·결과 그림(열두 장, 한 번 읽고 버리지 않는다)
@@ -585,8 +587,7 @@ class ScenePainter:
         """
         self._new_match(match)
         image = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
-        a, b = match.fighters
-        camera = camera_x(a.x, b.x)
+        camera = hud.stage_camera(match, motion)          # 초필살기 마무리 흔들림을 더한 카메라
         painter = QPainter(image)
         backdrop = self.backdrop(arena)
         wade = backdrop.arena.wade if backdrop is not None else None
@@ -612,8 +613,7 @@ class ScenePainter:
             return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
                                       motion=motion), k)
         self._new_match(match)
-        a, b = match.fighters
-        camera = camera_x(a.x, b.x)
+        camera = hud.stage_camera(match, motion)
         backdrop = self.backdrop(arena)
         wade = backdrop.arena.wade if backdrop is not None else None
         ground = QImage(VIEW_W, VIEW_H, QImage.Format_RGB32)
@@ -658,7 +658,8 @@ class ScenePainter:
         return atlas
 
     def _new_match(self, match) -> None:
-        """새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장과 펼친 새 그림 시트를 놓는다."""
+        """새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장·펼친 새 그림 시트·일러스트를 놓고, 두 캐릭터의
+        일러스트(초필살기 컷인)는 읽어 둔다."""
         if match is not self._match:
             self._match = match
             playing = {fighter.character.id for fighter in match.fighters}
@@ -668,6 +669,9 @@ class ScenePainter:
             for identity, fine in self._hd_atlases.items():
                 if fine is not None and identity not in playing:
                     fine.release()
+            self._arts = {identity: art for identity, art in self._arts.items() if identity in playing}
+            for identity in playing:                 # 초필살기 컷인의 일러스트는 판이 시작할 때 읽어 둔다(컷인 첫 장이 늦지 않게)
+                self._art(identity)
 
     @staticmethod
     def _order(match) -> tuple:
@@ -807,11 +811,19 @@ class ScenePainter:
         layout = self.hud.layout(match, marks=marks, again=again, final=final, outcome=outcome, motion=motion)
         self._paint_faces(painter, layout.portraits, k)
         for item in layout.pictures:
-            image = self.banner(item.name)
+            image = self._art(item.name[len(ART):]) if item.name.startswith(ART) else self.banner(item.name)
             if image is not None:
                 paint_picture(painter, item, k, image)
         for text in layout.texts:
             draw_text(painter, text, k)
+
+    def _art(self, ident: str) -> QImage | None:
+        """초필살기 컷인의 대표 일러스트('art:<캐릭터>'): 처음 쓸 때 읽어 두고 새 판이면 판에 없는 캐릭터 것은 놓는다.
+        일러스트가 없거나 읽지 못하면 None(띠와 글자만 보인다)."""
+        if ident not in self._arts:
+            character = self.edition.fighters.get(ident)
+            self._arts[ident] = _decoded(character.art) if character is not None and character.art is not None else None
+        return self._arts[ident]
 
 
 def _warm_text() -> None:

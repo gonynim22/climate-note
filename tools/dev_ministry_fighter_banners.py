@@ -10,6 +10,8 @@
   뚫는다. 16px 그대로 기울이면 글자가 계단에 깨져서(−4도만 기울여도) 글자·테두리를 두 배로 키워 4배 크기에서 −10도
   기울인 뒤 줄인다(사용자 2026-11-18 '크게, 기울여'). 사무실 고무도장 모양만 쓰고 기관 이름·문양은 넣지 않는다(게임 설계 2절).
   시안은 output/design/ministry-fighter-polish-20261117/mock.py(사용자 2026-11-17 C안).
+- 초필살기 마무리(2026-11-18 컷인 설계): `super_burst`(열두 갈래 흰 별·금빛 속·먹 테두리)와 `super_ring`(흰 고리)은 글이
+  아니라 게임이 상자 크기로 부드럽게 키워 그리는 그림이라 크게(128·256화소) 굽고 네 배로 그려 줄여 가장자리를 매끈하게 한다.
 - 그림은 글자에 딱 맞게 자른다(바깥 투명 여백 없음). `--check`는 파일을 쓰지 않고 다시 구운 그림과 화소(RGBA)가 다르거나
   빠지거나 남는 파일이 있으면 이름을 찍고 1로 끝난다(tests/test_ministry_fighter_tools.py).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다). Pillow·numpy는 개발 환경에만 있다.
@@ -55,7 +57,11 @@ SPECS = {
     "stamp_approve_small": ("stamp", "승인", 16, (30, 90, 210), 1.25),
     "stamp_reject_small": ("stamp", "반려", 16, (215, 40, 40), 1.25),
     "stamp_hold_small": ("stamp", "보류", 16, (176, 182, 196), 1.25),
+    # 초필살기 마무리(그림 화소 = 굽는 크기, 게임이 키워 그린다)
+    "super_burst": ("burst", "", 128, None),
+    "super_ring": ("ring", "", 256, None),
 }
+FX_SUPER = 4                            # 마무리 그림은 네 배로 그려 줄인다
 
 
 def _glyphs(font: Path, text: str, size: int, margin: int, bold: bool = False) -> Image.Image:
@@ -129,11 +135,48 @@ def stamp(font: Path, text: str, size: int, color: tuple, unit: float = STAMP_SC
     return _crop(Image.fromarray(pixels, "RGBA"))
 
 
+def burst(size: int) -> Image.Image:
+    """초필살기 마무리 터짐: 열두 갈래 흰 별 + 금빛 속 + 흰 심, 둘레에 먹 테두리 한 겹(밝은 무대에서도 보이게)."""
+    big = size * FX_SUPER
+    middle = big / 2
+
+    def star(points: int, outer: float, inner: float, turn: float) -> list:
+        return [(middle + np.cos(turn + i * np.pi / points) * (inner if i % 2 else outer),
+                 middle + np.sin(turn + i * np.pi / points) * (inner if i % 2 else outer)) for i in range(points * 2)]
+
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    edge = FX_SUPER * 2
+    draw.polygon(star(12, middle - 1, middle * 0.46, 0.1), fill=INK + (255,))
+    draw.polygon(star(12, middle - 1 - edge, middle * 0.46 - edge, 0.1), fill=(255, 255, 255, 255))
+    draw.polygon(star(12, middle * 0.62, middle * 0.3, 0.36), fill=(255, 204, 51, 255))
+    draw.ellipse((middle - middle * 0.2, middle - middle * 0.2, middle + middle * 0.2, middle + middle * 0.2),
+                 fill=(255, 255, 255, 255))
+    return image.resize((size, size), Image.LANCZOS)
+
+
+def ring(size: int) -> Image.Image:
+    """초필살기 마무리 고리: 흰 고리 안쪽에 옅은 금빛 줄(굽는 크기의 2.5% 두께)."""
+    big = size * FX_SUPER
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    width = max(FX_SUPER, round(big * 0.025))
+    draw.ellipse((1, 1, big - 2, big - 2), outline=(255, 255, 255, 255), width=width)
+    inset = width + FX_SUPER
+    draw.ellipse((inset, inset, big - 1 - inset, big - 1 - inset), outline=(255, 224, 120, 150), width=FX_SUPER)
+    return image.resize((size, size), Image.LANCZOS)
+
+
 def bake(font: Path = FONT) -> dict:
     """이름 → 그림(RGBA)."""
     made = {}
     for name, (kind, text, size, colors, *unit) in SPECS.items():
-        made[name] = word(font, text, size, colors) if kind == "word" else stamp(font, text, size, colors, *unit)
+        if kind == "burst":
+            made[name] = burst(size)
+        elif kind == "ring":
+            made[name] = ring(size)
+        else:
+            made[name] = word(font, text, size, colors) if kind == "word" else stamp(font, text, size, colors, *unit)
     return made
 
 

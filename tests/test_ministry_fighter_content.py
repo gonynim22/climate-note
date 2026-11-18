@@ -1292,3 +1292,9 @@ def test_fine_sheet_needs_a_dot_scale_of_two_or_more(copy, value):
             data["dot_scale"] = value
     _edit(copy, "sprites_hd/climate.json", change)
     assert "dot_scale" in _problems(copy)
+
+
+def test_every_fighter_has_a_face_box_for_the_super_cutin(edition):
+    """초필살기 컷인은 face_boxes.json(얼굴 칸 굽기와 같은 표)으로 일러스트 얼굴을 띠에 맞춘다: 명단 스물·보스 둘 모두 있다."""
+    missing = [ident for ident, character in edition.fighters.items() if character.face_box is None]
+    assert len(edition.fighters) == 22 and not missing

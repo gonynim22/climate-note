@@ -1719,3 +1719,52 @@ def test_title_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edi
     game.free_match("climate", "defense", "cpu", "normal")
     fine.frame(game, 3)
     assert fine.sprites.menu_count() == 0                                           # 판 화면에서는 놓는다
+
+
+# ── 초필살기 컷인·마무리(2026-11-18 컷인 설계) ──
+def _super_frames(edition, k: int = 1, ticks: int = 220, motion: bool = True):
+    """국방부가 문체부에게 초필살기를 넣는 판을 틱마다 그린다(세종청사 무대, 상태 표시·그림·글자까지)."""
+    scene = render.ScenePainter(edition, hd=True)
+    match = Match(edition.fighters["defense"], edition.fighters["culture"], intro=False)
+    match.fighters[0].x, match.fighters[1].x = 150 * SUB, 190 * SUB
+    match.fighters[0].meter = 100
+    for direction in (2, 3, 6, 2, 3):
+        match.step(inputs.hold(direction), InputFrame())
+    match.step(inputs.tap(6, "main_heavy"), InputFrame())
+    frames = []
+    for _ in range(ticks):
+        image = scene.paint_scaled(match, k, arena="sejong", motion=motion)
+        brush = QPainter(image)
+        try:
+            scene.overlay(brush, match, k, motion=motion)
+        finally:
+            brush.end()
+        frames.append((match.tick, image))
+        match.step(InputFrame(), InputFrame())
+    return match, frames
+
+
+def test_a_super_never_flashes_more_than_three_times_a_second(edition):
+    """컷인의 어둡게 켬·끔, 큰 별, 마무리 터짐·고리를 모두 그려도 겨루는 화면 1초(48틱)에 큰 밝기 변화가 3번을 넘지 않는다
+    (오프닝·진화 장면과 같은 잣대, WCAG 2.3.1)."""
+    match, frames = _super_frames(edition)
+    assert match.super_finish is not None
+    light = [_relative_luminance(image) for _tick, image in frames]
+    marks = _transitions(light)
+    worst = max(sum(1 for mark in marks if start <= mark < start + 48) for start in range(len(light) - 48))
+    assert worst // 2 <= 3, worst
+
+
+def test_the_cutin_paints_the_illustration_and_the_finish_shakes_the_stage(edition):
+    match, frames = _super_frames(edition, k=2, ticks=200)
+    start = match.super_from[1]
+    shown = dict(frames)
+    plain = rgb(shown[start + 50])                     # 멈춤이 끝난 뒤
+    cut = rgb(shown[start + 20])                       # 띠가 자리 잡은 컷인
+    band = slice(hud.CUTIN_Y * 2 + 4, (hud.CUTIN_Y + hud.CUTIN_H) * 2 - 4)
+    assert np.abs(cut[band].astype(int) - plain[band].astype(int)).mean() > 30
+    finish = match.super_finish[0]
+    assert hud.super_shake(match) == 0                 # 다 그린 뒤에는 흔들림이 끝났다
+    still, _ = _super_frames(edition, k=2, ticks=200, motion=False)
+    assert still.super_finish == match.super_finish     # 움직임 끄기도 판은 같다(그리기만 다르다)
+    assert finish > start

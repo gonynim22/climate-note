@@ -60,6 +60,8 @@ class Masher:
     def frame(self, match, side):
         from ministry_fighter.inputs import BUTTONS, hold, tap
 
+        if match.cinematic:                  # 초필살기 컷인의 연출 시간: 판이 입력을 기억하지 않는다(주사위·틱을 쓰지 않는다)
+            return hold(self.direction)
         if self.left <= 0:
             roll = self.dice.randbelow(100)
             self.direction = 6 if roll < 70 else 9 if roll < 80 else 4 if roll < 90 else 5

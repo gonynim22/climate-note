@@ -333,3 +333,32 @@ def test_a_history_copy_reads_the_same_and_stays_apart():
     assert original.pressed("main_light") and not copied.pressed("main_light")
     copied.push(hold(5))
     assert len(copied._frames) == len(original._frames) + 1
+
+
+
+# ── 바로 기술(휴대폰 체험판 [기술]·[초필살], 2026-11-18 빠르기·휴대폰 단추 설계) ──
+def test_a_shortcut_press_counts_as_that_command_without_motion_or_charge():
+    history = run((5, 10))
+    history.push(InputFrame(5, frozenset({"main_heavy"}), frozenset({"main_heavy"}), "charge_up"))
+    assert history.commands("main_heavy") == ("charge_up",)          # 모으지 않아도 ↓↑ 기술
+    assert run((5, 10, "main_heavy")).commands("main_heavy") == ()     # 그냥 누름은 커맨드가 아니다
+
+
+def test_a_shortcut_goes_before_a_motion_and_is_not_repeated():
+    history = run((2, 3), (3, 2), (6, 1))
+    history.push(InputFrame(6, frozenset({"main_heavy"}), frozenset({"main_heavy"}), "qcf"))
+    assert history.commands("main_heavy") == ("qcf",)                  # 돌린 커맨드와 같으면 한 번만
+
+
+def test_key_state_sends_a_shortcut_on_the_next_frame_only():
+    keys = KeyState()
+    keys.press("left")
+    assert (keys.direction(1), keys.direction(-1)) == (4, 6)          # 장을 내지 않고 방향만 본다
+    keys.shortcut("qcb", "main_heavy")
+    first = keys.frame(1)
+    assert (first.direction, first.shortcut, "main_heavy" in first.pressed) == (4, "qcb", True)
+    second = keys.frame(1)
+    assert second.shortcut is None and "main_heavy" not in second.pressed | second.held   # 누르고 있지 않는다
+    keys.shortcut("qcf", "main_heavy")
+    keys.clear()
+    assert keys.frame(1).shortcut is None

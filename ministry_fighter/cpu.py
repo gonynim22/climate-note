@@ -265,6 +265,7 @@ class Cpu:
         self._air_counter = False            # 뛰어든 상대를 받아넘기기로 받으려고 때를 기다리는 중
         self._command_press = None           # (고른 커맨드의 마지막 누름 장, 커맨드 모양) — _mark가 남긴다(_no_stray_command)
         self._recent = (None, 0)             # (방금 낸 고른 커맨드 모양, 남은 틱) — 기억된 누름·다시 읽기로 늦게 나와도 고른 것
+        self._direction = 5                  # 지난 장의 방향(초필살기 멈춤 동안 그대로 쥔다)
 
     @property
     def busy(self) -> bool:
@@ -273,9 +274,16 @@ class Cpu:
 
     # ── 틱 ──
     def frame(self, match, side: int) -> InputFrame:
+        if match.cinematic:
+            # 초필살기 컷인의 연출 시간(match.cinematic): 판이 입력을 기억하지 않는다. 생각(본 기록·계획·쉬는 틱)을 멈추고
+            # 쥔 방향만 낸다. 끝쪽 SUPER_LIVE틱은 예전 멈춤처럼 보고 정한다(아예 멈추면 초필살기를 보고 막을 준비를 못 해
+            # 보스 승률이 크게 흔들렸다, 2026-11-18)
+            return InputFrame(self._direction)
         chosen = self._frame(match, side)
         own_shot = any(shot.owner == side for shot in match.projectiles)
-        return self._no_stray_command(match.fighters[side], chosen, own_shot)
+        result = self._no_stray_command(match.fighters[side], chosen, own_shot)
+        self._direction = result.direction
+        return result
 
     def _mark(self, motion: str, frames: list) -> list:
         """고른 커맨드 입력: 마지막 누름 장을 이 계획만의 장으로 바꿔 (장, 모양)을 남긴다(_no_stray_command가 알아본다)."""

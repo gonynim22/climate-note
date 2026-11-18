@@ -302,9 +302,9 @@ def test_super_freezes_the_screen_then_hits_four_times_and_knocks_down(game):
     place(game, 60)
     for frame in (hold(2), hold(3), hold(6), hold(2), hold(3), tap(6, "main_heavy")):
         game.step(frame, NEUTRAL)
-    assert (left.move.name, game.freeze) == ("super", 20)
+    assert (left.move.name, game.freeze) == ("super", 36)    # 컷인 동안 36틱(겨루는 화면 초당 48틱에서 0.75초, 2026-11-18)
     spot, tick = right.x, left.move_tick
-    run(game, 20, right=hold(6))
+    run(game, 36, right=hold(6))
     assert (right.x, left.move_tick, game.freeze) == (spot, tick, 0)      # 멈춘 동안은 아무도 움직이지 않는다
     until(game, lambda: right.state == "fall")
     assert right.health == FULL - 24
@@ -1120,7 +1120,7 @@ def test_counter_catches_a_jump_attack_and_drops_it_from_the_air(climate):
     until(game, lambda: left._air_tick >= 10, limit=30, left=hold(5))
     game.step(tap(5, "main_heavy"), NEUTRAL)                          # 내려오며 점프 장비 강
     _both(game, (), QCB_LIGHT)
-    until(game, lambda: left.state == "held", limit=40)
+    until(game, lambda: left.state == "held", limit=70)
     assert left.y > 0 and left.health == FULL - variants.COUNTER_DAMAGE and right.health == FULL
     until(game, lambda: left.state == "down", limit=120)
     assert left.y == 0
@@ -2434,7 +2434,7 @@ def test_ocean_super_grabs_and_throws(climate, ocean):
     _command(game, SUPER_INPUT[:-1])
     game.step(SUPER_INPUT[-1], tap(5, "main_light"))                      # 같은 틱에 상대가 친다
     assert left.move.name == "super" and left.meter == 0
-    until(game, lambda: right.state == "held", limit=40)
+    until(game, lambda: right.state == "held", limit=70)
     until(game, lambda: right.state == "fall", limit=80)
     assert left.health == ocean.stats.health and right.health == FULL - move.hits[0].damage
 
@@ -2711,7 +2711,7 @@ def _justice_super_then(justice, other, frames, gap: int, *, mirrored: bool = Fa
         game.step(*((NEUTRAL, frame) if mirrored else (frame, NEUTRAL)))
     started = me.move is not None and me.move.name == "super"
     spent = me.meter
-    until(game, lambda: game.freeze == 0, limit=40)
+    until(game, lambda: game.freeze == 0, limit=70)
     queue, tossed = list(frames), False
     for _ in range(ticks):
         mine = queue.pop(0) if queue else NEUTRAL
@@ -2756,7 +2756,7 @@ def test_justice_super_stops_the_rest_of_a_caught_super(justice):
     place(game, 24)
     left.meter, right.meter = 100, 100
     _command(game, SUPER_INPUT)
-    until(game, lambda: game.freeze == 0, limit=40)
+    until(game, lambda: game.freeze == 0, limit=70)
     for frame in SUPER_INPUT:
         game.step(NEUTRAL, frame)
     tossed = False
@@ -2861,3 +2861,110 @@ def test_match_remembers_intro_and_the_tick_it_ended(climate):
     ended = match.over_tick
     match.step(InputFrame(), InputFrame())
     assert match.over_tick == ended
+
+
+# ── 초필살기 컷인·마무리 기록(2026-11-18 컷인 설계): 그리기만 쓰는 값 ──
+def _super_match(left, right, gap: int = 40) -> Match:
+    """왼쪽이 기력 가득으로 초필살기를 넣은 판(멈춤이 막 시작한 틱)."""
+    game = Match(left, right, intro=False)
+    place(game, gap)
+    game.fighters[0].meter = 100
+    for frame in SUPER_INPUT:
+        game.step(frame, NEUTRAL)
+    return game
+
+
+def _effect_names(game: Match, ticks: int) -> list:
+    seen, names = [], []
+    for _ in range(ticks):
+        game.step(NEUTRAL, NEUTRAL)
+        for effect in game.effects:
+            if not any(effect is old for old in seen):
+                seen.append(effect)
+                names.append(effect.name)
+    return names
+
+
+def test_a_super_records_who_started_it_and_its_finish(defense, climate):
+    game = _super_match(defense, climate)
+    assert game.super_from == (0, game.tick, 36) and game.super_finish is None
+    names = _effect_names(game, 150)
+    assert names.count("super_star") >= 3 and "hit_star" not in names          # 초필살기 타격은 모두 큰 별
+    tick, x, y = game.super_finish
+    assert game.fighters[1].state in ("fall", "down", "getup", "idle") and 0 < tick <= game.tick
+    assert 0 < x < 400 and 0 <= y < 60
+
+
+def test_normal_hits_stay_small_stars(game):
+    place(game, 20)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
+    names = _effect_names(game, 30)
+    assert "hit_star" in names and "super_star" not in names and game.super_from is None and game.super_finish is None
+
+
+def test_a_blocked_super_has_no_finish(defense, climate):
+    game = _super_match(defense, climate)
+    until(game, lambda: game.freeze == 0, limit=70)
+    seen, names = [], []
+    for _ in range(120):
+        game.step(NEUTRAL, hold(4))                               # 끝까지 서서 막는다
+        names += [effect.name for effect in game.effects if not any(effect is old for old in seen)]
+        seen += [effect for effect in game.effects if not any(effect is old for old in seen)]
+    assert names.count("block_puff") >= 3 and "super_star" not in names and game.super_finish is None
+
+
+def test_a_projectile_super_finishes_on_its_last_hit(climate, defense):
+    game = _super_match(climate, defense, gap=60)
+    assert game.super_from is not None
+    names = _effect_names(game, 200)
+    assert "super_star" in names and game.super_finish is not None and game.fighters[1].health < game.fighters[1].stats.health
+
+
+def test_justice_and_ocean_supers_also_finish(justice, ocean, climate):
+    caught = _super_match(justice, climate, gap=30)
+    until(caught, lambda: caught.freeze == 0, limit=70)
+    for frame in [hold(6)] * 4 + [tap(6, "main_heavy")]:
+        caught.step(NEUTRAL, frame)                                # 상대가 들어와 치면 받아넘긴다
+    _effect_names(caught, 60)
+    assert caught.super_finish is not None
+    grabbed = _super_match(ocean, climate, gap=14)
+    _effect_names(grabbed, 120)
+    assert grabbed.super_finish is not None
+
+
+def test_a_super_from_the_right_side_records_index_one(defense, climate):
+    game = Match(climate, defense, intro=False)
+    place(game, 40)
+    game.fighters[1].meter = 100
+    for frame in SUPER_INPUT:
+        game.step(NEUTRAL, frame)
+    assert game.super_from == (1, game.tick, 36)
+
+
+def test_a_knockout_before_the_last_hit_is_the_finish(defense, climate):
+    """마지막 타격 전에 KO가 나도 KO시킨 초필살기 타격이 마무리다(검토 2026-11-18)."""
+    game = _super_match(defense, climate)
+    game.fighters[1].health = 3
+    _effect_names(game, 120)
+    assert game.phase == "over" and game.super_finish is not None
+
+
+def test_the_cutin_part_of_a_super_freeze_is_cinematic_and_the_rest_is_the_old_freeze(defense, climate):
+    """멈춤 36틱 가운데 앞 16틱은 연출 시간(입력을 기억하지 않는다), 끝 20틱(SUPER_LIVE)은 예전 멈춤처럼 기억한다.
+    그래서 멈춤 길이가 컴퓨터끼리의 승률을 바꾸지 않는다(2026-11-18 승률 시험)."""
+    from ministry_fighter.cpu import Cpu
+    from tools.dev_ministry_fighter_balance import SeededDice
+    game = _super_match(defense, climate)
+    other = game.fighters[1]
+    cpu = Cpu("hard", SeededDice(3))
+    marks, lengths = [], []
+    for _ in range(36):
+        marks.append(game.cinematic)
+        before = len(other.history._frames)
+        frame = cpu.frame(game, 1)
+        if game.cinematic:
+            assert not frame.pressed                                    # 연출 시간에 컴퓨터는 누르지 않는다
+        game.step(NEUTRAL, frame)
+        lengths.append(len(other.history._frames) - before)
+    assert marks == [True] * 16 + [False] * match_module.SUPER_LIVE and game.freeze == 0
+    assert lengths == [0] * 16 + [1] * 20                              # 기록이 아직 가득 차지 않았다(판 시작 직후)

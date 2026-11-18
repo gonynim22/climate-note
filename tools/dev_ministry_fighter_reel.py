@@ -5,7 +5,7 @@
 - `--sheet`: `<out>/moves.png`(동작마다 한 줄)와 `<out>/moves_frames/`(영상용 장)를 만든다. `--ffmpeg`를 주면
   `<out>/moves.mp4`도 만든다(주지 않으면 장만 남긴다). 사용자는 정지 그림이 아니라 영상으로 캐릭터를 승인한다(설계 13절).
 - 영상은 동작마다 이름을 붙여 두 번씩, 초당 12장(게임에서 한 장이 5틱)으로 보여 준다.
-- `--match`: 정해 둔 입력으로 한 판을 돌려 실제 게임 화면을 `<out>/match_frames/`(초당 30장, 4배)와
+- `--match`: 정해 둔 입력으로 한 판을 돌려 실제 게임 화면을 `<out>/match_frames/`(초당 24장 = 겨루는 화면 48틱 실제 빠르기, 4배)와
   `<out>/match.mp4`로 낸다. 기본기 12개·달리기·뒤로 빠지기·이어 넣기·잡기·특수기·강화판 셋·필살기·막기·끝내기
   순서다(`play_script`).
 - `--match --cpu easy|normal|hard --left ID --right ID --seed S`: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다
@@ -262,6 +262,7 @@ def write_lineup(ids: tuple, out: Path) -> Path:
 
 
 MATCH_ZOOM, MATCH_FPS, MATCH_EVERY = 4, 30, 2          # 두 틱마다 한 장
+FIGHT_FPS = 24          # 겨루는 화면은 초당 48틱(2026-11-18): 대전 녹화(--match)는 두 틱마다 한 장을 초당 24장으로 실제 빠르기
 TICKS_PER_SECOND = 60
 
 
@@ -400,7 +401,7 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):
         stale.unlink()
-    limit = None if seconds is None else seconds * MATCH_FPS
+    limit = None if seconds is None else seconds * FIGHT_FPS
     written = [0]
 
     class Done(Exception):
@@ -1002,7 +1003,7 @@ def main(argv=None) -> int:
         if times:
             times.sort()
             print(f"대전 그리기(배율 {args.zoom}): 가장 느림 {times[-1]:.1f}ms, 95% {times[len(times) * 95 // 100]:.1f}ms")
-        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", MATCH_FPS):
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "match.mp4", FIGHT_FPS):
             return 1
     return 0
 

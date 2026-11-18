@@ -178,6 +178,7 @@ class Character:
     tag: str = ""                        # 진화 보스의 딱지(`진화`, 화면에서 `약칭 · 딱지`). 명단 캐릭터는 빈 글
     sheet_hd: Sheet | None = None        # 새 그림 시트(sprites_hd/<id>, 2026-11-18 시험 교체). 없으면 None
     sheet_menu: Sheet | None = None      # 메뉴·오프닝·엔딩용 작은 새 그림 시트(sprites_hd/menu/<id>, MENU_ANIMATIONS만). 없으면 None
+    face_box: tuple | None = None        # 일러스트 속 얼굴 자리(왼쪽, 위, 변 화소, face_boxes.json). 초필살기 컷인이 쓴다. 없으면 None
 
 
 @dataclass(frozen=True)
@@ -646,6 +647,28 @@ def _stats(raw, problems: list[str]) -> Stats | None:
     return Stats(*(raw[name] for name in numbers), *(tuple(raw[name]) for name in boxes))
 
 
+FACE_BOXES = "face_boxes.json"           # 연도판 폴더의 얼굴 자리 표({캐릭터: [왼쪽, 위, 변]}, 얼굴 칸 굽기와 같은 표)
+
+
+def _face_box(folder: Path, identity: str, art_size: tuple | None) -> tuple | None:
+    """일러스트 속 얼굴 자리(초필살기 컷인, 2026-11-18). 꾸밈이라 표가 없거나 틀리면 시작을 막지 않고 None이다(띠와
+    글자만 그린다)."""
+    if art_size is None:
+        return None
+    try:
+        with open(folder / FACE_BOXES, encoding="utf-8") as handle:
+            table = json.load(handle)
+    except (OSError, ValueError):            # 표가 없거나 깨졌다: 컷인에 얼굴만 빠진다
+        return None
+    box = table.get(identity) if isinstance(table, dict) else None
+    if not (isinstance(box, list) and len(box) == 3 and all(_is_int(value) for value in box)):
+        return None
+    left, top, side = box                    # 얼굴 칸처럼 일러스트 밖(머리 위 여백)까지 잡은 자리도 있다: 가운데만 쓴다
+    if side <= 0 or not (0 <= left + side / 2 <= art_size[0] and 0 <= top + side / 2 <= art_size[1]):
+        return None
+    return left, top, side
+
+
 def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[str]) -> Character | None:
     identity = entry["id"]
     before = len(problems)
@@ -717,7 +740,7 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
                      stats, moves, {motion: dict(buttons) for motion, buttons in commands.items()},
                      {motion: names[motion] for motion in commands}, sheet, entry.get("gear", ""),
                      art if art.exists() else None, accent=raw["accent"], art_size=art_size, sheet_hd=sheet_hd,
-                     sheet_menu=sheet_menu)
+                     sheet_menu=sheet_menu, face_box=_face_box(folder, identity, art_size))
 
 
 def load_edition(folder: Path, year: int = 2026) -> Edition:

@@ -165,7 +165,7 @@ class Fighter:
                 self.move = None
         elif not self._air_attacked:
             for button in _ORDER:
-                if self.history.pressed(button):
+                if self.history.pressed(button) and not self.history.shortcut_press(button):   # 휴대폰 단추는 공중 기본기가 아니다
                     self._begin(f"jump_{button}", button)
                     self.state, self._air_attacked = "air", True
                     break
@@ -281,6 +281,9 @@ class Fighter:
             if not self.history.pressed(button):
                 continue
             name = self._special_for(button, projectile_free)
+            if name is None and self.history.shortcut_press(button):
+                self.history.consume(button)     # 휴대폰 [기술]·[초필살]: 낼 수 없으면 강 공격으로 새지 않고 버린다(검토 2026-11-18)
+                continue
             if name is None and normals:
                 if frame.direction in _DOWN:
                     name = f"crouch_{button}"

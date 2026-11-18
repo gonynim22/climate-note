@@ -4,6 +4,8 @@
 - gale: 필살기의 큰 회오리. 기준점은 한가운데.
 - breeze_ex: 강화판 「바람도 출근한다」의 금빛 회오리. ex_spark: 강화판을 낼 때 몸에 붙는 금빛 고리. 기준점은 한가운데.
 - hit_star: 맞았을 때의 별. block_puff: 막았을 때의 바람 고리. 기준점은 한가운데.
+- super_star: 초필살기(그 탄 포함)가 맞힌 큰 별(흰 여덟 갈래 + 금빛 속, 장마다 커졌다 줄며 돈다). 기준점은 한가운데
+  (2026-11-18 초필살기 컷인 설계, 모든 캐릭터 같은 색).
 - dust: 착지·넘어질 때 발밑 먼지. 기준점은 땅에 닿는 가운데.
 - coin: 재정경제부 「티끌 모아 태산」의 도는 금빛 동전. coin_ex: 강화판의 동전 셋. 기준점은 한가운데(4단계).
 - drone: 과학기술정보통신부 「신호 양호」의 옆에서 본 작은 드론(은색 몸통·주황 띠, 날개가 돈다). drone_ex: 강화판의
@@ -85,6 +87,14 @@ def _hit_star(c, index: int) -> None:
     c.fill(lambda p: poly(p, _star(4, size, size * 0.36, index * 0.4)), "white")
     if index:
         c.fill(lambda p: poly(p, _star(4, size * 0.45, size * 0.2, index * 0.4)), "yel")
+
+
+def _super_star(c, index: int) -> None:
+    size = (30, 44, 37)[index]
+    turn = index * 0.25
+    c.fill(lambda p: poly(p, _star(8, size, size * 0.42, turn)), "white")
+    c.fill(lambda p: poly(p, _star(8, size * 0.6, size * 0.3, turn + 0.2)), "gold")
+    c.fill(lambda p: poly(p, _star(4, size * 0.3, size * 0.14, turn)), "white")
 
 
 def _block_puff(c, index: int) -> None:
@@ -274,6 +284,7 @@ EFFECTS = {
     "heart_ex": Effect(4, "ribbonL", _heart_ex),
     "wave": Effect(4, "skyS", _wave),
     "wave_ex": Effect(4, "skyS", _wave_ex),
+    "super_star": Effect(3, "goldS", _super_star),
 }
 
 

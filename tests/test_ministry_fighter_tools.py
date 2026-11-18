@@ -81,7 +81,7 @@ def test_reel_match_can_record_two_computers(qapp, tmp_path):
     """--cpu: 대본 대신 컴퓨터 둘이 겨루는 한 판을 녹화한다(캐릭터와 씨앗을 고른다)."""
     assert reel.main(["--match", "--cpu", "normal", "--left", "defense", "--right", "climate", "--seed", "3",
                       "--seconds", "2", "--out", str(tmp_path)]) == 0
-    assert len(sorted((tmp_path / "match_frames").glob("*.png"))) == 2 * 30
+    assert len(sorted((tmp_path / "match_frames").glob("*.png"))) == 2 * reel.FIGHT_FPS     # 초당 24장(48틱 실시간)
 
 
 def test_reel_labels_come_from_the_character_data():
@@ -103,7 +103,7 @@ def test_reel_reports_a_missing_ffmpeg(qapp, tmp_path, capsys):
 def test_reel_match_records_a_scripted_fight(qapp, tmp_path):
     assert reel.main(["--match", "--seconds", "4", "--out", str(tmp_path)]) == 0
     frames = sorted((tmp_path / "match_frames").glob("*.png"))
-    assert len(frames) == 4 * 30                               # 초당 30장
+    assert len(frames) == 4 * reel.FIGHT_FPS                   # 초당 24장(겨루는 화면 48틱 실시간, 2026-11-18)
     from PySide6.QtGui import QImage
     image = QImage(str(frames[-1]))
     assert (image.width(), image.height()) == (224 * 4, 126 * 4)
@@ -1416,7 +1416,9 @@ def test_banner_sizes_fit_the_screen_and_the_result_panel():
     for name in banners.SPECS:
         image = Image.open(BANNERS / f"{name}.png")
         w, h = image.size
-        if name.startswith("stamp_") and name.endswith("_small"):
+        if name.startswith("super_"):
+            assert w == h == banners.SPECS[name][2], (name, w, h)   # 초필살기 마무리: 게임이 키워 그리는 정사각 그림
+        elif name.startswith("stamp_") and name.endswith("_small"):
             assert 52 <= w <= 64 and 34 <= h <= 40, (name, w, h)   # 결과 판 모서리(2026-11-18 1.25배·기울임)
         elif name.endswith("_small"):
             assert w <= 108 and h <= 22, (name, w, h)          # 결과 판(짐 112칸) 안
@@ -1464,7 +1466,7 @@ def test_reel_records_an_hd_match_at_zoom_six(qapp, tmp_path):
     from ministry_fighter.view_math import VIEW_H, VIEW_W
     folder = reel.write_match(tmp_path, seconds=1, hd=True, zoom=6)
     frames = sorted(folder.glob("*.png"))
-    assert len(frames) == reel.MATCH_FPS
+    assert len(frames) == reel.FIGHT_FPS                       # 겨루는 화면 초당 48틱을 실제 빠르기로(2026-11-18)
     image = QImage(str(frames[0]))
     assert (image.width(), image.height()) == (VIEW_W * 6, VIEW_H * 6)
 
