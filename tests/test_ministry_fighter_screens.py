@@ -32,7 +32,7 @@ def edition():
     return content.load_edition(DATA)
 
 
-ANSWERED = "none"      # 우리 기관을 이미 물은 사람(progress.HOME_NONE). 묻는 화면은 Progress()로 만든다
+ANSWERED = None      # 우리 기관(2026-11-18부터 새 대회에서 묻지 않는다)
 
 
 def saved(stage: int = 0) -> Progress:
@@ -170,11 +170,11 @@ def states(edition) -> dict:
         found[key] = evolve
     finale = ending.load_ending(DATA, edition, opening.load_opening(DATA, edition).roll_call)
     found["title_six"] = game_at(edition, Progress(home="welfare", tournament=saved(1).tournament), ending=finale)
-    for key, cursor, start in (("pick_home", 0, Progress()), ("pick_home_none", len(edition.characters), Progress()),
+    for key, cursor, start in (("pick_home", 0, Progress()),
                                ("pick_team_home", None, Progress(home="welfare")),
                                ("pick_team_home_away", "right", Progress(home="welfare"))):
         picking = game_at(edition, start)
-        choose(picking, labels.TITLE_NEW)
+        choose(picking, labels.TITLE_HOME if key == "pick_home" else labels.TITLE_NEW)   # 우리 기관은 제목 메뉴에서만 고른다
         if cursor == "right":
             press(picking, "right")
         elif cursor is not None:
@@ -190,7 +190,7 @@ def states(edition) -> dict:
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
                 "result_loss": "result", "result_draw": "result", "champion": "champion",
                 "versus_retry": "versus", "result_loss_left": "result", "result_boss_hint": "result", "evolve": "evolve", "evolve_final": "evolve",
-                "evolve_flash": "evolve", "title_six": "title", "pick_home": "pick", "pick_home_none": "pick",
+                "evolve_flash": "evolve", "title_six": "title", "pick_home": "pick",
                 "pick_team_home": "pick", "pick_team_home_away": "pick"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
@@ -375,12 +375,10 @@ def test_title_six_lines_fit(states):
 
 
 def test_home_pick_and_badge_fit(states, edition):
-    """우리 기관 고르기: 물음 제목과 맨 아래 넓은 `고르지 않음` 칸. 그 칸에 커서면 오른쪽 판에 설명 두 줄.
+    """우리 기관 고르기: 물음 제목과 스무 칸(맨 아래 `고르지 않음` 칸은 2026-11-18에 없앴다).
     팀 짜기에서는 우리 기관 칸에 금색 표시, 커서가 그 칸이면 이름 띠에 `우리 기관` 딱지."""
     home = words(screens.layers(states["pick_home"]))
-    assert labels.HOME_PROMPT in home and labels.HOME_NONE_NAME in home and labels.HOME_HINT in home
-    none = words(screens.layers(states["pick_home_none"]))
-    assert {labels.HOME_NONE_NAME, labels.HOME_NONE_NOTE, labels.HOME_CHANGE_NOTE} <= set(none)
+    assert labels.HOME_PROMPT in home and labels.HOME_HINT in home and "고르지 않음" not in home
     assert labels.HOME_BADGE in words(screens.layers(states["pick_team_home"]))
     away = screens.layers(states["pick_team_home_away"])
     assert labels.HOME_BADGE not in words(away)

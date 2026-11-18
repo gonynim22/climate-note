@@ -391,10 +391,8 @@ def start_tournament(win):
     """제목에서 새 대회: 명단 앞의 셋으로 팀을 짜고(명단이 셋 이상이면 겹치지 않는다) 첫 겨루기까지."""
     assert win.mode == "title"
     win.advance(max(0, flow.TITLE_GUARD_TICKS - win.game.clock))   # 막 온 제목은 확인 키를 잠깐 버린다(과제 4)
-    tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄)
-    if win.game.pick.purpose == "home":                   # 처음 새 대회: 우리 기관을 묻는다 → 고르지 않음
-        win.game.pick.cursor = len(win.game.pick.entries) - 1
-        tap(win, "main_light")
+    tap(win, "main_light")                                # 새 대회(대회가 없으면 맨 위 줄) → 바로 팀 짜기(2026-11-18)
+    assert win.game.pick.purpose == "team"
     tap(win, "main_light", "right", "main_light", "right", "main_light", "main_light")
     assert win.mode == "versus"
     win.advance(flow.VERSUS_TICKS)

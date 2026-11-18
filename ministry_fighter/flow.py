@@ -58,8 +58,8 @@ def _grid_move(cursor: int, size: int, action: str) -> int:
 
 @dataclass
 class Pick:
-    """선택판: 팀 짜기(캐릭터 셋)·순서 바꾸기(내 팀 세 자리)·연습(캐릭터 하나)."""
-    purpose: str                 # "team"·"order"·"practice"
+    """선택판: 팀 짜기(캐릭터 셋)·순서 바꾸기(내 팀 세 자리)·연습(캐릭터 하나)·우리 기관(한 곳)."""
+    purpose: str                 # "team"·"order"·"practice"·"home"
     entries: tuple               # 칸마다 캐릭터 식별자
     count: int                   # 고를 수
     consume: bool                # 고른 칸을 다시 고를 수 없다
@@ -71,10 +71,6 @@ class Pick:
         return len(self.chosen) >= self.count
 
     def move(self, action: str) -> None:
-        last = len(self.entries) - 1
-        if self.purpose == "home" and action == "down" and self.cursor < last <= self.cursor + PICK_COLUMNS:
-            self.cursor = last                   # 우리 기관 고르기: 마지막 줄 어디서든 아래로 가면 맨 아래 `고르지 않음`
-            return
         self.cursor = _grid_move(self.cursor, len(self.entries), action)
 
     def add(self) -> None:
@@ -134,7 +130,6 @@ class Game:
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
         self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
-        self._home_then_team = False             # 우리 기관을 정한 뒤 팀 짜기로 갈까(새 대회에서 물었을 때)
         self._title_guard = 0                    # 제목이 확인 키를 받기 시작하는 틱(처음 연 제목은 0)
 
     # ── 보기 ──
@@ -229,12 +224,7 @@ class Game:
 
     def _home_line(self) -> str:
         home = self.progress.home
-        if home is None:
-            name = labels.HOME_UNSET
-        elif home in self.edition.characters:
-            name = self.edition.characters[home].short_name
-        else:
-            name = labels.HOME_NONE_NAME
+        name = self.edition.characters[home].short_name if home in self.edition.characters else labels.HOME_UNSET
         return f"{labels.TITLE_HOME} · {name}"
 
     def _home_cursor(self, entries: tuple) -> int:
@@ -400,7 +390,7 @@ class Game:
             self.pick = Pick("practice", entries, 1, False, cursor=self._home_cursor(entries))
             self._go("pick")
         elif line.startswith(labels.TITLE_HOME):
-            self._pick_home(then_team=False)
+            self._pick_home()
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
 
@@ -588,17 +578,16 @@ class Game:
         self._go("title")
 
     def _pick_team(self) -> None:
-        if self.progress.home is None:           # 처음 새 대회: 팀 짜기 앞에 우리 기관을 한 번 묻는다(설계 3절 2번)
-            self._pick_home(then_team=True)
-            return
+        """새 대회는 바로 팀 짜기다(사용자 2026-11-18 '일반 격투 게임처럼 처음부터 캐릭터를 고르게'). 우리 기관은 묻지
+        않고 제목 메뉴의 줄에서만 고른다."""
         roster = tuple(self.edition.characters)
         self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster),
                          cursor=self._home_cursor(roster))
         self._go("pick")
 
-    def _pick_home(self, *, then_team: bool) -> None:
-        entries = tuple(self.edition.characters) + (progress_store.HOME_NONE,)
-        self._home_then_team = then_team
+    def _pick_home(self) -> None:
+        """우리 기관 고르기(제목 메뉴): 명단 스무 곳뿐이다('고르지 않음' 칸은 2026-11-18에 없앴다)."""
+        entries = tuple(self.edition.characters)
         self.pick = Pick("home", entries, 1, False, cursor=self._home_cursor(entries))
         self._go("pick")
 
@@ -606,11 +595,8 @@ class Game:
         if pick.purpose == "home":
             self.progress = replace(self.progress, home=pick.entries[pick.chosen[0]])
             self.save_now()
-            if self._home_then_team:
-                self._pick_team()
-            else:
-                self._title()
-                self.menu_index = self.title_lines().index(self._home_line())
+            self._title()
+            self.menu_index = self.title_lines().index(self._home_line())
             return
         if pick.purpose == "practice":
             self._practice(pick.entries[pick.chosen[0]])

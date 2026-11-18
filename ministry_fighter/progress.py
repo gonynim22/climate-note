@@ -13,7 +13,8 @@
   저장 전체를 틀린 저장으로 돌리지 않는다: 소리 설정 하나 때문에 진행을 새로 시작하라고 묻지 않는다). 옛 판은 모르는 키를
   읽지 않으므로 새 저장을 읽어도 깨지지 않는다.
 - endings(엔딩 설계 7.2): 엔딩을 본 주장 식별자들(본 차례). 지금 명단·엔딩 자료에 없는 식별자도 읽는다(엔딩 모음이
-  세지 않을 뿐). home(우리 기관)은 명단 식별자이거나 HOME_NONE(고르지 않음), None은 아직 묻지 않음이다.
+  세지 않을 뿐). home(우리 기관)은 명단 식별자이거나 None(고르지 않음)이다. 예전의 HOME_NONE("none", '고르지 않음' 칸,
+  2026-11-18에 없앴다)과 이 판 명단에 없는 식별자는 None으로 읽는다(옛 저장도 그대로 열린다).
   명단에 없는 식별자는 None으로 읽는다(시작을 막지 않는다).
 - 대전 도중의 체력·위치는 저장하지 않는다: 저장한 대회는 지금 상대 팀의 남은 사람(진 겨루기에서 이긴 사람 다음)부터
   다시 시작한다. beaten이 없는 저장은 첫 사람부터다.
@@ -28,7 +29,7 @@ from ministry_fighter.cpu import LEVELS
 from ministry_fighter.tournament import TEAM_STAGES, Tournament, TournamentError
 
 
-HOME_NONE = "none"      # 우리 기관 `고르지 않음`(20곳에 없는 기관). home이 None이면 아직 묻지 않은 것이다
+HOME_NONE = "none"      # 예전 우리 기관 `고르지 않음`(2026-11-18에 없앴다). 옛 저장에 있으면 None으로 읽는다
 
 
 class ProgressError(ValueError):
@@ -86,8 +87,8 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
         same_bosses = saved.opponents[TEAM_STAGES:] == tuple((boss,) for boss in bosses)
         if edition != year or not same_bosses or not (set(saved.team) | rivals) <= set(roster):
             saved, dropped = None, True
-    if home is not None and home != HOME_NONE and home not in roster:
-        home = None                          # 이 판 명단에 없는 우리 기관(연도판에서 이름이 바뀐 부처)은 다시 묻는다
+    if home is not None and home not in roster:      # HOME_NONE(예전 고르지 않음)도 여기서 None이 된다
+        home = None                          # 이 판 명단에 없는 우리 기관(연도판에서 이름이 바뀐 부처)은 고르지 않은 것으로
     endings = tuple(dict.fromkeys(endings))  # 손으로 고쳐 같은 엔딩이 두 번 든 저장도 한 번만 센다(본 차례 그대로)
     music = raw.get("music", True)
     if not isinstance(music, bool):
