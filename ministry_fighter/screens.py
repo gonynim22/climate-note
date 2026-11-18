@@ -236,11 +236,6 @@ def _pick(game) -> tuple:
             board.face(x, y, pick.entries[cell])
         else:
             board.empty(x, y)
-    home = game.progress.home
-    if home in pick.entries:                                                  # 우리 기관 칸의 금색 표시(오른쪽 아래)
-        x, y = _seat(pick.entries.index(home))
-        marks.box(x + CELL - 6, y + CELL - 6, 6, 6, INK)
-        marks.box(x + CELL - 5, y + CELL - 5, 4, 4, GOLD)
     x, y = _seat(pick.cursor)
     marks.frame(x - 2, y - 2, CELL + 4, CELL + 4, GOLD)
     marks.frame(x - 3, y - 3, CELL + 6, CELL + 6, GOLD, GLOW_ALPHA)
@@ -253,14 +248,10 @@ def _pick(game) -> tuple:
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
     if seats <= GRID_CELLS:                     # 보스가 열린 연습 고르기는 다섯째 줄이 보스 칸이라 자리 판을 두지 않는다
         _slots(board, marks, pick)
-    hint = labels.HOME_HINT if pick.purpose == "home" else labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT
+    hint = labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT
     board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, hint, 5)
     character = game.edition.fighters[pick.entries[pick.cursor]]
     _panel(board, front, game, character)
-    if character.id == home:
-        width = text_width(labels.HOME_BADGE, 5) + 6
-        front.box(PANEL_MIDDLE - width // 2, NAME_BAND[1] - 8, width, 7, GOLD)
-        front.text(PANEL_MIDDLE, NAME_BAND[1] - 8, labels.HOME_BADGE, 5, color=INK, outline=None)
     return board.done(), front.done(), marks.done()
 
 

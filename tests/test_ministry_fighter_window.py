@@ -515,8 +515,7 @@ def test_a_saved_tournament_with_unknown_characters_is_dropped_but_the_level_sta
                             "tournament": {"team": team, "opponents": others, "stage": 1}})
     with caplog.at_level(logging.ERROR, logger="app_error"):
         win = shown(make(start="title", save_folder=folder))
-    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS,
-                                 "우리 기관 · 고르기", "난이도 어려움"]
+    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 어려움"]
     assert "정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다" in caplog.text
 
 

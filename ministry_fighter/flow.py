@@ -58,8 +58,8 @@ def _grid_move(cursor: int, size: int, action: str) -> int:
 
 @dataclass
 class Pick:
-    """선택판: 팀 짜기(캐릭터 셋)·순서 바꾸기(내 팀 세 자리)·연습(캐릭터 하나)·우리 기관(한 곳)."""
-    purpose: str                 # "team"·"order"·"practice"·"home"
+    """선택판: 팀 짜기(캐릭터 셋)·순서 바꾸기(내 팀 세 자리)·연습(캐릭터 하나). 우리 기관 고르기는 2026-11-18에 없앴다."""
+    purpose: str                 # "team"·"order"·"practice"
     entries: tuple               # 칸마다 캐릭터 식별자
     count: int                   # 고를 수
     consume: bool                # 고른 칸을 다시 고를 수 없다
@@ -195,7 +195,7 @@ class Game:
         """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위, 엔딩 자료가 있으면 `연습` 다음에 엔딩 모음).
         묻는 화면도 이 줄 위에 그린다."""
         lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, *([labels.TITLE_ENDINGS] if self.ending else []),
-                 self._home_line(), self._level_line()]
+                 self._level_line()]
         saved = self.progress.tournament
         if saved is not None:
             lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
@@ -221,16 +221,6 @@ class Game:
         if self.kind == "tour" and self.bout is not None and self.mode in _FIGHTING:
             return self.bout.marks(0), self.bout.marks(1)
         return None
-
-    def _home_line(self) -> str:
-        home = self.progress.home
-        name = self.edition.characters[home].short_name if home in self.edition.characters else labels.HOME_UNSET
-        return f"{labels.TITLE_HOME} · {name}"
-
-    def _home_cursor(self, entries: tuple) -> int:
-        """선택판에서 커서가 먼저 놓이는 칸: 우리 기관 칸(없으면 첫 칸)."""
-        home = self.progress.home
-        return entries.index(home) if home is not None and home in entries else 0
 
     def easier_level(self) -> str | None:
         """보스 회전에서 보통 이상으로 HINT_AFTER번 이상 졌으면(비김 포함) 한 단계 아래 난이도, 아니면 None."""
@@ -387,10 +377,8 @@ class Game:
         elif line == labels.TITLE_PRACTICE:
             bosses = tuple(self.edition.bosses) if self.progress.bosses_open else ()    # 열린 보스는 연습에서만
             entries = tuple(self.edition.characters) + bosses
-            self.pick = Pick("practice", entries, 1, False, cursor=self._home_cursor(entries))
+            self.pick = Pick("practice", entries, 1, False)
             self._go("pick")
-        elif line.startswith(labels.TITLE_HOME):
-            self._pick_home()
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
 
@@ -404,10 +392,6 @@ class Game:
 
     def _key_pick(self, action: str) -> None:
         pick = self.pick
-        if pick.purpose == "home" and action in _CONFIRM:          # 한 번 누르면 정한다
-            pick.chosen = [pick.cursor]
-            self._picked(pick)
-            return
         if action in _DIRECTIONS:
             pick.move(action)
         elif action in _CONFIRM:
@@ -578,26 +562,13 @@ class Game:
         self._go("title")
 
     def _pick_team(self) -> None:
-        """새 대회는 바로 팀 짜기다(사용자 2026-11-18 '일반 격투 게임처럼 처음부터 캐릭터를 고르게'). 우리 기관은 묻지
-        않고 제목 메뉴의 줄에서만 고른다."""
+        """새 대회는 바로 팀 짜기다(사용자 2026-11-18 '일반 격투 게임처럼 처음부터 캐릭터를 고르게'). 커서는 첫 칸에서
+        시작한다(우리 기관 고르기는 2026-11-18에 없앴다: 하는 일이 첫 커서 자리와 작은 표시뿐이었다)."""
         roster = tuple(self.edition.characters)
-        self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster),
-                         cursor=self._home_cursor(roster))
-        self._go("pick")
-
-    def _pick_home(self) -> None:
-        """우리 기관 고르기(제목 메뉴): 명단 스무 곳뿐이다('고르지 않음' 칸은 2026-11-18에 없앴다)."""
-        entries = tuple(self.edition.characters)
-        self.pick = Pick("home", entries, 1, False, cursor=self._home_cursor(entries))
+        self.pick = Pick("team", roster, TEAM_SIZE, not tournament.repeats_allowed(roster))
         self._go("pick")
 
     def _picked(self, pick: Pick) -> None:
-        if pick.purpose == "home":
-            self.progress = replace(self.progress, home=pick.entries[pick.chosen[0]])
-            self.save_now()
-            self._title()
-            self.menu_index = self.title_lines().index(self._home_line())
-            return
         if pick.purpose == "practice":
             self._practice(pick.entries[pick.chosen[0]])
             return

@@ -135,7 +135,7 @@ def end_bout(game: Game, *, loser: tuple = (1,)) -> None:
 def test_title_lists_new_practice_and_level(edition):
     game, saves = make(edition)
     assert (game.mode, game.kind, game.bout, game.match) == ("title", None, None, None)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "우리 기관 · 고르기", "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
     assert game.animating and not saves.calls
 
 
@@ -164,80 +164,46 @@ def test_a_tournament_saved_before_the_reorder_continues_the_same(edition):
 
 def test_title_offers_to_continue_a_saved_tournament(edition):
     game, _ = make(edition, saved())
-    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "우리 기관 · 고르기",
-                                  "난이도 보통"]
+    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
     final, _ = make(edition, saved(4))
     assert final.menu_labels()[0] == "이어 하기 · 5회전"         # 5회전은 보통 팀전이다(진화 보스 설계 5절)
     press(game, "main_light")
     assert (game.mode, game.kind) == ("versus", "tour")
 
 
-# ── 우리 기관 고르기(설계 3절 2번, 5단계 ② 과제 2) ──
-HOME_LINE = labels.TITLE_HOME
-
-
-def home_line(game: Game) -> str:
-    return next(line for line in game.menu_labels() if line.startswith(HOME_LINE))
-
-
+# ── 우리 기관(설계 3절 2번): 고르기는 2026-11-18에 없앴다. 저장 값은 지우지 않는다 ──
 def test_new_tournament_goes_straight_to_the_team_pick(edition):
-    """사용자 2026-11-18 '일반 격투 게임처럼 처음부터 캐릭터를 고르게': 새 대회는 우리 기관을 묻지 않고 바로 팀 짜기다."""
+    """사용자 2026-11-18 '일반 격투 게임처럼 처음부터 캐릭터를 고르게': 새 대회는 바로 팀 짜기다."""
     game, saves = make(edition, Progress())
-    assert home_line(game) == f"{HOME_LINE} · {labels.HOME_UNSET}"
     choose(game, labels.TITLE_NEW)
     assert (game.mode, game.pick.purpose) == ("pick", "team") and game.pick.cursor == 0
     assert game.progress.home is None and not saves.calls
 
 
-def test_home_pick_lists_only_the_roster(edition):
-    """'고르지 않음' 칸은 없앴다(사용자 2026-11-18): 우리 기관은 제목 메뉴에서 스무 곳 가운데 고른다."""
-    game, saves = make(edition, Progress())
-    choose(game, HOME_LINE)
-    assert (game.mode, game.pick.purpose) == ("pick", "home")
-    assert game.pick.entries == tuple(edition.characters)
-    point_at(game, game.pick.entries.index("welfare"))
-    press(game, "main_light")                                  # 한 번 누르면 정한다
-    assert game.mode == "title" and game.progress.home == "welfare" and saves.last["home"] == "welfare"
-
-
 def test_old_save_with_home_none_reads_as_not_chosen(edition):
-    """예전 '고르지 않음'("none") 저장도 그대로 열린다: 아직 고르지 않은 것으로 읽는다(묻지도 않는다)."""
+    """예전 '고르지 않음'("none") 저장도 그대로 열린다: 고르지 않은 것으로 읽는다."""
     raw = progress.to_dict(Progress(level="hard", endings=("ocean",)), edition.year)
     raw["home"] = "none"
     after, dropped = progress.from_dict(raw, tuple(edition.characters), edition.year)
     assert not dropped and after == Progress(level="hard", endings=("ocean",))
     game, _ = make(edition, after)
-    assert home_line(game) == f"{HOME_LINE} · {labels.HOME_UNSET}"
     choose(game, labels.TITLE_NEW)
     assert game.pick.purpose == "team"
 
 
-def test_team_and_practice_pick_start_on_home(edition):
-    roster = tuple(edition.characters)
-    game, _ = make(edition, Progress(home="welfare"))
+def test_a_saved_home_is_kept_but_no_longer_used(edition):
+    """우리 기관 고르기를 없앴다(사용자 2026-11-18 '없애는게 좋아'): 제목 메뉴에 그 줄이 없고 팀 짜기·연습 커서는 첫 칸에서
+    시작한다. 옛 저장의 home 값은 지우지 않고 다음 저장에 그대로 남는다(기존 사용자 데이터 보존)."""
+    game, saves = make(edition, Progress(home="welfare"))
+    assert not any(line.startswith("우리 기관") for line in game.menu_labels())
     choose(game, labels.TITLE_NEW)
-    assert game.pick.purpose == "team" and game.pick.cursor == roster.index("welfare")
+    assert game.pick.purpose == "team" and game.pick.cursor == 0
     press(game, "menu")
     choose(game, labels.TITLE_PRACTICE)
-    assert game.pick.purpose == "practice" and game.pick.cursor == roster.index("welfare")
-    nobody, _ = make(edition, Progress())
-    choose(nobody, labels.TITLE_NEW)
-    assert nobody.pick.cursor == 0
-
-
-def test_title_home_line_changes_home_anytime(edition):
-    roster = tuple(edition.characters)
-    game, saves = make(edition, Progress(home="welfare"))
-    assert home_line(game) == f"{HOME_LINE} · {edition.characters['welfare'].short_name}"
-    choose(game, HOME_LINE)
-    assert game.pick.purpose == "home" and game.pick.cursor == roster.index("welfare")
-    point_at(game, roster.index("ocean"))
-    press(game, "main_light")
-    assert game.mode == "title" and game.progress.home == "ocean" and saves.last["home"] == "ocean"
-    assert game.menu_labels()[game.menu_index] == home_line(game)        # 제목으로 돌아오면 그 줄에 커서
-    choose(game, HOME_LINE)
-    press(game, "right", "menu")                               # 옮기다 X: 그대로
-    assert game.mode == "title" and game.progress.home == "ocean"
+    assert game.pick.purpose == "practice" and game.pick.cursor == 0
+    press(game, "menu")
+    choose(game, "난이도 보통")                                  # 저장하는 일 하나
+    assert saves.last["home"] == "welfare" and game.progress.home == "welfare"
 
 
 def test_unknown_home_reads_as_not_chosen(edition):
@@ -1697,8 +1663,7 @@ def test_the_title_lists_endings_only_with_ending_data(edition, shipped_ending):
     plain, _ = make(edition)
     assert labels.TITLE_ENDINGS not in plain.menu_labels()
     game, _ = make(edition, ending=shipped_ending)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "우리 기관 · 고르기",
-                                  "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 보통"]
 
 
 def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):
@@ -1811,13 +1776,3 @@ def test_m_on_an_unreadable_save_notice_writes_nothing(edition, keeps):
     assert saves.calls == []
 
 
-def test_home_pick_moves_like_the_team_pick(edition):
-    """'고르지 않음' 칸으로 내려가던 규칙은 칸과 함께 없앴다: 우리 기관 고르기도 팀 짜기와 같이 움직인다."""
-    roster = tuple(edition.characters)
-    for start in (15, 16, 18):
-        home = flow.Pick("home", roster, 1, False, cursor=start)
-        team = flow.Pick("team", roster, 3, True, cursor=start)
-        for action in ("down", "down", "right", "up"):
-            home.move(action)
-            team.move(action)
-            assert home.cursor == team.cursor, (start, action)

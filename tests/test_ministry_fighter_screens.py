@@ -169,17 +169,10 @@ def states(edition) -> dict:
         run(evolve, clock)
         found[key] = evolve
     finale = ending.load_ending(DATA, edition, opening.load_opening(DATA, edition).roll_call)
-    found["title_six"] = game_at(edition, Progress(home="welfare", tournament=saved(1).tournament), ending=finale)
-    for key, cursor, start in (("pick_home", 0, Progress()),
-                               ("pick_team_home", None, Progress(home="welfare")),
-                               ("pick_team_home_away", "right", Progress(home="welfare"))):
-        picking = game_at(edition, start)
-        choose(picking, labels.TITLE_HOME if key == "pick_home" else labels.TITLE_NEW)   # 우리 기관은 제목 메뉴에서만 고른다
-        if cursor == "right":
-            press(picking, "right")
-        elif cursor is not None:
-            picking.pick.cursor = cursor
-        found[key] = picking
+    found["title_full"] = game_at(edition, Progress(home="welfare", tournament=saved(1).tournament), ending=finale)
+    picking = game_at(edition, Progress(home="welfare"))         # 옛 저장의 우리 기관(2026-11-18부터 쓰지 않는다)
+    choose(picking, labels.TITLE_NEW)
+    found["pick_team_old_home"] = picking
     for key, notice in (("notice_unreadable", labels.NOTICE_UNREADABLE), ("notice_newer", labels.NOTICE_NEWER),
                         ("notice_keep_failed", labels.NOTICE_KEEP_FAILED), ("notice_locked", labels.NOTICE_LOCKED)):
         found[key] = game_at(edition, notice=notice)
@@ -190,8 +183,7 @@ def states(edition) -> dict:
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
                 "result_loss": "result", "result_draw": "result", "champion": "champion",
                 "versus_retry": "versus", "result_loss_left": "result", "result_boss_hint": "result", "evolve": "evolve", "evolve_final": "evolve",
-                "evolve_flash": "evolve", "title_six": "title", "pick_home": "pick",
-                "pick_team_home": "pick", "pick_team_home_away": "pick"}
+                "evolve_flash": "evolve", "title_full": "title", "pick_team_old_home": "pick"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
     return found
@@ -362,10 +354,11 @@ def test_result_screen_fits_the_easier_hint(states):
     assert labels.HINT_EASIER not in words(screens.layers(states["result_loss"]))
 
 
-def test_title_six_lines_fit(states):
-    """이어 하기·새 대회·연습·엔딩 모음·우리 기관·난이도 여섯 줄: 글 줄끼리, 메뉴 판과 아래 안내가 겹치지 않는다."""
-    game = states["title_six"]
-    assert len(game.title_lines()) == 6 and "우리 기관 · 복지부" in game.title_lines()
+def test_title_full_lines_fit(states):
+    """이어 하기·새 대회·연습·엔딩 모음·난이도 다섯 줄(우리 기관 줄은 2026-11-18에 없앴다): 글 줄끼리, 메뉴 판과 아래
+    안내가 겹치지 않는다."""
+    game = states["title_full"]
+    assert len(game.title_lines()) == 5 and not any(line.startswith("우리 기관") for line in game.title_lines())
     layers = screens.layers(game)
     texts = sorted((text for layout in layers for text in layout.texts), key=lambda text: text.y)
     for upper, lower in zip(texts, texts[1:]):
@@ -374,19 +367,17 @@ def test_title_six_lines_fit(states):
     assert max(box.y + box.h for layout in layers for box in layout.boxes) <= hint.y
 
 
-def test_home_pick_and_badge_fit(states, edition):
-    """우리 기관 고르기: 물음 제목과 스무 칸(맨 아래 `고르지 않음` 칸은 2026-11-18에 없앴다).
-    팀 짜기에서는 우리 기관 칸에 금색 표시, 커서가 그 칸이면 이름 띠에 `우리 기관` 딱지."""
-    home = words(screens.layers(states["pick_home"]))
-    assert labels.HOME_PROMPT in home and labels.HOME_HINT in home and "고르지 않음" not in home
-    assert labels.HOME_BADGE in words(screens.layers(states["pick_team_home"]))
-    away = screens.layers(states["pick_team_home_away"])
-    assert labels.HOME_BADGE not in words(away)
+def test_an_old_saved_home_shows_no_badge_or_mark(states, edition):
+    """우리 기관 고르기를 없앤 뒤(2026-11-18) 옛 저장에 우리 기관이 있어도 팀 짜기에 `우리 기관` 딱지·칸 금색 표시가 없다.
+    커서는 첫 칸이라 우리 기관 칸에는 금색이 하나도 없어야 한다."""
+    game = states["pick_team_old_home"]
+    layers = screens.layers(game)
+    assert game.pick.cursor == 0 and "우리 기관" not in words(layers)
     seat_x, seat_y = screens._seat(tuple(edition.characters).index("welfare"))
-    marks = [box for layout in away for box in layout.boxes if box.color == hud.GOLD
+    marks = [box for layout in layers for box in layout.boxes if box.color == hud.GOLD
              and seat_x <= box.x and box.x + box.w <= seat_x + screens.CELL
              and seat_y <= box.y and box.y + box.h <= seat_y + screens.CELL]
-    assert marks, "우리 기관 칸에 금색 표시가 없다"
+    assert not marks, "우리 기관 칸 금색 표시가 남았다"
 
 
 def test_boss_rounds_never_say_team(states, edition):
