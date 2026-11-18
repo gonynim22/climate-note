@@ -424,3 +424,22 @@ def test_ministry_fighter_scenario_writes_a_music_off_save(tmp_path):
     assert folder == tmp_path / "MyDesktopCalendar" / savefile.SUBFOLDER
     loaded = savefile.read(folder)
     assert loaded.status == "ok" and loaded.data["music"] is False
+
+
+def test_quiet_save_has_the_shape_the_game_writes(edition_year=2026):
+    from ministry_fighter import progress
+    assert smoke.quiet_ministry_fighter_progress() == progress.to_dict(progress.Progress(music=False), edition_year)
+
+
+def test_quiet_save_writer_needs_no_app_modules(tmp_path):
+    """검사 프로세스에는 src/ 경로가 없다: 저장 쓰기가 앱 모듈(app_paths 등)을 불러오지 않는다(2026-11-18 실제 EXE 시나리오에서 찾음)."""
+    from pathlib import Path
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    script = tmp_path / "write_save.py"
+    lines = ["import sys", f"sys.path.insert(0, {str(tools)!r})", "import smoke_release as smoke",
+             f"smoke.write_quiet_ministry_fighter_save({str(tmp_path)!r})"]
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "MyDesktopCalendar" / "ministry_fighter" / "save.json").is_file()

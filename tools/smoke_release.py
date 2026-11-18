@@ -749,15 +749,23 @@ def check_ministry_fighter_log(data_root) -> int:
 def write_quiet_ministry_fighter_save(data_root) -> Path:
     """합성 데이터 폴더의 정부대전 저장에 음악 끔을 쓴다(EXE 시나리오가 소리를 내지 않게, 음악 설계 11절). 쓴 폴더를 돌려준다.
 
-    EXE 안의 numpy·곡 파일은 게임 창이 처음 열릴 때 startup_check가 오류 기록으로 확인한다(check_ministry_fighter_log)."""
+    EXE 안의 numpy·곡 파일은 게임 창이 처음 열릴 때 startup_check가 오류 기록으로 확인한다(check_ministry_fighter_log).
+    검사 프로세스는 앱 모듈 경로(src/)가 없으므로 표준 라이브러리만 쓰는 savefile만 읽고, 내용은 progress.to_dict
+    (Progress(music=False))와 같은 모양으로 적는다(tests/test_release_smoke.py가 둘이 같은지 본다)."""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from ministry_fighter import progress, savefile
-    years = [int(path.name) for path in (ROOT / "ministry_fighter" / "data").iterdir() if path.name.isdigit()]
+    from ministry_fighter import savefile
     folder = Path(data_root) / "MyDesktopCalendar" / savefile.SUBFOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    savefile.write(folder, progress.to_dict(progress.Progress(music=False), max(years)))
+    savefile.write(folder, quiet_ministry_fighter_progress())
     return folder
+
+
+def quiet_ministry_fighter_progress() -> dict:
+    """음악 끈 새 진행(progress.to_dict(Progress(music=False), 연도판))."""
+    years = [int(path.name) for path in (ROOT / "ministry_fighter" / "data").iterdir() if path.name.isdigit()]
+    return {"edition": max(years), "level": "normal", "home": None, "endings": [], "bosses_open": False,
+            "unlock_notice": False, "music": False, "tournament": None}
 
 
 def ministry_fighter_scenario(exe, run_dir):
