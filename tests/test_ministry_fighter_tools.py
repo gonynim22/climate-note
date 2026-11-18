@@ -1237,12 +1237,12 @@ def test_write_screens_covers_the_menu_screens(qapp, tmp_path):
 
 # ── 엔딩 그림 정리(엔딩 계획 과제 4) ──
 
-def test_placeholder_writes_twenty_three_webp_pictures(tmp_path):
+def test_placeholder_writes_twenty_four_webp_pictures(tmp_path):
     from ministry_fighter import ending
     from tools import dev_ministry_fighter_ending_art as ending_art
     assert ending_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
     made = sorted(path.stem for path in tmp_path.glob("*.webp"))
-    assert made == sorted(ending_art.NAMES) and len(made) == 23
+    assert made == sorted(ending_art.NAMES) and len(made) == 24
     assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {ending_art.SIZE}
 
 
@@ -1264,15 +1264,15 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
 
 
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
-    """엔딩 녹화는 65초(3900틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    """엔딩 녹화는 77초(4620틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
-    assert len(list(folder.glob("*.png"))) == 3900 // reel.OPENING_STEP == 1950
+    assert len(list(folder.glob("*.png"))) == 4620 // reel.OPENING_STEP == 2310
 
 
 def test_ending_paint_times_cover_every_tick(qapp):
-    """그리기 시간은 엔딩 틱마다 하나씩(3900개), 모두 0 이상이다."""
+    """그리기 시간은 엔딩 틱마다 하나씩(4620개), 모두 0 이상이다."""
     times = reel.ending_paint_times("climate", k=1)
-    assert len(times) == 3900 and min(times) >= 0
+    assert len(times) == 4620 and min(times) >= 0
 
 
 def test_preview_can_start_at_the_ending():
@@ -1361,7 +1361,7 @@ def test_review_page_lists_every_text_and_picture(tmp_path, qapp):
     assert len(stories["엔딩·크레딧"]) > 60 and all(html.escape(text) in page for group in stories.values() for text in group)
     shown = review.pictures(data)
     assert len([item for item in shown if item[0] == "대표 일러스트"]) == 22
-    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 23
+    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 24
     assert all(f'alt="{html.escape(relative)}"' in page for _group, relative, _side in shown)
     assert page.count("<img ") == len(shown)
 

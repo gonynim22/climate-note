@@ -554,7 +554,7 @@ MINISTRY_FIGHTER_FILES = (
     "ministry_fighter/licenses/components.json",
     "PySide6/plugins/imageformats/qwebp.dll",
 )
-MINISTRY_FIGHTER_ENDING_PICTURES = 23
+MINISTRY_FIGHTER_ENDING_PICTURES = 24
 
 
 def _embedded_names(exe):

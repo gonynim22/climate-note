@@ -2,9 +2,9 @@
 
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_ending_art.py <원본 PNG> --name dusk
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_ending_art.py --contact <모아 보기 PNG>
-    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_ending_art.py --placeholder          (임시 그림 스물셋)
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_ending_art.py --placeholder          (임시 그림 스물넷)
 
-- Codex로 그린 엔딩 그림 스물셋(공통 dusk·night·spring과 captain_<식별자> 스물, 요청서 틀
+- Codex로 그린 엔딩 그림 스물넷(공통 dusk·night·spring, captain_<식별자> 스물, 크레딧 중간 예고 teaser, 요청서 틀
   ministry_fighter_art/ending_prompt.md)을 게임 자료 `ministry_fighter/data/2026/ending/<이름>.webp`로 바꾼다.
 - 꽉 찬 그림이다: 16:9 가운데로 잘라 SIZE(배율 6 화면 1344×756)로 LANCZOS 줄이고 WebP 품질 QUALITY로 저장한다(256색
   PNG는 따뜻한 빛과 밤하늘이 팔레트를 차지해 옷 색이 망가졌다, 설계 6.2).
@@ -38,7 +38,7 @@ def _roll_call() -> tuple:
 
 
 ROLL_CALL = _roll_call()
-NAMES = COMMON + tuple(f"captain_{ident}" for ident in ROLL_CALL)
+NAMES = COMMON + tuple(f"captain_{ident}" for ident in ROLL_CALL) + ("teaser",)    # 끝은 크레딧 중간 2027 예고(계획 2026-11-19)
 
 
 def _crop_to_wide(image: Image.Image) -> Image.Image:
@@ -133,7 +133,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("source", nargs="?", help="Codex 원본 PNG.")
     parser.add_argument("--name", choices=NAMES, help="그림 이름(게임 자료 <이름>.webp).")
-    parser.add_argument("--placeholder", action="store_true", help="임시 그림 스물셋을 만든다.")
+    parser.add_argument("--placeholder", action="store_true", help="임시 그림 스물넷을 만든다.")
     parser.add_argument("--contact", metavar="PNG", help="주장 그림 스물의 모아 보기를 쓴다.")
     parser.add_argument("--out", default=str(ENDING), help="쓸 폴더(기본: 연도판 ending 폴더).")
     args = parser.parse_args(argv)

@@ -7,6 +7,8 @@ data/<연도>/ending/ending.json과 그림 스물셋(WebP)을 읽는다. 문제�
 - captains는 출전 순서 스무 명 모두의 주장 장면: 협업 상대(스무 부처가 한 번씩 나온다)와 두 줄.
 - 이름·대표색(names)은 오프닝 출전 순서에서 온다(명단 밖 여섯도 짝으로 나온다).
 - 그림은 공통 셋(COMMON)과 captain_<식별자> 스물이고 모두 PICTURE_SIZE다. 크기는 WebP 머리만 읽는다(풀지 않는다).
+- teaser(있어도 없어도 된다)는 크레딧 장면 안에 TEASER_TICKS 동안 끼어드는 다음 해 예고(계획 2026-11-19): 크레딧 장면
+  시작 뒤 at틱에 끼어들고, 그동안 크레딧 시계가 멈춘다. 그림은 TEASER.webp다.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,8 @@ COMMON = ("dusk", "night", "spring")
 PICTURE_SIZE = (1344, 756)                               # 배율 6 화면(엔딩 설계 6.2)
 LIMIT_BYTES = 8 * 1024 * 1024                            # 엔딩 그림 전체 상한
 MIN_CREDITS = 4
+TEASER_TICKS = 720                                       # 크레딧 중간 예고 12초(계획 2026-11-19)
+TEASER = "teaser"                                        # 예고 그림 이름
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,13 @@ class Captain:
 
 
 @dataclass(frozen=True)
+class Teaser:
+    at: int                              # 크레딧 장면 시작 뒤 끼어드는 틱
+    who: str                             # 말하는 사람 자리의 글('???')
+    text: str
+
+
+@dataclass(frozen=True)
 class Ending:
     length: int                          # 틱(60틱 = 1초)
     scenes: tuple                        # 여섯 장면(SCENE_KEYS)의 시작 틱
@@ -44,7 +55,19 @@ class Ending:
     credits: tuple                       # (역할, 이름) 튜플들
     farewell: tuple                      # 마지막 인사 두 줄
     names: dict                          # 식별자 → (약칭, 대표색)(출전 순서 스무 명)
-    pictures: dict                       # 그림 이름(COMMON·captain_<식별자>) → Path
+    pictures: dict                       # 그림 이름(COMMON·captain_<식별자>·예고면 TEASER) → Path
+    teaser: Teaser | None = None         # 크레딧 중간 예고(없으면 크레딧 그대로)
+
+    def credit_ticks(self) -> int:
+        """예고를 뺀 크레딧 장면 길이(틱)."""
+        return self.length - self.scenes[-1] - (TEASER_TICKS if self.teaser is not None else 0)
+
+    def teaser_span(self) -> tuple | None:
+        """엔딩 시계로 (예고 첫 틱, 크레딧이 다시 굴러가는 틱). 예고가 없으면 None."""
+        if self.teaser is None:
+            return None
+        start = self.scenes[-1] + self.teaser.at
+        return start, start + TEASER_TICKS
 
 
 def _is_tick(value) -> bool:
@@ -121,9 +144,29 @@ def _credits(raw, problems: list) -> tuple:
     return tuple(tuple(item) for item in raw)
 
 
-def _pictures(base: Path, names: dict, problems: list) -> dict:
+def _teaser(raw: dict, length: int, scenes: tuple, problems: list) -> Teaser | None:
+    """크레딧 중간 예고: 키가 없으면 None. at은 크레딧 장면 안(1 이상, 예고를 뺀 크레딧 길이 미만)."""
+    if "teaser" not in raw:
+        return None
+    item = raw["teaser"]
+    if not (isinstance(item, dict) and _is_tick(item.get("at")) and _text(item.get("who")) and _text(item.get("text"))):
+        problems.append("ending.json: 예고(teaser)에는 at(크레딧 장면 안의 틱)·who·text가 있어야 합니다")
+        return None
+    if not scenes:
+        return None
+    room = length - scenes[-1] - TEASER_TICKS
+    if room <= 0:
+        problems.append(f"ending.json: 크레딧 장면이 예고({TEASER_TICKS}틱)보다 길어야 합니다(지금 {length - scenes[-1]}틱)")
+        return None
+    if not 0 < item["at"] < room:
+        problems.append(f"ending.json: 예고 시작(at)은 1 이상, 예고를 뺀 크레딧 길이({room}틱) 미만이어야 합니다")
+        return None
+    return Teaser(item["at"], item["who"], item["text"])
+
+
+def _pictures(base: Path, names: dict, problems: list, teaser: bool = False) -> dict:
     found = {}
-    for name in (*COMMON, *(f"captain_{ident}" for ident in names)):
+    for name in (*COMMON, *(f"captain_{ident}" for ident in names), *((TEASER,) if teaser else ())):
         path = base / f"{name}.webp"
         size = image_size(path) if path.is_file() else None
         if size is None:
@@ -157,7 +200,8 @@ def load_ending(folder: Path, edition: Edition, roll_call: tuple, year: int = 20
     if not (isinstance(farewell, list) and len(farewell) == 2 and all(_text(line) for line in farewell)):
         problems.append("ending.json: 마지막 인사(farewell)는 두 줄이어야 합니다")
         farewell = []
-    pictures = _pictures(base, names, problems)
+    teaser = _teaser(raw, length, scenes, problems)
+    pictures = _pictures(base, names, problems, teaser="teaser" in raw)
     if problems:
         raise ContentError(problems)
-    return Ending(length, scenes, lines, captains, credits, tuple(farewell), names, pictures)
+    return Ending(length, scenes, lines, captains, credits, tuple(farewell), names, pictures, teaser)

@@ -45,7 +45,7 @@ def _edit(folder: Path, change) -> None:
 def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
     roll = [entry.id for entry in shipped_opening.roll_call]
     assert set(shipped.captains) == set(roll) and len(roll) == 20
-    assert shipped.length == 3900 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.length == 4620 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
     assert shipped.captains["climate"].partner == "industry"
     assert shipped.captains["defense"].partner == "interior"
     assert len({captain.partner for captain in shipped.captains.values()}) == 20
@@ -55,7 +55,32 @@ def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
     assert [line.who for line in shipped.lines["wake"]] == ["finance", "budget"]
     assert {line.who for line in shipped.lines["night"]} == {None}
     assert shipped.names["family"][0] == "성평등부" and set(shipped.names) == set(roll)    # 명단 밖도 출전 순서에서
-    assert set(shipped.pictures) == {*ending.COMMON, *(f"captain_{ident}" for ident in roll)}
+    assert set(shipped.pictures) == {*ending.COMMON, *(f"captain_{ident}" for ident in roll), ending.TEASER}
+
+
+# ── 크레딧 중간 2027 예고(계획 2026-11-19 과제 1) ──
+
+def test_shipped_ending_has_the_2027_teaser(shipped):
+    assert shipped.length == 4620 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.teaser == ending.Teaser(195, "???", "우리를 잊은 거야?")
+    assert shipped.teaser_span() == (3555, 4275) and shipped.credit_ticks() == 540
+    assert ending.image_size(shipped.pictures["teaser"]) == ending.PICTURE_SIZE
+
+
+def _without_teaser(folder):
+    def change(raw):
+        del raw["teaser"]
+        raw["length"] = 3900
+    _edit(folder, change)
+    (folder / "2026" / "ending" / "teaser.webp").unlink()
+
+
+def test_ending_without_teaser_keeps_the_old_credits(tmp_path, edition, shipped_opening):
+    folder = _copy_data(tmp_path)
+    _without_teaser(folder)
+    story = ending.load_ending(folder, edition, shipped_opening.roll_call)
+    assert story.teaser is None and story.teaser_span() is None and story.credit_ticks() == 540
+    assert "teaser" not in story.pictures
 
 
 def _drop_sme(raw):
@@ -91,9 +116,35 @@ def _small_picture(folder):
     Image.new("RGB", (100, 56), "#336699").save(folder / "2026" / "ending" / "dusk.webp", quality=90)
 
 
+def _teaser_at_zero(raw):
+    raw["teaser"]["at"] = 0
+
+
+def _teaser_past_credits(raw):
+    raw["teaser"]["at"] = 540                       # 예고를 뺀 크레딧 길이와 같다
+
+
+def _teaser_no_text(raw):
+    raw["teaser"]["text"] = ""
+
+
+def _teaser_no_who(raw):
+    del raw["teaser"]["who"]
+
+
+def _teaser_short_ending(raw):
+    raw["length"] = 4000                            # 예고를 빼면 크레딧이 −80틱
+
+
+def _no_teaser_picture(folder):
+    (folder / "2026" / "ending" / "teaser.webp").unlink()
+
+
 @pytest.mark.parametrize("change, in_files", [
     (_self_partner, False), (_same_partner, False), (_drop_sme, False), (_bad_speaker, False), (_empty_text, False),
-    (_no_picture, True), (_small_picture, True), (_shrinking_scenes, False)])
+    (_no_picture, True), (_small_picture, True), (_shrinking_scenes, False),
+    (_teaser_at_zero, False), (_teaser_past_credits, False), (_teaser_no_text, False), (_teaser_no_who, False),
+    (_teaser_short_ending, False), (_no_teaser_picture, True)])
 def test_bad_ending_data_are_problems(tmp_path, edition, shipped_opening, change, in_files):
     folder = _copy_data(tmp_path)
     if in_files:
@@ -123,7 +174,7 @@ def test_image_size_reads_three_webp_kinds(tmp_path):
 
 def test_ending_pictures_fit_the_size_limit():
     pictures = sorted(ENDING.glob("*.webp"))
-    assert len(pictures) == 23
+    assert len(pictures) == 24
     assert sum(path.stat().st_size for path in pictures) <= ending.LIMIT_BYTES
 
 
