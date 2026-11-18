@@ -305,30 +305,30 @@ def pictures_of(layers) -> set:
 def test_result_shows_the_outcome_and_the_menu(states):
     win = screens.layers(states["result_win"])
     assert {"1회전 통과", "다음 상대: 기후부 · 국방부 · 국방부", labels.RESULT_NEXT} <= set(words(win))
-    assert pictures_of(win) == {"banner:victory_small", "banner:stamp_approve"}      # 제목은 결과 그림과 도장
+    assert pictures_of(win) == {"banner:victory_small", "banner:stamp_approve_small"}   # 제목은 결과 그림과 도장
     assert hud.TEXT_WIN not in words(win)
     assert [(figure.anim, figure.facing) for figure in figures(win)] == [("win", 1), ("exhausted", -1)]
     loss = screens.layers(states["result_loss"])
     lost = words(loss)
     assert "1회전 · 국방부 팀에게" in lost and labels.HINT_MENU in lost and hud.TEXT_LOSE not in lost
-    assert pictures_of(loss) == {"banner:defeat_small", "banner:stamp_reject"}
+    assert pictures_of(loss) == {"banner:defeat_small", "banner:stamp_reject_small"}
     assert [word for word in lost if word.endswith((labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT))
             ] == ["▶ 다시 겨루기", "순서 바꾸기", "그만두기"]
     assert [(figure.character_id, figure.anim) for figure in figures(loss)] == [("climate", "exhausted"),
                                                                                 ("defense", "win")]
     drawn = screens.layers(states["result_draw"])
     assert "1회전 · 국방부 팀과" in words(drawn) and hud.TEXT_DRAW not in words(drawn)
-    assert pictures_of(drawn) == {"banner:draw_small", "banner:stamp_hold"}
+    assert pictures_of(drawn) == {"banner:draw_small", "banner:stamp_hold_small"}
     assert [figure.anim for figure in figures(drawn)] == ["exhausted", "exhausted"]
 
 
 @pytest.mark.parametrize("key, banner, stamp", [
-    ("result_win", "victory_small", "stamp_approve"), ("result_loss", "defeat_small", "stamp_reject"),
-    ("result_draw", "draw_small", "stamp_hold"), ("result_boss_hint", "defeat_small", "stamp_reject"),
+    ("result_win", "victory_small", "stamp_approve_small"), ("result_loss", "defeat_small", "stamp_reject_small"),
+    ("result_draw", "draw_small", "stamp_hold_small"), ("result_boss_hint", "defeat_small", "stamp_reject_small"),
 ])
 def test_result_banner_sits_inside_the_panel(states, key, banner, stamp):
     """손질 1묶음 과제 5: 결과 판 제목 자리의 작은 결과 그림은 판 안, 도장은 판 오른쪽 위에 걸치고 화면 안이며 글 줄과
-    겹치지 않는다. 둘 다 구운 크기 그대로(움직이지 않는다), 보간 없이."""
+    겹치지 않는다. 둘 다 구운 크기 그대로(움직이지 않는다), 보간 없이. 도장은 2026-11-18 1.25배로 키워 기울였다(사용자 '크게, 기울여')."""
     layer = next(layout for layout in screens.layers(states[key]) if layout.pictures)
     found = {picture.name: picture for picture in layer.pictures}
     assert set(found) == {f"banner:{banner}", f"banner:{stamp}"} and all(p.crisp for p in layer.pictures)
@@ -338,7 +338,8 @@ def test_result_banner_sits_inside_the_panel(states, key, banner, stamp):
     assert (big.w, big.h) == hud.BANNER_SIZES[banner] and (seal.w, seal.h) == hud.BANNER_SIZES[stamp]
     assert x < big.x and big.x + big.w < x + w and y < big.y and big.y + big.h < y + h
     centre_x, centre_y = seal.x + seal.w / 2, seal.y + seal.h / 2
-    assert abs(centre_x - (x + w)) <= 8 and 8 <= centre_y - y <= 16           # 판 오른쪽 위 모서리에 걸침
+    assert abs(centre_x - (x + w)) <= 8 and 8 <= centre_y - y <= 22           # 판 오른쪽 위 모서리에 걸침
+    assert seal.w >= 52 and seal.h >= 34                                       # 예전(43×23)보다 크게
     assert 0 <= seal.y and seal.x + seal.w <= VIEW_W
     for picture in (big, seal):                                   # 도트 그림은 정수 도트 자리(0.5에 걸리면 화소가 고르지 않다)
         assert float(picture.x).is_integer() and float(picture.y).is_integer(), picture

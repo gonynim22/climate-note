@@ -413,3 +413,15 @@ def test_heavy_hit_takes_visibly_more_of_the_bar(edition):
     assert bar(full) - bar(full - heavy) >= 4
     assert hud._dots(240, 240, hud.BAR_W) - hud._dots(240 - 9, 240, hud.BAR_W) < 4      # 바꾸기 전 값은 이 시험에 걸린다
 
+
+
+
+def test_final_stamp_is_big_tilted_and_slapped_on_the_banner(game):
+    """사용자 2026-11-18 '도장은 크게, 기울여': 끝내는 판의 도장은 화면 폭의 40% 이상이고 큰 글자 오른쪽 끝에 겹쳐 찍힌다."""
+    game.fighters[1].health = 0
+    for _ in range(1 + hud.STAMP_DELAY + hud.STAMP_LAND):
+        game.step(InputFrame(), InputFrame())
+    banner, seal = hud.Hud().layout(game).pictures
+    assert seal.name == "banner:stamp_approve" and seal.w >= 0.4 * hud.VIEW_W
+    assert seal.x < banner.x + banner.w < seal.x + seal.w                  # 큰 글자 끝에 걸친다
+    assert seal.x + seal.w <= hud.VIEW_W and seal.y >= 24 and seal.y + seal.h <= 92

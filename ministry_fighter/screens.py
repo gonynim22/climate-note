@@ -378,12 +378,14 @@ RESULT_ROOM = 4          # 결과 판: 도장(27도트)이 제목 아래 첫 글
 
 
 def _result_mark(panel: "_Layer", banner: str, stamp: str, x: int, y: int, w: int) -> None:
-    """결과 판의 제목(손질 1묶음): 작은 결과 그림을 가운데·판 위 끝 + 3에, 도장을 판 오른쪽 위 모서리(오른쪽 끝 − 4,
-    위 끝 + 12)에 걸쳐 둔다. 둘 다 구운 크기 그대로·보간 없이(판에서는 도장이 움직이지 않는다)."""
+    """결과 판의 제목(손질 1묶음): 작은 결과 그림을 가운데·판 위 끝 + 3에, 기울인 도장(stamp + '_small', 2026-11-18
+    1.25배)을 판 오른쪽 위 모서리(오른쪽 끝 + 6, 위 끝 + 16)에 걸쳐 둔다(판의 첫 글 줄·보스 안내 줄 끝을 피한다). 둘 다 구운 크기 그대로·보간 없이(판에서는 도장이
+    움직이지 않는다)."""
     width, height = hud.BANNER_SIZES[banner]                   # 자리는 정수 도트(hud._banner와 같은 까닭)
     panel.picture((MIDDLE - width // 2, y + 3, width, height), hud.BANNER + banner, crisp=True)
-    width, height = hud.BANNER_SIZES[stamp]
-    panel.picture((x + w - 4 - width // 2, y + 12 - height // 2, width, height), hud.BANNER + stamp, crisp=True)
+    width, height = hud.BANNER_SIZES[stamp + "_small"]
+    panel.picture((x + w + 6 - width // 2, max(0, y + 16 - height // 2), width, height), hud.BANNER + stamp + "_small",
+                  crisp=True)
 
 
 def _result(game) -> tuple:

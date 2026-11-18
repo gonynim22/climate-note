@@ -42,14 +42,17 @@ BANNER_SIZES = {
     "ready": (84, 26), "fight": (96, 26), "ko": (64, 26),
     "victory": (116, 26), "defeat": (100, 26), "draw": (68, 26),
     "victory_small": (58, 13), "defeat_small": (50, 13), "draw_small": (34, 13),
-    "stamp_approve": (43, 23), "stamp_reject": (43, 23), "stamp_hold": (43, 22),
+    "stamp_approve": (92, 59), "stamp_reject": (92, 59), "stamp_hold": (91, 57),                 # 2026-11-18 크게·기울여
+    "stamp_approve_small": (56, 36), "stamp_reject_small": (56, 36), "stamp_hold_small": (56, 35),   # 결과 판 모서리
 }
 READY_FROM = 20                 # 등장 틱이 이 값 이상이면 READY(등장 첫 동작을 먼저 보인다)
 FIGHT_TICKS = 60                # 겨루기 첫 1초 FIGHT!(그동안에도 입력은 받는다)
-STAMP_DELAY, STAMP_LAND, STAMP_GROW = 30, 8, 1.6   # 도장: 끝난 뒤 0.5초에 1.6배로 나타나 8틱 동안 제 크기로 내려앉는다
+STAMP_DELAY, STAMP_LAND, STAMP_GROW = 30, 8, 1.12  # 도장: 끝난 뒤 0.5초에 1.12배로 나타나 8틱 동안 제 크기로 내려앉는다
+                                                  # (큰 도장이 내려앉는 동안에도 결과 줄 y 24~92 안에 들게)
 RESULT_DIM, RESULT_BAND = 70, 140                 # 결과 때 장면 가라앉힘·글 뒤 띠의 불투명도(색 INK)
 BANNER_Y = 33                   # 큰 글자 위 끝(가운데 46)
-STAMP_DX, STAMP_DY = 24, 4      # 도장 가운데: 큰 글자 오른쪽 끝에서 오른쪽·큰 글자 가운데에서 아래로(시안 C)
+STAMP_OVERLAP, STAMP_DY = 10, 12   # 도장 왼쪽 끝이 큰 글자 오른쪽 끝에 이만큼 걸치고, 가운데는 큰 글자 가운데에서 아래로
+RESULT_SHIFT = -30             # 끝내는 판: 큰 글자·재치 글을 왼쪽으로 옮겨 오른쪽에 큰 도장 자리를 낸다(2026-11-18 '크게, 기울여')
 
 
 @dataclass(frozen=True)
@@ -322,7 +325,8 @@ def _result_pictures(match, final: bool = True, motion: bool = True, outcome: st
     if not final:
         return [_banner("ko", VIEW_W / 2, BANNER_Y)] if match.reason == "ko" else []
     banner, stamp, _line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])
-    pictures = [_banner(banner, VIEW_W / 2, BANNER_Y)]
+    centre = VIEW_W / 2 + RESULT_SHIFT
+    pictures = [_banner(banner, centre, BANNER_Y)]
     since = match.tick - match.over_tick if match.over_tick is not None else STAMP_DELAY + STAMP_LAND
     if motion and since < STAMP_DELAY:
         return pictures
@@ -330,9 +334,9 @@ def _result_pictures(match, final: bool = True, motion: bool = True, outcome: st
     if motion:
         scale = STAMP_GROW - (STAMP_GROW - 1.0) * min(1.0, (since - STAMP_DELAY) / STAMP_LAND)
     width, height = BANNER_SIZES[banner]
+    seal_w, seal_h = BANNER_SIZES[stamp]
     centre_y = BANNER_Y + height / 2 + STAMP_DY
-    top = centre_y - BANNER_SIZES[stamp][1] / 2
-    pictures.append(_banner(stamp, VIEW_W / 2 + width / 2 + STAMP_DX, top, scale))
+    pictures.append(_banner(stamp, centre + width / 2 - STAMP_OVERLAP + seal_w / 2, centre_y - seal_h / 2, scale))
     return pictures
 
 
@@ -348,7 +352,8 @@ def _result_texts(match, again: bool = True, final: bool = True, outcome: str | 
     if not final:
         return result
     line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])[2]
-    result.append(Text(middle, 63, line, 14, "center", WHITE, outline=INK))
+    shifted = middle + RESULT_SHIFT                       # 큰 글자와 같은 가운데(오른쪽은 도장 자리)
+    result.append(Text(shifted, 63, line, 14, "center", WHITE, outline=INK))
     if again:
-        result.append(Text(middle, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))
+        result.append(Text(shifted, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))
     return result

@@ -1416,10 +1416,12 @@ def test_banner_sizes_fit_the_screen_and_the_result_panel():
     for name in banners.SPECS:
         image = Image.open(BANNERS / f"{name}.png")
         w, h = image.size
-        if name.endswith("_small"):
+        if name.startswith("stamp_") and name.endswith("_small"):
+            assert 52 <= w <= 64 and 34 <= h <= 40, (name, w, h)   # 결과 판 모서리(2026-11-18 1.25배·기울임)
+        elif name.endswith("_small"):
             assert w <= 108 and h <= 22, (name, w, h)          # 결과 판(짐 112칸) 안
         elif name.startswith("stamp_"):
-            assert w <= 64 and h <= 40, (name, w, h)
+            assert 0.4 * 224 <= w <= 100 and h <= 68, (name, w, h)   # 대전 끝(2배·기울임, 결과 줄 y 24~92 안)
         else:
             assert w <= 200 and h <= 40, (name, w, h)          # 224칸 화면, 띠 높이 40
         assert image.mode == "RGBA", name

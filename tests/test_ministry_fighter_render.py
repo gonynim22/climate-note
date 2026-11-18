@@ -1328,10 +1328,13 @@ def test_overlay_banner_is_crisp_at_every_scale(painter, edition, k):
     for picture in pictures:
         assert 0 <= picture.x * k and picture.y * k >= 0, picture
         assert (picture.x + picture.w) * k <= VIEW_W * k and (picture.y + picture.h) * k <= VIEW_H * k, picture
-    banner, drawn = pictures[0], rgb(image)
+    banner, seal, drawn = pictures[0], pictures[1], rgb(image)
     source = _banner_pixels("victory")
     left, top = round(banner.x * k), round(banner.y * k)
     solid = np.argwhere(source[:, :, 3] == 255)
+    # 도장이 큰 글자 오른쪽 끝에 겹쳐 찍힌다(2026-11-18): 도장 상자 밖의 글자 화소만 본다
+    solid = [(sy, sx) for sy, sx in solid if not (seal.x <= banner.x + sx < seal.x + seal.w
+                                                  and seal.y <= banner.y + sy < seal.y + seal.h)]
     assert len(solid) > 100
     for sy, sx in solid:                                 # 불투명한 화소마다 k×k 칸 전체가 그 색(보간한 중간색 없음)
         block = drawn[top + sy * k: top + (sy + 1) * k, left + sx * k: left + (sx + 1) * k]
