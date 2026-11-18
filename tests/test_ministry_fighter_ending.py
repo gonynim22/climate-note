@@ -45,7 +45,7 @@ def _edit(folder: Path, change) -> None:
 def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
     roll = [entry.id for entry in shipped_opening.roll_call]
     assert set(shipped.captains) == set(roll) and len(roll) == 20
-    assert shipped.length == 4620 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.length == 5130 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
     assert shipped.captains["climate"].partner == "industry"
     assert shipped.captains["defense"].partner == "interior"
     assert len({captain.partner for captain in shipped.captains.values()}) == 20
@@ -61,9 +61,9 @@ def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
 # ── 크레딧 중간 2027 예고(계획 2026-11-19 과제 1) ──
 
 def test_shipped_ending_has_the_2027_teaser(shipped):
-    assert shipped.length == 4620 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
-    assert shipped.teaser == ending.Teaser(195, "???", "우리를 잊은 거야?")
-    assert shipped.teaser_span() == (3555, 4275) and shipped.credit_ticks() == 540
+    assert shipped.length == 5130 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.teaser == ending.Teaser(195, "???", "다음 판은… 우리 차례다.", ("그들은", "정부대전 2027로 돌아온다."))
+    assert shipped.teaser_span() == (3555, 4785) and shipped.credit_ticks() == 540
     assert ending.image_size(shipped.pictures["teaser"]) == ending.PICTURE_SIZE
 
 
@@ -133,7 +133,23 @@ def _teaser_no_who(raw):
 
 
 def _teaser_short_ending(raw):
-    raw["length"] = 4000                            # 예고를 빼면 크레딧이 −80틱
+    raw["length"] = 4000                            # 예고를 빼면 크레딧이 −590틱
+
+
+def _teaser_no_card(raw):
+    del raw["teaser"]["card"]
+
+
+def _teaser_card_text(raw):
+    raw["teaser"]["card"] = "그들은"                 # 줄 목록이 아니다
+
+
+def _teaser_card_blank(raw):
+    raw["teaser"]["card"] = ["그들은", " "]
+
+
+def _teaser_card_three(raw):
+    raw["teaser"]["card"] = ["그들은", "정부대전 2027로", "돌아온다."]
 
 
 def _no_teaser_picture(folder):
@@ -144,7 +160,8 @@ def _no_teaser_picture(folder):
     (_self_partner, False), (_same_partner, False), (_drop_sme, False), (_bad_speaker, False), (_empty_text, False),
     (_no_picture, True), (_small_picture, True), (_shrinking_scenes, False),
     (_teaser_at_zero, False), (_teaser_past_credits, False), (_teaser_no_text, False), (_teaser_no_who, False),
-    (_teaser_short_ending, False), (_no_teaser_picture, True)])
+    (_teaser_short_ending, False), (_no_teaser_picture, True), (_teaser_no_card, False), (_teaser_card_text, False),
+    (_teaser_card_blank, False), (_teaser_card_three, False)])
 def test_bad_ending_data_are_problems(tmp_path, edition, shipped_opening, change, in_files):
     folder = _copy_data(tmp_path)
     if in_files:
@@ -319,10 +336,11 @@ def test_teaser_breaks_in_and_the_credits_resume_where_they_stopped(edition, shi
     start, back = shipped.teaser_span()
     assert _credit_rows(_shot(shipped, edition, "climate", start - 1))          # 굴러가던 중에 끼어든다
     line = _shot(shipped, edition, "climate", start + 200)
-    assert [(t.lead, t.text, t.lead_color) for t in _band(line)] == [("???", "우리를 잊은 거야?", ending_scenes.SHADOW)]
+    assert [(t.lead, t.text, t.lead_color) for t in _band(line)] == [("???", "다음 판은… 우리 차례다.", ending_scenes.SHADOW)]
     assert not _credit_rows(line)
-    show = _shot(shipped, edition, "climate", start + 450)
-    assert any(p.name == "ending:teaser" and p.alpha == 255 for p in _all(show, "pictures"))
+    for t in (450, 890):                                                       # 그림은 10초(사용자 11-19 '두 배')
+        show = _shot(shipped, edition, "climate", start + t)
+        assert any(p.name == "ending:teaser" and p.alpha == 255 and p.source is None for p in _all(show, "pictures")), t
     before = _credit_rows(_shot(shipped, edition, "climate", start - 1))
     after = _credit_rows(_shot(shipped, edition, "climate", back))
     assert len(before) == len(after) and all(abs(a - b) <= 1 for a, b in zip(before, after))   # 멈춘 자리부터
@@ -336,18 +354,36 @@ def test_credits_still_end_on_the_farewell(edition, shipped):
 
 def test_teaser_phases(edition, shipped):
     start, _ = shipped.teaser_span()
-    for t in (67, 77, 100, 640):                                                # 짧은 암전·암전
+    for t in (67, 77, 100, 940, 1150):                                          # 짧은 암전·암전(그림 뒤·문구 뒤)
         assert _black(_shot(shipped, edition, "climate", start + t)), t
     glitch = _shot(shipped, edition, "climate", start + 70)
     assert any(p.name == "ending:spring" and p.source is not None for p in _all(glitch, "pictures"))
     assert {b.color for b in _all(glitch, "boxes")} & {ending_scenes.CYAN, ending_scenes.PINK}
-    shut = _shot(shipped, edition, "climate", start + 610)
+    shut = _shot(shipped, edition, "climate", start + 910)
     assert any(p.name == "ending:teaser" and p.source is not None for p in _all(shut, "pictures"))
+
+
+def _card(shot):
+    return [(t.y, t.text, t.color, t.alpha) for t in _all(shot, "texts") if not t.lead]
+
+
+def test_teaser_ends_on_the_return_card(edition, shipped):
+    """그림이 깨져 사라진 뒤 검은 화면 가운데 두 줄(마블식 '돌아온다', 사용자 11-19): 3초, 떠오르고 옅어진다."""
+    start, _ = shipped.teaser_span()
+    card = _shot(shipped, edition, "climate", start + 1050)
+    assert _black(card) and not _all(card, "pictures")
+    row = ending_scenes.FAREWELL_Y
+    assert _card(card) == [(row, "그들은", ending_scenes.SHADOW, 255),
+                           (row + ending_scenes.ROW, "정부대전 2027로 돌아온다.", WHITE, 255)]
+    rising = _card(_shot(shipped, edition, "climate", start + 965))
+    assert rising and all(0 < alpha < 255 for *_, alpha in rising)
+    for t in (959, 1140):
+        assert not _card(_shot(shipped, edition, "climate", start + t)), t
 
 
 def test_glitch_slices_stay_inside_the_picture(edition, shipped):
     start, _ = shipped.teaser_span()
-    for t in [*range(0, 90), *range(600, 630)]:
+    for t in [*range(0, 90), *range(900, 930)]:
         for p in _all(_shot(shipped, edition, "climate", start + t), "pictures"):
             if p.source is not None:
                 x, y, w, h = p.source
@@ -356,11 +392,12 @@ def test_glitch_slices_stay_inside_the_picture(edition, shipped):
 
 def test_motion_off_teaser_cuts_without_glitch(edition, shipped):
     start, _ = shipped.teaser_span()
-    for t in range(0, 720, 3):
+    for t in range(0, 1230, 3):
         shot = _shot(shipped, edition, "climate", start + t, motion=False)
         assert not [p for p in _all(shot, "pictures") if p.source is not None], t
         assert not {b.color for b in _all(shot, "boxes")} & {ending_scenes.CYAN, ending_scenes.PINK}, t
-    for a, b in ((0, 89), (90, 119), (120, 299), (300, 479), (480, 599), (600, 659), (660, 719)):
+    for a, b in ((0, 89), (90, 119), (120, 299), (300, 479), (480, 899), (900, 959), (960, 1139), (1140, 1169),
+                 (1170, 1229)):
         assert _shot(shipped, edition, "climate", start + a, motion=False) == \
             _shot(shipped, edition, "climate", start + b, motion=False), (a, b)
 

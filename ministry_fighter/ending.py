@@ -8,7 +8,8 @@ data/<연도>/ending/ending.json과 그림 스물셋·예고 그림(WebP)을 읽
 - 이름·대표색(names)은 오프닝 출전 순서에서 온다(명단 밖 여섯도 짝으로 나온다).
 - 그림은 공통 셋(COMMON)과 captain_<식별자> 스물이고 모두 PICTURE_SIZE다. 크기는 WebP 머리만 읽는다(풀지 않는다).
 - teaser(있어도 없어도 된다)는 크레딧 장면 안에 TEASER_TICKS 동안 끼어드는 다음 해 예고(계획 2026-11-19): 크레딧 장면
-  시작 뒤 at틱에 끼어들고, 그동안 크레딧 시계가 멈춘다. 그림은 TEASER.webp다.
+  시작 뒤 at틱에 끼어들고, 그동안 크레딧 시계가 멈춘다. 그림은 TEASER.webp다. card는 예고 끝 검은 화면 가운데의 한두 줄
+  (마블식 '돌아온다', 2026-11-19 사용자).
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,8 @@ COMMON = ("dusk", "night", "spring")
 PICTURE_SIZE = (1344, 756)                               # 배율 6 화면(엔딩 설계 6.2)
 LIMIT_BYTES = 8 * 1024 * 1024                            # 엔딩 그림 전체 상한
 MIN_CREDITS = 4
-TEASER_TICKS = 720                                       # 크레딧 중간 예고 12초(계획 2026-11-19)
+TEASER_TICKS = 1230                                      # 크레딧 중간 예고 20.5초(계획 2026-11-19, 그림 두 배·끝 문구 더함)
+CARD_LINES = 2                                           # 예고 끝 문구의 줄 수 상한
 TEASER = "teaser"                                        # 예고 그림 이름
 
 
@@ -44,6 +46,7 @@ class Teaser:
     at: int                              # 크레딧 장면 시작 뒤 끼어드는 틱
     who: str                             # 말하는 사람 자리의 글('???')
     text: str
+    card: tuple = ()                     # 예고 끝 검은 화면 가운데 줄(1~CARD_LINES줄)
 
 
 @dataclass(frozen=True)
@@ -145,12 +148,16 @@ def _credits(raw, problems: list) -> tuple:
 
 
 def _teaser(raw: dict, length: int, scenes: tuple, problems: list) -> Teaser | None:
-    """크레딧 중간 예고: 키가 없으면 None. at은 크레딧 장면 안(1 이상, 예고를 뺀 크레딧 길이 미만)."""
+    """크레딧 중간 예고: 키가 없으면 None. at은 크레딧 장면 안(1 이상, 예고를 뺀 크레딧 길이 미만), card는 글 1~CARD_LINES줄."""
     if "teaser" not in raw:
         return None
     item = raw["teaser"]
     if not (isinstance(item, dict) and _is_tick(item.get("at")) and _text(item.get("who")) and _text(item.get("text"))):
         problems.append("ending.json: 예고(teaser)에는 at(크레딧 장면 안의 틱)·who·text가 있어야 합니다")
+        return None
+    card = item.get("card")
+    if not (isinstance(card, list) and 1 <= len(card) <= CARD_LINES and all(_text(line) for line in card)):
+        problems.append(f"ending.json: 예고 끝 문구(teaser.card)는 글 1~{CARD_LINES}줄이어야 합니다")
         return None
     if not scenes:
         return None
@@ -161,7 +168,7 @@ def _teaser(raw: dict, length: int, scenes: tuple, problems: list) -> Teaser | N
     if not 0 < item["at"] < room:
         problems.append(f"ending.json: 예고 시작(at)은 1 이상, 예고를 뺀 크레딧 길이({room}틱) 미만이어야 합니다")
         return None
-    return Teaser(item["at"], item["who"], item["text"])
+    return Teaser(item["at"], item["who"], item["text"], tuple(card))
 
 
 def _pictures(base: Path, names: dict, problems: list, teaser: bool = False) -> dict:

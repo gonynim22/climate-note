@@ -1290,6 +1290,14 @@ def test_ending_lines_sit_in_the_middle_at_every_scale(edition, shipped, shipped
         left, right = _centred(row, k)
         if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
             problems.append(("teaser", y, [t.text for t in row], left, right))
+    card = ending_scenes.scene(shipped_ending, edition, "climate", shipped_ending.teaser_span()[0] + 1050,
+                               sizes=shipped.sizes)                                # 예고 끝 '돌아온다' 두 줄
+    lines = [t for layout in card.layers for t in layout.texts]
+    assert len(lines) == 2, "예고 끝 두 줄이 없습니다"
+    for y, row in _rows(lines).items():
+        left, right = _centred(row, k)
+        if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
+            problems.append(("card", y, [t.text for t in row], left, right))
     assert not problems, "\n".join(map(str, problems))
 
 
@@ -1301,6 +1309,9 @@ def test_teaser_frames_are_dark_then_show_the_picture(edition, shipped, shipped_
     assert rgb(painter.frame(game, 1)).mean() < 3
     game.clock = start + 450
     assert rgb(painter.frame(game, 1)).mean() > 10
+    game.clock = start + 1050                                                      # 검은 화면에 '돌아온다' 두 줄만
+    frame = rgb(painter.frame(game, 1))
+    assert frame.mean() < 10 and frame.max() > 150
 
 
 def test_gallery_replays_keep_one_captain_picture(edition, shipped, shipped_ending):

@@ -9,8 +9,9 @@ scene(엔딩 자료, 연도판, 주장, 틱, 움직임)이 그 틱에 칠할 장
 4. 주장 장면(captain_<주장>): 그림이 옆으로 흐르고, 위 왼쪽에 두 부처의 대표색 점과 약칭.
 5. 봄, 다시 함께(spring): 그림이 물러나며 꽃잎이 날린다.
 6. 크레딧: 봄 그림이 가라앉고 위 가운데 로고 아래로 크레딧이 올라와 마지막 인사 둘이 가운데에 멈춘다.
-   자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 12초 동안 2027 예고가 끼어든다(계획 2026-11-19): 화면이
-   깨지고 → 암전 → '??? 글' → 예고 그림이 떠오름 → 다시 깨지고 암전 → 크레딧이 멈춘 자리부터 다시 굴러간다.
+   자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 20.5초 동안 2027 예고가 끼어든다(계획 2026-11-19): 화면이
+   깨지고 → 암전 → '??? 글' → 예고 그림이 떠오름(10초) → 다시 깨지고 암전 → 끝 문구(card, 3초) → 크레딧이 멈춘
+   자리부터 다시 굴러간다.
 
 글 띠는 한 번에 한 줄이고 떠오르고 옅어진다. 흰 번쩍은 없다. 움직임 끄기(Windows '애니메이션 효과' 끔)면 같은
 시간표로 바뀌되 화면 이동·겹쳐 바뀜·눈송이·꽃잎·글의 옅어짐 없이 끊어서 바뀐다.
@@ -50,12 +51,13 @@ _LINE_KEYS = ("wake", "dusk", "night", None, "spring")       # 장면 번호 →
 # 크레딧 중간 2027 예고(계획 2026-11-19 '정한 것'): 예고 안의 틱. 그동안 크레딧 시계는 멈춘다.
 BREAK_TO, DARK_TO = 90, 120                      # 멈춘 크레딧이 깨진다 → 암전
 LINE_FROM, LINE_TO = 120, 480                    # 글 띠 '??? 글'
-SHOW_FROM, SHOW_IN, SHUT_FROM, SHUT_TO, RETURN_FROM = 300, 120, 600, 630, 660    # 그림 떠오름·다시 깨짐·크레딧 떠오름
+SHOW_FROM, SHOW_IN, SHUT_FROM, SHUT_TO = 300, 120, 900, 930     # 그림 떠오름·다시 깨짐(그림 10초, 11-19 사용자 '두 배')
+CARD_FROM, CARD_TO, RETURN_FROM = 960, 1140, 1170  # 검은 화면 끝 문구 3초(마블식 '돌아온다') → 크레딧 떠오름
 BLACKOUTS = ((66, 69), (76, 80))                 # 깨지는 동안 짧은 암전(끝 틱 제외)
 TWITCHES = (200, 380)                            # 글 띠가 2틱 동안 1도트 떨리는 틱
 TEASER_ZOOM = (1.0, 1.05)                        # 예고 그림이 아주 천천히 다가온다
 SLICE_ZOOM = 1.15                                # 조각은 이만큼 덮은 그림의 같은 줄을 옆으로 민다(최대 14도트, 그림 안)
-SLICES = ((0, 12, 2), (12, 30, 0), (30, 50, 4), (50, 60, 0), (60, 90, 8), (600, 630, 6))     # (시작, 끝, 조각 수)
+SLICES = ((0, 12, 2), (12, 30, 0), (30, 50, 4), (50, 60, 0), (60, 90, 8), (900, 930, 6))     # (시작, 끝, 조각 수)
 LONE_LINE = (12, 30)                             # 조각 없이 색 줄만 하나
 LINE_ALPHA = 150                                 # 색 줄 알파
 SHADOW, CYAN, PINK, BLACK = "#AEB8D0", "#3FE0FF", "#FF3FA8", "#000000"
@@ -361,6 +363,13 @@ def _teaser(ending, edition, captain, t: int, motion: bool, tick: int, sizes) ->
         band.text(screens.MIDDLE + nudge, BAND_Y + (BAND_H - TEXT_PX) // 2, ending.teaser.text, WHITE, alpha,
                   lead=ending.teaser.who, lead_color=SHADOW)
     layers.append(band.done())
+    alpha = _fade(t, CARD_FROM, CARD_TO, motion)
+    if alpha:                                                         # 화면 가운데. 첫 줄은 ???와 같은 그림자 색, 나머지는 흰색
+        card, lines = _Layer(), ending.teaser.card
+        first = (VIEW_H - (len(lines) - 1) * ROW - TEXT_PX) // 2       # 두 줄이면 FAREWELL_Y(마지막 인사와 같은 자리)
+        for index, words in enumerate(lines):
+            card.text(screens.MIDDLE, first + index * ROW, words, SHADOW if index == 0 else WHITE, alpha)
+        layers.append(card.done())
     return None, layers
 
 

@@ -1264,15 +1264,15 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
 
 
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
-    """엔딩 녹화는 77초(4620틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    """엔딩 녹화는 85.5초(5130틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
-    assert len(list(folder.glob("*.png"))) == 4620 // reel.OPENING_STEP == 2310
+    assert len(list(folder.glob("*.png"))) == 5130 // reel.OPENING_STEP == 2565
 
 
 def test_ending_paint_times_cover_every_tick(qapp):
-    """그리기 시간은 엔딩 틱마다 하나씩(4620개), 모두 0 이상이다."""
+    """그리기 시간은 엔딩 틱마다 하나씩(5130개), 모두 0 이상이다."""
     times = reel.ending_paint_times("climate", k=1)
-    assert len(times) == 4620 and min(times) >= 0
+    assert len(times) == 5130 and min(times) >= 0
 
 
 def test_preview_can_start_at_the_ending():
