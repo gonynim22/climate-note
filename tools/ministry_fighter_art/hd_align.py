@@ -4,10 +4,11 @@
 모든 자세의 몸통을 칸의 기준점에 두고(대기만 승인 그림 자리) 같은 자세를 여러 장에 다시 쓴다. 그래서 장마다 새
 그림의 몸통이 옛 도트의 몸통 자리에 오도록 칸 안에서 가로로만 옮긴다. 키·발 줄·판정·장 수는 바꾸지 않는다.
 
-몸통은 '얼굴(가장 큰 피부색 덩어리) 가운데 줄부터 얼굴 아래 얼굴 키 두 배까지'의 겉옷 색 화소 열 중앙값이다.
-Codex 시험판 build_pilot.py의 torso_center와 같은 규칙이고, 옛 도트에도 같은 규칙을 쓴다. 겉옷 색은 캐릭터마다
-달라 TORSO에 둔다. 다른 캐릭터의 새 그림이 나오면 그 겉옷 색을 더한다.
+몸통은 '얼굴(가장 큰 피부색 덩어리) 가운데 줄부터 얼굴 아래 얼굴 키 두 배까지'의 몸통 색 화소 열 중앙값이다.
+몸통 색은 그 시트의 대기 자세에서 뽑는다(torso.py). 옛 도트와 새 그림은 색이 달라 시트마다 따로 뽑는다.
+기후부만 손으로 적은 겉옷 색 규칙(TORSO, Codex 시험판 build_pilot.py의 torso_center와 같은 색 범위)을 쓴다.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import math
@@ -15,19 +16,18 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtGui import QImage
-from scipy import ndimage
 
 from ministry_fighter import content
 from ministry_fighter.match import WALL
 from ministry_fighter.view_math import STAGE_W, SUB, VIEW_W, camera_x
+from tools.ministry_fighter_art import torso
+from tools.ministry_fighter_art.torso import MIN_PIXELS, OPAQUE
 
 ROOT = Path(__file__).resolve().parents[2]
 SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
 FINE = ROOT / "ministry_fighter" / "data" / "2026" / "sprites_hd"
-MIN_PIXELS = 4                           # 몸통 화소가 이보다 적으면 모른다(옮기지 않는다)
 REACH_SLACK = 3                          # 그림 앞끝이 판정 상자 앞끝과 이 칸 넘게 다르면 대조표에 따로 적는다
 WALL_SLACK = 2                           # 옛 도트도 벽에 붙으면 봉 끝이 2칸까지 화면 밖으로 나갔다
-OPAQUE = 200                             # 시험판과 같은 불투명 기준(시트는 0·255뿐이다)
 
 
 def _climate_jacket(r, g, b):
@@ -35,11 +35,8 @@ def _climate_jacket(r, g, b):
     return (g > r * 1.3) & (g > b * .95) & (b > g * .65) & (r < 140) & (g > 45)
 
 
-TORSO = {"climate": _climate_jacket}
-
-
-def _skin(r, g, b):
-    return (r > 190) & (g > 105) & (g < 235) & (b > 70) & (b < 200) & (r - g > 24) & (g - b > 8) & (r - b > 60)
+TORSO = {"climate": _climate_jacket}     # 손으로 적은 몸통 색 규칙(덮어쓰기). 없으면 대기 자세에서 뽑는다
+face_box = torso.face_box
 
 
 def rgba(image: QImage) -> np.ndarray:
@@ -61,27 +58,8 @@ def cell_pixels(pixels: np.ndarray, manifest: dict, index: int) -> np.ndarray:
     return pixels[y:y + h, x:x + w]
 
 
-def face_box(cell: np.ndarray) -> tuple | None:
-    """가장 큰 피부색 덩어리의 (x0, y0, x1, y1), 끝은 포함하지 않는다. 너무 작으면 None."""
-    r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
-    labels, _count = ndimage.label((a >= OPAQUE) & _skin(r, g, b))
-    best = None
-    for number, box in enumerate(ndimage.find_objects(labels), 1):
-        if box is None:
-            continue
-        area = int((labels[box] == number).sum())
-        x0, y0, x1, y1 = box[1].start, box[0].start, box[1].stop, box[0].stop
-        if area > 4 and y1 - y0 > 2 and x1 - x0 > 2 and (best is None or area > best[0]):
-            best = (area, (x0, y0, x1, y1))
-    return best[1] if best else None
-
-
-def torso_x(cell: np.ndarray, character: str) -> float | None:
-    """칸 안 몸통(겉옷) 화소 열의 중앙값(칸 x). 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 키 두 배 아래까지만 본다."""
-    try:
-        rule = TORSO[character]
-    except KeyError:
-        raise ValueError(f"{character}: 몸통 색 규칙이 없습니다(hd_align.TORSO에 겉옷 색을 더한다)") from None
+def _override_x(cell: np.ndarray, rule) -> float | None:
+    """손으로 적은 색 규칙의 몸통 x. 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 키 두 배 아래까지만 본다."""
     r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
     mask = (a >= OPAQUE) & rule(r, g, b)
     box = face_box(cell)
@@ -91,6 +69,27 @@ def torso_x(cell: np.ndarray, character: str) -> float | None:
         mask[y1 + (y1 - y0) * 2:] = False
     xs = np.nonzero(mask)[1]
     return float(np.median(xs)) if xs.size >= MIN_PIXELS else None
+
+
+def torso_rule(character: str, idle: np.ndarray | None) -> Callable[[np.ndarray], float | None]:
+    """칸 하나의 몸통 x를 재는 함수. TORSO에 있으면 그 색 규칙, 없으면 idle(그 시트의 대기 첫 장)에서 뽑은 색."""
+    if character in TORSO:
+        rule = TORSO[character]
+        return lambda cell: _override_x(cell, rule)
+    if idle is None:
+        raise ValueError(f"{character}: 몸통 색을 뽑을 대기 자세가 없습니다(idle 장을 준다)")
+    colors = torso.sample_colors(idle)
+    return lambda cell: torso.torso_x(cell, colors)
+
+
+def torso_x(cell: np.ndarray, character: str, idle: np.ndarray | None = None) -> float | None:
+    """칸 안 몸통 화소 열의 중앙값(칸 x). 규칙은 torso_rule."""
+    return torso_rule(character, idle)(cell)
+
+
+def _idle_cell(pixels: np.ndarray, manifest: dict) -> np.ndarray | None:
+    cells = manifest["animations"].get("idle")
+    return cell_pixels(pixels, manifest, cells[0]) if cells else None
 
 
 def _nearest(value: float) -> int:
@@ -109,6 +108,8 @@ def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, cha
         raise ValueError("새 그림과 옛 도트의 동작이 다릅니다")
     old_px, new_px = rgba(old), rgba(new)
     old_x, new_x = old_manifest["origin"][0], new_manifest["origin"][0]
+    old_rule = torso_rule(character, _idle_cell(old_px, old_manifest))
+    new_rule = torso_rule(character, _idle_cell(new_px, new_manifest))
     moves = {}
     for anim, cells in old_manifest["animations"].items():
         fine = new_manifest["animations"][anim]
@@ -117,8 +118,8 @@ def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, cha
         arts = [cell_pixels(new_px, new_manifest, b) for b in fine]
         gaps = []
         for a, art in zip(cells, arts):
-            dot = torso_x(cell_pixels(old_px, old_manifest, a), character)
-            body = torso_x(art, character)
+            dot = old_rule(cell_pixels(old_px, old_manifest, a))
+            body = new_rule(art)
             gaps.append(None if dot is None or body is None else dot_scale * (dot - old_x) - (body - new_x))
         row, start = [], 0
         for index in range(1, len(arts) + 1):

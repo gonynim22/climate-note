@@ -13,7 +13,7 @@ import pytest
 from PySide6.QtGui import QImage
 
 from ministry_fighter import content
-from tools.ministry_fighter_art import hd_align
+from tools.ministry_fighter_art import hd_align, torso
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "ministry_fighter" / "data" / "2026"
@@ -59,9 +59,37 @@ def test_torso_is_unknown_with_too_few_jacket_pixels():
     assert hd_align.torso_x(_cell(20, 20, (JACKET, 5, 5, 8, 6)), "climate") is None
 
 
-def test_a_character_without_a_torso_rule_is_refused():
-    with pytest.raises(ValueError, match="몸통 색 규칙"):
+def test_a_character_without_an_override_needs_its_idle():
+    with pytest.raises(ValueError, match="대기 자세"):
         hd_align.torso_x(_cell(20, 20), "defense")
+
+
+def _all_cells(px: np.ndarray, manifest: dict):
+    for cells in manifest["animations"].values():
+        for index in cells:
+            yield hd_align.cell_pixels(px, manifest, index)
+
+
+def test_sampled_colors_agree_with_the_climate_jacket_rule():
+    """대기 자세에서 뽑은 색 규칙이 기후부 겉옷 규칙과 거의 같은 몸통을 잰다(옛 도트·새 그림 모두)."""
+    for folder in (DATA / "sprites", DATA / "sprites_hd"):
+        image, manifest = _sheet_image(folder, "climate")
+        px = _rgba(image)
+        idle = hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0])
+        colors = torso.sample_colors(idle)
+        pairs = [(hd_align.torso_x(cell, "climate"), torso.torso_x(cell, colors)) for cell in _all_cells(px, manifest)]
+        known = [(a, b) for a, b in pairs if a is not None and b is not None]
+        assert len(known) >= 0.8 * len(pairs), folder
+        assert sum(abs(a - b) <= 1 for a, b in known) >= 0.9 * len(known), folder
+
+
+def test_a_character_without_an_override_uses_colors_from_its_own_idle():
+    image, manifest = _sheet_image(DATA / "sprites", "defense")
+    px = _rgba(image)
+    idle = hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0])
+    rule = hd_align.torso_rule("defense", idle)
+    assert rule(idle) is not None
+    assert hd_align.torso_x(idle, "defense", idle=idle) == rule(idle)
 
 
 def _old_and_new():
