@@ -9,13 +9,17 @@ scene(엔딩 자료, 연도판, 주장, 틱, 움직임)이 그 틱에 칠할 장
 4. 주장 장면(captain_<주장>): 그림이 옆으로 흐르고, 위 왼쪽에 두 부처의 대표색 점과 약칭.
 5. 봄, 다시 함께(spring): 그림이 물러나며 꽃잎이 날린다.
 6. 크레딧: 봄 그림이 가라앉고 위 가운데 로고 아래로 크레딧이 올라와 마지막 인사 둘이 가운데에 멈춘다.
+   자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 12초 동안 2027 예고가 끼어든다(계획 2026-11-19): 화면이
+   깨지고 → 암전 → '??? 글' → 예고 그림이 떠오름 → 다시 깨지고 암전 → 크레딧이 멈춘 자리부터 다시 굴러간다.
 
 글 띠는 한 번에 한 줄이고 떠오르고 옅어진다. 흰 번쩍은 없다. 움직임 끄기(Windows '애니메이션 효과' 끔)면 같은
 시간표로 바뀌되 화면 이동·겹쳐 바뀜·눈송이·꽃잎·글의 옅어짐 없이 끊어서 바뀐다.
 """
 import math
+from dataclasses import replace
 
 from ministry_fighter import screens
+from ministry_fighter.ending import PICTURE_SIZE, TEASER_TICKS
 from ministry_fighter.hud import INK, WHITE, Box, Figure, Layout, Picture, Text
 from ministry_fighter.opening_scenes import MENU_CAMERA, Scene, Stage, _ease, _lerp
 from ministry_fighter.view_math import GROUND_Y, VIEW_H, VIEW_W
@@ -43,11 +47,23 @@ LOGO_SCALE, LOGO_TOP = 0.6, 4                    # 크레딧 위 가운데 로�
 FADE_TOP, FADE_BOTTOM = 40, VIEW_H - TEXT_PX - 2  # 크레딧 줄이 옅어지기 시작하는 위(로고 아래)·아래 끝
 STILL_TOP = 34                                   # 움직임 끄기: 크레딧 전체가 멈춰 보이는 위 끝
 _LINE_KEYS = ("wake", "dusk", "night", None, "spring")       # 장면 번호 → 글(None은 주장 장면의 두 줄)
+# 크레딧 중간 2027 예고(계획 2026-11-19 '정한 것'): 예고 안의 틱. 그동안 크레딧 시계는 멈춘다.
+BREAK_TO, DARK_TO = 90, 120                      # 멈춘 크레딧이 깨진다 → 암전
+LINE_FROM, LINE_TO = 120, 480                    # 글 띠 '??? 글'
+SHOW_FROM, SHOW_IN, SHUT_FROM, SHUT_TO, RETURN_FROM = 300, 120, 600, 630, 660    # 그림 떠오름·다시 깨짐·크레딧 떠오름
+BLACKOUTS = ((66, 69), (76, 80))                 # 깨지는 동안 짧은 암전(끝 틱 제외)
+TWITCHES = (200, 380)                            # 글 띠가 2틱 동안 1도트 떨리는 틱
+TEASER_ZOOM = (1.0, 1.05)                        # 예고 그림이 아주 천천히 다가온다
+SLICE_ZOOM = 1.15                                # 조각은 이만큼 덮은 그림의 같은 줄을 옆으로 민다(최대 14도트, 그림 안)
+SLICES = ((0, 12, 2), (12, 30, 0), (30, 50, 4), (50, 60, 0), (60, 90, 8), (600, 630, 6))     # (시작, 끝, 조각 수)
+LONE_LINE = (12, 30)                             # 조각 없이 색 줄만 하나
+LINE_ALPHA = 150                                 # 색 줄 알파
+SHADOW, CYAN, PINK, BLACK = "#AEB8D0", "#3FE0FF", "#FF3FA8", "#000000"
 
 
 def pictures(captain: str) -> tuple:
     """엔딩이 쓰는 장면 그림(render가 엔딩 첫 네 틱에 한 장씩 미리 읽는다)."""
-    return "ending:dusk", "ending:night", f"ending:captain_{captain}", "ending:spring"
+    return "ending:dusk", "ending:night", f"ending:captain_{captain}", "ending:spring", "ending:teaser"
 
 
 def _channel(value: float) -> float:
@@ -113,9 +129,9 @@ class _Layer:
         if alpha > 0:
             self.texts.append(Text(round(x), round(y), words, TEXT_PX, align, color, True, INK, alpha, lead, lead_color))
 
-    def picture(self, box: tuple, name: str, alpha: int = 255) -> None:
+    def picture(self, box: tuple, name: str, alpha: int = 255, source: tuple | None = None) -> None:
         if alpha > 0:
-            self.pictures.append(Picture(*box, name, alpha=alpha))
+            self.pictures.append(Picture(*box, name, alpha=alpha, source=source))
 
     def done(self) -> Layout:
         return Layout(tuple(self.boxes), (), tuple(self.texts), tuple(self.figures), (), tuple(self.pictures))
@@ -274,8 +290,93 @@ def _credits(ending, edition, captain, local: int, length: int, motion: bool, ti
     return None, [back.done(), front.done(), words.done()]
 
 
+# ── 장면 ⑥ 안: 크레딧 중간 2027 예고 ──
+def _slices(t: int, count: int) -> list:
+    """깨진 조각 count개의 (y, 높이, 밀림 도트): 3틱마다 바뀌고 틱·번호로만 정한다(난수 없음, 녹화·시험이 늘 같다)."""
+    beat = t // 3
+    return [((index * 29 + beat * 17) % (VIEW_H - 8), 2 + (index * 7 + beat * 5) % 7,
+             (index * 13 + beat * 11) % 29 - 14) for index in range(count)]
+
+
+def _slice_count(t: int) -> int:
+    return next((count for start, end, count in SLICES if start <= t < end), 0)
+
+
+def _breakage(name: str, alpha: int, t: int) -> list:
+    """깨짐 층 셋(조각 뒤 검은 띠, 밀린 조각 그림, 색 줄). 조각은 화면 상자 그대로에 그림을 SLICE_ZOOM배로 덮었을 때의
+    같은 줄을 옆으로 민 source를 칠한다(상자를 옮기면 화면 밖으로 나간다)."""
+    count = _slice_count(t)
+    rows = _slices(t, count) if count else (_slices(t, 1) if LONE_LINE[0] <= t < LONE_LINE[1] else [])
+    width, height = PICTURE_SIZE
+    seen_w, seen_h = width / SLICE_ZOOM, height / SLICE_ZOOM
+    left, top = (width - seen_w) / 2, (height - seen_h) / 2
+    unit_x, unit_y = seen_w / VIEW_W, seen_h / VIEW_H
+    strips, pieces, lines = _Layer(), _Layer(), _Layer()
+    for index, (y, rows_h, shift) in enumerate(rows):
+        if count:
+            strips.box(0, y, VIEW_W, rows_h, BLACK)
+            pieces.picture((0, y, VIEW_W, rows_h), name, alpha,
+                           source=(left - shift * unit_x, top + y * unit_y, seen_w, rows_h * unit_y))
+        lines.box((index * 41 + t // 3 * 23) % (VIEW_W // 2), y, VIEW_W // 2, 1, CYAN if index % 2 == 0 else PINK,
+                  LINE_ALPHA)
+    return [strips.done(), pieces.done(), lines.done()]
+
+
+def _shifted(layout: Layout, dx: int) -> Layout:
+    return replace(layout, texts=tuple(replace(text, x=text.x + dx) for text in layout.texts))
+
+
+def _teaser(ending, edition, captain, t: int, motion: bool, tick: int, sizes) -> tuple:
+    """예고 한 장(t는 예고 안의 틱 0~TEASER_TICKS−1). 처음과 끝은 at 자리에 멈춘 크레딧이다."""
+    top = _Layer()
+    if t < BREAK_TO or t >= RETURN_FROM:
+        _, layers = _credits(ending, edition, captain, ending.teaser.at, ending.credit_ticks(), motion, tick, sizes)
+        if motion and t < BREAK_TO:
+            back, front, words = layers
+            if _slice_count(t):
+                words = _shifted(words, t // 3 * 7 % 5 - 2)
+            layers = [back, front, *_breakage("ending:spring", CREDIT_DIM, t), words]
+            if any(start <= t < end for start, end in BLACKOUTS):
+                top.box(0, 0, VIEW_W, VIEW_H, BLACK)
+        if motion and t >= RETURN_FROM:                                   # 검은 데서 떠오른다
+            top.box(0, 0, VIEW_W, VIEW_H, BLACK, round(255 * (TEASER_TICKS - 1 - t) / (TEASER_TICKS - RETURN_FROM)))
+        return None, [*layers, top.done()]
+    floor, picture, band = _Layer(), _Layer(), _Layer()
+    floor.box(0, 0, VIEW_W, VIEW_H, BLACK)
+    layers = [floor.done()]
+    if SHOW_FROM <= t < (SHUT_TO if motion else SHUT_FROM):
+        if motion:
+            alpha = round(255 * min(1.0, (t - SHOW_FROM + 1) / SHOW_IN))
+            zoom = _lerp(*TEASER_ZOOM, (t - SHOW_FROM) / (SHUT_TO - 1 - SHOW_FROM))
+        else:
+            alpha, zoom = 255, 1.0
+        picture.picture(*_cover("ending:teaser", zoom, alpha=alpha))
+        layers.append(picture.done())
+        if motion and t >= SHUT_FROM:
+            layers += _breakage("ending:teaser", 255, t)
+    alpha = _fade(t, LINE_FROM, LINE_TO, motion)
+    if alpha:
+        band.box(0, BAND_Y, VIEW_W, BAND_H, screens.DIM, round(BAND_ALPHA * alpha / 255))
+        nudge = 1 if motion and any(start <= t < start + 2 for start in TWITCHES) else 0
+        band.text(screens.MIDDLE + nudge, BAND_Y + (BAND_H - TEXT_PX) // 2, ending.teaser.text, WHITE, alpha,
+                  lead=ending.teaser.who, lead_color=SHADOW)
+    layers.append(band.done())
+    return None, layers
+
+
+def _credits_scene(ending, edition, captain, local: int, length: int, motion: bool, tick: int, sizes) -> tuple:
+    """장면 ⑥: 예고가 있으면 at~at+TEASER_TICKS 동안 예고, 그 뒤 크레딧은 멈춘 자리부터(굴림 길이는 예고를 뺀 길이)."""
+    rolls = ending.credit_ticks()
+    if ending.teaser is None or local < ending.teaser.at:
+        return _credits(ending, edition, captain, local, rolls, motion, tick, sizes)
+    if local >= ending.teaser.at + TEASER_TICKS:
+        return _credits(ending, edition, captain, local - TEASER_TICKS, rolls, motion, tick, sizes)
+    return _teaser(ending, edition, captain, local - ending.teaser.at, motion, tick, sizes)
+
+
 _SCENES = (_wake, _scene_picture("dusk", "ending:dusk"), _scene_picture("night", "ending:night"),
-           _scene_picture("captain", "ending:captain_{captain}"), _scene_picture("spring", "ending:spring"), _credits)
+           _scene_picture("captain", "ending:captain_{captain}"), _scene_picture("spring", "ending:spring"),
+           _credits_scene)
 
 
 def _faded(layout: Layout, share: float) -> Layout:

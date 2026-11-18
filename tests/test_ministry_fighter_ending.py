@@ -203,6 +203,8 @@ def _checkpoints(shipped):
     for start, end in zip(starts, starts[1:]):
         yield start
         yield (start + end) // 2
+    if shipped.teaser_span() is not None:                                      # 예고 구간(깨짐 조각·암전·그림)
+        yield from range(*shipped.teaser_span(), 15)
     yield shipped.length - 1
 
 
@@ -296,8 +298,83 @@ def test_motion_off_holds_still_within_a_line(edition, shipped):
             assert not [box for box in _all(first, "boxes") if box.w * box.h <= 4], (number, start)    # 눈송이·꽃잎 없음
 
 
-def test_ending_pictures_are_the_four_scene_pictures():
-    assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:captain_labor", "ending:spring")
+def test_ending_pictures_are_the_five_scene_pictures():
+    assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:captain_labor", "ending:spring",
+                                               "ending:teaser")
+
+
+# ── 크레딧 중간 2027 예고 장면(계획 2026-11-19 과제 2) ──
+
+def _credit_rows(shot):
+    """크레딧 역할 줄(역할 · 이름)의 y."""
+    return sorted(text.y for text in _all(shot, "texts") if text.lead and text.lead != "???")
+
+
+def _black(shot):
+    return any(box.color == ending_scenes.BLACK and box.alpha == 255 and (box.x, box.y, box.w, box.h) == (0, 0, VIEW_W, VIEW_H)
+               for box in _all(shot, "boxes"))
+
+
+def test_teaser_breaks_in_and_the_credits_resume_where_they_stopped(edition, shipped):
+    start, back = shipped.teaser_span()
+    assert _credit_rows(_shot(shipped, edition, "climate", start - 1))          # 굴러가던 중에 끼어든다
+    line = _shot(shipped, edition, "climate", start + 200)
+    assert [(t.lead, t.text, t.lead_color) for t in _band(line)] == [("???", "우리를 잊은 거야?", ending_scenes.SHADOW)]
+    assert not _credit_rows(line)
+    show = _shot(shipped, edition, "climate", start + 450)
+    assert any(p.name == "ending:teaser" and p.alpha == 255 for p in _all(show, "pictures"))
+    before = _credit_rows(_shot(shipped, edition, "climate", start - 1))
+    after = _credit_rows(_shot(shipped, edition, "climate", back))
+    assert len(before) == len(after) and all(abs(a - b) <= 1 for a, b in zip(before, after))   # 멈춘 자리부터
+
+
+def test_credits_still_end_on_the_farewell(edition, shipped):
+    last = _shot(shipped, edition, "climate", shipped.length - 1)
+    rows = [t.y for t in _all(last, "texts") if t.text in shipped.farewell]
+    assert rows == [ending_scenes.FAREWELL_Y, ending_scenes.FAREWELL_Y + ending_scenes.ROW]
+
+
+def test_teaser_phases(edition, shipped):
+    start, _ = shipped.teaser_span()
+    for t in (67, 77, 100, 640):                                                # 짧은 암전·암전
+        assert _black(_shot(shipped, edition, "climate", start + t)), t
+    glitch = _shot(shipped, edition, "climate", start + 70)
+    assert any(p.name == "ending:spring" and p.source is not None for p in _all(glitch, "pictures"))
+    assert {b.color for b in _all(glitch, "boxes")} & {ending_scenes.CYAN, ending_scenes.PINK}
+    shut = _shot(shipped, edition, "climate", start + 610)
+    assert any(p.name == "ending:teaser" and p.source is not None for p in _all(shut, "pictures"))
+
+
+def test_glitch_slices_stay_inside_the_picture(edition, shipped):
+    start, _ = shipped.teaser_span()
+    for t in [*range(0, 90), *range(600, 630)]:
+        for p in _all(_shot(shipped, edition, "climate", start + t), "pictures"):
+            if p.source is not None:
+                x, y, w, h = p.source
+                assert 0 <= x and 0 <= y and x + w <= 1344 and y + h <= 756, (t, p)
+
+
+def test_motion_off_teaser_cuts_without_glitch(edition, shipped):
+    start, _ = shipped.teaser_span()
+    for t in range(0, 720, 3):
+        shot = _shot(shipped, edition, "climate", start + t, motion=False)
+        assert not [p for p in _all(shot, "pictures") if p.source is not None], t
+        assert not {b.color for b in _all(shot, "boxes")} & {ending_scenes.CYAN, ending_scenes.PINK}, t
+    for a, b in ((0, 89), (90, 119), (120, 299), (300, 479), (480, 599), (600, 659), (660, 719)):
+        assert _shot(shipped, edition, "climate", start + a, motion=False) == \
+            _shot(shipped, edition, "climate", start + b, motion=False), (a, b)
+
+
+def test_no_teaser_means_no_break(tmp_path, edition, shipped_opening):
+    folder = _copy_data(tmp_path)
+    _without_teaser(folder)
+    story = ending.load_ending(folder, edition, shipped_opening.roll_call)
+    for tick in range(story.scenes[5], story.length, 15):
+        texts = _all(_shot(story, edition, "climate", tick), "texts")
+        assert not [t for t in texts if t.lead == "???"], tick
+    last = _shot(story, edition, "climate", story.length - 1)
+    assert [t.y for t in _all(last, "texts") if t.text in story.farewell] == \
+        [ending_scenes.FAREWELL_Y, ending_scenes.FAREWELL_Y + ending_scenes.ROW]
 
 
 # ── 5단계 ② 과제 5: 장면 ①의 무대·보스는 연도판에서(엔딩 최종 검토 사소 ③) ──

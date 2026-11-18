@@ -1190,6 +1190,8 @@ def _ending_lines(shipped_ending) -> list:
     for captain in shipped_ending.captains.values():
         lines.extend(captain.lines)
     lines.extend(f"{role} · {name}" for role, name in shipped_ending.credits)
+    if shipped_ending.teaser is not None:                                          # 크레딧 중간 2027 예고
+        lines.append(f"{shipped_ending.teaser.who} {shipped_ending.teaser.text}")
     return lines + list(shipped_ending.farewell)
 
 
@@ -1280,7 +1282,25 @@ def test_ending_lines_sit_in_the_middle_at_every_scale(edition, shipped, shipped
         left, right = _centred(row, k)
         if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
             problems.append(("credits", y, [t.text for t in row], left, right))
+    teaser = ending_scenes.scene(shipped_ending, edition, "climate", shipped_ending.teaser_span()[0] + 250,
+                                 sizes=shipped.sizes)                              # 예고 글 띠(떨림 없는 틱)
+    band = [t for layout in teaser.layers for t in layout.texts if t.y >= ending_scenes.BAND_Y]
+    assert band, "예고 글 띠가 없습니다"
+    for y, row in _rows(band).items():
+        left, right = _centred(row, k)
+        if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
+            problems.append(("teaser", y, [t.text for t in row], left, right))
     assert not problems, "\n".join(map(str, problems))
+
+
+def test_teaser_frames_are_dark_then_show_the_picture(edition, shipped, shipped_ending):
+    """크레딧 중간 2027 예고(계획 2026-11-19 과제 2): 암전 장은 검고, 그림 장에는 예고 그림이 실제로 칠해진다."""
+    painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
+    start, _ = shipped_ending.teaser_span()
+    game.clock = start + 100                                                       # 아직 풀고 있으면 picture()가 기다린다
+    assert rgb(painter.frame(game, 1)).mean() < 3
+    game.clock = start + 450
+    assert rgb(painter.frame(game, 1)).mean() > 10
 
 
 def test_gallery_replays_keep_one_captain_picture(edition, shipped, shipped_ending):
