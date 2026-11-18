@@ -2,7 +2,7 @@
 
 기후노트 개발 지침의 진입점입니다. `CLAUDE.md`는 이 파일을 불러옵니다. 아래에서 연결한 **작업별 상세 지침도 이 지침의 일부**이며, 해당 작업을 시작하기 전에 읽습니다. 전체 문서를 매번 일괄로 읽지는 않습니다.
 
-앱 표시 버전·출시일·EXE 이름은 `src/app_info.py`, DB 버전은 `database.CURRENT_SCHEMA_VERSION`이 정본입니다. 현재 검증·EXE·보류 과제는 [릴리스 이력](docs/RELEASE_HISTORY.md)을 확인합니다.
+앱 표시 버전·출시일·EXE 이름은 `src/app_info.py`, DB 버전은 `database.CURRENT_SCHEMA_VERSION`이 정본입니다. 현재 `main`의 v5.0은 로컬 검증본이고, 게시 버전은 v4.9입니다. 검증본 위치·실행 결과·보류 과제는 [릴리스 이력](docs/RELEASE_HISTORY.md)을 확인합니다.
 
 ## 작업 순서와 읽을 문서
 
@@ -54,6 +54,7 @@
 
 ## 저장소·자료·지침 관리
 
+- 「정부대전 2026」는 별도 세션이 `ministry-fighter` 브랜치(`.claude/worktrees/ministry-fighter/`)에서 개발 중이다. 기후노트 본체의 v5.0 빌드와 커밋은 `main`에서 진행하고, 게임 변경은 해당 세션에서 관리한다.
 - `main`이 정본이고 GitLab `origin`이 먼저, GitHub `github`는 공개 미러다. push 요청은 두 곳을 뜻하되 GitLab 성공 뒤 동일 커밋·태그만 GitHub에 올린다. 동시 세션의 다른 커밋이 섞였으면 먼저 사용자에게 확인한다. 자세한 명령·재시도 규칙은 [저장소 지침](docs/agent-guides/REPOSITORY.md)을 따른다.
 - **`archive/local-v3.5`는 절대 push하지 않는다. `git push --all`·`git push --mirror`는 금지다.** 내부 `security/` 자료와 빌드 EXE는 커밋하지 않는다. GitHub 웹 업로드·직접 편집 커밋을 하지 않는다. GitLab Release 게시는 사용자가 직접 한다.
 - `desgn_claude/`는 탐색·검색·분석에서 제외하고 사용자가 명시적으로 요청하기 전에는 내부를 읽지 않는다. 과거 계획·완료 기록·`output/`을 초기 파악용으로 일괄 읽지 않는다.

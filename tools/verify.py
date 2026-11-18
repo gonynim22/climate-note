@@ -417,14 +417,6 @@ def _binary_entries(value):
                 yield from _binary_entries(item)
 
 
-def _embedded_reader(exe):
-    # PyInstaller는 release 단계에서만 가져온다.
-    from PyInstaller.archive.readers import CArchiveReader
-    archive = CArchiveReader(str(exe))
-    names = {name.replace("\\", "/"): name for name in archive.toc}
-    return lambda name: archive.extract(names[name.replace("\\", "/")])
-
-
 def bundle_check(toc_path, exe):
     """빌드 TOC의 BINARY 출처와 EXE 안 Qt DLL이 이 검증 환경의 원본인지 확인한다.
 
@@ -445,13 +437,16 @@ def bundle_check(toc_path, exe):
             outside.append([name, source])
     if outside:
         raise VerificationFailure(f"검증 환경 밖 BINARY 포함: {outside}")
-    read = _embedded_reader(exe)
+    names, read = _embedded_archive(exe)
+    by_path = {name.replace("\\", "/").lower(): name for name in names}
+    if "onnxruntime/capi/onnxruntime.dll" in by_path:
+        raise VerificationFailure("EXE에 독립 onnxruntime.dll이 포함됐습니다.")
     qt = []
     for name, source, _ in entries:
         posix = name.replace("\\", "/")
         if not (Path(posix).name.startswith("Qt6") and posix.lower().endswith(".dll")):
             continue
-        embedded = read(name)
+        embedded = read(by_path[posix.lower()])
         with open(source, "rb") as stream:
             if embedded != stream.read():
                 raise VerificationFailure(f"EXE의 {posix}가 검증 환경 원본과 다릅니다.")

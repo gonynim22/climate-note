@@ -147,8 +147,11 @@ a = Analysis(
     noarchive=False,
 )
 
-# Qt의 OpenSSL 연결 플러그인 등 excludes로 빠지지 않는 OpenSSL 파일을 묶음에서 거른다.
-a.binaries = without_openssl(a.binaries)
+# ONNX Runtime 1.30.0의 Python CPU 엔진은 pybind11 확장을 쓴다. 훅이 함께 수집한 독립 DLL만 뺀다.
+a.binaries = [
+    entry for entry in without_openssl(a.binaries)
+    if entry[0].replace("\\", "/").lower() != "onnxruntime/capi/onnxruntime.dll"
+]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
