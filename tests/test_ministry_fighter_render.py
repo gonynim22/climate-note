@@ -1475,8 +1475,23 @@ def _with_painter(image: QImage, draw) -> None:
         brush.end()
 
 
+def only_climate_hd(edition):
+    """기후부만 새 시트가 있는 판(2026-11-18부터 다른 캐릭터도 새 시트를 받으므로 옛 도트 상대를 직접 만든다)."""
+    from dataclasses import replace
+
+    def strip(group: dict) -> dict:
+        return {ident: c if ident == "climate" else replace(c, sheet_hd=None) for ident, c in group.items()}
+
+    return replace(edition, characters=strip(edition.characters), bosses=strip(edition.bosses))
+
+
 def _climate_and_defense(edition) -> Match:
     return Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+
+
+def test_only_climate_hd_leaves_defense_on_dots(edition):
+    trimmed = only_climate_hd(edition)
+    assert [ident for ident, c in trimmed.fighters.items() if c.sheet_hd is not None] == ["climate"]
 
 
 @pytest.mark.parametrize("k", [3, 6])
@@ -1485,6 +1500,7 @@ def test_paint_scaled_is_the_upscaled_scene_without_hd(painter, game, k):
 
 
 def test_hd_painter_leaves_matches_without_fine_sheets_alone(edition):
+    edition = only_climate_hd(edition)
     game = Match(edition.characters["defense"], edition.characters["culture"], intro=False)
     hd = render.ScenePainter(edition, hd=True)
     assert np.array_equal(rgb(hd.paint_scaled(game, 4)), rgb(render.ScenePainter(edition).paint_scaled(game, 4)))
@@ -1494,6 +1510,7 @@ def test_hd_painter_leaves_matches_without_fine_sheets_alone(edition):
 
 
 def test_hd_climate_is_drawn_from_the_fine_sheet_and_defense_is_unchanged(edition):
+    edition = only_climate_hd(edition)
     game = _climate_and_defense(edition)
     hd, old = render.ScenePainter(edition, hd=True), render.ScenePainter(edition)
     new, before = rgb(hd.paint_scaled(game, 3)), rgb(old.paint_scaled(game, 3))
@@ -1560,6 +1577,7 @@ def test_wade_in_screen_pixels_matches_the_upscaled_dot_wade(qapp, wet_and_dry, 
 
 def test_hd_match_does_not_keep_scaled_frames_of_the_dot_opponent(edition):
     """최종 검토 Important 1: 새 그림 판에서 옛 도트 상대를 그릴 때 키운 장을 쌓지 않는다(k=6 한 판에 국방부 50MB)."""
+    edition = only_climate_hd(edition)
     game = _climate_and_defense(edition)
     scene = render.ScenePainter(edition, hd=True)
     for _tick in range(40):

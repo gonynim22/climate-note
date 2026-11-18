@@ -1213,7 +1213,11 @@ def test_climate_has_a_fine_sheet_three_art_pixels_per_dot(edition):
 
 
 def test_characters_without_a_fine_sheet_have_none(edition):
-    assert [ident for ident, c in edition.fighters.items() if c.sheet_hd is not None] == ["climate"]
+    """새 시트가 있는 캐릭터 = sprites_hd에 시트 파일이 있는 캐릭터(2026-11-18부터 하나씩 더한다)."""
+    shipped = {path.stem for path in (content.data_folder() / str(edition.year) / "sprites_hd").glob("*.json")}
+    assert {ident for ident, c in edition.fighters.items() if c.sheet_hd is not None} == shipped
+    assert {"climate", "defense"} <= shipped
+    assert all(edition.fighters[ident].sheet_hd.dot_scale == 3 for ident in shipped)
 
 
 def test_fine_sheet_must_match_the_dot_sheet(copy):
