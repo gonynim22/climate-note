@@ -1,7 +1,7 @@
 """곡 짓기 도우미: 박 단위로 음표를 적어 midi.Song을 만든다(음악 설계 6절 채널 표).
 
     s = Score(bpm=132)
-    s.line(LEAD, "F5:.75 D5:.25 Bb4:1 r:1 C5+E5:2!90", at=0)     # 음:박[!셈여림], r = 쉼, + = 함께 누름
+    s.line(LEAD, "F5:.75 D5:.25 Bb4:1 r:1 C5+E5:2!90", at=0)     # 음:박[!셈여림], r = 쉼, + = 함께 누름, | = 마디 구분
     s.drums("k.h.s.h.k.h.s.h.", at=0)                            # 16분 칸: k 큰북 s 작은북 h 닫힌 심벌 o 열린 심벌
                                                                  # c 크래시 x 큰북+크래시, 대문자는 세게
     song = s.song(end=96, loop=(16, 96))
@@ -42,6 +42,8 @@ class Score:
     def line(self, channel: int, text: str, at: float, *, velocity: int = 100, gate: float = 0.9, shift: int = 0) -> float:
         """음표 줄을 at 박부터 적고 끝 박을 돌려준다."""
         for token in text.split():
+            if token == "|":                       # 마디 구분(읽기 쉽게만)
+                continue
             head, _, beats = token.partition(":")
             loud = velocity
             if "!" in beats:

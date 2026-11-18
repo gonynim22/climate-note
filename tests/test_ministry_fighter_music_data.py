@@ -58,3 +58,20 @@ def test_preview_writes_wav(tmp_path):
     start, end = song.loop
     expected = midi.seconds_at(song, end) + midi.seconds_at(song, end) - midi.seconds_at(song, start)   # 첫 판 + 되풀이 한 번 더
     assert abs((wav.stat().st_size - 44) / 2 / synth.RATE - expected) < 0.01
+
+
+def test_every_track_of_the_cue_table_has_a_song():
+    from ministry_fighter.cues import TRACKS
+    assert set(SONGS) == set(TRACKS)
+
+
+def test_ending_first_pass_matches_the_ending_scene():
+    """엔딩 곡: 처음 한 번(되풀이 앞)이 엔딩 장면 길이(ending.json length, 60틱 = 1초)와 3초 안으로 같고, 그 뒤는
+    우승 화면에서 되풀이한다(음악 설계 4절)."""
+    import json
+    length = json.loads((ROOT / "ministry_fighter" / "data" / "2026" / "ending" / "ending.json").read_text(
+        encoding="utf-8"))["length"] / 60
+    song = SONGS["ending"]()
+    assert song.loop is not None
+    assert abs(midi.seconds_at(song, song.loop[0]) - length) <= 3
+    assert 15 <= midi.seconds_at(song, song.loop[1]) - midi.seconds_at(song, song.loop[0]) <= 45

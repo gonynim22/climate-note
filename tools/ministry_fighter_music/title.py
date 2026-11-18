@@ -35,6 +35,8 @@ MELODY = {
           "A5:.5 C6:.5 A5:.5 F5:.5 Eb5:1 C5:1 | D5:.5 Eb5:.5 F5:.5 Ab5:.5 F5:1 r:1"),
     "A2": MELODY_A + "G5:.5 A5:.5 Bb5:.5 C6:.5 A5:1 F5:1 | Bb5:1.5 F5:.5 Bb4:1 r:1",
 }
+FANFARE = ("Bb4:.75 Bb4:.25 D5:.75 D5:.25 F5:2 Eb5:.75 Eb5:.25 G5:.75 G5:.25 Bb5:2 "
+           "A5:.75 A5:.25 C6:.75 A5:.25 F5:1 G5:.5 A5:.5 Bb5:3 r:1")      # 여는 팡파르 4마디(엔딩 크레딧도 쓴다)
 # B 절에서 주선율이 길게 끌 때 반짝이가 짧게 대꾸한다
 ANSWER_B = ("r:2.5 G6:.25 F6:.25 Eb6:.5 r:.5 | r:2.5 F6:.25 Eb6:.25 D6:.5 r:.5 | r:4 | r:4 | "
             "r:2.5 G6:.25 F6:.25 Eb6:.5 r:.5 | r:2.5 E6:.25 F6:.25 G6:.5 r:.5 | r:4 | r:4")
@@ -46,7 +48,7 @@ def _line(text: str) -> str:
     return text.replace("|", " ")
 
 
-def _accompany(s: Score, bars: list, at: float, *, sparkle: bool, first_bar: int) -> None:
+def accompany(s: Score, bars: list, at: float, *, sparkle: bool, first_bar: int) -> None:
     for index, spec in enumerate(bars):
         names = spec.split()
         half = 4 / len(names)
@@ -72,10 +74,8 @@ def _accompany(s: Score, bars: list, at: float, *, sparkle: bool, first_bar: int
 def song():
     s = Score(BPM)
     # ── 팡파르(한 번) ──
-    fanfare = ("Bb4:.75 Bb4:.25 D5:.75 D5:.25 F5:2 Eb5:.75 Eb5:.25 G5:.75 G5:.25 Bb5:2 "
-               "A5:.75 A5:.25 C6:.75 A5:.25 F5:1 G5:.5 A5:.5 Bb5:3 r:1")
-    s.line(LEAD, fanfare, 0, velocity=108, gate=0.9)
-    s.line(HARMONY, fanfare, 0, velocity=78, gate=0.9, shift=-12)
+    s.line(LEAD, FANFARE, 0, velocity=108, gate=0.9)
+    s.line(HARMONY, FANFARE, 0, velocity=78, gate=0.9, shift=-12)
     s.line(SPARKLE, "Bb5:.25 D6:.25 F6:.25 Bb6:.25 " * 3 + "r:1", 12, velocity=60, gate=0.8)
     s.line(BASS, "Bb2:2 F2:2 Eb3:2 Bb2:2 F2:2 C3:2 Bb2:3 r:1", 0, velocity=112, gate=0.9)
     for bar, pattern in enumerate(("k...s...k...s...", "k...s...k...s.s.", "k.s.k.s.ssssSSSS", "x...........s.ss")):
@@ -87,7 +87,7 @@ def song():
         s.line(LEAD, _line(MELODY[name]), at, velocity=104, gate=0.88)
         if answer:
             s.line(SPARKLE, _line(answer), at, velocity=60, gate=0.8)
-        _accompany(s, bars, at, sparkle=name == "A2", first_bar=int(first))
+        accompany(s, bars, at, sparkle=name == "A2", first_bar=int(first))
         for bar in range(8):
             pattern = "k.h.s.h.k.h.s.h." if bar < 7 else "k.h.s.h.k.h.sSsS"
             s.drums(("x" + pattern[1:]) if bar == 0 else pattern, at + 4 * bar, velocity=88)

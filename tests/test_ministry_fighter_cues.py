@@ -67,7 +67,6 @@ def test_tracks_are_the_thirteen_of_the_spec():
         == set(TRACKS)
 
 
-@pytest.mark.xfail(strict=True, reason="나머지 열한 곡은 과제 9에서 짓는다")
 def test_every_track_has_a_file():
     music = ROOT / "ministry_fighter" / "data" / "music"
     assert {path.stem for path in music.glob("*.mid")} >= set(TRACKS)
