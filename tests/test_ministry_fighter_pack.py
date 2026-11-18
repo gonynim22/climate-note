@@ -271,3 +271,12 @@ def test_packed_data_draws_the_same_screens_as_the_repository_data(packed, qapp,
     assert len(before) == len(after) > 80
     differ = [index for index, (a, b) in enumerate(zip(before, after)) if a != b]
     assert differ == []
+
+
+def test_pack_copies_music_files_as_they_are(packed):
+    """곡 자료(.mid)는 바꾸지 않고 그대로 묶는다(음악 설계 9절)."""
+    target, _ = packed
+    music = sorted((DATA / "music").glob("*.mid"))
+    assert music
+    for path in music:
+        assert (target / "music" / path.name).read_bytes() == path.read_bytes(), path.name

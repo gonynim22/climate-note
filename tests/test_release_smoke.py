@@ -415,3 +415,12 @@ def test_ministry_fighter_log_check_finds_game_errors(tmp_path):
     assert smoke.check_ministry_fighter_log(tmp_path) == 1          # 본 기록 파일 하나, 정부대전 줄 없음
     log.unlink()
     assert smoke.check_ministry_fighter_log(tmp_path) == 0
+
+
+def test_ministry_fighter_scenario_writes_a_music_off_save(tmp_path):
+    """EXE 시나리오는 게임을 열기 전에 음악 끔 저장을 써서 소리 없이 검사한다(음악 설계 11절)."""
+    from ministry_fighter import savefile
+    folder = smoke.write_quiet_ministry_fighter_save(tmp_path)
+    assert folder == tmp_path / "MyDesktopCalendar" / savefile.SUBFOLDER
+    loaded = savefile.read(folder)
+    assert loaded.status == "ok" and loaded.data["music"] is False

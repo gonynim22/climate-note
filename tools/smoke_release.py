@@ -746,6 +746,20 @@ def check_ministry_fighter_log(data_root) -> int:
     return len(logs)
 
 
+def write_quiet_ministry_fighter_save(data_root) -> Path:
+    """합성 데이터 폴더의 정부대전 저장에 음악 끔을 쓴다(EXE 시나리오가 소리를 내지 않게, 음악 설계 11절). 쓴 폴더를 돌려준다.
+
+    EXE 안의 numpy·곡 파일은 게임 창이 처음 열릴 때 startup_check가 오류 기록으로 확인한다(check_ministry_fighter_log)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from ministry_fighter import progress, savefile
+    years = [int(path.name) for path in (ROOT / "ministry_fighter" / "data").iterdir() if path.name.isdigit()]
+    folder = Path(data_root) / "MyDesktopCalendar" / savefile.SUBFOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    savefile.write(folder, progress.to_dict(progress.Progress(music=False), max(years)))
+    return folder
+
+
 def ministry_fighter_scenario(exe, run_dir):
     """EXE에서 주머니의 정부대전 타일을 눌러 게임 창이 뜨고 오프닝이 도는 동안 멈추지 않는지 본다. 게임을 걷어낸
     빌드는 건너뛴다. 끝나면 오류 기록에 정부대전 줄이 없어야 한다(자료·글꼴·그림을 EXE에서 읽지 못하면 남는다)."""
@@ -766,6 +780,7 @@ def ministry_fighter_scenario(exe, run_dir):
         main_window = _wait_for(lambda: next((w for w in windows_in_job(job) if w["title"] == "기후노트" and w["width"] >= 350 and w["height"] >= 450 and w["responding"]), None), 60)
         if main_window is None or process.poll() is not None:
             raise TimeoutError("ministry_fighter: 메인 창이 뜨지 않았습니다.")
+        write_quiet_ministry_fighter_save(data_root)       # 첫 설정 뒤·게임 창 전: 소리 없이 검사한다
         time.sleep(2)
         pid = main_window["pid"]
         if _uia(uia, "invoke", "미니앱 주머니", pid) != "invoked":

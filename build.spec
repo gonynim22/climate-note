@@ -16,7 +16,7 @@ block_cipher = None
 dist_name = f"{APP_DISPLAY_NAME}_{APP_VERSION}"
 version_info = make_windows_version_info()
 
-# 화면 글자 따기(걷어낼 수 있는 선택형 미니앱): 폴더가 있을 때만 모델·onnxruntime·numpy를 넣는다.
+# 화면 글자 따기(걷어낼 수 있는 선택형 미니앱): 폴더가 있을 때만 모델·onnxruntime을 넣는다(numpy는 아래 _NUMPY).
 # html은 폴더와 무관하게 넣는다. src/ui_text.py(v4.5)와 screen_text/layout.py가 html.escape를 쓴다.
 # 걷어낸 빌드에서 html을 빼면 빌드는 성공하고 EXE만 시작하지 못했다(2026-10-31 실측).
 _SCREEN_TEXT = (_SPEC_DIR / "screen_text").is_dir()
@@ -25,7 +25,7 @@ _SCREEN_TEXT_DATAS = [
     ('screen_text/icon.svg', 'screen_text'),
     ('screen_text/licenses', 'screen_text/licenses'),
 ] if _SCREEN_TEXT else []
-_SCREEN_TEXT_IMPORTS = ['onnxruntime', 'numpy'] if _SCREEN_TEXT else []
+_SCREEN_TEXT_IMPORTS = ['onnxruntime'] if _SCREEN_TEXT else []
 
 # 정부대전 2026(걷어낼 수 있는 선택형 미니게임): 폴더가 있을 때만 게임 자료·글꼴·아이콘·고지를 넣는다.
 # 게임 자료는 저장소 폴더를 그대로 넣지 않고 EXE용으로 묶은 사본을 넣는다(PNG → 무손실 WebP, 새 그림이 대신하는 옛
@@ -38,6 +38,8 @@ _MINISTRY_FIGHTER_DATAS = [
     ('ministry_fighter/icon.png', 'ministry_fighter'),
     ('ministry_fighter/licenses', 'ministry_fighter/licenses'),
 ] if _MINISTRY_FIGHTER else []
+# numpy는 글자 따기(모델 입력)와 정부대전 음악 합성(ministry_fighter/synth)이 쓴다. 둘 다 걷어내면 뺀다(음악 설계 3절).
+_NUMPY = _SCREEN_TEXT or _MINISTRY_FIGHTER
 
 a = Analysis(
     ['main.py'],
@@ -71,7 +73,7 @@ a = Analysis(
         'xml.etree.ElementTree',
         'defusedxml',
         'defusedxml.ElementTree',
-    ] + _SCREEN_TEXT_IMPORTS,
+    ] + _SCREEN_TEXT_IMPORTS + (['numpy'] if _NUMPY else []),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -152,7 +154,7 @@ a = Analysis(
         'PySide6.QtConcurrent',
         'PySide6.QtDBus',
         'PySide6.QtHttpServer',
-    ] + ([] if _SCREEN_TEXT else ['numpy']),
+    ] + ([] if _NUMPY else ['numpy']),
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

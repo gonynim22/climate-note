@@ -380,6 +380,9 @@ def test_build_spec_bundles_ministry_fighter_only_when_folder_exists(tmp_path):
         assert pair in present["datas"], pair
     assert ("ministry_fighter/data", "ministry_fighter/data") not in present["datas"]
     assert present["packed"] == [present_dir]
+    # 음악 합성(ministry_fighter/synth)이 numpy를 쓴다: 글자 따기를 걷어내고 게임만 남아도 numpy를 넣는다(음악 설계 3절)
+    assert "numpy" in present["hiddenimports"] and "numpy" not in present["excludes"]
+    assert "onnxruntime" not in present["hiddenimports"]
     absent = _spec_analysis(absent_dir)
     assert not any("ministry_fighter" in source for source, _ in absent["datas"])
     assert absent["packed"] == []                                   # 걷어낸 빌드는 묶음 도구를 부르지 않는다
