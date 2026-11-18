@@ -1484,3 +1484,45 @@ def test_preview_tool_reports_hd():
         assert report["hd"] is True
     finally:
         shutil.rmtree(Path(report["run_dir"]).resolve(), ignore_errors=True)
+
+
+# ── 128 모아 보기(22명이 같은 동작을 같은 때, 2026-11-18) ──
+def test_roster_playlist_maps_the_three_specials_and_uses_move_ticks():
+    from ministry_fighter import content
+    from tools import dev_ministry_fighter_hd_roster as roster
+
+    edition = content.load_edition(content.data_folder())
+    defense = edition.fighters["defense"]
+    playlist = roster.playlist(defense)
+    names = [anim for anim, _ticks in playlist]
+    assert names[11:14] == ["special_rush", "special_axe", "special_knee"]
+    assert len(names) == len(roster.PLAYLIST)
+    rush = dict(playlist)["special_rush"]
+    assert rush == list(defense.moves["special_rush_light"].ticks)
+    assert dict(playlist)["walk_f"] == [roster.DEFAULT_TICKS] * len(defense.sheet.animations["walk_f"])
+
+
+def test_roster_writes_frames_with_every_fighter_in_its_cell(tmp_path):
+    from PIL import Image
+    import numpy as np
+    from ministry_fighter import content
+    from tools import dev_ministry_fighter_hd_roster as roster
+
+    fighters = content.load_edition(content.data_folder()).fighters
+    total = roster.write_frames(fighters, tmp_path, limit=1)
+    assert total == roster.frame_count(fighters) and total > 0
+    frame = np.asarray(Image.open(tmp_path / "frames" / "0000.png").convert("RGB"))
+    assert frame.shape == (roster.ROWS * roster.TILE[1], roster.COLUMNS * roster.TILE[0], 3)
+    index = list(fighters).index("climate")
+    x, y = (index % roster.COLUMNS) * roster.TILE[0], (index // roster.COLUMNS) * roster.TILE[1]
+    tile = frame[y + 30:y + roster.TILE[1], x:x + roster.TILE[0]]
+    assert (np.abs(tile.astype(int) - roster.BACKGROUND).sum(axis=2) > 60).sum() > 2000      # 기후부 대기 그림
+
+
+def test_roster_names_the_evolved_bosses_apart_from_their_ministry():
+    from ministry_fighter import content
+    from tools import dev_ministry_fighter_hd_roster as roster
+
+    fighters = content.load_edition(content.data_folder()).fighters
+    assert roster.title(fighters["boss_finance"]) == f"{fighters['boss_finance'].short_name} · {fighters['boss_finance'].tag}"
+    assert roster.title(fighters["finance"]) == fighters["finance"].short_name
