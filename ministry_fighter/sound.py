@@ -9,6 +9,7 @@
 - 굽기만 작업 스레드(ThreadPoolExecutor 하나)에서 하고, waveOut 호출은 모두 follow·update·stop을 부르는 스레드(Qt 주
   스레드)에서 한다. 늦게 끝난 앞 곡의 굽기는 틀지 않는다. 구운 곡은 지금 곡과 다음 곡만 남긴다.
 - 소리 장치를 열지 못하거나 쓰다 오류가 나면(SoundError), numpy가 없으면(SynthError) 한 번 기록하고 이 창의 음악을 끈다.
+  장치 오류로 꺼진 것은 숨겼다 보이거나(stop) M으로 껐다 켜면 한 번 더 시도한다(나중에 이어폰을 꽂는 PC, 최종 검토 I3).
   곡 파일이 없거나 깨졌으면 그 곡만 조용하고 한 번 기록한다. 게임은 언제나 그대로 논다.
 - 시험은 실제 장치를 열지 않는다(tests/conftest.py가 make_player를 SilentPlayer로 바꾼다).
 """
@@ -195,7 +196,8 @@ class Music:
         self._audible = False
         self._menu = False                   # 멈춤 메뉴·기술표(일시정지)
         self._paused = False
-        self.off = False                     # 장치·numpy 오류로 이 창의 음악을 껐다
+        self._device_off = False             # 소리 장치 오류로 껐다(숨김·켬 전환 때 다시 시도)
+        self._numpy_off = False              # numpy가 없어 껐다(다시 시도하지 않는다)
         self._closed = False
 
     # ── 보기 ──
@@ -212,6 +214,11 @@ class Music:
         return tuple(self._ready)
 
     @property
+    def off(self) -> bool:
+        """장치·numpy 오류로 이 창의 음악을 껐다."""
+        return self._device_off or self._numpy_off
+
+    @property
     def busy(self) -> bool:
         return any(not job.done() for job in self._jobs.values())
 
@@ -221,6 +228,8 @@ class Music:
         if self._closed:
             return
         self._collect()
+        if not enabled:
+            self._device_off = False                         # 껐다 켜면 장치를 한 번 더 시도한다
         if not enabled or self.off:
             self._want, self._upcoming, self._audible = track, None, False
             self._close_player()
@@ -242,8 +251,9 @@ class Music:
         self._trim()
 
     def stop(self) -> None:
-        """숨김: 장치를 닫는다. 다음 follow에서 지금 곡을 처음부터."""
+        """숨김: 장치를 닫는다. 다음 follow에서 지금 곡을 처음부터(장치 오류로 꺼졌으면 다시 시도)."""
         self._audible = False
+        self._device_off = False
         self._close_player()
 
     def close(self) -> None:
@@ -290,7 +300,10 @@ class Music:
             if error is None:
                 self._ready[ident] = job.result()
             elif isinstance(error, synth.SynthError):
-                self._turn_off("numpy를 읽지 못해 음악을 껐습니다", error)
+                if not self._numpy_off:
+                    _logger.error("정부대전 음악: numpy를 읽지 못해 음악을 껐습니다 (%s)", error)
+                self._numpy_off = True
+                self._close_player()
             elif isinstance(error, (OSError, midi.MidiError)):
                 self._failed.add(ident)
                 _logger.error("정부대전 음악: 곡을 읽지 못했습니다: %s (%s)", ident, type(error).__name__)
@@ -331,15 +344,12 @@ class Music:
         try:
             action(*args)
         except SoundError as error:
-            self._turn_off("소리 장치를 쓰지 못해 음악을 껐습니다", error)
+            if not self._device_off:
+                _logger.error("정부대전 음악: 소리 장치를 쓰지 못해 음악을 껐습니다 (%s)", error)
+            self._device_off = True
+            self._close_player()
             return False
         return True
-
-    def _turn_off(self, message: str, error: Exception) -> None:
-        if not self.off:
-            _logger.error("정부대전 음악: %s (%s)", message, error)
-        self.off = True
-        self._close_player()
 
     def _close_player(self) -> None:
         player, self._player = self._player, None

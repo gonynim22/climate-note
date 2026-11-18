@@ -315,3 +315,39 @@ def test_startup_check_logs_when_baking_fails(tmp_path, caplog, monkeypatch):
         Music(tmp_path, SilentPlayer, executor=NowExecutor()).startup_check()
     messages = [r.getMessage() for r in caplog.records]
     assert len(messages) == 1 and "정부대전" in messages[0] and "굽지" in messages[0]
+
+
+def test_device_error_retries_after_hide_or_toggle(folder, caplog):
+    """최종 검토 I3: 장치 오류로 꺼진 음악은 숨겼다 보이거나 M으로 껐다 켜면 한 번 더 시도한다(이어폰을 나중에 꽂는 사무실 PC)."""
+    attempts = []
+
+    class Flaky(SilentPlayer):
+        def play(self, pcm):
+            attempts.append(1)
+            if len(attempts) in (1, 3):
+                raise SoundError("장치 없음")
+            super().play(pcm)
+
+    music = Music(folder, Flaky, executor=NowExecutor())
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title")
+        follow(music, "title")
+        assert music.off and len(attempts) == 1                   # 그냥은 다시 시도하지 않는다
+        music.stop()                                              # 숨김 → 다시 보임
+        follow(music, "title")
+        assert not music.off and music.playing == "title" and len(attempts) == 2
+        follow(music, "pick")                                     # 다시 실패
+        assert music.off
+        follow(music, "pick", enabled=False)                      # M으로 끄고
+        follow(music, "pick")                                     # 켜면 다시 시도
+    assert music.playing == "pick" and len(attempts) == 4
+
+
+def test_missing_numpy_stays_off_after_hide(folder, monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    music.stop()
+    follow(music, "title", enabled=False)
+    follow(music, "title")
+    assert music.off and music.player is None
