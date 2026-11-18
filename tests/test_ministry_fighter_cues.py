@@ -11,8 +11,16 @@ from ministry_fighter.cues import TRACKS, ducked, track_for, upcoming_for
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def game(mode: str, arena: str | None = None, result: str | None = None):
-    return SimpleNamespace(mode=mode, arena=arena, result=result)
+def game(mode: str, arena: str | None = None, result: str | None = None, ending=None, clock: int = 0):
+    return SimpleNamespace(mode=mode, arena=arena, result=result, ending=ending, clock=clock)
+
+
+@pytest.fixture(scope="module")
+def shipped_ending():
+    from ministry_fighter import content, ending, opening
+    data = ROOT / "ministry_fighter" / "data"
+    edition = content.load_edition(data)
+    return ending.load_ending(data, edition, opening.load_opening(data, edition).roll_call)
 
 
 @pytest.mark.parametrize("mode, expected", [
@@ -32,6 +40,17 @@ def test_fight_paused_movelist_use_arena_track(mode):
 def test_only_menus_duck():
     assert ducked(game("paused", "river")) and ducked(game("movelist", "river"))
     assert not ducked(game("fight", "river")) and not ducked(game("title"))
+
+
+def test_teaser_pauses_the_ending_track(shipped_ending):
+    """크레딧 중간 2027 예고 동안 엔딩 곡을 일시정지했다가 크레딧이 다시 굴러가면 이어 간다(계획 2026-11-19 과제 3)."""
+    start, back = shipped_ending.teaser_span()
+
+    def at(clock, mode="ending"):
+        return game(mode, ending=shipped_ending, clock=clock)
+    assert not ducked(at(start - 1)) and ducked(at(start)) and ducked(at(back - 1)) and not ducked(at(back))
+    assert track_for(at(start)) == "ending"
+    assert not ducked(at(start, mode="champion")) and not ducked(at(start, mode="endings"))
 
 
 def test_fight_without_arena_is_silent():

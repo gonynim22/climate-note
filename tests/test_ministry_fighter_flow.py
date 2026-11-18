@@ -1547,6 +1547,29 @@ def win_final(game: Game) -> None:
     end_bout(game)
 
 
+def test_skipping_during_the_teaser_lets_music_go_on(edition, shipped_ending):
+    """크레딧 중간 2027 예고 도중 Esc로 건너뛰면 일시정지가 남지 않는다(계획 2026-11-19 Review Focus 1)."""
+    from ministry_fighter import cues
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, shipped_ending.teaser_span()[0] + 100)
+    assert game.mode == "ending" and cues.ducked(game)
+    press(game, "menu")
+    assert game.mode == "champion" and not cues.ducked(game)
+
+
+def test_hiding_during_the_teaser_lets_music_go_on(edition, shipped, shipped_ending):
+    """예고 도중 창을 숨겼다가 다시 열면 오프닝부터라 일시정지가 남지 않는다(계획 2026-11-19 Review Focus 2)."""
+    from ministry_fighter import cues
+    game, _ = ending_game(edition, shipped_ending, opening=shipped, play_opening=True)
+    win_final(game)
+    run(game, shipped_ending.teaser_span()[0] + 100)
+    assert game.mode == "ending" and cues.ducked(game)
+    game.hidden()
+    game.show(True)
+    assert game.mode != "ending" and not cues.ducked(game)
+
+
 def test_beating_the_final_boss_plays_the_ending_then_the_champion(edition, shipped_ending):
     game, saves = ending_game(edition, shipped_ending)
     win_final(game)
