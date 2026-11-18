@@ -267,12 +267,40 @@ def _amounts(raw: dict, names: tuple, where: str, problems: list[str], required:
     return not bad
 
 
-def _png_header(path: Path) -> bool:
+def image_file(path: Path) -> Path:
+    """자료 그림의 실제 파일. 저장소에는 PNG로 두고, EXE에는 묶음 도구(tools/ministry_fighter_pack.py)가 같은 이름의 무손실
+    WebP(.webp)로 바꿔 넣는다(화소는 같다). 그래서 PNG가 없고 같은 이름 .webp가 있으면 그것을 돌려준다. 둘 다 없으면
+    받은 경로 그대로다(없는 파일로 다루게)."""
+    if path.suffix == ".png" and not path.is_file():
+        packed = path.with_suffix(".webp")
+        if packed.is_file():
+            return packed
+    return path
+
+
+def webp_size(path: Path) -> tuple | None:
+    """WebP 머리의 (폭, 높이). WebP가 아니거나 읽지 못하면 None(그림을 풀지 않는다)."""
     try:
         with open(path, "rb") as handle:
-            return handle.read(len(_PNG)) == _PNG
+            head = handle.read(30)
     except OSError:
-        return False
+        return None
+    if len(head) < 30 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+        return None
+    kind = head[12:16]
+    if kind == b"VP8 ":
+        return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+    if kind == b"VP8L":
+        bits = int.from_bytes(head[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if kind == b"VP8X":
+        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+    return None
+
+
+def image_size(path: Path) -> tuple | None:
+    """자료 그림(PNG 또는 묶음의 WebP) 머리의 (폭, 높이). 읽지 못하면 None(그림을 풀지 않는다)."""
+    return _png_size(path) or webp_size(path)
 
 
 def _png_size(path: Path) -> tuple | None:
@@ -328,8 +356,8 @@ def _arena_layer(raw, folder: Path, where: str, problems: list[str]) -> ArenaLay
         return None
     paths = []
     for name in frames:
-        path = folder / name
-        size = _png_size(path) if path.is_file() else None
+        path = image_file(folder / name)
+        size = image_size(path) if path.is_file() else None
         if not path.is_file():
             problems.append(f"{where}: {name}이 없습니다")
         elif size is None:
@@ -387,15 +415,17 @@ def _arenas(base: Path, raw, problems: list[str]) -> tuple:
 
 
 def _sheet(folder: Path, name: str, required: tuple, problems: list[str], *, face: bool = False,
-           min_scale: int = 1) -> Sheet | None:
+           min_scale: int = 1, image_optional: bool = False) -> Sheet | None:
     """face면 얼굴 기준점(목록의 face: 칸 안의 정수 둘)이 있어야 한다(캐릭터 시트, 몸 다양화 설계 5.1).
-    dot_scale(그림 몇 화소가 도트 1칸)은 없으면 1이고 min_scale 이상의 정수여야 한다."""
-    listing, image = folder / f"{name}.json", folder / f"{name}.png"
+    dot_scale(그림 몇 화소가 도트 1칸)은 없으면 1이고 min_scale 이상의 정수여야 한다. image_optional이면 그림 파일이
+    없어도 문제로 적지 않는다(옛 도트 시트: 없어도 되는지는 _character와 load_edition이 본다)."""
+    listing, image = folder / f"{name}.json", image_file(folder / f"{name}.png")
     raw = _read(listing, problems)
     if not image.is_file():
-        problems.append(f"{image.name}: 그림 시트가 없습니다")
-    elif not _png_header(image):
-        problems.append(f"{image.name}: 그림 시트를 읽지 못했습니다")
+        if not image_optional:
+            problems.append(f"{name}.png: 그림 시트가 없습니다")
+    elif image_size(image) is None:
+        problems.append(f"{name}.png: 그림 시트를 읽지 못했습니다")
     if not isinstance(raw, dict):
         return None
     cell, origin, columns, animations = raw.get("cell"), raw.get("origin"), raw.get("columns"), raw.get("animations")
@@ -620,9 +650,14 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     identity = entry["id"]
     before = len(problems)
     raw = _read(folder / "characters" / f"{identity}.json", problems)
-    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems, face=True)
+    sheet = _sheet(folder / "sprites", identity, REQUIRED_COMMON + ("intro",), problems, face=True, image_optional=True)
     sheet_hd = _fine_sheet(folder, identity, sheet, problems)
     sheet_menu = _menu_sheet(folder, identity, sheet, problems)
+    if sheet is not None and not sheet.path.is_file() and not (
+            sheet_hd is not None and sheet_menu is not None
+            and image_file(folder / "faces" / f"{identity}.png").is_file()):
+        # 옛 도트 그림은 EXE에 넣지 않는다(묶음 도구). 새 그림이 대전·메뉴·얼굴 칸을 다 맡지 못하면 있어야 한다.
+        problems.append(f"{identity}.png: 그림 시트가 없습니다")
     if not isinstance(raw, dict):
         if raw is not None:
             problems.append(f"{identity}.json: 형식이 맞지 않습니다")
@@ -672,8 +707,8 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     if not _is_color(raw.get("accent")):
         local.append("대표색(accent)이 없거나 색이 아닙니다")
     problems.extend(f"{identity}: {problem}" for problem in local)
-    art = folder / "art" / f"{identity}.png"
-    art_size = _png_size(art) if art.exists() else None
+    art = image_file(folder / "art" / f"{identity}.png")
+    art_size = image_size(art) if art.exists() else None
     if art.exists() and art_size is None:
         problems.append(f"{identity}: art/{identity}.png: 일러스트를 읽지 못했습니다(PNG가 아닙니다)")
     if len(problems) > before or stats is None or sheet is None:
@@ -713,6 +748,9 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
             characters[entry["id"]] = character
     bosses, boss_lines, boss_bases = _bosses(base, raw.get("bosses", []), seen, effects, problems)
     portraits = _portraits(base, {**characters, **bosses}, problems)
+    for ident, character in {**characters, **bosses}.items():
+        if not character.sheet.path.is_file() and (portraits is None or ident not in portraits.animations):
+            problems.append(f"{ident}.png: 그림 시트가 없습니다(얼굴 모음에도 없습니다)")
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
@@ -746,7 +784,7 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
         character = _character(base, entry, effects, problems)
         if character is not None and character.art is None:       # 진화 장면이 보스·바탕 일러스트를 그린다
             problems.append(f"art/{ident}.png: 진화 보스 일러스트가 없습니다")
-        if not (base / "art" / f"{entry['base']}.png").is_file():
+        if not image_file(base / "art" / f"{entry['base']}.png").is_file():
             problems.append(f"art/{entry['base']}.png: 진화 보스 {ident}의 바탕 캐릭터 일러스트가 없습니다")
         if character is not None:
             bosses[ident] = replace(character, tag=entry["tag"])

@@ -290,14 +290,24 @@ class Atlas:
     키운 장(scaled)은 마지막 배율 하나만 기억한다: 배율이 바뀌면(창 크기를 바꾸면) 앞 배율의 장을 버린다. 판을 그리는
     쪽(ScenePainter)이 새 판에서 그 판에 없는 캐릭터의 키운 장을 버린다(forget_scaled). 대회를 오래 치러도 쌓이지 않게
     하려는 것이다(3단계 검토가 미룬 지적, 4단계 2묶음 과제 4).
+
+    시트 그림은 장을 처음 꺼낼 때 읽는다(2026-11-18 용량 줄이기): 새 그림이 기본이라 옛 도트 스물두 장을 게임을 열 때
+    모두 펼쳐 둘 까닭이 없고, EXE에는 캐릭터의 옛 도트 그림이 없다(묶음 도구가 뺀다). 그림이 없으면 빈 장이 나온다
+    (그려도 아무것도 보이지 않는다).
     """
 
     def __init__(self, sheet: Sheet):
         self.sheet = sheet
-        self._image = QImage(str(sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        self._sheet_image: QImage | None = None
         self._frames: dict = {}
         self._scaled: dict = {}
         self._zoom: int | None = None            # 키운 장의 배율
+
+    @property
+    def _image(self) -> QImage:
+        if self._sheet_image is None:
+            self._sheet_image = QImage(str(self.sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        return self._sheet_image
 
     def origin(self, facing: int = 1) -> tuple:
         x, y = self.sheet.origin
@@ -756,7 +766,8 @@ class ScenePainter:
                 plain = self.face(ident)
                 self._faces[key] = plain.flipped(Qt.Horizontal) if plain is not None else None
             else:
-                path = content.data_folder() / str(self.edition.year) / "faces" / f"{ident}.png"
+                path = content.image_file(content.data_folder() / str(self.edition.year) / "faces"
+                                          / f"{ident}.png")
                 self._faces[key] = _decoded(path) if path.is_file() else None
         return self._faces[key]
 
@@ -785,7 +796,7 @@ class ScenePainter:
         """시작·결과 그림('banner:<이름>'): data/banners/<이름>.png를 한 번 읽어 둔다. 없거나 읽지 못하면 None(그 그림은
         비어 보인다)."""
         if name not in self._banners:
-            path = content.data_folder() / "banners" / f"{name[len(hud.BANNER):]}.png"
+            path = content.image_file(content.data_folder() / "banners" / f"{name[len(hud.BANNER):]}.png")
             self._banners[name] = _decoded(path) if path.is_file() else None
         return self._banners[name]
 

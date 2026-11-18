@@ -11,7 +11,7 @@ data/<연도>/opening/opening.json과 그림 열넷을 읽는다. 문제가 하�
 from dataclasses import dataclass
 from pathlib import Path
 
-from ministry_fighter.content import ContentError, Edition, _is_color, _png_size, _read
+from ministry_fighter.content import ContentError, Edition, _is_color, _read, image_file, image_size
 
 PICTURES = ("logo_title", "logo_year", "hall", "eyes_climate", "eyes_defense", "clash", "bosses", "burst", "speed",
             "wind", "spirit", "versus", "ink", "sparkle", "group")
@@ -72,15 +72,15 @@ def _pictures(base: Path, raw, problems: list) -> tuple:
     paths, sizes = {}, {}
     for name in PICTURES:
         file = raw[name]
-        path = base / file if isinstance(file, str) else None
+        path = image_file(base / file) if isinstance(file, str) else None
         if path is None or not file.endswith(".png") or "/" in file or "\\" in file or file.startswith("."):
             problems.append(f"opening.json: {name} 그림 파일 이름이 맞지 않습니다")
         elif not path.is_file():
             problems.append(f"opening/{file}이 없습니다({name})")
-        elif _png_size(path) is None:
+        elif image_size(path) is None:
             problems.append(f"opening/{file}을 읽지 못했습니다({name})")
         else:
-            paths[name], sizes[name] = path, _png_size(path)
+            paths[name], sizes[name] = path, image_size(path)
     return paths, sizes
 
 
@@ -115,8 +115,8 @@ def _roll_call(base: Path, raw: dict, edition: Edition, problems: list) -> tuple
         if given is None:
             problems.append(f"opening.json: 명단에 없는 {ident}의 extra가 없습니다")
             continue
-        art = base.parent / "art" / f"{ident}.png"
-        size = _png_size(art) if art.is_file() else None
+        art = image_file(base.parent / "art" / f"{ident}.png")
+        size = image_size(art) if art.is_file() else None
         if size is None:
             problems.append(f"{ident}: art/{ident}.png이 없거나 읽지 못했습니다")
             continue

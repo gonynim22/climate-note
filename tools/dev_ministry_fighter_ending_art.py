@@ -27,7 +27,7 @@ OPENING_JSON = ROOT / "ministry_fighter" / "data" / "2026" / "opening" / "openin
 TABLE = Path(__file__).resolve().parent / "ministry_fighter_art" / "ending_art.json"
 
 SIZE = (1344, 756)
-QUALITY = 90
+QUALITY = 75                                             # 2026-11-18 용량 줄이기: 90 → 75(사용자가 비교 그림을 보고 정함, 엔딩 합계 6.98 → 3.82MB)
 COMMON = ("dusk", "night", "spring")
 
 

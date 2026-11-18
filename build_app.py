@@ -30,6 +30,25 @@ def without_openssl(entries):
             if entry[0].replace("\\", "/").rsplit("/", 1)[-1].lower() not in OPENSSL_FILE_NAMES]
 
 
+MINISTRY_FIGHTER_PACK = "build/ministry_fighter_data"   # 정부대전 게임 자료를 EXE용으로 묶은 폴더(저장소에 넣지 않는다)
+
+
+def ministry_fighter_data(root) -> str:
+    """정부대전 게임 자료를 EXE용으로 묶고 그 폴더를 돌려준다(build.spec이 datas에 넣는다).
+
+    저장소의 `ministry_fighter/data`는 PNG 그대로 두고, EXE에는 무손실 WebP로 바꾸고 새 그림이 대신하는 옛 도트 그림을
+    뺀 사본을 넣는다(2026-11-18 용량 줄이기, `tools/ministry_fighter_pack.py`). 바꾼 그림이 원본과 한 화소라도 다르면
+    PackError로 빌드가 멈춘다.
+    """
+    from tools.ministry_fighter_pack import pack
+
+    target = Path(root) / MINISTRY_FIGHTER_PACK
+    report = pack(Path(root) / "ministry_fighter" / "data", target)
+    print(f"정부대전 자료 묶음: 파일 {report['files']}개, 뺀 옛 도트 {len(report['skipped'])}장, "
+          f"{report['bytes_before'] / 1e6:.2f}MB → {report['bytes_after'] / 1e6:.2f}MB")
+    return str(target)
+
+
 def _windows_version_parts(version: str) -> tuple[int, int, int, int]:
     """``v3.5``/``v3.6a`` 형식 앱 버전을 Windows 4-part 숫자 버전으로 변환한다.
 

@@ -9,7 +9,7 @@ sys.path.insert(0, str(_SPEC_DIR))
 sys.path.insert(0, str(_SPEC_DIR / "src"))  # 앱 모듈(B안)
 
 from app_info import APP_DISPLAY_NAME, APP_VERSION
-from build_app import make_windows_version_info, without_openssl
+from build_app import make_windows_version_info, ministry_fighter_data, without_openssl
 
 block_cipher = None
 
@@ -28,10 +28,12 @@ _SCREEN_TEXT_DATAS = [
 _SCREEN_TEXT_IMPORTS = ['onnxruntime', 'numpy'] if _SCREEN_TEXT else []
 
 # 정부대전 2026(걷어낼 수 있는 선택형 미니게임): 폴더가 있을 때만 게임 자료·글꼴·아이콘·고지를 넣는다.
-# 엔딩 그림이 WebP라 PySide6 훅이 모으는 Qt의 WebP 읽기 플러그인이 EXE에 있어야 한다(release 묶음 검사가 본다).
+# 게임 자료는 저장소 폴더를 그대로 넣지 않고 EXE용으로 묶은 사본을 넣는다(PNG → 무손실 WebP, 새 그림이 대신하는 옛
+# 도트 그림 제외. build_app.ministry_fighter_data, 화면은 한 화소도 같다).
+# 그림이 모두 WebP라 PySide6 훅이 모으는 Qt의 WebP 읽기 플러그인이 EXE에 있어야 한다(release 묶음 검사가 본다).
 _MINISTRY_FIGHTER = (_SPEC_DIR / "ministry_fighter").is_dir()
 _MINISTRY_FIGHTER_DATAS = [
-    ('ministry_fighter/data', 'ministry_fighter/data'),
+    (ministry_fighter_data(_SPEC_DIR), 'ministry_fighter/data'),
     ('ministry_fighter/fonts', 'ministry_fighter/fonts'),
     ('ministry_fighter/icon.png', 'ministry_fighter'),
     ('ministry_fighter/licenses', 'ministry_fighter/licenses'),

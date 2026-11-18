@@ -1155,6 +1155,21 @@
   - 실기 미확인: 실제 휴대폰(iOS Safari·안드로이드)의 메모리·확대·`100dvh`·안전 영역·진동(아이폰은 진동 없음).
   - **가로 화면 크게·조작판 겹치기**(사용자 "화면이 너무 작은데 차라리 화면 안으로, 약간 투명도 줘서. 아래 '레버로 움직이고…'는 없애도 될 것 같아"): 가로에서 양옆 150px 비우기를 없애고 게임이 높이를 꽉 채운다(844×390에서 544×306 → 689×388). 레버·단추는 게임 위 아래쪽 모서리(기력 줄 위)에, 멈춤은 아래 가운데에 반투명(0.6)으로 겹치고 누르는 동안 0.92. 손가락 안내 줄은 세로·가로 모두 없앴다. 세로는 폭이 좁아 게임이 더 커질 수 없어 그대로(게임 위·조작판 아래). `touch_layout_check.js`에 '꽉 채움·겹침·반투명·안내 줄 없음'을 더해 먼저 실패를 본 뒤 통과(가로 844×390, 세로 390×844, PC 1280×800). 아티팩트 5판.
 
+## 용량 줄이기 — 엔딩 품질 75·EXE용 자료 묶음·옛 도트 빼기 (2026-11-18 밤)
+
+사용자: "앱 용량이 생각보다 크다. 기후노트는 100MB 정도를 지향하는데 정부대전이 20MB를 넘는다. 줄이거나 삭제해도 되는 부분을 면밀히 검토해줘. 기능과 디자인에는 전혀 영향 없도록." 검토 결과와 엔딩 비교 그림을 본 뒤 "75도 괜찮다. 1,2,3 이렇게 진행해줘."
+
+- **목표·완료 조건**: 화면이 한 화소도 달라지지 않게(엔딩만 사용자가 고른 품질 75) EXE에 들어가는 게임 자료를 줄인다. 저장·설정·DB 영향 없음(게임 저장 파일 형식 그대로). 완료 조건: 묶음으로 그린 화면이 저장소 자료로 그린 화면과 같음(자동 시험), 게임 시험 quick 통과, 실제 EXE에서 게임이 뜸.
+- **잰 것(시작)**: 게임 자료 21.7MB — 새 그림 시트 6.35, 엔딩 6.98, 오프닝 2.24, 일러스트 1.84, 옛 도트 1.68, 메뉴 시트 0.98, 얼굴 칸 0.79, 무대 0.51MB. 그 밖에 글꼴 0.65MB, 코드 0.4MB. **자료 폴더에 안 쓰는 파일은 없었다**(오프닝 그림 목록·무대 층·시작/결과 그림·명단과 대조). 시험하며 생긴 것은 `output/`·`tools/`·`docs/`에 있고 EXE에 들어가지 않는다. PNG를 그대로 다시 압축(Pillow optimize)해서는 0.2MB밖에 줄지 않았다.
+- **③ 엔딩 품질 90 → 75**: 원본(메인 작업 폴더 `output/design/ministry-fighter-ending/`, 해시가 `ending_art.json`과 같은 것)에서 스물세 장을 다시 구웠다. 6.98 → 3.82MB(85는 5.55, 80은 4.58). 사용자가 비교 그림(`output/design/ministry-fighter-size-20261118/ending-quality/`, 실제 크기 + 가장 달라진 자리 3배)을 보고 75로 정했다. `tools/dev_ministry_fighter_ending_art.py`의 `QUALITY = 75`. 원본 해시 표는 그대로다.
+- **① PNG → 무손실 WebP, 방식**: 저장소의 PNG는 그대로 두고 **빌드 때 EXE용 묶음**을 만든다(`tools/ministry_fighter_pack.py`, `build_app.ministry_fighter_data`, `build.spec`). 저장소 자료를 통째로 WebP로 바꾸지 않은 까닭: 개발 도구 113곳·시험 137곳이 PNG를 직접 읽고 쓰고, ②가 어차피 EXE 자료와 저장소 자료를 다르게 만든다. 게임은 `content.image_file`로 PNG가 없으면 같은 이름 `.webp`를 읽고, 머리에서 크기를 읽는 곳은 `content.image_size`(PNG·WebP)다. 엔딩의 WebP 머리 읽기를 `content.webp_size`로 옮겼다(`ending.image_size`는 같은 함수).
+  - 묶음 도구는 바꾼 것을 다시 풀어 RGBA가 같지 않으면 멈춘다(투명 화소의 색까지, `exact=True`). 원본 SHA-256을 묶음 옆 기록에 적어 다시 부르면 바뀐 파일만 만든다(처음 약 1분 40초·8프로세스, 다시 0.3초).
+  - Qt로 읽는 시간: 가장 큰 시트(5872×3198) PNG 49ms → WebP 66ms, 보통 시트 26 → 36ms.
+- **② 옛 도트 그림 빼기**: 새 그림이 대전 시트·메뉴 시트·얼굴 모음·얼굴 칸을 모두 맡는 캐릭터(지금 스물두 명 모두)의 `sprites/<id>.png`를 묶음에서 뺀다(목록 `.json`·효과 시트는 넣는다). `content`는 그 조건일 때만 옛 그림이 없어도 통과시킨다(`test_missing_sheet_image` 계약이 그렇게 바뀌었다). `render.Atlas`는 그림을 처음 그릴 때 읽는다 — 전에는 게임을 열 때 스물두 장을 모두 펼쳤다. **EXE에는 '새 그림을 못 읽으면 옛 도트로' 물러날 그림이 없다**(같은 EXE 안의 파일이라 못 읽을 일은 사실상 없고, 소스 실행에는 그대로 있다). 얼굴 칸 그림자(`hud.Portrait.shade`)는 지금 쓰는 곳이 없다.
+- **결과**: 게임 자료 21.7MB → 묶음 13.74MB(파일 267개: 바꿈 145·복사 122, 뺀 옛 도트 22장). EXE는 `output/harness/20261118-size-build/dist/기후노트_v4.9.exe` **106,549,128 bytes**(PowerShell에서 PyInstaller 직접 실행, `release` 아님). 줄이기 전 EXE는 만들지 않았고 어림으로 약 114.5MB다(v4.9 배포 EXE 92.5MB). 100MB까지는 디자인을 건드리지 않고는 못 간다(남은 큰 것: 새 그림 시트 4.6MB, 엔딩 3.8MB, 오프닝 1.9MB, 일러스트 1.6MB).
+- **하지 않은 것**: 글꼴에서 안 쓰는 글자 빼기(0.5MB 이하, 문구를 바꾸면 글자가 빠질 수 있다). 브라우저 체험판은 저장소 PNG를 읽으므로 손대지 않았다(엔딩 그림만 다음에 다시 묶을 때 품질 75가 된다).
+- **남은 것**: main에 합치기 전 `full`·PowerShell `release`·`exe_handoff_check`(전부터 남은 것). 엔딩 화면을 EXE에서 눈으로 보는 것은 사용자 확인.
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
@@ -1217,6 +1232,10 @@
 | `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(3묶음 끝, 최종 검토 고침 뒤, 커밋 `015a354`, 깨끗한 작업 폴더, Git Bash) | 통과 | `20261115-220256-6c3369d010` / `output/harness/20261115-220256-6c3369d010/summary.md` | 통과 2477·건너뜀 5(20명 뒤 균형까지 끈 승률 시험). 3묶음 끝의 근거 |
 | `tools/verify.py quick --tests tests/test_ministry_fighter_{content,render,screens,hd_menu,hd_align,tools}.py tests/test_source_layout.py tests/test_packaging.py`(체험판 손질 셋, 커밋 `0b2787b` 뒤, Git Bash) | 실패 1 | `20261118-153019-a65bc67b9f` / `output/harness/20261118-153019-a65bc67b9f/summary.md` | 815 통과·1 실패(`faces/budget.png` 다시 굽지 않음) |
 | 같은 범위, 얼굴 칸 다시 구운 뒤 | 통과 | `20261118-153840-80f519164f` / `output/harness/20261118-153840-80f519164f/summary.md` | 816 통과. 체험판 템플릿(추적 안 함)은 `node touch_test.mjs`·브라우저 점검 셋으로 따로 확인 |
+| `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py tests/test_verify.py tests/test_release_smoke.py`(용량 줄이기, 커밋 전, Git Bash) | 실패 1 | `20261118-164435-4302b0886d` / `output/harness/20261118-164435-4302b0886d/summary.md` | 3,640 중 실패 1: `test_missing_sheet_image`(옛 도트 그림이 없으면 오류라는 옛 계약). 도는 동안 문서를 고쳐 '입력 바뀜'도 떴다 |
+| 같은 범위, 그 시험을 새 계약으로 고친 뒤(커밋 전) | 통과 | `20261118-170211-e3bafbb62d` / `output/harness/20261118-170211-e3bafbb62d/summary.md` | 3,642 통과. 새 시험 `tests/test_ministry_fighter_pack.py` 11개 포함(실제 자료를 묶어 Qt 화소 대조·화면 대조) |
+| PowerShell `python -m PyInstaller --clean --noconfirm --distpath output\harness61118-size-build\dist build.spec`(용량 줄이기, 커밋 전) | 통과(빌드) | `output/harness/20261118-size-build/build.log` | EXE 106,549,128 bytes. `release`가 아니다(전체 시험·OpenSSL 검사·다른 EXE 시나리오 미실행). 이 빌드 뒤에 바뀐 것은 시험 파일 하나와 문서뿐 |
+| 그 EXE에 `verify.ministry_fighter_check`와 `smoke_release.ministry_fighter_scenario`(합성 데이터) | 통과 | `output/harness/20261118-size-build/smoke/ministry_fighter/` | 게임 자료 267개가 묶음 계획과 같음(PNG는 아이콘뿐, 옛 도트 없음)·엔딩 23·모듈 24. 게임 창 720×508이 오프닝 동안 멈추지 않음, 오류 기록에 정부대전 줄 없음 |
 
 ## 미해결과 인계
 

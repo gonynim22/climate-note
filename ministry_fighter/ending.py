@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ministry_fighter.content import ContentError, Edition, _read
+from ministry_fighter.content import webp_size as image_size   # WebP 머리의 (폭, 높이), 풀지 않는다
 
 SCENE_KEYS = ("wake", "dusk", "night", "captain", "spring", "credits")
 LINE_KEYS = ("wake", "dusk", "night", "spring")          # 글 띠가 있는 장면(주장 장면은 captains, 크레딧은 credits)
@@ -44,26 +45,6 @@ class Ending:
     farewell: tuple                      # 마지막 인사 두 줄
     names: dict                          # 식별자 → (약칭, 대표색)(출전 순서 스무 명)
     pictures: dict                       # 그림 이름(COMMON·captain_<식별자>) → Path
-
-
-def image_size(path: Path) -> tuple | None:
-    """WebP 머리의 (폭, 높이). WebP가 아니거나 읽지 못하면 None(그림을 풀지 않는다)."""
-    try:
-        with open(path, "rb") as handle:
-            head = handle.read(30)
-    except OSError:
-        return None
-    if len(head) < 30 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
-        return None
-    kind = head[12:16]
-    if kind == b"VP8 ":
-        return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
-    if kind == b"VP8L":
-        bits = int.from_bytes(head[21:25], "little")
-        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
-    if kind == b"VP8X":
-        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
-    return None
 
 
 def _is_tick(value) -> bool:

@@ -544,8 +544,10 @@ def _pyz_module_names(exe):
     return set(archive.open_embedded_archive(pyz[0]).toc)
 
 
-# 정부대전 2026(선택형 미니게임)이 든 EXE에 있어야 하는 파일. 엔딩 그림이 WebP라 Qt WebP 플러그인이 빠지면 빌드는
-# 성공하고 EXE에서만 엔딩이 검다. 창 모듈은 타일을 누를 때 import하므로 PYZ 목록도 직접 본다.
+# 정부대전 2026(선택형 미니게임)이 든 EXE에 있어야 하는 파일. 게임 그림이 모두 WebP라(자료 묶음, 2026-11-18) Qt WebP
+# 플러그인이 빠지면 빌드는 성공하고 EXE에서만 게임 그림이 사라진다. 창 모듈은 타일을 누를 때 import하므로 PYZ 목록도
+# 직접 본다. 게임 자료는 묶음 도구의 계획(tools/ministry_fighter_pack.packed_names)과 파일 이름이 정확히 같아야 한다:
+# PNG가 남았거나(용량), 옛 도트 그림이 들어갔거나, 빠진 그림이 있으면 실패한다.
 MINISTRY_FIGHTER_FILES = (
     "ministry_fighter/fonts/neodgm.ttf",
     "ministry_fighter/icon.png",
@@ -561,14 +563,26 @@ def _embedded_names(exe):
     return {name.replace("\\", "/") for name in CArchiveReader(str(exe)).toc}
 
 
+def _ministry_fighter_data_names(root):
+    """EXE의 ministry_fighter/data 아래에 있어야 하는 파일 이름(묶음 도구의 계획)."""
+    from tools.ministry_fighter_pack import packed_names
+    return packed_names(Path(root) / "ministry_fighter" / "data")
+
+
 def ministry_fighter_check(exe, root=ROOT):
-    """게임 폴더가 있으면 EXE에 게임 파일·엔딩 WebP·Qt WebP 플러그인·게임 모듈이 모두 있는지 확인한다."""
+    """게임 폴더가 있으면 EXE에 게임 파일·묶은 게임 자료·엔딩 WebP·Qt WebP 플러그인·게임 모듈이 모두 있는지 확인한다."""
     if not (Path(root) / "ministry_fighter").is_dir():
         return {"status": "skipped"}
     names = _embedded_names(exe)
     missing = [name for name in MINISTRY_FIGHTER_FILES if name not in names]
     if missing:
         raise VerificationFailure(f"EXE에 없는 정부대전 파일: {missing}")
+    prefix = "ministry_fighter/data/"
+    wanted = {prefix + name for name in _ministry_fighter_data_names(root)}
+    bundled = {name for name in names if name.startswith(prefix)}
+    if bundled != wanted:
+        raise VerificationFailure(f"EXE의 정부대전 게임 자료가 묶음 계획과 다릅니다(없음 {sorted(wanted - bundled)[:5]}, "
+                                  f"남음 {sorted(bundled - wanted)[:5]}).")
     endings = [name for name in names if name.startswith("ministry_fighter/data/") and "/ending/" in name
                and name.endswith(".webp")]
     if len(endings) != MINISTRY_FIGHTER_ENDING_PICTURES:
@@ -580,7 +594,7 @@ def ministry_fighter_check(exe, root=ROOT):
     gone = sorted(set(expected) - _pyz_module_names(exe))
     if not expected or gone:
         raise VerificationFailure(f"EXE에 없는 정부대전 모듈: {gone or '목록 없음'}")
-    return {"status": "passed", "endings": len(endings), "modules": len(expected)}
+    return {"status": "passed", "endings": len(endings), "modules": len(expected), "data_files": len(wanted)}
 
 
 def app_module_check(exe, root=ROOT):

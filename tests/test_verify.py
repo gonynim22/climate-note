@@ -885,20 +885,33 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
     게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7)."""
     root = tmp_path / "repo"
     (root / "ministry_fighter").mkdir(parents=True)
-    names = {*verify.MINISTRY_FIGHTER_FILES, *(f"ministry_fighter/data/2026/ending/e{i}.webp" for i in range(23))}
+    data = [f"2026/ending/e{i}.webp" for i in range(23)] + ["2026/edition.json", "2026/sprites_hd/a.webp"]
+    names = {*verify.MINISTRY_FIGHTER_FILES, *(f"ministry_fighter/data/{name}" for name in data)}
     modules = {"ministry_fighter", "ministry_fighter.window"}
+    monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data)
     monkeypatch.setattr(verify, "git_output",
                         lambda *args, root: "ministry_fighter/__init__.py\nministry_fighter/window.py\n")
     monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: modules)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
-    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 23, "modules": 2}
+    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 23, "modules": 2,
+                                                                  "data_files": 25}
+    # 게임 자료는 묶음 계획과 이름이 정확히 같아야 한다: PNG·옛 도트가 남았거나(용량) 그림이 빠지면 실패
+    for extra in ("ministry_fighter/data/2026/sprites_hd/a.png", "ministry_fighter/data/2026/sprites/a.webp"):
+        monkeypatch.setattr(verify, "_embedded_names", lambda _exe, more=extra: names | {more})
+        with pytest.raises(verify.VerificationFailure, match="묶음 계획과 다릅니다"):
+            verify.ministry_fighter_check("app.exe", root=root)
+    monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names - {"ministry_fighter/data/2026/sprites_hd/a.webp"})
+    with pytest.raises(verify.VerificationFailure, match="묶음 계획과 다릅니다"):
+        verify.ministry_fighter_check("app.exe", root=root)
     for missing in verify.MINISTRY_FIGHTER_FILES:
         monkeypatch.setattr(verify, "_embedded_names", lambda _exe, gone=missing: names - {gone})
         with pytest.raises(verify.VerificationFailure, match=missing.rsplit("/", 1)[-1]):
             verify.ministry_fighter_check("app.exe", root=root)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names - {"ministry_fighter/data/2026/ending/e0.webp"})
+    monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data[1:])
     with pytest.raises(verify.VerificationFailure, match="WebP"):
         verify.ministry_fighter_check("app.exe", root=root)
+    monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
     monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: {"ministry_fighter"})
     with pytest.raises(verify.VerificationFailure, match="ministry_fighter.window"):

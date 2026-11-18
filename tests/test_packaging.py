@@ -240,8 +240,15 @@ def test_windows_version_parts_rejects_malformed_versions():
 
 
 def _spec_analysis(spec_dir, binaries=()):
-    """build.spec을 가짜 Analysis·EXE로 실행한다. Analysis 인자와 EXE가 받은 위치 인자(exe_args)를 돌려준다."""
-    captured = {}
+    """build.spec을 가짜 Analysis·EXE로 실행한다. Analysis 인자와 EXE가 받은 위치 인자(exe_args)를 돌려준다.
+    정부대전 자료 묶기(build_app.ministry_fighter_data, 실제로는 1~2분 걸리고 build/에 쓴다)는 부른 폴더만 적는다
+    (packed)."""
+    import build_app
+    captured = {"packed": []}
+
+    def packed(root):
+        captured["packed"].append(Path(root))
+        return str(Path(root) / build_app.MINISTRY_FIGHTER_PACK)
 
     def analysis(*args, **kwargs):
         captured.update(kwargs)
@@ -254,10 +261,13 @@ def _spec_analysis(spec_dir, binaries=()):
     namespace = {"SPECPATH": str(spec_dir), "Analysis": analysis, "PYZ": lambda *a, **k: object(),
                  "EXE": exe}
     saved_path = sys.path[:]  # build.spec이 sys.path 앞에 spec 폴더를 끼워 넣으므로 되돌린다
+    real_pack = build_app.ministry_fighter_data
+    build_app.ministry_fighter_data = packed
     try:
         with open(ROOT / "build.spec", encoding="utf-8") as f:
             exec(compile(f.read(), str(ROOT / "build.spec"), "exec"), namespace)
     finally:
+        build_app.ministry_fighter_data = real_pack
         sys.path[:] = saved_path
     return captured
 
@@ -363,9 +373,27 @@ def test_build_spec_bundles_ministry_fighter_only_when_folder_exists(tmp_path):
     absent_dir = tmp_path / "absent"
     absent_dir.mkdir()
     present = _spec_analysis(present_dir)
-    for pair in (("ministry_fighter/data", "ministry_fighter/data"), ("ministry_fighter/fonts", "ministry_fighter/fonts"),
+    packed = str(present_dir / "build" / "ministry_fighter_data")   # 게임 자료는 저장소 폴더가 아니라 EXE용 묶음을 넣는다
+    for pair in ((packed, "ministry_fighter/data"), ("ministry_fighter/fonts", "ministry_fighter/fonts"),
                  ("ministry_fighter/icon.png", "ministry_fighter"),
                  ("ministry_fighter/licenses", "ministry_fighter/licenses")):
         assert pair in present["datas"], pair
+    assert ("ministry_fighter/data", "ministry_fighter/data") not in present["datas"]
+    assert present["packed"] == [present_dir]
     absent = _spec_analysis(absent_dir)
     assert not any("ministry_fighter" in source for source, _ in absent["datas"])
+    assert absent["packed"] == []                                   # 걷어낸 빌드는 묶음 도구를 부르지 않는다
+
+
+def test_ministry_fighter_data_packs_into_the_build_folder(tmp_path, capsys):
+    """build.spec이 부르는 묶기: 저장소 자료는 그대로 두고 build/ministry_fighter_data에 EXE용 사본을 만든다."""
+    from PIL import Image
+    import build_app
+    data = tmp_path / "ministry_fighter" / "data"
+    (data / "banners").mkdir(parents=True)
+    Image.new("RGBA", (4, 3), (10, 20, 30, 40)).save(data / "banners" / "ko.png")
+    target = Path(build_app.ministry_fighter_data(tmp_path))
+    assert target == tmp_path / "build" / "ministry_fighter_data"
+    assert [path.name for path in target.rglob("*") if path.is_file()] == ["ko.webp"]
+    assert (data / "banners" / "ko.png").is_file()
+    assert "정부대전 자료 묶음" in capsys.readouterr().out

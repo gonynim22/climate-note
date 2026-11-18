@@ -301,8 +301,24 @@ def test_inverted_hit_box(copy):
 
 
 def test_missing_sheet_image(copy):
+    """옛 도트 그림은 새 그림이 대전 시트·메뉴 시트·얼굴 모음·얼굴 칸을 모두 맡는 캐릭터만 없어도 된다(EXE에는 넣지
+    않는다, 2026-11-18 용량 줄이기). 효과 시트 그림은 늘 있어야 한다."""
     (copy / "2026" / "sprites" / "climate.png").unlink()
+    edition = content.load_edition(copy)
+    assert not edition.characters["climate"].sheet.path.is_file()
+    (copy / "2026" / "faces" / "climate.png").unlink()                # 얼굴 칸을 새 그림이 맡지 못하면 옛 도트가 있어야 한다
     assert "climate.png" in _problems(copy)
+
+
+def test_missing_sheet_image_without_new_art(copy):
+    (copy / "2026" / "sprites" / "climate.png").unlink()
+    (copy / "2026" / "sprites_hd" / "menu" / "climate.json").unlink()
+    assert "climate.png" in _problems(copy)
+
+
+def test_missing_effects_image(copy):
+    (copy / "2026" / "sprites" / "effects.png").unlink()
+    assert "effects.png" in _problems(copy)
 
 
 def test_roster_id_without_character_file(copy):
