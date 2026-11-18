@@ -1,6 +1,6 @@
 # 「정부대전 2026」 초필살기 연출: A안 컷인
 
-> 상태(2026-11-18): 설계, 사용자 승인 대기. 시안 `output/design/ministry-fighter-super-fx-20261118/`(`compare.mp4`·`sheet_now/A/B/C.png`, 추적 안 함). 시안 셋 가운데 사용자가 A를 골랐다("A안으로").
+> 상태(2026-11-18): 사용자 승인("응, 그렇게 해", 빠르기·휴대폰 단추와 한 묶음, [빠르기·휴대폰 단추 설계](2026-11-18-ministry-fighter-speed-touch-skills-design.md)). 따로 계획 문서를 쓰지 않고 이 문서대로 구현한다. 시안 `output/design/ministry-fighter-super-fx-20261118/`(`compare.mp4`·`sheet_now/A/B/C.png`, 추적 안 함). 시안 셋 가운데 사용자가 A를 골랐다("A안으로").
 
 ## 1. 왜
 
