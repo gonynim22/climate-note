@@ -1,8 +1,11 @@
 """정부대전 음악 재생(음악 설계 7·8절): 곡을 작업 스레드에서 굽고 Windows winmm(waveOut)으로 튼다. Qt를 쓰지 않는다.
 
-- Music은 창이 화면이 바뀔 때마다 부르는 follow(지금 곡, 켬, 들림, 줄임, 다음 곡)로 움직인다. 같은 곡이 이어지면 다시
+- Music은 창이 화면이 바뀔 때마다 부르는 follow(지금 곡, 켬, 들림, 멈춤 메뉴, 다음 곡)로 움직인다. 같은 곡이 이어지면 다시
   시작하지 않는다. 한 번 트는 곡은 끝나면 곡이 바뀔 때까지 조용하다. 켬이 거짓이면 장치를 닫고, 들림이 거짓(창이 초점을
-  잃음)이면 일시정지했다가 이어 듣는다. stop(숨김)은 장치를 닫고 다음 follow에서 지금 곡을 처음부터, close(닫기·폐기)는 끝이다.
+  잃음)이거나 멈춤 메뉴·기술표면 일시정지했다가 이어 듣는다. stop(숨김)은 장치를 닫고 다음 follow에서 지금 곡을 처음부터,
+  close(닫기·폐기)는 끝이다.
+- 소리 크기(VOLUME)는 구울 때 표본에 곱한다. waveOutSetVolume은 곡이 아니라 Windows 볼륨 믹서의 앱 소리 크기를 바꾸고 그
+  값이 남으므로 쓰지 않는다(최종 검토 I1, 2026-11-18).
 - 굽기만 작업 스레드(ThreadPoolExecutor 하나)에서 하고, waveOut 호출은 모두 follow·update·stop을 부르는 스레드(Qt 주
   스레드)에서 한다. 늦게 끝난 앞 곡의 굽기는 틀지 않는다. 구운 곡은 지금 곡과 다음 곡만 남긴다.
 - 소리 장치를 열지 못하거나 쓰다 오류가 나면(SoundError), numpy가 없으면(SynthError) 한 번 기록하고 이 창의 음악을 끈다.
@@ -20,8 +23,7 @@ from ministry_fighter import cues, midi, synth
 
 _logger = logging.getLogger("app_error")
 
-VOLUME = 0.55                   # 처음 소리 크기(waveOut 0~1, 곡 최고 크기는 synth.PEAK)
-DUCK = 0.4                      # 멈춤 메뉴·기술표에서 VOLUME에 곱한다
+VOLUME = 0.55                   # 표본에 곱하는 소리 크기(곡 최고 크기 synth.PEAK × 이 값)
 
 
 class SoundError(RuntimeError):
@@ -33,19 +35,17 @@ class SilentPlayer:
     def __init__(self):
         self.calls: list = []
         self.done = False
+        self.pcm = None                  # 마지막으로 받은 곡(시험이 표본을 본다)
 
-    def play(self, pcm, volume: float) -> None:
-        self.calls.append(("play", volume))
-        self.done = False
+    def play(self, pcm) -> None:
+        self.calls.append(("play",))
+        self.pcm, self.done = pcm, False
 
     def pause(self) -> None:
         self.calls.append(("pause",))
 
     def resume(self) -> None:
         self.calls.append(("resume",))
-
-    def set_volume(self, volume: float) -> None:
-        self.calls.append(("volume", volume))
 
     def stop(self) -> None:
         self.calls.append(("stop",))
@@ -80,8 +80,7 @@ def _winmm():
                                         ctypes.c_size_t, ctypes.c_size_t, wintypes.DWORD)),
                        ("waveOutPrepareHeader", (handle, header, size)), ("waveOutUnprepareHeader", (handle, header, size)),
                        ("waveOutWrite", (handle, header, size)), ("waveOutPause", (handle,)),
-                       ("waveOutRestart", (handle,)), ("waveOutReset", (handle,)), ("waveOutClose", (handle,)),
-                       ("waveOutSetVolume", (handle, wintypes.DWORD))):
+                       ("waveOutRestart", (handle,)), ("waveOutReset", (handle,)), ("waveOutClose", (handle,))):
         function = getattr(lib, name)
         function.argtypes, function.restype = args, wintypes.UINT
     return lib
@@ -127,13 +126,12 @@ class WaveOutPlayer:
             header.dwLoops = _FOREVER
         self._call("waveOutWrite", self._device, ctypes.byref(header), ctypes.sizeof(_Header))
 
-    def play(self, pcm, volume: float) -> None:
+    def play(self, pcm) -> None:
         if self._device is None:
             self._open(pcm.rate)
         else:
             self._release()
             self._call("waveOutRestart", self._device)
-        self.set_volume(volume)
         self._queue(pcm.intro, False)
         if pcm.loop:
             self._queue(pcm.loop, True)
@@ -149,11 +147,6 @@ class WaveOutPlayer:
     def resume(self) -> None:
         if self._device is not None:
             self._call("waveOutRestart", self._device)
-
-    def set_volume(self, volume: float) -> None:
-        if self._device is not None:
-            level = max(0, min(0xFFFF, round(volume * 0xFFFF)))
-            self._call("waveOutSetVolume", self._device, level | (level << 16))
 
     def stop(self) -> None:
         if self._device is None:
@@ -174,7 +167,7 @@ def make_player():
 def _bake(path: Path):
     with open(path, "rb") as handle:
         data = handle.read()
-    return synth.render(midi.read(data))
+    return synth.render(midi.read(data), VOLUME)
 
 
 class Music:
@@ -191,7 +184,7 @@ class Music:
         self._jobs: dict = {}                # 굽는 곡 id → Future
         self._failed: set = set()            # 읽지 못한 곡(한 번만 기록)
         self._audible = False
-        self._volume = VOLUME
+        self._menu = False                   # 멈춤 메뉴·기술표(일시정지)
         self._paused = False
         self.off = False                     # 장치·numpy 오류로 이 창의 음악을 껐다
         self._closed = False
@@ -223,8 +216,7 @@ class Music:
             self._want, self._upcoming, self._audible = track, None, False
             self._close_player()
             return
-        self._want, self._upcoming, self._audible = track, upcoming, audible
-        self._volume = VOLUME * (DUCK if ducked else 1.0)
+        self._want, self._upcoming, self._audible, self._menu = track, upcoming, audible, ducked
         for ident in (track, upcoming):
             self._request(ident)
         self._collect()                                      # 이미 끝난 굽기(작은 곡)는 바로 거둔다
@@ -301,7 +293,7 @@ class Music:
             del self._ready[ident]
 
     def _apply(self) -> None:
-        if not self._audible:
+        if not self._audible or self._menu:
             if self._player is not None and self._playing is not None and not self._paused:
                 self._safely(self._player.pause)
                 self._paused = True
@@ -318,16 +310,11 @@ class Music:
             if self._player is None:
                 factory = self._factory or make_player       # 기본은 부를 때의 make_player(시험의 바꿔 끼우기가 먹게)
                 self._player = factory()
-            if self._safely(self._player.play, pcm, self._volume):
-                self._playing, self._paused, self._played_volume = self._want, False, self._volume
+            if self._safely(self._player.play, pcm):
+                self._playing, self._paused = self._want, False
             return
-        if self._player is None:
-            return
-        if self._paused and self._safely(self._player.resume):
+        if self._player is not None and self._paused and self._safely(self._player.resume):
             self._paused = False
-        if self._player is not None and self._volume != self._played_volume:
-            if self._safely(self._player.set_volume, self._volume):
-                self._played_volume = self._volume
 
     def _safely(self, action, *args) -> bool:
         try:

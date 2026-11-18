@@ -1,7 +1,7 @@
 """정부대전 화면별 곡 고르기(음악 설계 4절 표). 게임 상태(mode·arena·result)를 읽기만 하는 순수 함수다(Qt 없음).
 
 - 바깥 화면은 관공서 익살 곡(제목·팀 짜기·이김·짐·우승), 대전·대진 소개·보스 진화는 열혈 곡.
-- 겨루는 화면(fight·paused·movelist)은 지금 판 무대의 곡이고, 멈춤 메뉴·기술표에서는 소리만 줄인다(ducked).
+- 겨루는 화면(fight·paused·movelist)은 지금 판 무대의 곡이고, 멈춤 메뉴·기술표에서는 일시정지했다가 이어 간다(ducked).
 - 대진 소개·보스 진화 동안에는 곧 나올 무대 곡을 미리 굽도록 알려 준다(upcoming_for).
 """
 TRACKS = ("title", "pick", "versus", "evolve", "stage_assembly", "stage_sejong", "stage_parade", "stage_river",
@@ -29,7 +29,7 @@ def track_for(game) -> str | None:
 
 
 def ducked(game) -> bool:
-    """멈춤 메뉴·기술표: 무대 곡을 이어 가되 소리를 줄인다."""
+    """멈춤 메뉴·기술표: 무대 곡을 일시정지했다가 돌아오면 이어 간다(소리 크기를 줄이지 않는다, 최종 검토 I1)."""
     return game.mode in ("paused", "movelist")
 
 

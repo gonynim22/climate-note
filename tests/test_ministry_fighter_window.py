@@ -1032,7 +1032,7 @@ def playing(win, qtbot, track):
 def test_title_plays_the_title_track(make, qtbot):
     win = shown(make(start="title"))
     player = playing(win, qtbot, "title")
-    assert _plays(win) == [("play", sound.VOLUME)]
+    assert _plays(win) == [("play",)]
     win.advance(30)
     assert win.music.player is player and len(_plays(win)) == 1        # 같은 곡은 다시 시작하지 않는다
 
@@ -1058,7 +1058,7 @@ def test_hide_stops_and_show_restarts_from_the_start(make, qtbot):
     win.hide()
     assert first.calls[-1] == ("stop",) and win.music.player is None and win.music.playing is None
     second = playing(shown(win), qtbot, "title")
-    assert second is not first and second.calls == [("play", sound.VOLUME)]
+    assert second is not first and second.calls == [("play",)]
 
 
 @pytest.mark.parametrize("end", ["close", "shutdown", "discard"])
@@ -1087,13 +1087,13 @@ def test_m_key_turns_music_off_and_on_and_saves(make, qtbot, event):
     assert savefile.read(win.save_folder).data["music"] is True
 
 
-def test_paused_menu_ducks_the_arena_track(make, qtbot):
+def test_paused_menu_pauses_the_arena_track(make, qtbot):
     win = fighting(make())
     player = playing(win, qtbot, "stage_sejong")
     win.press("menu")
-    assert player.calls[-1] == ("volume", sound.VOLUME * sound.DUCK)
+    assert player.calls[-1] == ("pause",)
     win.press("menu")
-    assert player.calls[-1] == ("volume", sound.VOLUME) and len(_plays(win)) == 1
+    assert player.calls[-1] == ("resume",) and len(_plays(win)) == 1
 
 
 def test_music_off_in_the_save_stays_silent(make, qtbot, app_dir):

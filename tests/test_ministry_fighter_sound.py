@@ -8,7 +8,8 @@ import pytest
 
 from ministry_fighter import midi, sound
 from ministry_fighter.midi import PPQ, Note, Song
-from ministry_fighter.sound import DUCK, VOLUME, Music, SilentPlayer, SoundError
+from ministry_fighter import synth
+from ministry_fighter.sound import VOLUME, Music, SilentPlayer, SoundError
 
 
 class ManualExecutor:
@@ -64,11 +65,21 @@ def plays(player):
     return [call for call in player.calls if call[0] == "play"]
 
 
-def test_plays_current_track_at_volume(folder):
+def test_plays_current_track_with_volume_in_the_samples(folder):
+    """소리 크기는 표본에 곱한다(Windows 볼륨 믹서의 앱 소리 크기를 건드리지 않는다, 최종 검토 I1)."""
     music = Music(folder, SilentPlayer, executor=NowExecutor())
     follow(music, "title")
-    assert music.playing == "title"
-    assert plays(music.player) == [("play", VOLUME)]
+    assert music.playing == "title" and plays(music.player) == [("play",)]
+    import numpy as np
+    raw = synth.render(midi.read((folder / "title.mid").read_bytes()))
+    played = np.abs(np.frombuffer(music.player.pcm.intro, "<i2").astype(int)).max()
+    assert abs(played - VOLUME * np.abs(np.frombuffer(raw.intro, "<i2").astype(int)).max()) <= 1
+
+
+def test_never_touches_the_windows_app_volume():
+    import inspect
+    code = inspect.getsource(sound).replace(sound.__doc__, "")       # 머리말의 설명 줄은 빼고 코드만
+    assert "waveOutSetVolume" not in code
 
 
 def test_same_track_does_not_restart(folder):
@@ -93,7 +104,7 @@ def test_enabled_false_closes_device_and_true_restarts_current(folder):
     follow(music, "title", enabled=False)
     assert first.calls[-1] == ("stop",) and music.player is None and music.playing is None
     follow(music, "title")
-    assert music.playing == "title" and plays(music.player) == [("play", VOLUME)]
+    assert music.playing == "title" and plays(music.player) == [("play",)]
 
 
 def test_not_audible_pauses_and_resumes(folder):
@@ -102,15 +113,27 @@ def test_not_audible_pauses_and_resumes(folder):
     follow(music, "title", audible=False)
     follow(music, "title", audible=False)
     follow(music, "title")
-    assert music.player.calls == [("play", VOLUME), ("pause",), ("resume",)]
+    assert music.player.calls == [("play",), ("pause",), ("resume",)]
 
 
-def test_ducked_sets_lower_volume(folder):
+def test_menus_pause_and_resume_the_arena_track(folder):
+    """멈춤 메뉴·기술표: 무대 곡을 일시정지했다가 이어 간다(소리 크기를 줄이지 않는다, 최종 검토 I1)."""
     music = Music(folder, SilentPlayer, executor=NowExecutor())
     follow(music, "stage_river")
     follow(music, "stage_river", ducked=True)
     follow(music, "stage_river")
-    assert music.player.calls == [("play", VOLUME), ("volume", VOLUME * DUCK), ("volume", VOLUME)]
+    assert music.player.calls == [("play",), ("pause",), ("resume",)]
+
+
+def test_arena_changed_in_the_menu_starts_after_resuming(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "stage_river")
+    first = music.player
+    follow(music, "stage_river", ducked=True)
+    follow(music, "stage_sejong", ducked=True)
+    assert first.calls[-1] == ("stop",) and music.playing is None
+    follow(music, "stage_sejong")
+    assert music.playing == "stage_sejong" and plays(music.player) == [("play",)]
 
 
 def test_one_shot_stays_quiet_after_done(folder):
@@ -153,7 +176,7 @@ def test_waits_for_render_then_plays(folder):
 
 def test_device_error_disables_music(folder, caplog):
     class Broken(SilentPlayer):
-        def play(self, pcm, volume):
+        def play(self, pcm):
             raise SoundError("장치 없음")
     music = Music(folder, Broken, executor=NowExecutor())
     with caplog.at_level(logging.ERROR, logger="app_error"):
@@ -223,7 +246,7 @@ def test_stop_then_show_restarts_from_start(folder):
     music.stop()
     assert player.calls[-1] == ("stop",) and music.player is None
     follow(music, "title")
-    assert plays(music.player) == [("play", VOLUME)]
+    assert plays(music.player) == [("play",)]
 
 
 def test_close_is_final(folder):

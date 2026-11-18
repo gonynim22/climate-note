@@ -118,20 +118,20 @@ def _mix(np, pieces: list, origin: int, length: int):
     return buffer
 
 
-def _bytes(np, buffer) -> bytes:
-    pressed = PEAK * np.tanh(buffer / PEAK)
+def _bytes(np, buffer, gain: float) -> bytes:
+    pressed = PEAK * np.tanh(buffer / PEAK) * gain
     return np.round(pressed * 32767).astype("<i2").tobytes()
 
 
-def render(song: Song) -> Pcm:
-    """곡 → Pcm. numpy를 읽지 못하면 SynthError."""
+def render(song: Song, gain: float = 1.0) -> Pcm:
+    """곡 → Pcm. gain은 눌러 담은 뒤 곱하는 소리 크기(게임은 sound.VOLUME, 들어 보기는 1). numpy를 읽지 못하면 SynthError."""
     try:
         import numpy as np
     except ImportError as error:
         raise SynthError("numpy를 읽지 못해 음악을 합성할 수 없습니다") from error
     if song.loop is None:
         pieces = _pieces(np, song, song.notes)
-        return Pcm(_bytes(np, _mix(np, pieces, 0, round(seconds_at(song, song.end) * RATE))), None, RATE)
+        return Pcm(_bytes(np, _mix(np, pieces, 0, round(seconds_at(song, song.end) * RATE)), gain), None, RATE)
     begin, end = (round(seconds_at(song, tick) * RATE) for tick in song.loop)
     pieces = _pieces(np, song, [n for n in song.notes if n.start < song.loop[1]])
     first = _mix(np, pieces, 0, end)[:end]
@@ -141,4 +141,4 @@ def render(song: Song) -> Pcm:
     for at in range(span, len(steady), span):                             # 끝을 넘은 꼬리를 처음부터 겹친다
         piece = steady[at:at + span]
         loop[:len(piece)] += piece
-    return Pcm(_bytes(np, first), _bytes(np, loop), RATE)
+    return Pcm(_bytes(np, first, gain), _bytes(np, loop, gain), RATE)

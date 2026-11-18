@@ -49,7 +49,8 @@
 
 - 설계는 [음악 설계](superpowers/specs/2026-11-18-ministry-fighter-music-design.md), 곡 13개(제목·팀 짜기·대진 소개·보스 진화·무대 여섯·이김·짐·우승 엔딩). 곡 자료는 `ministry_fighter/data/music/<곡 id>.mid`(표준 미디 파일, 합계 약 79KB)이고 채널이 곧 악기다.
 - 게임이 직접 옛 게임기 소리로 굽고(`ministry_fighter/synth.py`, numpy, 32kHz 모노) Windows `winmm.dll`의 waveOut으로 튼다(`ministry_fighter/sound.py`). 새 DLL·Qt 멀티미디어를 쓰지 않는다. 굽기는 작업 스레드 하나, waveOut 호출은 Qt 주 스레드에서만 한다.
-- 화면별 곡은 `ministry_fighter/cues.py`(순수 함수)가 고른다. 멈춤 메뉴·기술표에서는 무대 곡을 이어 가며 소리만 줄인다. 같은 곡이 이어지면 다시 시작하지 않는다.
+- 화면별 곡은 `ministry_fighter/cues.py`(순수 함수)가 고른다. 멈춤 메뉴·기술표에서는 무대 곡을 일시정지했다가 돌아오면 이어 간다. 같은 곡이 이어지면 다시 시작하지 않는다.
+- 소리 크기는 구울 때 표본에 곱한다(`sound.VOLUME`). `waveOutSetVolume`은 곡이 아니라 Windows 볼륨 믹서의 앱 소리 크기를 바꾸고 그 값이 남으므로 쓰지 않는다(사용자가 믹서에서 정한 기후노트 소리 크기를 덮지 않는다).
 - 켬·끔: **M 키**(어느 화면에서나, 한글 입력 상태의 가상 키 0x4D도), 멈춤 메뉴의 `음악 켬/끔` 줄. 제목 메뉴에는 줄이 없고 아래 안내 글이 `↑↓ 고르기 · Z 확인 · M 음악`이다(사용자 결정 2026-11-18). 처음은 켬.
 - 소리 장치를 열지 못하거나 쓰다 오류가 나면, numpy가 없으면 한 번 기록하고 그 창의 음악만 끈다. 곡 파일이 없거나 깨졌으면 그 곡만 조용하다. 게임은 언제나 그대로 논다. 게임 창을 처음 만들 때 numpy와 곡 파일 열세 개가 있는지 확인해 없으면 `app_error`에 남긴다(EXE 시나리오가 이 기록으로 본다).
 - 곡을 고칠 때는 `tools/ministry_fighter_music/<곡 id>.py`를 고치고 `tools/dev_ministry_fighter_music.py`로 `.mid`를 다시 쓴다(`--check`가 저장소 파일이 최신인지, `--preview <폴더>`가 들어 볼 WAV를 만든다). 웹 체험판에는 음악이 없다(멈춤 메뉴의 음악 줄은 보인다).
