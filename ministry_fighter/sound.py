@@ -1,0 +1,353 @@
+"""정부대전 음악 재생(음악 설계 7·8절): 곡을 작업 스레드에서 굽고 Windows winmm(waveOut)으로 튼다. Qt를 쓰지 않는다.
+
+- Music은 창이 화면이 바뀔 때마다 부르는 follow(지금 곡, 켬, 들림, 줄임, 다음 곡)로 움직인다. 같은 곡이 이어지면 다시
+  시작하지 않는다. 한 번 트는 곡은 끝나면 곡이 바뀔 때까지 조용하다. 켬이 거짓이면 장치를 닫고, 들림이 거짓(창이 초점을
+  잃음)이면 일시정지했다가 이어 듣는다. stop(숨김)은 장치를 닫고 다음 follow에서 지금 곡을 처음부터, close(닫기·폐기)는 끝이다.
+- 굽기만 작업 스레드(ThreadPoolExecutor 하나)에서 하고, waveOut 호출은 모두 follow·update·stop을 부르는 스레드(Qt 주
+  스레드)에서 한다. 늦게 끝난 앞 곡의 굽기는 틀지 않는다. 구운 곡은 지금 곡과 다음 곡만 남긴다.
+- 소리 장치를 열지 못하거나 쓰다 오류가 나면(SoundError), numpy가 없으면(SynthError) 한 번 기록하고 이 창의 음악을 끈다.
+  곡 파일이 없거나 깨졌으면 그 곡만 조용하고 한 번 기록한다. 게임은 언제나 그대로 논다.
+- 시험은 실제 장치를 열지 않는다(tests/conftest.py가 make_player를 SilentPlayer로 바꾼다).
+"""
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+from ctypes import wintypes
+import logging
+from pathlib import Path
+import sys
+
+from ministry_fighter import cues, midi, synth
+
+_logger = logging.getLogger("app_error")
+
+VOLUME = 0.55                   # 처음 소리 크기(waveOut 0~1, 곡 최고 크기는 synth.PEAK)
+DUCK = 0.4                      # 멈춤 메뉴·기술표에서 VOLUME에 곱한다
+
+
+class SoundError(RuntimeError):
+    """소리 장치를 열거나 쓰지 못했다."""
+
+
+class SilentPlayer:
+    """소리를 내지 않는 재생기: 부른 차례를 calls에 남긴다(시험, 그리고 Windows가 아닐 때)."""
+    def __init__(self):
+        self.calls: list = []
+        self.done = False
+
+    def play(self, pcm, volume: float) -> None:
+        self.calls.append(("play", volume))
+        self.done = False
+
+    def pause(self) -> None:
+        self.calls.append(("pause",))
+
+    def resume(self) -> None:
+        self.calls.append(("resume",))
+
+    def set_volume(self, volume: float) -> None:
+        self.calls.append(("volume", volume))
+
+    def stop(self) -> None:
+        self.calls.append(("stop",))
+
+
+# ── winmm waveOut ──
+_WAVE_MAPPER = 0xFFFFFFFF
+_WHDR_DONE, _WHDR_BEGINLOOP, _WHDR_ENDLOOP = 0x01, 0x04, 0x08
+_FOREVER = 0xFFFFFFFF
+
+
+class _Format(ctypes.Structure):
+    _fields_ = [("wFormatTag", wintypes.WORD), ("nChannels", wintypes.WORD), ("nSamplesPerSec", wintypes.DWORD),
+                ("nAvgBytesPerSec", wintypes.DWORD), ("nBlockAlign", wintypes.WORD), ("wBitsPerSample", wintypes.WORD),
+                ("cbSize", wintypes.WORD)]
+
+
+class _Header(ctypes.Structure):
+    pass
+
+
+_Header._fields_ = [("lpData", ctypes.c_void_p), ("dwBufferLength", wintypes.DWORD),
+                    ("dwBytesRecorded", wintypes.DWORD), ("dwUser", ctypes.c_size_t), ("dwFlags", wintypes.DWORD),
+                    ("dwLoops", wintypes.DWORD), ("lpNext", ctypes.POINTER(_Header)), ("reserved", ctypes.c_size_t)]
+
+
+def _winmm():
+    lib = ctypes.WinDLL("winmm")
+    handle, header = ctypes.c_void_p, ctypes.POINTER(_Header)
+    size = wintypes.UINT
+    for name, args in (("waveOutOpen", (ctypes.POINTER(handle), wintypes.UINT, ctypes.POINTER(_Format),
+                                        ctypes.c_size_t, ctypes.c_size_t, wintypes.DWORD)),
+                       ("waveOutPrepareHeader", (handle, header, size)), ("waveOutUnprepareHeader", (handle, header, size)),
+                       ("waveOutWrite", (handle, header, size)), ("waveOutPause", (handle,)),
+                       ("waveOutRestart", (handle,)), ("waveOutReset", (handle,)), ("waveOutClose", (handle,)),
+                       ("waveOutSetVolume", (handle, wintypes.DWORD))):
+        function = getattr(lib, name)
+        function.argtypes, function.restype = args, wintypes.UINT
+    return lib
+
+
+class WaveOutPlayer:
+    """waveOut 재생기: play는 지금 소리를 바꾼다(앞부분 한 번 + 되풀이 부분 끝없이). 장치는 처음 play에서 연다."""
+    def __init__(self):
+        self._lib = None
+        self._device = None
+        self._buffers: list = []         # (버퍼, 헤더): waveOutUnprepareHeader까지 붙잡는다
+
+    def _call(self, name: str, *args) -> None:
+        code = getattr(self._lib, name)(*args)
+        if code != 0:
+            raise SoundError(f"{name} 실패({code})")
+
+    def _open(self, rate: int) -> None:
+        try:
+            self._lib = self._lib or _winmm()
+        except OSError as error:
+            raise SoundError("winmm를 읽지 못했습니다") from error
+        form = _Format(1, 1, rate, rate * 2, 2, 16, 0)
+        device = ctypes.c_void_p()
+        self._call("waveOutOpen", ctypes.byref(device), _WAVE_MAPPER, ctypes.byref(form), 0, 0, 0)
+        self._device = device
+
+    def _release(self) -> None:
+        if self._device is None:
+            return
+        self._call("waveOutReset", self._device)
+        for _buffer, header in self._buffers:
+            self._call("waveOutUnprepareHeader", self._device, ctypes.byref(header), ctypes.sizeof(_Header))
+        self._buffers.clear()
+
+    def _queue(self, data: bytes, loop: bool) -> None:
+        buffer = ctypes.create_string_buffer(data, len(data))
+        header = _Header(ctypes.cast(buffer, ctypes.c_void_p), len(data), 0, 0, 0, 0, None, 0)
+        self._buffers.append((buffer, header))
+        self._call("waveOutPrepareHeader", self._device, ctypes.byref(header), ctypes.sizeof(_Header))
+        if loop:                                       # 준비한 뒤에 되풀이 표시(준비 전 dwFlags는 0이어야 한다)
+            header.dwFlags |= _WHDR_BEGINLOOP | _WHDR_ENDLOOP
+            header.dwLoops = _FOREVER
+        self._call("waveOutWrite", self._device, ctypes.byref(header), ctypes.sizeof(_Header))
+
+    def play(self, pcm, volume: float) -> None:
+        if self._device is None:
+            self._open(pcm.rate)
+        else:
+            self._release()
+            self._call("waveOutRestart", self._device)
+        self.set_volume(volume)
+        self._queue(pcm.intro, False)
+        if pcm.loop:
+            self._queue(pcm.loop, True)
+
+    @property
+    def done(self) -> bool:
+        return bool(self._buffers) and bool(self._buffers[-1][1].dwFlags & _WHDR_DONE)
+
+    def pause(self) -> None:
+        if self._device is not None:
+            self._call("waveOutPause", self._device)
+
+    def resume(self) -> None:
+        if self._device is not None:
+            self._call("waveOutRestart", self._device)
+
+    def set_volume(self, volume: float) -> None:
+        if self._device is not None:
+            level = max(0, min(0xFFFF, round(volume * 0xFFFF)))
+            self._call("waveOutSetVolume", self._device, level | (level << 16))
+
+    def stop(self) -> None:
+        if self._device is None:
+            return
+        try:
+            self._release()
+        finally:
+            device, self._device = self._device, None
+            self._buffers.clear()
+            self._call("waveOutClose", device)
+
+
+def make_player():
+    """실제 재생기(Windows가 아니면 소리 없는 재생기)."""
+    return WaveOutPlayer() if sys.platform == "win32" else SilentPlayer()
+
+
+def _bake(path: Path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return synth.render(midi.read(data))
+
+
+class Music:
+    def __init__(self, folder: Path, player_factory=None, *, executor=None):
+        self._folder = Path(folder)
+        self._factory = player_factory
+        self._executor = executor
+        self._own_executor = executor is None
+        self._player = None
+        self._playing: str | None = None     # 재생기에 넣은 곡
+        self._want: str | None = None        # 지금 화면의 곡
+        self._upcoming: str | None = None
+        self._ready: dict = {}               # 구운 곡 id → synth.Pcm
+        self._jobs: dict = {}                # 굽는 곡 id → Future
+        self._failed: set = set()            # 읽지 못한 곡(한 번만 기록)
+        self._audible = False
+        self._volume = VOLUME
+        self._paused = False
+        self.off = False                     # 장치·numpy 오류로 이 창의 음악을 껐다
+        self._closed = False
+
+    # ── 보기 ──
+    @property
+    def player(self):
+        return self._player
+
+    @property
+    def playing(self) -> str | None:
+        return self._playing
+
+    @property
+    def rendered(self) -> tuple:
+        return tuple(self._ready)
+
+    @property
+    def busy(self) -> bool:
+        return any(not job.done() for job in self._jobs.values())
+
+    # ── 창이 부른다 ──
+    def follow(self, track: str | None, *, enabled: bool, audible: bool, ducked: bool,
+               upcoming: str | None = None) -> None:
+        if self._closed:
+            return
+        self._collect()
+        if not enabled or self.off:
+            self._want, self._upcoming, self._audible = track, None, False
+            self._close_player()
+            return
+        self._want, self._upcoming, self._audible = track, upcoming, audible
+        self._volume = VOLUME * (DUCK if ducked else 1.0)
+        for ident in (track, upcoming):
+            self._request(ident)
+        self._collect()                                      # 이미 끝난 굽기(작은 곡)는 바로 거둔다
+        self._apply()
+        self._trim()                                         # 곡을 바꾼 뒤에 버린다(앞 곡은 이제 틀지 않는다)
+
+    def update(self) -> None:
+        """다 구운 곡을 거둬 지금 곡이면 튼다(창의 짧은 타이머가 부른다)."""
+        if self._closed:
+            return
+        self._collect()
+        if not self.off:
+            self._apply()
+        self._trim()
+
+    def stop(self) -> None:
+        """숨김: 장치를 닫는다. 다음 follow에서 지금 곡을 처음부터."""
+        self._audible = False
+        self._close_player()
+
+    def close(self) -> None:
+        """닫기·폐기: 장치를 닫고 굽기를 버린다. 다시 쓰지 않는다."""
+        if self._closed:
+            return
+        self._closed = True
+        self._close_player()
+        for job in self._jobs.values():
+            job.cancel()
+        self._jobs.clear()
+        self._ready.clear()
+        if self._own_executor and self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def startup_check(self) -> None:
+        """EXE 안에 numpy와 곡 파일이 모두 있는지(없으면 기록만, EXE 시나리오가 오류 기록으로 본다)."""
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            _logger.error("정부대전 음악: numpy를 읽지 못해 음악이 나오지 않습니다")
+        missing = [ident for ident in cues.TRACKS if not (self._folder / f"{ident}.mid").is_file()]
+        if missing:
+            _logger.error("정부대전 음악: 곡 파일이 없습니다: %s", ", ".join(missing))
+
+    # ── 안쪽 ──
+    def _request(self, ident: str | None) -> None:
+        if ident is None or ident in self._ready or ident in self._jobs or ident in self._failed:
+            return
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ministry-fighter-music")
+        self._jobs[ident] = self._executor.submit(_bake, self._folder / f"{ident}.mid")
+
+    def _collect(self) -> None:
+        for ident, job in list(self._jobs.items()):
+            if not job.done():
+                continue
+            del self._jobs[ident]
+            if job.cancelled():
+                continue
+            error = job.exception()
+            if error is None:
+                self._ready[ident] = job.result()
+            elif isinstance(error, synth.SynthError):
+                self._turn_off("numpy를 읽지 못해 음악을 껐습니다", error)
+            elif isinstance(error, (OSError, midi.MidiError)):
+                self._failed.add(ident)
+                _logger.error("정부대전 음악: 곡을 읽지 못했습니다: %s (%s)", ident, type(error).__name__)
+            else:
+                self._failed.add(ident)
+                _logger.error("정부대전 음악: 곡을 굽지 못했습니다: %s (%s)", ident, type(error).__name__)
+
+    def _trim(self) -> None:
+        keep = {self._want, self._upcoming, self._playing}
+        for ident in [ident for ident in self._ready if ident not in keep]:
+            del self._ready[ident]
+
+    def _apply(self) -> None:
+        if not self._audible:
+            if self._player is not None and self._playing is not None and not self._paused:
+                self._safely(self._player.pause)
+                self._paused = True
+            if self._playing != self._want:
+                self._close_player()
+            return
+        if self._playing != self._want:
+            if self._want is None or self._want in self._failed:
+                self._close_player()
+                return
+            pcm = self._ready.get(self._want)
+            if pcm is None:
+                return                                      # 굽는 중: update가 다시 부른다
+            if self._player is None:
+                factory = self._factory or make_player       # 기본은 부를 때의 make_player(시험의 바꿔 끼우기가 먹게)
+                self._player = factory()
+            if self._safely(self._player.play, pcm, self._volume):
+                self._playing, self._paused, self._played_volume = self._want, False, self._volume
+            return
+        if self._player is None:
+            return
+        if self._paused and self._safely(self._player.resume):
+            self._paused = False
+        if self._player is not None and self._volume != self._played_volume:
+            if self._safely(self._player.set_volume, self._volume):
+                self._played_volume = self._volume
+
+    def _safely(self, action, *args) -> bool:
+        try:
+            action(*args)
+        except SoundError as error:
+            self._turn_off("소리 장치를 쓰지 못해 음악을 껐습니다", error)
+            return False
+        return True
+
+    def _turn_off(self, message: str, error: Exception) -> None:
+        if not self.off:
+            _logger.error("정부대전 음악: %s (%s)", message, error)
+        self.off = True
+        self._close_player()
+
+    def _close_player(self) -> None:
+        player, self._player = self._player, None
+        self._playing, self._paused = None, False
+        if player is not None:
+            try:
+                player.stop()
+            except SoundError as error:
+                _logger.error("정부대전 음악: 소리 장치를 닫지 못했습니다 (%s)", error)

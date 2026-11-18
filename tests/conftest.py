@@ -48,6 +48,18 @@ def _dispose_test_windows(previous):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+@pytest.fixture(autouse=True)
+def _silent_ministry_fighter_music(monkeypatch):
+    """정부대전 음악: 시험은 실제 소리 장치를 열지 않는다(음악 설계 11절). 게임을 걷어낸 빌드에서는 할 일이 없다."""
+    try:
+        from ministry_fighter import sound
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(sound, "make_player", sound.SilentPlayer)
+    yield
+
+
 @pytest.fixture
 def app_dir(tmp_path, monkeypatch):
     """각 테스트에 격리된 앱 디렉토리를 제공하는 픽스처.

@@ -1,0 +1,268 @@
+"""「정부대전」 음악 조정기(ministry_fighter/sound, 음악 설계 7·8절): 가짜 재생기·가짜 굽기 실행기로 켬끔·일시정지·
+멈춤·장치 오류·곡 파일 오류·늦게 끝난 굽기·닫기를 본다. 실제 소리 장치는 열지 않는다."""
+from concurrent.futures import Future
+import logging
+import sys
+
+import pytest
+
+from ministry_fighter import midi, sound
+from ministry_fighter.midi import PPQ, Note, Song
+from ministry_fighter.sound import DUCK, VOLUME, Music, SilentPlayer, SoundError
+
+
+class ManualExecutor:
+    """submit한 일을 시험이 run(id)으로 끝낸다(굽는 사이에 화면이 바뀌는 경우)."""
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        future = Future()
+        self.jobs.append((args, fn, future))
+        return future
+
+    def run(self, ident=None):
+        for args, fn, future in list(self.jobs):
+            if ident is None or ident in str(args[0]):
+                self.jobs.remove((args, fn, future))
+                if future.cancelled():                   # 실제 실행기처럼 취소된 일은 돌리지 않는다
+                    continue
+                try:
+                    future.set_result(fn(*args))
+                except Exception as error:      # noqa: BLE001 — 실행기처럼 일의 예외를 future에 담는다
+                    future.set_exception(error)
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.jobs.clear()
+
+
+class NowExecutor(ManualExecutor):
+    def submit(self, fn, *args):
+        future = super().submit(fn, *args)
+        self.run()
+        return future
+
+
+def write_song(folder, ident, *, loop=True):
+    song = Song(PPQ, ((0, 500_000),), (Note(0, 60 + len(ident), 100, 0, 240),), 480, (0, 480) if loop else None)
+    (folder / f"{ident}.mid").write_bytes(midi.write(song))
+
+
+@pytest.fixture
+def folder(tmp_path):
+    for ident in ("title", "pick", "stage_river", "stage_sejong"):
+        write_song(tmp_path, ident)
+    write_song(tmp_path, "win", loop=False)
+    return tmp_path
+
+
+def follow(music, track, *, enabled=True, audible=True, ducked=False, upcoming=None):
+    music.follow(track, enabled=enabled, audible=audible, ducked=ducked, upcoming=upcoming)
+
+
+def plays(player):
+    return [call for call in player.calls if call[0] == "play"]
+
+
+def test_plays_current_track_at_volume(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    assert music.playing == "title"
+    assert plays(music.player) == [("play", VOLUME)]
+
+
+def test_same_track_does_not_restart(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    follow(music, "title")
+    follow(music, "title", ducked=False)
+    assert len(plays(music.player)) == 1
+
+
+def test_new_track_replaces_old(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    follow(music, "pick")
+    assert music.playing == "pick" and len(plays(music.player)) == 2
+
+
+def test_enabled_false_closes_device_and_true_restarts_current(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    first = music.player
+    follow(music, "title", enabled=False)
+    assert first.calls[-1] == ("stop",) and music.player is None and music.playing is None
+    follow(music, "title")
+    assert music.playing == "title" and plays(music.player) == [("play", VOLUME)]
+
+
+def test_not_audible_pauses_and_resumes(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    follow(music, "title", audible=False)
+    follow(music, "title", audible=False)
+    follow(music, "title")
+    assert music.player.calls == [("play", VOLUME), ("pause",), ("resume",)]
+
+
+def test_ducked_sets_lower_volume(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "stage_river")
+    follow(music, "stage_river", ducked=True)
+    follow(music, "stage_river")
+    assert music.player.calls == [("play", VOLUME), ("volume", VOLUME * DUCK), ("volume", VOLUME)]
+
+
+def test_one_shot_stays_quiet_after_done(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "win")
+    music.player.done = True
+    follow(music, "win")
+    music.update()
+    assert len(plays(music.player)) == 1
+    follow(music, "title")
+    assert music.playing == "title"
+
+
+def test_silent_track_stops_playback(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    player = music.player
+    follow(music, None)
+    assert player.calls[-1] == ("stop",) and music.playing is None
+
+
+def test_upcoming_is_prerendered_and_cache_holds_two(folder):
+    executor = NowExecutor()
+    music = Music(folder, SilentPlayer, executor=executor)
+    follow(music, "title", upcoming="stage_river")
+    assert set(music.rendered) == {"title", "stage_river"}
+    follow(music, "pick", upcoming="stage_sejong")
+    assert set(music.rendered) == {"pick", "stage_sejong"}
+
+
+def test_waits_for_render_then_plays(folder):
+    executor = ManualExecutor()
+    music = Music(folder, SilentPlayer, executor=executor)
+    follow(music, "title")
+    assert music.busy and music.playing is None
+    executor.run("title")
+    music.update()
+    assert music.playing == "title" and not music.busy
+
+
+def test_device_error_disables_music(folder, caplog):
+    class Broken(SilentPlayer):
+        def play(self, pcm, volume):
+            raise SoundError("장치 없음")
+    music = Music(folder, Broken, executor=NowExecutor())
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title")
+        follow(music, "pick")
+    assert music.playing is None and music.player is None and music.off
+    assert len([r for r in caplog.records if "정부대전" in r.getMessage()]) == 1
+
+
+def test_device_error_on_resume_disables_music(folder, caplog):
+    class Broken(SilentPlayer):
+        def resume(self):
+            raise SoundError("장치가 사라짐")
+    music = Music(folder, Broken, executor=NowExecutor())
+    follow(music, "title")
+    follow(music, "title", audible=False)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title")
+    assert music.off and music.player is None
+
+
+def test_broken_track_is_silent_once(folder, caplog):
+    (folder / "pick.mid").write_bytes(b"not midi")
+    (folder / "stage_river.mid").unlink()
+    executor = NowExecutor()
+    music = Music(folder, SilentPlayer, executor=executor)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        for _ in range(3):
+            follow(music, "pick")
+            follow(music, "stage_river")
+    assert music.playing is None and not music.off
+    errors = [r.getMessage() for r in caplog.records if "정부대전" in r.getMessage()]
+    assert len(errors) == 2 and any("pick" in e for e in errors) and any("stage_river" in e for e in errors)
+    follow(music, "title")
+    assert music.playing == "title"
+
+
+def test_stale_render_never_plays(folder):
+    executor = ManualExecutor()
+    music = Music(folder, SilentPlayer, executor=executor)
+    follow(music, "title")
+    follow(music, "pick")
+    executor.run("title")
+    music.update()
+    assert music.playing is None
+    executor.run("pick")
+    music.update()
+    assert music.playing == "pick" and len(plays(music.player)) == 1
+
+
+def test_render_done_while_stopped_waits(folder):
+    executor = ManualExecutor()
+    music = Music(folder, SilentPlayer, executor=executor)
+    follow(music, "title")
+    music.stop()
+    executor.run()
+    music.update()
+    assert music.playing is None and music.player is None
+    follow(music, "title")
+    assert music.playing == "title"
+
+
+def test_stop_then_show_restarts_from_start(folder):
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "title")
+    player = music.player
+    music.stop()
+    assert player.calls[-1] == ("stop",) and music.player is None
+    follow(music, "title")
+    assert plays(music.player) == [("play", VOLUME)]
+
+
+def test_close_is_final(folder):
+    executor = ManualExecutor()
+    made = []
+    music = Music(folder, lambda: made.append(SilentPlayer()) or made[-1], executor=executor)
+    follow(music, "title")
+    music.close()
+    executor.run()
+    music.update()
+    follow(music, "title")
+    assert made == [] and music.playing is None and not music.busy
+
+
+def test_missing_numpy_turns_music_off(folder, caplog, monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title")
+        follow(music, "pick")
+    assert music.off and music.playing is None
+    assert len([r for r in caplog.records if "정부대전" in r.getMessage()]) == 1
+
+
+def test_startup_check_logs_missing_files(tmp_path, caplog):
+    write_song(tmp_path, "title")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        Music(tmp_path, SilentPlayer, executor=NowExecutor()).startup_check()
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 1 and "pick" in messages[0] and "title" not in messages[0].split(":", 1)[1]
+
+
+def test_default_factory_is_looked_up_when_opening(folder, monkeypatch):
+    made = []
+    monkeypatch.setattr(sound, "make_player", lambda: made.append(SilentPlayer()) or made[-1])
+    music = Music(folder, executor=NowExecutor())
+    follow(music, "title")
+    assert made and music.player is made[0]
+
+
+def test_tests_never_open_the_real_device():
+    assert sound.make_player is sound.SilentPlayer       # tests/conftest.py가 바꿔 둔다
