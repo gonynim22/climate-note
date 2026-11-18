@@ -520,7 +520,7 @@ class Game:
         if action not in _CONFIRM or self._on_fresh is None or self.edition is None:
             return
         if self._on_fresh():
-            self.progress, self.notice, self._on_fresh = Progress(), None, None
+            self.progress, self.notice, self._on_fresh = Progress(music=self.progress.music), None, None   # 끈 음악은 그대로
             self._saved = self._content()
             self._title()
         else:
@@ -753,12 +753,17 @@ class Game:
         return None if self.edition is None else progress_store.to_dict(self.progress, self.edition.year)
 
     def save_now(self) -> bool:
-        """바뀐 것이 있으면 save를 부른다. 저장돼 있으면 참(저장 함수가 없으면 거짓)."""
+        """바뀐 것이 있으면 save를 부른다. 저장돼 있으면 참(저장 함수가 없으면 거짓).
+
+        안내 화면(읽지 못한 저장·더 새로운 판·잠김·옮기지 못함, 그 앞 오프닝 포함)이 떠 있는 동안은 쓰지 않는다: 사용자가
+        새로 시작을 확인하기 전에 쓰면 읽지 못한 저장과 보관본을 덮는다(음악 M 키가 연 길, 최종 검토 C1 2026-11-18)."""
         if self._save is None or self.edition is None:
             return False
         data = self._content()
         if data == self._saved:
             return True
+        if self.notice is not None:
+            return False
         if not self._save(data):
             return False
         self._saved = data

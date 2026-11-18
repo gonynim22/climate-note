@@ -1106,3 +1106,19 @@ def test_music_off_in_the_save_stays_silent(make, qtbot, app_dir):
     win.advance(30)
     win.music.update()
     assert win.game.progress.music is False and win.music.player is None
+
+
+def test_m_and_hide_on_an_unreadable_save_keep_the_files(make, qtbot, app_dir):
+    """최종 검토 C1: 읽지 못한 저장 안내에서 M·숨김(cancel_work의 저장)을 해도 저장 파일을 덮지 않는다."""
+    folder = app_dir / savefile.SUBFOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "save.json").write_bytes(b"{broken")
+    (folder / "save.bak.json").write_bytes(b"{also broken")
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    win = shown(make(start="title"))
+    assert win.mode == "notice"
+    win.keyPressEvent(key(Qt.Key_M))
+    win.keyPressEvent(key(Qt.Key_M))
+    win.keyPressEvent(key(Qt.Key_M))
+    win.hide()
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before

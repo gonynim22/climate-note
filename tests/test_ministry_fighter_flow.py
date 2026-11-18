@@ -1800,3 +1800,20 @@ def test_backing_out_of_reorder_returns_to_the_reorder_line_after_boss_losses(ed
     choose(plain, labels.RESULT_REORDER)
     press(plain, "menu")
     assert plain.menu_labels()[plain.menu_index] == labels.RESULT_REORDER
+
+
+# 최종 검토 C1(2026-11-18): 읽지 못한 저장 안내(와 그 앞 오프닝)에서 M을 눌러도 확인 전에는 아무것도 쓰지 않는다
+@pytest.mark.parametrize("keeps", [True, False])
+def test_m_on_an_unreadable_save_notice_writes_nothing(edition, keeps):
+    saves = Saves()
+    game = Game(edition, notice=labels.NOTICE_UNREADABLE, save=saves, on_fresh=lambda: keeps)
+    press(game, "music")
+    assert game.progress.music is False and not game.save_now() and saves.calls == []
+    press(game, "main_light")                                   # 확인: 옮기고 새로 시작(또는 옮기지 못함 안내)
+    if keeps:
+        assert game.mode == "title" and game.progress.music is False   # 끈 음악은 새로 시작해도 그대로
+    else:
+        assert game.notice == labels.NOTICE_KEEP_FAILED
+        press(game, "music")
+        game.save_now()
+    assert saves.calls == []
