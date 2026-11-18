@@ -54,7 +54,8 @@ def _bake_all(args, out: Path) -> int:
         row = hd_align.summary_row(fighter, baked, poses)
         rows.append(row)
         print(f"{ident}: 옮긴 장 {baked.moved}, 가장 크게 {baked.largest:.1f}칸, 판정 {hd_align.REACH_SLACK}칸 넘게 "
-              f"다른 타격 {row['far']}, 벽 {row['walls']}")
+              f"다른 타격 {row['far']}(옛 도트보다 나빠짐 {row['worse']}), 벽 {row['walls']}(대기 아님 "
+              f"{row['walls_posed']})")
         if reports:
             reports.mkdir(parents=True, exist_ok=True)
             with open(reports / f"{ident}.md", "w", encoding="utf-8", newline="\n") as handle:
@@ -64,10 +65,10 @@ def _bake_all(args, out: Path) -> int:
         return 1
     if reports:
         lines = ["# 128 한꺼번에 굽기 요약", "", f"시험판: `{root}`, 시트: `{out}`", "",
-                 f"| 캐릭터 | id | 옮긴 장 | 가장 크게(칸) | 판정 {hd_align.REACH_SLACK}칸 넘게 다른 타격 | 벽 장 |",
-                 "|---|---|---|---|---|---|"]
-        lines += [f"| {r['name']} | {r['id']} | {r['moved']} | {r['largest']:.1f} | {r['far']} | {r['walls']} |"
-                  for r in rows]
+                 f"| 캐릭터 | id | 옮긴 장 | 가장 크게(칸) | 판정 {hd_align.REACH_SLACK}칸 넘게 다른 타격 | "
+                 "그중 옛 도트보다 나빠짐 | 벽 장 | 그중 대기 아님 |", "|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {r['name']} | {r['id']} | {r['moved']} | {r['largest']:.1f} | {r['far']} | {r['worse']} | "
+                  f"{r['walls']} | {r['walls_posed']} |" for r in rows]
         with open(reports / "summary.md", "w", encoding="utf-8", newline="\n") as handle:
             handle.write("\n".join(lines) + "\n")
         print(f"요약 → {reports / 'summary.md'}")
@@ -108,7 +109,7 @@ def main(argv=None) -> int:
         if not (out / f"{args.character}.json").is_file():
             print(f"{out}: {args.character} 시트가 없습니다")
             return 1
-        character = content.load_edition(content.data_folder()).characters[args.character]
+        character = content.load_edition(content.data_folder()).fighters[args.character]    # 진화 보스 포함
         character = replace(character, sheet_hd=hd_align.fine_sheet(out, args.character))   # --out 시트를 잰다
         report = Path(args.report)
         report.parent.mkdir(parents=True, exist_ok=True)

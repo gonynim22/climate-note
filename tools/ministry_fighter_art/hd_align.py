@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPRITES = ROOT / "ministry_fighter" / "data" / "2026" / "sprites"
 FINE = ROOT / "ministry_fighter" / "data" / "2026" / "sprites_hd"
 REACH_SLACK = 3                          # 그림 앞끝이 판정 상자 앞끝과 이 칸 넘게 다르면 대조표에 따로 적는다
+WORSE_SLACK = 1                          # 그중 옛 도트보다 이 칸 넘게 더 벗어난 타격만 다시 그린다(옛 도트도 어긋난 것이 많다)
 WALL_SLACK = 2                           # 옛 도트도 벽에 붙으면 봉 끝이 2칸까지 화면 밖으로 나갔다
 
 
@@ -329,13 +330,37 @@ def walls(character, poses: dict | None = None) -> list[dict]:
     return rows
 
 
+def worse_hits(rows: list[dict]) -> list[dict]:
+    """reach 줄 가운데 새 그림이 상자 앞끝과 REACH_SLACK칸 넘게 다르고, 옛 도트보다 WORSE_SLACK칸 넘게 더 벗어난 것.
+
+    띠 안에 새 그림이 없으면(None) 나빠진 것으로 본다. 옛 도트를 모르면 상자와의 차이만 본다.
+    """
+    worse = []
+    for row in rows:
+        if row["fine"] is None:
+            worse.append(row)
+            continue
+        gap = abs(row["fine"] - row["box"])
+        was = abs(row["dot"] - row["box"]) if row["dot"] is not None else 0.0
+        if gap > REACH_SLACK and gap > was + WORSE_SLACK:
+            worse.append(row)
+    return worse
+
+
+def _posed(edges: list[dict]) -> list[dict]:
+    """벽 표에서 대기(idle) 자세가 아닌 장(대기는 승인 그림이라 다시 그리지 않는다). 자세 이름이 없으면 모두."""
+    return [row for row in edges if row.get("pose") != "idle"]
+
+
 def summary_row(character, baked: Baked | None, poses: dict | None = None) -> dict:
-    """한꺼번에 굽기 요약표 한 줄: 옮긴 장·가장 크게(칸)·판정 REACH_SLACK칸 넘게 다른 타격 수·벽 장 수."""
+    """한꺼번에 굽기 요약표 한 줄: 옮긴 장·가장 크게(칸)·판정 REACH_SLACK칸 넘게 다른 타격 수·그중 옛 도트보다
+    나빠진 수·벽 장 수·그중 대기가 아닌 장 수."""
     hits = reach(character, poses)
+    edges = walls(character, poses)
     far = [row for row in hits if row["fine"] is None or abs(row["fine"] - row["box"]) > REACH_SLACK]
     return {"name": character.short_name, "id": character.id,
             "moved": baked.moved if baked else None, "largest": baked.largest if baked else None,
-            "far": len(far), "walls": len(walls(character, poses))}
+            "far": len(far), "worse": len(worse_hits(hits)), "walls": len(edges), "walls_posed": len(_posed(edges))}
 
 
 def report(character, poses: dict | None = None) -> str:
@@ -359,7 +384,13 @@ def report(character, poses: dict | None = None) -> str:
     lines += ["", f"## 판정 상자 앞끝과 {REACH_SLACK}칸 넘게 다른 타격: {len(far)}개", ""]
     lines += [f"- {row['move']} {row['hit']}타 ({row['anim']} {row['frame']}장{', ' + row['pose'] if poses else ''}): "
               f"상자 {row['box']}, 옛 도트 {row['dot']}, 새 그림 {row['fine']}" for row in far]
+    worse = worse_hits(hits)
+    lines += ["", f"## 옛 도트보다 {WORSE_SLACK}칸 넘게 나빠진 타격: {len(worse)}개", "",
+              "위 목록 가운데 새 그림이 옛 도트보다 상자에서 더 벗어난 것(다시 그릴 대상).", ""]
+    lines += [f"- {row['move']} {row['hit']}타 ({row['anim']} {row['frame']}장{', ' + row['pose'] if poses else ''}): "
+              f"상자 {row['box']}, 옛 도트 {row['dot']}, 새 그림 {row['fine']}" for row in worse]
     lines += ["", f"## 벽에서 화면 밖으로 옛 도트보다(또 {WALL_SLACK}칸보다) 더 나가는 장: {len(edges)}개", "",
+              f"대기(idle) 자세가 아닌 장: {len(_posed(edges))}개(대기는 승인 그림이라 다시 그리지 않는다)", "",
               f"| 동작 | 장 |{head} 벽 | 옛 도트 | 새 그림 |", "|---|---|" + ("---|" if poses else "") + "---|---|---|"]
     lines += [f"| {row['anim']} | {row['frame']} |{pose(row)} {row['side']} | {row['dot']} | {row['fine']} |"
               for row in edges]

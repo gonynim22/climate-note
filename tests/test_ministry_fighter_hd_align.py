@@ -313,6 +313,23 @@ def test_report_has_the_reach_and_wall_tables_and_names_the_measured_sheet(clima
     assert f"잰 시트: `{climate.sheet_hd.path}`" in text
 
 
+def test_worse_hits_are_those_further_from_the_box_than_the_dots_by_more_than_a_dot():
+    rows = [{"box": 25, "dot": 19.0, "fine": 20.0},          # 옛 도트도 6칸 짧았다 → 나빠지지 않음
+            {"box": 14, "dot": 13.0, "fine": 20.0},          # 옛 1칸, 새 6칸 → 나빠짐
+            {"box": 20, "dot": 17.0, "fine": 16.0},          # 옛 3칸, 새 4칸 → 1칸만 더(괜찮음)
+            {"box": 20, "dot": 19.0, "fine": 22.0},          # 3칸 안 → 괜찮음
+            {"box": 20, "dot": 19.0, "fine": None}]          # 띠 안에 그림이 없음 → 나빠짐
+    assert hd_align.worse_hits(rows) == [rows[1], rows[4]]
+
+
+def test_report_lists_hits_worse_than_the_dots_and_walls_without_the_idle(climate):
+    text = hd_align.report(climate)
+    assert f"## 옛 도트보다 {hd_align.WORSE_SLACK}칸 넘게 나빠진 타격: " in text
+    assert "대기(idle) 자세가 아닌 장: " in text
+    row = hd_align.summary_row(climate, None)
+    assert {"worse", "walls_posed"} <= set(row)
+
+
 def test_report_refuses_pose_names_that_do_not_fit_the_sheet(climate):
     poses = {anim: ["x"] * len(cells) for anim, cells in climate.sheet_hd.animations.items()}
     poses["idle"] = ["x"]
@@ -373,6 +390,20 @@ def test_the_tool_bakes_every_character_under_a_source_root(tmp_path):
     assert (tmp_path / "rep" / "climate.md").read_text(encoding="utf-8").startswith("# 기후부 128 판정 대조표")
     summary = (tmp_path / "rep" / "summary.md").read_text(encoding="utf-8")
     assert "| 기후부 | climate | 0 |" in summary                                       # 옮긴 장 0
+
+
+def test_the_tool_reports_an_evolved_boss_too(tmp_path):
+    """진화 보스는 명단(characters) 밖(bosses)에 있다. 대조표는 둘 다(fighters)에서 찾는다."""
+    import shutil
+    for name in ("boss_budget.png", "boss_budget.json"):
+        shutil.copyfile(DATA / "sprites" / name, tmp_path / name)                    # 옛 도트를 새 시트 자리에(배율 1)
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "dev_ministry_fighter_hd.py"),
+                           "--character", "boss_budget", "--out", str(tmp_path), "--report", str(tmp_path / "r.md")],
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=300,
+                          env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8",
+                               "QT_QPA_PLATFORM": "offscreen"})
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "r.md").read_text(encoding="utf-8").startswith("# ")
 
 
 def test_the_tool_bakes_into_a_folder_and_writes_the_report(tmp_path):
