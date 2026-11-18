@@ -1212,7 +1212,7 @@ def test_every_ending_line_fits_at_scales_3_to_6(edition, shipped, shipped_endin
 
 def test_ending_pictures_are_dropped_after_the_ending(edition, shipped, shipped_ending):
     painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)
-    for tick in range(4):                                                          # 첫 네 틱에 그림 넷을 미리 읽는다
+    for tick in range(4):                                                          # 첫 틱들에 장면 그림(넷과 예고)을 미리 읽는다
         game.clock = tick
         painter.frame(game, 1)
     assert painter.picture_cache_size() >= 4
@@ -1236,7 +1236,7 @@ def test_ending_frame_paints_the_scene_picture(edition, shipped, shipped_ending)
 
 
 def test_ending_decodes_its_pictures_off_the_painting_thread(edition, shipped, shipped_ending):
-    """엔딩 첫 틱에 장면 그림 넷을 다른 스레드에서 풀기 시작한다: 1344×756 WebP 한 장을 푸는 데 20ms 남짓이라 그리는
+    """엔딩 첫 틱에 장면 그림(넷과 예고 한 장)을 다른 스레드에서 풀기 시작한다: 1344×756 WebP 한 장을 푸는 데 20ms 남짓이라 그리는
     틱에 풀면 배율 6에서 16ms를 넘었다(2026-11-16 측정 28ms). 처음 쓰는 장면 ②는 9초 뒤다."""
     from ministry_fighter import ending_scenes
     painter, game = render.GamePainter(edition, shipped, shipped_ending), _ending_game(edition, shipped, shipped_ending)

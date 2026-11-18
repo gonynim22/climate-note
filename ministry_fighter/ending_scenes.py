@@ -62,7 +62,7 @@ SHADOW, CYAN, PINK, BLACK = "#AEB8D0", "#3FE0FF", "#FF3FA8", "#000000"
 
 
 def pictures(captain: str) -> tuple:
-    """엔딩이 쓰는 장면 그림(render가 엔딩 첫 네 틱에 한 장씩 미리 읽는다)."""
+    """엔딩이 쓰는 장면 그림(render가 엔딩 첫 틱에 다른 스레드에서 미리 푼다. 예고가 없는 자료면 예고 그림은 건너뛴다)."""
     return "ending:dusk", "ending:night", f"ending:captain_{captain}", "ending:spring", "ending:teaser"
 
 

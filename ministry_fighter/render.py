@@ -904,7 +904,7 @@ class GamePainter:
             self._loading[name] = self._loader.submit(_decoded, path)
 
     def _keep_captain(self, captain: str) -> None:
-        """엔딩 그림은 공통 셋과 지금 주장 한 장만 둔다(엔딩 설계 8절): 엔딩 모음에서 주장을 바꿔 다시 보면 앞 주장의
+        """엔딩 그림은 공통 셋과 지금 주장 한 장(예고가 있으면 예고 그림 한 장 더)만 둔다(엔딩 설계 8절): 엔딩 모음에서 주장을 바꿔 다시 보면 앞 주장의
         그림을 버리고 풀던 것은 취소한다."""
         keep = f"ending:captain_{captain}"
         for name in [name for name in self._pictures if name.startswith("ending:captain_") and name != keep]:
@@ -1021,7 +1021,7 @@ class GamePainter:
         return self._scene_frame(game, k, motion, shot)
 
     def _ending_frame(self, game, k: int, motion: bool) -> QImage:
-        """엔딩 한 장: 장면 그림 넷을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
+        """엔딩 한 장: 장면 그림(넷과 예고 한 장)을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
         screens의 층(건너뛰기 안내)을 칠한다."""
         self._keep_captain(game.ending_captain)
         self.load_ahead(ending_scenes.pictures(game.ending_captain))
