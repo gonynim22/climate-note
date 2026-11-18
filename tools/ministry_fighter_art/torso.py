@@ -33,8 +33,9 @@ def skin(r, g, b):
     return (r > 190) & (g > 105) & (g < 235) & (b > 70) & (b < 200) & (r - g > 24) & (g - b > 8) & (r - b > 60)
 
 
-def face_box(px: np.ndarray) -> tuple[int, int, int, int] | None:
-    """가장 큰 피부색 덩어리의 (x0, y0, x1, y1), 끝은 포함하지 않는다. 너무 작으면 None."""
+def largest_skin_box(px: np.ndarray) -> tuple[int, int, int, int] | None:
+    """옛 얼굴 규칙: 가장 큰 피부색 덩어리(3×3 넘게). 기후부 손 규칙(hd_align.TORSO)만 쓴다 — 승인·구운 기후부
+    시트가 이 규칙으로 맞춰져 있어 바꾸면 기후부가 옮겨진다."""
     r, g, b, a = _channels(px)
     labels, _count = ndimage.label((a >= OPAQUE) & skin(r, g, b))
     best = None
@@ -44,6 +45,37 @@ def face_box(px: np.ndarray) -> tuple[int, int, int, int] | None:
         area = int((labels[box] == number).sum())
         x0, y0, x1, y1 = box[1].start, box[0].start, box[1].stop, box[0].stop
         if area > 4 and y1 - y0 > 2 and x1 - x0 > 2 and (best is None or area > best[0]):
+            best = (area, (x0, y0, x1, y1))
+    return best[1] if best else None
+
+
+FACE_SIDE = 20                           # 얼굴 덩어리 가로·세로 최소 = 그림 키 ÷ 이 값(3 이상)
+FACE_TOP = 0.45                          # 얼굴 덩어리 가운데 줄이 실루엣 위쪽 이 몫 안에 있어야 한다
+
+
+def face_box(px: np.ndarray) -> tuple[int, int, int, int] | None:
+    """얼굴: 실루엣 위쪽 FACE_TOP 안에 가운데가 있는 피부색 덩어리 가운데 가장 큰 것의 (x0, y0, x1, y1).
+
+    가장 큰 덩어리만 고르면 3배 그림에서는 베이지 바지·맨팔을 얼굴로 잡는다(최종 검토 C1, 2026-11-18).
+    가로·세로가 그림 키의 1/FACE_SIDE(3 이상) 이상이어야 한다(작은 점 제외). 없으면 None(성평등부 정령처럼
+    피부색 얼굴이 없는 그림). 끝은 포함하지 않는다.
+    """
+    r, g, b, a = _channels(px)
+    solid = a >= OPAQUE
+    rows = np.flatnonzero(solid.any(axis=1))
+    if not rows.size:
+        return None
+    height = int(rows[-1] + 1 - rows[0])
+    side, limit = max(3, round(height / FACE_SIDE)), rows[0] + FACE_TOP * height
+    labels, _count = ndimage.label(solid & skin(r, g, b))
+    best = None
+    for number, box in enumerate(ndimage.find_objects(labels), 1):
+        if box is None:
+            continue
+        x0, y0, x1, y1 = box[1].start, box[0].start, box[1].stop, box[0].stop
+        area = int((labels[box] == number).sum())
+        if (area > 4 and y1 - y0 >= side and x1 - x0 >= side and (y0 + y1) / 2 <= limit
+                and (best is None or area > best[0])):
             best = (area, (x0, y0, x1, y1))
     return best[1] if best else None
 

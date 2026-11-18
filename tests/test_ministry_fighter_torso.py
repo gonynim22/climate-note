@@ -54,3 +54,28 @@ def test_sampled_colors_cover_most_of_the_middle_body_with_few_colors():
     colors = torso.sample_colors(stripes)
     assert 1 <= len(colors) <= torso.MAX_COLORS
     assert _rgb(JACKET) == colors.tolist()[0]       # 가장 많은 색부터
+
+
+# ── 최종 검토 C1(2026-11-18): 새 그림에서 베이지 바지·맨팔·작은 점을 얼굴로 잡던 것 ──
+TROUSERS = (225, 185, 140, 255)           # 피부색 규칙을 통과하는 베이지 바지
+
+
+def test_face_is_the_head_not_bigger_skin_coloured_trousers():
+    figure = _figure(40, 60,
+                     (SKIN, 14, 4, 22, 12),          # 얼굴 8×8(위)
+                     (JACKET, 12, 12, 24, 28),
+                     (TROUSERS, 13, 28, 23, 58))     # 바지 10×30(더 크다)
+    assert torso.face_box(figure) == (14, 4, 22, 12)
+
+
+def test_a_bare_arm_beside_the_body_is_not_the_face():
+    figure = _figure(40, 60,
+                     (SKIN, 16, 4, 24, 12),          # 얼굴 8×8
+                     (JACKET, 14, 12, 26, 30),
+                     (SKIN, 4, 14, 12, 30))          # 뒤쪽 맨팔 8×16(더 크고 아래)
+    assert torso.face_box(figure) == (16, 4, 24, 12)
+
+
+def test_a_tiny_skin_speck_is_not_a_face_in_a_big_figure():
+    spirit = _figure(60, 120, (FLAME, 0, 0, 60, 40), (SPIRIT, 20, 40, 40, 120), (SKIN, 30, 60, 33, 63))
+    assert torso.face_box(spirit) is None

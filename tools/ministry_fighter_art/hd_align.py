@@ -63,7 +63,7 @@ def _override_x(cell: np.ndarray, rule) -> float | None:
     """손으로 적은 색 규칙의 몸통 x. 얼굴이 있으면 얼굴 가운데 줄부터 얼굴 키 두 배 아래까지만 본다."""
     r, g, b, a = (cell[:, :, i].astype(np.int16) for i in range(4))
     mask = (a >= OPAQUE) & rule(r, g, b)
-    box = face_box(cell)
+    box = torso.largest_skin_box(cell)          # 기후부는 승인 시트가 맞춰진 옛 얼굴 규칙 그대로
     if box:
         _x0, y0, _x1, y1 = box
         mask[:(y0 + y1 + 1) // 2] = False
@@ -352,6 +352,72 @@ def _posed(edges: list[dict]) -> list[dict]:
     return [row for row in edges if row.get("pose") != "idle"]
 
 
+def unknown_rows(character) -> list[dict]:
+    """몸통을 못 재 옮기지 않은 장(옛 도트나 새 그림 쪽). 대조표·요약표가 센다(최종 검토 I1)."""
+    dot, fine = character.sheet, character.sheet_hd
+    dot_px, fine_px = _sheet_pixels(dot), _sheet_pixels(fine)
+    manifests = [{"cell": sheet.cell, "columns": sheet.columns, "animations": sheet.animations} for sheet in (dot, fine)]
+    rules = [torso_rule(character.id, _idle_cell(px, manifest)) for px, manifest in zip((dot_px, fine_px), manifests)]
+    rows = []
+    for anim in dot.animations:
+        for frame in range(len(dot.animations[anim])):
+            for which, px, manifest, rule in zip(("옛 도트", "새 그림"), (dot_px, fine_px), manifests, rules):
+                if rule(cell_pixels(px, manifest, manifest["animations"][anim][frame])) is None:
+                    rows.append({"anim": anim, "frame": frame, "which": which})
+    return rows
+
+
+CHECK_FACE = (255, 0, 0)                 # 몸통 확인 그림: 얼굴 상자
+CHECK_TORSO = (255, 0, 255)              # 몸통 색으로 잡힌 화소
+CHECK_LINE = (0, 200, 0)                 # 몸통 x
+
+
+def _check_panel(cell: np.ndarray, character: str, zoom: int) -> np.ndarray:
+    idle = cell.copy()
+    rule = torso_rule(character, idle)
+    x = rule(idle)
+    if character in TORSO:
+        r, g, b, a = (idle[:, :, i].astype(np.int16) for i in range(4))
+        mask, box = (a >= OPAQUE) & TORSO[character](r, g, b), torso.largest_skin_box(idle)
+    else:
+        colors = torso.sample_colors(idle)
+        keys = (idle[:, :, 0].astype(np.int32) << 16) | (idle[:, :, 1].astype(np.int32) << 8) | idle[:, :, 2]
+        wanted = (colors[:, 0].astype(np.int32) << 16) | (colors[:, 1].astype(np.int32) << 8) | colors[:, 2]
+        mask, box = (idle[:, :, 3] >= OPAQUE) & np.isin(keys, wanted), torso.face_box(idle)
+    panel = idle.copy()
+    panel[mask] = CHECK_TORSO + (255,)
+    big = np.kron(np.concatenate([idle, panel], axis=1), np.ones((zoom, zoom, 1), np.uint8))
+    w = idle.shape[1] * zoom
+    if box:
+        x0, y0, x1, y1 = (v * zoom for v in box)
+        for left in (0, w):
+            big[y0, left + x0:left + x1, :3] = CHECK_FACE
+            big[y1 - 1, left + x0:left + x1, :3] = CHECK_FACE
+            big[y0:y1, left + x0, :3] = CHECK_FACE
+            big[y0:y1, left + x1 - 1, :3] = CHECK_FACE
+    if x is not None:
+        column = int((x + 0.5) * zoom)
+        big[:, w + column, :3] = CHECK_LINE
+        big[:, w + column, 3] = 255
+    return big
+
+
+def torso_check(character, zoom: int = 2) -> np.ndarray:
+    """몸통 확인 그림(RGBA): 옛 도트(×3·zoom)와 새 그림(×zoom) 대기 장을 각각 원본·표시본으로 나란히 둔다.
+    빨간 상자 = 얼굴, 자홍 = 몸통 색으로 잡힌 화소, 초록 세로선 = 몸통 x(최종 검토 I2)."""
+    panels = []
+    for sheet, scale in ((character.sheet, zoom * character.sheet_hd.dot_scale), (character.sheet_hd, zoom)):
+        px = _sheet_pixels(sheet)
+        manifest = {"cell": sheet.cell, "columns": sheet.columns}
+        panels.append(_check_panel(cell_pixels(px, manifest, sheet.animations["idle"][0]), character.id, scale))
+    height = max(panel.shape[0] for panel in panels)
+    padded = [np.pad(p, ((height - p.shape[0], 0), (0, 8), (0, 0))) for p in panels]
+    board = np.concatenate(padded, axis=1)
+    background = np.array([169, 176, 186, 255], np.uint8)
+    board[board[:, :, 3] == 0] = background
+    return board
+
+
 def summary_row(character, baked: Baked | None, poses: dict | None = None) -> dict:
     """한꺼번에 굽기 요약표 한 줄: 옮긴 장·가장 크게(칸)·판정 REACH_SLACK칸 넘게 다른 타격 수·그중 옛 도트보다
     나빠진 수·벽 장 수·그중 대기가 아닌 장 수."""
@@ -360,7 +426,8 @@ def summary_row(character, baked: Baked | None, poses: dict | None = None) -> di
     far = [row for row in hits if row["fine"] is None or abs(row["fine"] - row["box"]) > REACH_SLACK]
     return {"name": character.short_name, "id": character.id,
             "moved": baked.moved if baked else None, "largest": baked.largest if baked else None,
-            "far": len(far), "worse": len(worse_hits(hits)), "walls": len(edges), "walls_posed": len(_posed(edges))}
+            "far": len(far), "worse": len(worse_hits(hits)), "walls": len(edges), "walls_posed": len(_posed(edges)),
+            "unknown": len(unknown_rows(character))}
 
 
 def report(character, poses: dict | None = None) -> str:
@@ -389,6 +456,9 @@ def report(character, poses: dict | None = None) -> str:
               "위 목록 가운데 새 그림이 옛 도트보다 상자에서 더 벗어난 것(다시 그릴 대상).", ""]
     lines += [f"- {row['move']} {row['hit']}타 ({row['anim']} {row['frame']}장{', ' + row['pose'] if poses else ''}): "
               f"상자 {row['box']}, 옛 도트 {row['dot']}, 새 그림 {row['fine']}" for row in worse]
+    unknown = unknown_rows(character)
+    lines += ["", f"## 몸통을 못 잰 장(옮기지 않음): {len(unknown)}개", ""]
+    lines += [f"- {row['anim']} {row['frame']}장: {row['which']}" for row in unknown]
     lines += ["", f"## 벽에서 화면 밖으로 옛 도트보다(또 {WALL_SLACK}칸보다) 더 나가는 장: {len(edges)}개", "",
               f"대기(idle) 자세가 아닌 장: {len(_posed(edges))}개(대기는 승인 그림이라 다시 그리지 않는다)", "",
               f"| 동작 | 장 |{head} 벽 | 옛 도트 | 새 그림 |", "|---|---|" + ("---|" if poses else "") + "---|---|---|"]

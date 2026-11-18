@@ -268,3 +268,10 @@ def test_the_pilot_command_builds_and_checks(pilot):
                               env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
         assert done.returncode == code, done.stderr
     assert (pilot / "check.md").is_file() and (pilot / "review.png").is_file()
+
+
+def test_build_records_whether_each_torso_was_found(pilot):
+    """최종 검토 I1: 몸통을 못 재 그림 가운데에 놓은 자세를 pose-index에 남긴다."""
+    hd_pilot.build(pilot)
+    records = {row["id"]: row for row in json.loads((pilot / "pose-index.json").read_text(encoding="utf-8"))}
+    assert records["stand"]["torso_known"] is True and records["idle"]["torso_known"] is True

@@ -383,8 +383,9 @@ def _box(art: np.ndarray) -> tuple[int, int, int, int] | None:
     return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if xs.size else None
 
 
-def _place(art: np.ndarray, cell, origin, colors: np.ndarray, where: str) -> tuple[np.ndarray, float]:
-    """칸 크기 판에 몸통이 기준점 x, 그림 맨 아래가 기준점 y 바로 위에 오게 놓는다. 몸통을 모르면 그림 가운데."""
+def _place(art: np.ndarray, cell, origin, colors: np.ndarray, where: str) -> tuple[np.ndarray, float, bool]:
+    """칸 크기 판에 몸통이 기준점 x, 그림 맨 아래가 기준점 y 바로 위에 오게 놓는다. 몸통을 모르면 그림 가운데.
+    (판, 놓은 기준 x, 몸통을 찾았는가)."""
     x = torso.torso_x(art, colors)
     anchor = art.shape[1] / 2 if x is None else x
     left, top = origin[0] - round(anchor), origin[1] - art.shape[0]
@@ -394,7 +395,7 @@ def _place(art: np.ndarray, cell, origin, colors: np.ndarray, where: str) -> tup
                          f"{art.shape[1]}×{art.shape[0]}). 덜 뻗게 다시 그린다")
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[top:top + art.shape[0], left:left + art.shape[1]] = art
-    return canvas, anchor
+    return canvas, anchor, x is not None
 
 
 def _cut(raw: np.ndarray, columns: int, rows: int) -> list[tuple[int, int, int, int]]:
@@ -434,9 +435,9 @@ def _sheet_poses(folder: Path, sheet: dict, data: dict, palette, colors) -> dict
     out = {}
     for pose, (art, source_box) in arts.items():
         fitted = _fit(art, scale, palette)
-        canvas, anchor = _place(fitted, data["cell"], data["origin"], colors, f"{name} {pose}")
+        canvas, anchor, known = _place(fitted, data["cell"], data["origin"], colors, f"{name} {pose}")
         out[pose] = (canvas, {"id": pose, "sheet": name, "source_box": source_box, "scale": round(scale, 4),
-                              "torso_x": anchor, "size": [fitted.shape[1], fitted.shape[0]]})
+                              "torso_x": anchor, "torso_known": known, "size": [fitted.shape[1], fitted.shape[0]]})
     return out
 
 
@@ -471,9 +472,10 @@ def build(folder: Path) -> Built:
     with Image.open(folder / "idle.png") as image:
         idle = np.asarray(image.convert("RGBA"))
     palette, colors = _palette(idle), torso.sample_colors(idle)
-    canvas, anchor = _place(idle, data["cell"], data["origin"], colors, "idle.png")
+    canvas, anchor, known = _place(idle, data["cell"], data["origin"], colors, "idle.png")
     poses = {"idle": canvas}
-    records = {"idle": {"id": "idle", "sheet": "idle.png", "torso_x": anchor, "size": [idle.shape[1], idle.shape[0]]}}
+    records = {"idle": {"id": "idle", "sheet": "idle.png", "torso_x": anchor, "torso_known": known,
+                        "size": [idle.shape[1], idle.shape[0]]}}
     for sheet in sheets:
         for pose, (canvas, record) in _sheet_poses(folder, sheet, data, palette, colors).items():
             poses[pose], records[pose] = canvas, record                         # 뒤 묶음이 이긴다

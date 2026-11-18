@@ -390,6 +390,7 @@ def test_the_tool_bakes_every_character_under_a_source_root(tmp_path):
     assert (tmp_path / "rep" / "climate.md").read_text(encoding="utf-8").startswith("# 기후부 128 판정 대조표")
     summary = (tmp_path / "rep" / "summary.md").read_text(encoding="utf-8")
     assert "| 기후부 | climate | 0 |" in summary                                       # 옮긴 장 0
+    assert (tmp_path / "rep" / "climate-torso.png").is_file()                          # 몸통 확인 그림(I2)
 
 
 def test_the_tool_reports_an_evolved_boss_too(tmp_path):
@@ -420,3 +421,63 @@ def test_the_tool_bakes_into_a_folder_and_writes_the_report(tmp_path):
     assert text.startswith("# 기후부 128 판정 대조표")
     assert f"잰 시트: `{out / 'climate.png'}`" in text                                # --out에 구운 시트를 잰다
     assert "옮긴 장 0" in done.stdout
+
+
+# ── 최종 검토 C1·I1·I2·I3(2026-11-18) ──
+def _idles(folder: Path):
+    for listing in sorted(folder.glob("*.json")):
+        if listing.stem == "effects":
+            continue
+        image, manifest = _sheet_image(folder, listing.stem)
+        yield listing.stem, hd_align.cell_pixels(_rgba(image), manifest, manifest["animations"]["idle"][0])
+
+
+@pytest.mark.parametrize("folder", ["sprites", "sprites_hd"])
+def test_every_idle_finds_a_face_except_the_spirit(folder):
+    """22명 옛 도트·새 그림 대기 장: 사람은 얼굴을 찾고, 피부색 얼굴이 없는 성평등부 정령은 None."""
+    found = {ident: torso.face_box(idle) for ident, idle in _idles(DATA / folder)}
+    assert len(found) == 22
+    assert found["family"] is None
+    assert [ident for ident, box in found.items() if box is None and ident != "family"] == []
+
+
+def _hue(color) -> float:
+    import colorsys
+    return colorsys.rgb_to_hsv(*(c / 255 for c in color))[0]
+
+
+def test_torso_colours_are_the_chest_not_the_trousers():
+    """C1에서 바지 색을 뽑던 노동부(형광 조끼)·교육부(초록 겉옷)는 가슴 색을 뽑는다."""
+    idles = dict(_idles(DATA / "sprites_hd"))
+    vest = torso.sample_colors(idles["labor"])[0]
+    jacket = torso.sample_colors(idles["education"])[0]
+    assert 0.12 <= _hue(vest) <= 0.30                                                # 노랑~연두
+    assert 0.25 <= _hue(jacket) <= 0.50                                              # 초록
+
+
+def test_every_fine_sheet_keeps_its_art_inside_its_cells():
+    """22장 모두, 쓰는 칸마다 그림이 칸 가장자리에 닿지 않는다(보스의 큰 칸 포함, Review Focus 4)."""
+    touching = []
+    for listing in sorted((DATA / "sprites_hd").glob("*.json")):
+        image, manifest = _sheet_image(DATA / "sprites_hd", listing.stem)
+        px = _rgba(image)
+        w, h = manifest["cell"]
+        for cell in {c for cells in manifest["animations"].values() for c in cells}:
+            ys, xs = np.nonzero(hd_align.cell_pixels(px, manifest, cell)[:, :, 3])
+            if xs.size and (xs.min() == 0 or ys.min() == 0 or xs.max() == w - 1 or ys.max() == h - 1):
+                touching.append((listing.stem, cell))
+    assert touching == []
+
+
+def test_unknown_torso_frames_are_counted_and_reported(climate):
+    rows = hd_align.unknown_rows(climate)
+    assert all(set(row) == {"anim", "frame", "which"} and row["which"] in ("옛 도트", "새 그림") for row in rows)
+    assert "## 몸통을 못 잰 장(옮기지 않음): " in hd_align.report(climate)
+    assert hd_align.summary_row(climate, None)["unknown"] == len(rows)
+
+
+def test_torso_check_draws_both_idles_with_the_face_and_torso_marks(climate):
+    board = hd_align.torso_check(climate)
+    assert board.ndim == 3 and board.shape[2] == 4
+    assert (np.all(board[:, :, :3] == hd_align.CHECK_FACE, axis=2)).any()             # 얼굴 상자
+    assert (np.all(board[:, :, :3] == hd_align.CHECK_TORSO, axis=2)).any()            # 몸통 색 칠
