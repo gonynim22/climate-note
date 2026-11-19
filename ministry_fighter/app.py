@@ -5,15 +5,27 @@
 import logging
 from pathlib import Path
 
+import holidays
 from app_paths import resource_root
+from ministry_fighter import playtime
 from ui_mini_apps import MiniAppSpec
 
 _logger = logging.getLogger("app_error")
 
 
+def play_status() -> playtime.PlayStatus:
+    """지금 정부대전을 할 수 있는가(PC 시계와 앱 공휴일 자료, 근무시간 잠금 설계 1절)."""
+    return playtime.status(playtime.now(), holidays.is_holiday)
+
+
+def closed_notice() -> str | None:
+    """근무시간이면 주머니 안내 글, 아니면 None(주머니·메인 창이 창을 만들기 전에 묻는다)."""
+    return playtime.notice(play_status())
+
+
 def _create_window(parent):
     from ministry_fighter.window import MinistryFighterWindow  # 타일을 눌렀을 때만 창 모듈을 불러온다
-    return MinistryFighterWindow(parent)
+    return MinistryFighterWindow(parent, work_hours=play_status)  # 점심에 연 창은 스스로 13시에 닫는다
 
 
 def clear_data() -> None:
@@ -35,4 +47,5 @@ APP = MiniAppSpec(
     create_window=_create_window,
     clear_data=clear_data,
     reset_note="정부대전 2026 진행",
+    closed_notice=closed_notice,
 )

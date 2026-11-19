@@ -443,3 +443,44 @@ def test_quiet_save_writer_needs_no_app_modules(tmp_path):
                           encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "MyDesktopCalendar" / "ministry_fighter" / "save.json").is_file()
+
+
+# ── 근무시간 잠금(2026-11-20): EXE 시나리오는 근무시간이면 게임 창 대신 잠금을 확인한다 ──
+CLOSED_AT_TEN = "근무시간에는 열리지 않습니다\n오늘 12:00부터 할 수 있습니다"
+
+
+@pytest.mark.parametrize("moment, notice", [
+    ((2026, 11, 20, 10, 0), CLOSED_AT_TEN),                                                  # 금 10시
+    ((2026, 11, 20, 12, 30), None), ((2026, 11, 21, 10, 0), None),                           # 점심·토요일
+    ((2026, 10, 9, 10, 0), None),                                                            # 한글날(공휴일 자료)
+])
+def test_ministry_fighter_closed_now_matches_the_game(monkeypatch, moment, notice):
+    from datetime import datetime
+    from ministry_fighter import playtime
+    monkeypatch.setattr(playtime, "now", lambda: datetime(*moment))
+    assert smoke.ministry_fighter_closed_now() == notice
+
+
+@pytest.mark.parametrize("notice, name", [
+    (None, "정부대전 2026 실행"),
+    (CLOSED_AT_TEN, "정부대전 2026 실행 (근무시간에는 열리지 않습니다)"),
+])
+def test_ministry_fighter_tile_name_follows_the_pocket(notice, name):
+    """주머니가 닫힌 타일 접근 이름 끝에 안내 첫 줄을 붙인다(ui_mini_apps). 화면 자동화는 이름이 정확히 같아야 누른다."""
+    assert smoke.ministry_fighter_tile_name(notice) == name
+
+
+def test_closed_now_needs_no_app_modules(tmp_path):
+    """검사 프로세스에는 src/ 경로가 없다: 공휴일 자료는 파일로만 읽고 앱 모듈(app_paths·security 등)을 불러오지 않는다."""
+    from pathlib import Path
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    script = tmp_path / "closed_now.py"
+    lines = ["import sys", f"sys.path.insert(0, {str(tools)!r})", "import smoke_release as smoke",
+             "smoke.ministry_fighter_closed_now()",
+             "bad = sorted(name for name in ('app_paths', 'security', 'database', 'holidays', 'PySide6') if name in sys.modules)",
+             "print(bad)", "sys.exit(1 if bad else 0)"]
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr
+

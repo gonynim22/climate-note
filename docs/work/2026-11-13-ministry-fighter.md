@@ -1549,3 +1549,19 @@
 - **교대 실행**: 옛 EXE는 게시 v4.9(`output/harness/20261111-224219-806fe68763/dist/`, SHA-256 `79C6C9FA…`). v4.9 → v5.0 → v4.9 `20261120-023823-633ba64e29`·`20261120-023920-471c3adc58`·`20261120-023951-48d7c5ef55` 모두 통과. 메인 창까지 v4.9 6.28·5.85·6.08·5.91·6.07·5.84초(평균 6.01), v5.0 6.30·6.49·6.26초(평균 6.35, +0.34초).
 - **게임 창 메모리**(합성 데이터, 스크래치 `game_memory.py`, 결과 `output/harness/memory-20261120-v50-game/memory.json`): 게임 열기 전 작업 집합 218.8MB·전용 483.4MB, 연 뒤 15초 294.0·555.2MB, 30초 300.9·562.1MB(최대 작업 집합 303.6MB). 정부대전 오류 줄 0.
 - **남은 것**: 수동 확인(실제 키보드로 대회 한 번, Win+D·혼합 DPI에서 게임 창, PIN 잠금 중 게임, 실제 소리 장치), main 합치기·push(요청 때), GitLab Release 게시(사용자), 미룬 사소 4·5.
+
+## 근무시간 잠금 (2026-11-20 오전)
+
+- **요청**: 사용자 "점심시간에만 작동하도록 해줘", 이유는 "게임이잖아. 근무시간에 하면 안돼". 정한 것: 평일 09~18시는 막고 그중 점심 12~13시만 연다. 출근 전·퇴근 뒤·주말·공휴일은 연다(1번). 08:55·12:55에 알리고 09:00·13:00에 멈춤·저장·닫기(추천대로). 근무시간 타일은 그대로 두고 아이콘만 그레이스케일로, 누르면 본체 주머니 안 안내(A). 빌드는 하지 않음.
+- **설계·계획**: `docs/superpowers/specs/2026-11-20-ministry-fighter-work-hours-design.md`(2308202), `docs/superpowers/plans/2026-11-20-ministry-fighter-work-hours.md`(ad0a1d5). Native 실행.
+- **구현**
+  - `ministry_fighter/playtime.py`: 판단과 글. 표준 라이브러리만 쓴다.
+  - 공용 `MiniAppSpec.closed_notice`
+    - 주머니(`ui_mini_apps`): 회색 아이콘(`grayscale_icon`), 카드 안 말풍선 3초, 누를 때 다시 판단.
+    - 메인 창(`_open_optional_mini_app`): 닫힌 시간이면 창을 만들지 않는다.
+  - 게임 창 `work_hours`: 늦어도 30초마다(다음 알림·닫힘이 더 가까우면 그때) 확인한다. 5분 전에는 HUD 바로 아래 띠를 5초 띄우고, 아래 띠에 닫힐 시각을 남긴다. 닫힐 시각이면 숨김 경로로 닫는다.
+  - 등록 `app.py`: `play_status`·`closed_notice`를 연결하고, 창에 `work_hours`를 넘긴다.
+- **release 검사**: `tools/smoke_release.ministry_fighter_scenario`가 근무시간이면 회색 타일(`정부대전 2026 실행 (근무시간에는 열리지 않습니다)`)을 눌러 창이 뜨지 않는지만 본다(`mode: work_hours`). **v5.0 마무리 release는 점심·퇴근 뒤·주말에 돌려야 게임 창 확인(`mode: open`)이 된다.** 시험용 잠금 풀기 길은 일부러 만들지 않았다.
+- **화면 그림**(작업 폴더 `output/design/ministry-fighter-work-hours-20261120/`, 추적 안 함): `pocket_closed.png`·`pocket_closed_notice.png`(10:00), `pocket_lunch.png`(12:30), `game_1257_warning.png`(12:57). 처음에는 띠가 위 HUD(체력 줄·시간)를 가려서 화면 높이 0.22 아래로 옮겼다(시험 RED→GREEN).
+- **시험 고정**: 실제 등록부로 게임을 여는 `test_ministry_fighter_app.py`는 `playtime.now`를 토요일로 고정한다. 근무시간에 시험을 돌려도 열린다.
+- **빌드 영향**: 새벽의 v5.0 최종 EXE(879EE4DA, 본 폴더 dist)에는 이 잠금이 없다. 배포하려면 full → PowerShell release(점심·퇴근 뒤·주말) → exe_handoff_check → 기록을 다시 한다.

@@ -1203,6 +1203,7 @@ def test_five_minutes_before_closing_warns_once(make, qtbot):
     assert win.status_label.text() == "13:00에 닫힘(근무시간)"
     assert win._banner_timer.isActive() and win._banner_timer.interval() == w.BANNER_MS == 5000
     assert win.view.rect().contains(win.work_banner.geometry())
+    assert win.work_banner.y() >= win.view.height() * 0.2           # 위 HUD(체력 줄·시간·이름)를 가리지 않는다
     win._banner_timer.timeout.emit()
     assert not win.work_banner.isVisible()
     clock.set(12, 58)

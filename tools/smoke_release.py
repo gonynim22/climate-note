@@ -12,6 +12,7 @@ from ctypes import wintypes as W
 from datetime import date, timedelta
 import hashlib
 import http.server
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -734,6 +735,27 @@ def screen_text_scenario(exe, run_dir):
 
 MINISTRY_FIGHTER_TITLE = "정부대전 2026 · 기후노트"      # 게임 창 제목(창 모듈의 TITLE + 앱 이름)
 MINISTRY_FIGHTER_SECONDS = 6                         # 창이 뜬 뒤 오프닝을 돌리며 지켜보는 시간
+MINISTRY_FIGHTER_TILE = "정부대전 2026 실행"            # 주머니 타일 접근 이름(ministry_fighter/app.py)
+MINISTRY_FIGHTER_CLOSED_SECONDS = 4                  # 근무시간에 타일을 누른 뒤 게임 창이 뜨지 않는지 지켜보는 시간
+
+
+def ministry_fighter_closed_now() -> str | None:
+    """EXE와 같은 판단(PC 시계·앱 공휴일 자료)으로 지금 근무시간이면 주머니 안내 글, 아니면 None(근무시간 잠금 2026-11-20).
+
+    검사 프로세스에는 앱 모듈 경로(src/)가 없다. 공휴일 자료 src/holidays.py는 표준 라이브러리만 쓰는 자료 파일이라
+    다른 이름으로 파일에서 읽는다(앱 데이터 폴더에 손대는 앱 모듈은 부르지 않는다)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from ministry_fighter import playtime
+    spec = importlib.util.spec_from_file_location("_smoke_holiday_data", ROOT / "src" / "holidays.py")
+    holiday_data = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(holiday_data)
+    return playtime.notice(playtime.status(playtime.now(), holiday_data.is_holiday))
+
+
+def ministry_fighter_tile_name(notice: str | None) -> str:
+    """주머니 타일의 접근 이름. 닫힌 시간이면 끝에 안내 첫 줄을 붙인다(ui_mini_apps.MiniAppsPocket)."""
+    return MINISTRY_FIGHTER_TILE if notice is None else f"{MINISTRY_FIGHTER_TILE} ({notice.splitlines()[0]})"
 
 
 def check_ministry_fighter_log(data_root) -> int:
@@ -770,7 +792,10 @@ def quiet_ministry_fighter_progress() -> dict:
 
 def ministry_fighter_scenario(exe, run_dir):
     """EXE에서 주머니의 정부대전 타일을 눌러 게임 창이 뜨고 오프닝이 도는 동안 멈추지 않는지 본다. 게임을 걷어낸
-    빌드는 건너뛴다. 끝나면 오류 기록에 정부대전 줄이 없어야 한다(자료·글꼴·그림을 EXE에서 읽지 못하면 남는다)."""
+    빌드는 건너뛴다. 끝나면 오류 기록에 정부대전 줄이 없어야 한다(자료·글꼴·그림을 EXE에서 읽지 못하면 남는다).
+
+    근무시간(평일 09~12·13~18시, 2026-11-20 잠금)에는 게임 창을 열 수 없다: 회색 타일을 눌러도 게임 창이 뜨지 않고
+    앱이 살아 있는지 본다(mode "work_hours"). 게임 창이 EXE에서 뜨는지는 점심·퇴근 뒤·주말에 돌린 release만 본다."""
     if not (ROOT / "ministry_fighter").is_dir():
         return {"status": "skipped", "reason": "선택형 미니게임을 걷어낸 빌드"}
     folder = run_dir / "smoke" / "ministry_fighter"
@@ -794,8 +819,15 @@ def ministry_fighter_scenario(exe, run_dir):
         if _uia(uia, "invoke", "미니앱 주머니", pid) != "invoked":
             raise RuntimeError("ministry_fighter: 미니앱 주머니를 찾지 못했습니다.")
         time.sleep(1)
-        if _uia(uia, "invoke", "정부대전 2026 실행", pid) != "invoked":
-            raise RuntimeError("ministry_fighter: 정부대전 타일을 찾지 못했습니다.")
+        notice = ministry_fighter_closed_now()
+        if _uia(uia, "invoke", ministry_fighter_tile_name(notice), pid) != "invoked":
+            raise RuntimeError("ministry_fighter: 정부대전 타일을 찾지 못했습니다(근무시간 경계 시각이었다면 다시 돌린다).")
+        if notice is not None:
+            time.sleep(MINISTRY_FIGHTER_CLOSED_SECONDS)
+            if process.poll() is not None or any(w["title"] == MINISTRY_FIGHTER_TITLE for w in windows_in_job(job)):
+                raise RuntimeError("ministry_fighter: 근무시간인데 게임 창이 떴거나 앱이 끝났습니다.")
+            logs = check_ministry_fighter_log(data_root)
+            return {"status": "passed", "mode": "work_hours", "window": None, "error_logs": logs}
         game = _wait_for(lambda: next((w for w in windows_in_job(job) if w["title"] == MINISTRY_FIGHTER_TITLE), None), 20)
         if game is None:
             raise TimeoutError("ministry_fighter: 게임 창이 뜨지 않았습니다.")
@@ -805,7 +837,7 @@ def ministry_fighter_scenario(exe, run_dir):
             raise RuntimeError("ministry_fighter: 게임 창이 오프닝 도중 멈추거나 사라졌습니다.")
         size = (still["width"], still["height"])
     logs = check_ministry_fighter_log(data_root)
-    return {"status": "passed", "window": size, "error_logs": logs}
+    return {"status": "passed", "mode": "open", "window": size, "error_logs": logs}
 
 
 def scenario(exe, run_dir, name):

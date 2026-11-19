@@ -56,6 +56,7 @@ MUSIC_POLL_MS = 50             # 곡을 굽는 동안 다 됐는지 보는 간�
 WORK_POLL_MS = 30_000          # 근무시간을 다시 보는 간격(밀리초). 다음 알림·닫힘이 더 가까우면 그때 본다
 WORK_MIN_MS = 250              # 타이머가 조금 일찍 와도 너무 잦게 돌지 않게
 BANNER_MS = 5000               # 닫히기 5분 전 화면 위 띠가 머무는 시간(밀리초)
+BANNER_TOP = 0.22              # 그 띠의 위치(게임 화면 높이에 대한 비율, 위 HUD 바로 아래)
 ACTIVATE_GRACE = 0.25          # 창이 활성화된 뒤 이만큼(초) 안의 게임 화면 누름은 활성화 클릭이다(건너뛰지 않는다)
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
                                                      labels.MENU_RESTART)
@@ -607,7 +608,7 @@ class MinistryFighterWindow(QWidget):
         if self._save_failed:
             text = labels.STATUS_SAVE_FAILED
         elif self._work_closing is not None:
-            text = labels.WORK_STATUS.format(time=f"{self._work_closing:%H:%M}")
+            text = playtime.STATUS_TEXT.format(time=f"{self._work_closing:%H:%M}")
         elif self.show_input and (self._trail or self._move_name):
             text = " ".join(self._trail) + (f"  →  {self._move_name}" if self._move_name else "")
         if self.status_label.text() != text:
@@ -632,10 +633,11 @@ class MinistryFighterWindow(QWidget):
 
     def _show_work_banner(self, closes_at) -> None:
         banner, inset = self.work_banner, 8
-        banner.setText(labels.WORK_WARNING.format(time=f"{closes_at:%H:%M}"))
+        banner.setText(playtime.WARNING_TEXT.format(time=f"{closes_at:%H:%M}"))
         banner.adjustSize()
         banner.resize(min(banner.width(), self.view.width() - 2 * inset), banner.height())
-        banner.move((self.view.width() - banner.width()) // 2, inset)
+        # 위 HUD(체력 줄·시간·이름 띠, 화면 높이의 약 0.19까지) 바로 아래 하늘 자리: 겨루는 중 체력·두 캐릭터를 가리지 않는다
+        banner.move((self.view.width() - banner.width()) // 2, round(self.view.height() * BANNER_TOP))
         banner.raise_()
         banner.show()
         self._banner_timer.start()

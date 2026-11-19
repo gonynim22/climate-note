@@ -39,6 +39,14 @@ from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def day_off(monkeypatch):
+    """실제 등록부로 게임을 여는 시험은 쉬는 날(2026-11-21 토 10:00)로 고정한다: 근무시간에 시험을 돌려도 열린다."""
+    from datetime import datetime
+    from ministry_fighter import playtime
+    monkeypatch.setattr(playtime, "now", lambda: datetime(2026, 11, 21, 10, 0))
+
+
 @pytest.fixture
 def main(app_dir, qapp, qtbot, monkeypatch):
     import database as db
@@ -144,3 +152,46 @@ def test_quit_saves_and_shuts_down(qtbot, main):
     changed(game)
     assert main.prepare_for_quit()
     assert main._optional_windows == {} and (save_folder() / "save.json").is_file()
+
+
+# ── 근무시간 잠금(설계 docs/superpowers/specs/2026-11-20-ministry-fighter-work-hours-design.md) ──
+def at(monkeypatch, *moment):
+    from datetime import datetime
+    from ministry_fighter import playtime
+    monkeypatch.setattr(playtime, "now", lambda: datetime(*moment))
+
+
+def test_registered_game_is_closed_during_work_hours(qtbot, main, monkeypatch):
+    from ministry_fighter.app import APP
+    at(monkeypatch, 2026, 11, 20, 10, 0)                              # 금요일 10시
+    assert APP.closed_notice() == "근무시간에는 열리지 않습니다\n오늘 12:00부터 할 수 있습니다"
+    qtbot.mouseClick(main.sidebar.mini_apps_button, Qt.LeftButton)
+    qtbot.waitUntil(lambda: main._mini_apps_popup is not None and main._mini_apps_popup.isVisible())
+    popup = main._mini_apps_popup
+    tile = popup.optional_cards["ministry_fighter"]
+    assert tile.accessibleName() == "정부대전 2026 실행 (근무시간에는 열리지 않습니다)"
+    qtbot.mouseClick(tile, Qt.LeftButton)
+    assert "ministry_fighter" not in main._optional_windows and popup.closed_notice_label.isVisible()
+    main._close_mini_apps()
+
+
+@pytest.mark.parametrize("moment, closed", [
+    ((2026, 11, 20, 12, 30), False), ((2026, 11, 20, 14, 0), True), ((2026, 11, 20, 18, 0), False),
+    ((2026, 10, 9, 10, 0), False),                                    # 한글날(금): 앱 공휴일 자료로 쉬는 날
+])
+def test_registered_notice_follows_the_clock_and_holiday_data(monkeypatch, moment, closed):
+    from ministry_fighter.app import APP
+    at(monkeypatch, *moment)
+    assert (APP.closed_notice() is not None) is closed
+
+
+def test_game_opened_at_lunch_closes_itself_at_one(qtbot, main, monkeypatch):
+    at(monkeypatch, 2026, 11, 20, 12, 30)
+    game = open_game(qtbot, main)
+    qtbot.waitUntil(lambda: game._work_timer.isActive() and game._work_timer.interval() == 30_000)
+    changed(game)
+    at(monkeypatch, 2026, 11, 20, 13, 0)
+    game._work_timer.timeout.emit()
+    assert not game.isVisible() and (save_folder() / "save.json").is_file()
+    main._open_optional_mini_app("ministry_fighter")                  # 13시 뒤에 다시 눌러도
+    assert not game.isVisible()

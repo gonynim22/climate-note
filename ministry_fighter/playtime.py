@@ -2,16 +2,21 @@
 
 일하는 날의 09:00~12:00과 13:00~18:00(시작 포함·끝 제외)만 닫는다. 점심 12~13시와 출근 전·퇴근 뒤는 연다.
 쉬는 날은 토·일과 공휴일 자료에 있는 날이고, 공휴일 판단은 인자로 받는다(계산하지 않는다: 자료 밖 연도의 평일은
-일하는 날). 시각은 PC 시계를 그대로 믿는다. Qt를 쓰지 않는다.
+일하는 날). 시각은 PC 시계를 그대로 믿는다. Qt도 앱 모듈도 쓰지 않는다(표준 라이브러리만): release 검사 프로세스가
+src/ 경로 없이 부른다(tools/smoke_release.ministry_fighter_closed_now). 그래서 근무시간 글도 labels가 아니라 여기 둔다.
 """
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from ministry_fighter import labels
-
 WORK_START, LUNCH_START, LUNCH_END, WORK_END = time(9, 0), time(12, 0), time(13, 0), time(18, 0)
 WARN_BEFORE = timedelta(minutes=5)          # 닫히기 이만큼 전에 알린다
+
+# 글: 주머니 안내 두 줄, 닫히기 5분 전 게임 화면 위 띠, 게임 창 아래 띠
+CLOSED_TEXT = "근무시간에는 열리지 않습니다"
+OPENS_TEXT = "오늘 {time}부터 할 수 있습니다"
+WARNING_TEXT = "{time}부터 근무시간입니다 · 그때 저장하고 닫습니다"
+STATUS_TEXT = "{time}에 닫힘(근무시간)"
 
 
 @dataclass(frozen=True)
@@ -54,4 +59,4 @@ def notice(state: PlayStatus) -> str | None:
     """닫혀 있으면 주머니 안내 글(두 줄), 열려 있으면 None."""
     if state.open:
         return None
-    return f"{labels.WORK_CLOSED}\n{labels.WORK_OPENS.format(time=f'{state.opens_at:%H:%M}')}"
+    return f"{CLOSED_TEXT}\n{OPENS_TEXT.format(time=f'{state.opens_at:%H:%M}')}"
