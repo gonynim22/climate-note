@@ -1529,3 +1529,18 @@
 - **올림**(사용자 "올려줘"): `rebuild_local.sh`(터치 판정 시험 통과, 파일 200개, copied 5 = 해수부 `art`·`faces`·`sprites_hd`·`sprites_hd/menu` 그림과 `menu/portraits.png`). 페이지는 해수부 메뉴 칸 크기(`MENU_HD`·`FILES`의 `menu/ocean.json`, 144×132 → 141×132)만 바뀌었다(템플릿 줄 차이 0). 아티팩트 `HHk9hpZL8wfRM6jdG3y2CP` 같은 주소 **14판**(버전 id `1795099653-445f`), 페이지와 그림 다섯을 올렸다. 올라간 다섯의 SHA-256이 저장소와 같다.
 - **확인**(로컬 `artifact/local.html`): 처음에는 페이지만 새것이고 그림 다섯은 브라우저 캐시의 옛 파일이었다(크기가 옛 것과 같음). `fetch(..., {cache: "reload"})`로 받은 뒤 다시 읽으니 게임 파일 시스템의 `art/ocean.png`가 새 크기(130,803바이트)였다. 콘솔 오류는 원래 있던 진동 막힘뿐. 아티팩트 안 실행은 못 봤다(내장 브라우저 claude.ai 미로그인). 휴대폰·PC에서 옛 그림이 보이면 새로 고침이 필요할 수 있다.
 - **사용자 확인 남음**: 체험판 14판 실기(해수부 선택 화면·서 있기, 세종청사, 받아넘기기 표시), 앱 실기.
+
+## 5단계 ② 버전 관문 — main 합치기·full·최종 검토 (2026-11-20 새벽)
+
+- **왜**: [통합 계획](../superpowers/plans/2026-11-17-ministry-fighter-stage5-integration.md) 과제 10. 사용자 "버전관문 뭐해야 하는지 알려줘" → 단계 안내 뒤 "응"(합치기부터 시작).
+- **단계 1 main 합치기** `e75e125`: 브랜치에 없던 main 커밋 둘(`f5fd2cf` AGENTS 분리, `b837502` v5.0 준비·독립 `onnxruntime.dll` 제외). 충돌 다섯은 main 내용에 게임 항목을 더한 쪽으로 풀었다. `AGENTS.md` 버전 줄은 main 것(v5.0 로컬 검증본·게시 v4.9), 정부대전 표 줄·핵심 규칙 둘은 브랜치 것, main의 '별도 세션이 `ministry-fighter`에서 개발 중' 줄은 게임이 합쳐지면 틀려 뺐다. 상세 지침 셋(MINI_APPS·UI·WORKFLOW)은 브랜치 쪽, AGENTS 분리 기록은 두 작업 폴더의 크기를 한 줄에 모았다. **합치며 브랜치 앱 버전이 main을 따라 v5.0 '출시 예정'이 됐다**(버전 이름은 관문 답으로 정한다). quick `20261120-001215-afea8ae006`(test_verify·test_packaging·test_ui) 385 통과.
+- **단계 2 full** `20261120-001404-a3303c3b84`: passed, 8,183 통과·7 건너뜀·실패 0, pytest **1,746초**(한도 1,800초). 계획대로 `full`·`release`(둘 다 `tests` 전체)의 pytest 단계 한도를 3,600초로 올렸다(`tools/verify.py` `pytest_limit`·`WHOLE_SUITE_LIMIT`, 시험 둘). 계획은 'full만'이었지만 release도 같은 전체 묶음을 같은 한도로 돌아 함께 올렸다. quick·data는 1,800초 그대로.
+- **단계 3 최종 검토**(새 문맥, Fable, `cd3e9ef..e75e125`, 읽기 전용·시험 안 돌림): 치명 0, 중요 1, 사소 5. 데이터 보존(게임은 `database`를 import하지 않음, 초기화 성공 뒤에만 `discard`→`clear_data`), 저장 파일, 수명, 합치기(main 변경을 잃지 않음), 보안 규칙 모두 문제 없음.
+  - 중요 1 **EXE에서 WebP를 못 풀어도 release가 통과**: 그림 풀기 실패가 기록 없이 None으로 넘어가고, EXE 시나리오는 오류 기록만 봤다 → 그림을 푸는 곳(`HdAtlas.load`·무대 층 `Backdrop`·옛 `Atlas`·얼굴·배너·일러스트·오프닝 그림)을 모두 `render._decoded`로 모으고, 파일은 있는데 못 풀면 `app_error`에 '정부대전 그림을 풀지 못했습니다: <이름>'을 한 번 남긴다(`_note_undecodable`, 없는 파일은 남기지 않음). 시험 RED→GREEN. EXE 시나리오가 6초 동안 오프닝 WebP를 풀므로 그 줄이 남으면 실패한다.
+  - 사소 1 `savefile.erase`가 첫 실패에서 멈춤 → 끝까지 지우고 마지막 오류를 올린다(잠긴 `save.json` 시험 RED→GREEN).
+  - 사소 2 글자 따기만 걷어낸 빌드의 numpy 고지 → `docs/SCREEN_TEXT.md` 걷어내기 줄을 고침(numpy는 정부대전도 없을 때만 빠짐, 남으면 고지를 공용으로 옮긴다). 고지 파일은 지금 배포 구성(둘 다 있음)에 문제가 없어 그대로.
+  - 사소 3 `docs/MINISTRY_FIGHTER.md` 엔딩 WebP 스물셋 → 스물넷.
+  - **미룬 사소**: 4 `tests/test_source_layout.py` 개발 도구 목록에 `dev_ministry_fighter_banners`·`faces`·`hd_roster`·`opening_art`·`pilot`이 없다(구조 단언이 막아 해 없음). 5 `window.py`가 `_build`·`_load`보다 먼저 `music.startup_check()`를 불러, 뒤에서 예상 밖 예외로 창 생성이 실패하면 타일을 누를 때마다 굽기 스레드가 남는다(순서를 바꾸면 음악 준비 흐름이 달라져 관문 뒤로 미룸).
+  - 검토가 판단하지 않은 것: 실제 소리 장치(이어폰 뽑기·블루투스), 숨긴 게임 창 메모리(단계 6에서 잰다), 정책·권리.
+- **검사**: quick `20261120-004648-1d3ffcedc7`(게임 시험 전부·test_verify·test_packaging·test_source_layout) 3,863 통과·실패 0(915초).
+- **다음**: 단계 3 관문 — 사용자가 놀이판으로 몇 판 해 본 뒤 **버전 이름**(main이 이미 v5.0 '출시 예정'이라 v5.0에 함께 넣을지, v5.1로 따로 낼지)·**무대 이름**(국회의사당 앞·세종청사 앞·군대 연병장·얕은 강물·체육관 안쪽·사이버 공간, 연습 방 멈춤 메뉴에만 보임)·**고칠 점**. 답을 받기 전에는 단계 4로 가지 않는다.

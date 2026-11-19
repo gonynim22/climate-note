@@ -119,4 +119,4 @@
 3. `tests/test_screen_text_*.py` 삭제
 4. `AGENTS.md`·`README_detail.md`·`docs/ARCHITECTURE.md`·`docs/TESTING.md`의 해당 항목, `.gitattributes`의 모델 줄, 이 문서 삭제. 라이선스 목록·원문은 1번의 폴더 삭제에 포함되며 기본 `licenses/components.json`을 수정할 필요는 없다.
 5. (선택) `requirements.txt`·`requirements-lock.txt`·`tools/verify.py`·`tests/test_packaging.py`에서 onnxruntime·flatbuffers·protobuf 제거
-6. `full` 검증 → PowerShell `release`(빌드·격리 실행) → EXE 크기 감소와 numpy 미포함 확인. `build.spec`은 폴더가 없으면 자동으로 모델·onnxruntime·numpy를 뺀다(`html`은 앱 본체도 쓰므로 빼지 않는다). 일반 빌드는 EXE가 켜지는지 확인하지 않으므로 격리 실행까지 본다(2026-10-31, `html`을 뺀 빌드가 성공 후 시작 실패한 사례).
+6. `full` 검증 → PowerShell `release`(빌드·격리 실행) → EXE 크기 감소와 numpy 미포함 확인. `build.spec`은 폴더가 없으면 자동으로 모델·onnxruntime을 빼고, numpy는 정부대전(`ministry_fighter/`)도 없을 때만 뺀다(`_NUMPY`, 게임 음악이 numpy를 쓴다. `html`은 앱 본체도 쓰므로 빼지 않는다). 정부대전이 남으면 numpy도 남는데 numpy 고지는 `screen_text/licenses/components.json`에만 있으므로, 이때는 numpy 고지를 공용 고지로 옮긴다(2026-11-20 최종 검토 사소 2). 일반 빌드는 EXE가 켜지는지 확인하지 않으므로 격리 실행까지 본다(2026-10-31, `html`을 뺀 빌드가 성공 후 시작 실패한 사례).

@@ -78,7 +78,7 @@
   - 옛 도트 시트 그림(`<연도>/sprites/<id>.png`)은 새 그림이 그 캐릭터의 대전 시트·메뉴 시트·얼굴 모음·얼굴 칸을 모두 맡을 때만 뺀다(지금 스물두 명 모두). 목록(`<id>.json`)과 효과 시트는 넣는다. 그래서 **EXE에는 '새 그림을 못 읽으면 옛 도트로' 물러날 그림이 없다**(소스 실행에는 있다). 옛 도트 그림은 처음 그릴 때만 읽는다(`render.Atlas`).
   - 엔딩 그림은 원래 WebP(손실, 품질 75)라 그대로 복사한다. 곡 자료(`music/*.mid`)도 그대로 복사한다.
 - numpy는 글자 따기 폴더나 게임 폴더가 있으면 넣는다(`build.spec`의 `_NUMPY`, 음악 합성이 쓴다). 둘 다 걷어낸 빌드에서만 뺀다.
-- 게임 그림이 모두 WebP라 Qt의 `imageformats/qwebp.dll`이 EXE에 있어야 한다. 빠지면 빌드는 성공하고 EXE에서만 게임 그림이 사라진다. `release`의 묶음 검사가 게임 파일·묶음 계획과 정확히 같은 게임 자료(PNG나 옛 도트 그림이 남아도 실패)·엔딩 WebP 스물셋·게임 모듈·이 플러그인을 확인하고, EXE 시나리오 `ministry_fighter`가 실제 EXE에서 타일을 눌러 게임 창이 뜨는지와 오류 기록에 정부대전 줄이 없는지 본다.
+- 게임 그림이 모두 WebP라 Qt의 `imageformats/qwebp.dll`이 EXE에 있어야 한다. 빠지면 빌드는 성공하고 EXE에서만 게임 그림이 사라진다. `release`의 묶음 검사가 게임 파일·묶음 계획과 정확히 같은 게임 자료(PNG나 옛 도트 그림이 남아도 실패)·엔딩 WebP 스물넷·게임 모듈·이 플러그인을 확인하고, EXE 시나리오 `ministry_fighter`가 실제 EXE에서 타일을 눌러 게임 창이 뜨는지와 오류 기록에 정부대전 줄이 없는지 본다. 플러그인이 있어도 실제로 풀지 못하는 경우까지 잡도록, 파일은 있는데 풀지 못한 그림은 `render._decoded`가 `app_error`에 '정부대전 그림을 풀지 못했습니다: <파일 이름>'을 한 번 남긴다(2026-11-20 최종 검토 중요 1). 시나리오가 지켜보는 6초 동안 오프닝 그림을 풀므로 그 줄이 남으면 시나리오가 실패한다.
 - 묶음이 화면을 바꾸지 않는다는 것은 `tests/test_ministry_fighter_pack.py`가 본다: 묶음의 모든 그림을 Qt로 풀어 저장소 PNG와 견주고, 묶음으로 그린 화면(대전 스물두 명·무대 여섯·오프닝·엔딩·일러스트·얼굴 칸)을 저장소 자료로 그린 화면과 견준다.
 - 글꼴 Neo둥근모(SIL OFL 1.1)는 `ministry_fighter/fonts/`에 원문 고지와 함께 있고, 설정의 라이선스 창 목록은 `ministry_fighter/licenses/components.json`에서 읽는다(폴더가 없으면 빠진다).
 - 개발 도구(`tools/dev_ministry_fighter_*.py`, `tools/ministry_fighter_art/`)는 EXE에 넣지 않는다(`tests/test_source_layout.py`).
