@@ -5,11 +5,13 @@
   잃음)이거나 멈춤 메뉴·기술표면 일시정지했다가 이어 듣는다. stop(숨김)은 장치를 닫고 다음 follow에서 지금 곡을 처음부터,
   close(닫기·폐기)는 끝이다.
 - 덮는 곡(follow의 cover, 엔딩 2027 예고 2026-11-19): 지금 곡이 멈춘(ducked) 동안 두 번째 재생기로 한 번 튼다. 멈춤이
-  풀리거나 cover가 없어지면 닫고 지금 곡을 이어 간다. 창이 들리지 않으면 같이 일시정지하고, 숨김·끔·장치 오류면 같이 닫는다.
+  풀리거나 cover가 없어지면 닫고 지금 곡을 이어 간다. 창이 들리지 않으면 같이 일시정지하고, 숨김·끔·지금 곡 장치 오류면
+  같이 닫는다. 덮는 곡 장치 오류는 덮는 곡만 끄고(한 번 기록) 지금 곡은 그대로다. 숨겼다 보이거나 M으로 껐다 켜면 한 번
+  더 시도한다(검토 2026-11-19).
 - 소리 크기(VOLUME)는 구울 때 표본에 곱한다. waveOutSetVolume은 곡이 아니라 Windows 볼륨 믹서의 앱 소리 크기를 바꾸고 그
   값이 남으므로 쓰지 않는다(최종 검토 I1, 2026-11-18).
 - 굽기만 작업 스레드(ThreadPoolExecutor 하나)에서 하고, waveOut 호출은 모두 follow·update·stop을 부르는 스레드(Qt 주
-  스레드)에서 한다. 늦게 끝난 앞 곡의 굽기는 틀지 않는다. 구운 곡은 지금 곡과 다음 곡만 남긴다.
+  스레드)에서 한다. 늦게 끝난 앞 곡의 굽기는 틀지 않는다. 구운 곡은 지금 곡·다음 곡·덮는 곡만 남긴다.
 - 소리 장치를 열지 못하거나 쓰다 오류가 나면(SoundError), numpy가 없으면(SynthError) 한 번 기록하고 이 창의 음악을 끈다.
   장치 오류로 꺼진 것은 숨겼다 보이거나(stop) M으로 껐다 켜면 한 번 더 시도한다(나중에 이어폰을 꽂는 PC, 최종 검토 I3).
   곡 파일이 없거나 깨졌으면 그 곡만 조용하고 한 번 기록한다. 게임은 언제나 그대로 논다.
@@ -205,6 +207,7 @@ class Music:
         self._cover_player = None
         self._covering: str | None = None    # 두 번째 재생기에 넣은 덮는 곡
         self._cover_paused = False
+        self._cover_off = False              # 덮는 곡 장치 오류로 덮는 곡만 껐다(숨김·켬 전환 때 다시 시도)
 
     # ── 보기 ──
     @property
@@ -239,7 +242,7 @@ class Music:
             return
         self._collect()
         if not enabled:
-            self._device_off = False                         # 껐다 켜면 장치를 한 번 더 시도한다
+            self._device_off = self._cover_off = False       # 껐다 켜면 장치를 한 번 더 시도한다
         if not enabled or self.off:
             self._want, self._upcoming, self._audible, self._cover = track, None, False, None
             self._close_player()
@@ -265,7 +268,7 @@ class Music:
     def stop(self) -> None:
         """숨김: 장치를 닫는다. 다음 follow에서 지금 곡을 처음부터(장치 오류로 꺼졌으면 다시 시도)."""
         self._audible = False
-        self._device_off = False
+        self._device_off = self._cover_off = False
         self._close_player()
         self._close_cover()
 
@@ -364,10 +367,10 @@ class Music:
         want = self._cover if self._menu else None
         if self._covering is not None and self._covering != want:
             self._close_cover()
-        if want is None or want in self._failed:
+        if want is None or want in self._failed or self._cover_off:
             return
         if not self._audible:
-            if self._cover_player is not None and not self._cover_paused and self._safely(self._cover_player.pause):
+            if self._cover_player is not None and not self._cover_paused and self._cover_safely(self._cover_player.pause):
                 self._cover_paused = True
             return
         if self._covering is None:
@@ -375,11 +378,22 @@ class Music:
             if pcm is None:
                 return                                      # 굽는 중: update가 다시 부른다
             self._cover_player = (self._factory or make_player)()
-            if self._safely(self._cover_player.play, pcm):
+            if self._cover_safely(self._cover_player.play, pcm):
                 self._covering, self._cover_paused = want, False
             return
-        if self._cover_paused and self._safely(self._cover_player.resume):
+        if self._cover_paused and self._cover_safely(self._cover_player.resume):
             self._cover_paused = False
+
+    def _cover_safely(self, action, *args) -> bool:
+        """덮는 곡 재생기 호출: 장치 오류면 덮는 곡만 끄고 한 번 기록한다(지금 곡은 그대로)."""
+        try:
+            action(*args)
+        except SoundError as error:
+            _logger.error("정부대전 음악: 덮는 곡 장치를 쓰지 못해 덮는 곡만 껐습니다 (%s)", error)
+            self._cover_off = True
+            self._close_cover()
+            return False
+        return True
 
     def _safely(self, action, *args) -> bool:
         try:

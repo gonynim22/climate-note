@@ -438,15 +438,29 @@ def test_missing_cover_is_silent_and_the_track_still_resumes(folder, caplog):
     assert made[0].calls == [("play",), ("pause",), ("resume",)]
 
 
-def test_cover_device_error_turns_music_off(folder, caplog):
+@pytest.mark.parametrize("fails", ["play", "pause", "resume"])
+def test_cover_device_error_silences_only_the_cover(folder, caplog, fails):
+    """덮는 곡(장식)의 장치 오류는 덮는 곡만 끄고 지금 곡은 그대로 이어 간다(검토 2026-11-19: 예전에는 엔딩 곡까지 꺼져
+    우승 화면까지 조용했다). 기록은 한 번, 숨겼다 보이면(stop) 한 번 더 시도한다."""
     write_song(folder, "teaser", loop=False)
 
     class Broken(SilentPlayer):
-        def play(self, pcm):
-            raise SoundError("두 번째 장치 없음")
-    kinds = iter((SilentPlayer, Broken))
+        pass
+    setattr(Broken, fails, lambda self, *args: (_ for _ in ()).throw(SoundError("두 번째 장치 오류")))
+    kinds = iter((SilentPlayer, Broken, SilentPlayer, SilentPlayer))
     music, made = counted(folder, factory=lambda: next(kinds)())
     follow(music, "title")
     with caplog.at_level(logging.ERROR, logger="app_error"):
         follow(music, "title", ducked=True, cover="teaser")
-    assert music.off and music.player is None and music.covering is None and made[0].calls[-1] == ("stop",)
+        follow(music, "title", audible=False, ducked=True, cover="teaser")
+        follow(music, "title", ducked=True, cover="teaser")
+        follow(music, "title", ducked=True, cover="teaser")
+    main = made[0]
+    assert not music.off and music.player is main and music.playing == "title" and music.covering is None
+    assert len(made) == 2 and made[1].calls[-1] == ("stop",)                   # 같은 예고에서 다시 열지 않는다
+    assert len([r for r in caplog.records if "덮는 곡" in r.getMessage()]) == 1
+    follow(music, "title")
+    assert main.calls[-1] == ("resume",)
+    music.stop()
+    follow(music, "title", ducked=True, cover="teaser")                         # 숨겼다 보이면 다시 시도
+    assert music.covering == "teaser" and len(made) == 3
