@@ -141,6 +141,17 @@ def test_tool_import_has_no_app_side_effects():
     subprocess.run(command, cwd=verify.ROOT, check=True, timeout=20, capture_output=True)
 
 
+def test_ministry_fighter_plan_loads_when_verify_runs_as_a_script(tmp_path):
+    # 2026-11-20 release가 빌드 뒤 정부대전 묶음 검사에서 'No module named tools'로 멈췄다.
+    # 스크립트(`python tools/verify.py`)로 돌면 sys.path에 저장소 루트가 없고 tools 폴더만 있다. 시험은 패키지로만 불렀다.
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import verify; "
+            "print(len(verify._ministry_fighter_data_names(sys.argv[2])))")
+    result = subprocess.run([sys.executable, "-c", code, str(verify.ROOT / "tools"), str(verify.ROOT)],
+                            cwd=tmp_path, timeout=60, capture_output=True, encoding="utf-8")
+    assert result.returncode == 0, result.stderr[-800:]
+    assert int(result.stdout.strip()) > 0
+
+
 def test_input_change_fails_doctor(runner, monkeypatch):
     snapshots = iter(({"files": {"a.py": "old"}}, {"files": {"a.py": "new"}}))
     monkeypatch.setattr(verify, "source_snapshot", lambda: next(snapshots))

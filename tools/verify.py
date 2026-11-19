@@ -568,8 +568,13 @@ def _embedded_names(exe):
 
 
 def _ministry_fighter_data_names(root):
-    """EXE의 ministry_fighter/data 아래에 있어야 하는 파일 이름(묶음 도구의 계획)."""
-    from tools.ministry_fighter_pack import packed_names
+    """EXE의 ministry_fighter/data 아래에 있어야 하는 파일 이름(묶음 도구의 계획).
+
+    스크립트(`python tools/verify.py`)로 돌면 sys.path에 tools 폴더만 있어 같은 폴더 모듈로 부른다(run_step과 같은 방식)."""
+    if __package__:
+        from .ministry_fighter_pack import packed_names
+    else:
+        from ministry_fighter_pack import packed_names
     return packed_names(Path(root) / "ministry_fighter" / "data")
 
 
