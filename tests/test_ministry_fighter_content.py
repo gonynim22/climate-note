@@ -983,6 +983,46 @@ def test_floor_layers_have_nothing_floating_above_them(edition):
                 assert top >= full - 2, (ident, path.name, top, full)
 
 
+SEJONG_WATER = range(72, 87)       # 세종청사 앞 연못 줄(도트). 건물 반영이 비친다
+SEJONG_SHINE = range(72, 75)       # 그 가운데 갈대·난간이 닿지 않고 반영만 있는 위 줄
+
+
+def _sejong_layers(edition):
+    import numpy as np
+    from PIL import Image
+    arena = edition.arenas["sejong"]
+    return [(layer.speed, np.asarray(Image.open(layer.frames[0]).convert("RGBA"))[:, :, 3] == 255)
+            for layer in arena.layers]
+
+
+def test_sejong_pond_moves_with_the_building(edition):
+    """세종청사 앞 연못(건물 반영이 비침)은 건물과 같은 먼 층에 있다. 연못이 난간·갈대 층(더 빠름)에 있어 화면이 움직이면
+    반영이 건물보다 두 배 빨리 미끄러져 건물이 위아래로 갈라져 보였다(사용자 2026-11-19 '세종청사 반으로 갈라짐, 캡처보다
+    영상으로 봐야'). 메뉴 화면은 카메라가 무대 가운데에 서서 모든 층이 맞물려 보이지 않았다."""
+    layers = _sejong_layers(edition)
+    building = next(solid for speed, solid in layers if speed == 300)
+    front = next(solid for speed, solid in layers if speed == 600)
+    assert building[SEJONG_WATER.start:SEJONG_WATER.stop].all()          # 연못이 건물 층에 빈틈없이 있다
+    shine = front[SEJONG_SHINE.start:SEJONG_SHINE.stop, 40:280]            # 양 끝 나무를 뺀 가운데
+    assert shine.mean() <= 0.10, shine.mean()                              # 앞 층에는 반영이 남지 않는다
+
+
+def test_sejong_front_layers_leave_no_sky_gap_at_any_camera(edition):
+    """연못을 먼 층으로 옮겨도 어느 카메라에서나 연못·데크 줄(y 71~96)에 하늘(첫 층)이 비치지 않는다(render.Backdrop의
+    층 왼쪽 끝 = 48 + (camera − 48) × speed // 1000)."""
+    import numpy as np
+    from ministry_fighter.view_math import STAGE_W, VIEW_W
+    layers = _sejong_layers(edition)[1:]
+    middle = (STAGE_W - VIEW_W) // 2
+    for camera in range(STAGE_W - VIEW_W + 1):
+        covered = np.zeros((126, VIEW_W), bool)
+        for speed, solid in layers:
+            left = middle + (camera - middle) * speed // 1000
+            covered |= solid[:, left:left + VIEW_W]
+        rows = covered[71:97]
+        assert rows.all(), (camera, int((~rows).sum()))
+
+
 def test_the_six_arenas_are_listed(edition):
     """무대 다섯과 결승 무대, 메뉴는 세종청사 앞(무대 설계 5·7절). 물 무대는 강물 하나다."""
     assert edition.regular_arenas == ("assembly", "sejong", "parade", "river", "gym")
