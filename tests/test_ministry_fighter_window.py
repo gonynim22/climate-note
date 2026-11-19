@@ -1156,3 +1156,85 @@ def test_m_and_hide_on_an_unreadable_save_keep_the_files(make, qtbot, app_dir):
     win.keyPressEvent(key(Qt.Key_M))
     win.hide()
     assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+
+
+# ── 근무시간 잠금(설계 docs/superpowers/specs/2026-11-20-ministry-fighter-work-hours-design.md 3절) ──
+from datetime import datetime  # noqa: E402
+
+from ministry_fighter import playtime  # noqa: E402
+
+
+class WorkClock:
+    """가짜 시계: 2026-11-20(금, 일하는 날)의 시각을 PlayStatus로 돌려준다."""
+
+    def __init__(self, hour, minute=0, second=0):
+        self.set(hour, minute, second)
+
+    def set(self, hour, minute=0, second=0):
+        self.state = playtime.status(datetime(2026, 11, 20, hour, minute, second), lambda day: False)
+
+    def __call__(self):
+        return self.state
+
+
+def test_without_work_hours_the_window_never_checks(make, qtbot):
+    """개발 도구·시험이 직접 만든 창(work_hours 없음)은 막지 않는다."""
+    win = fighting(make())
+    qtbot.wait(20)
+    assert win.isVisible() and not win._work_timer.isActive() and not win.work_banner.isVisible()
+
+
+def test_lunch_window_checks_again_before_the_warning(make, qtbot):
+    clock = WorkClock(12, 50)
+    win = shown(make(work_hours=clock))
+    qtbot.waitUntil(lambda: win._work_timer.interval() == w.WORK_POLL_MS == 30_000)
+    assert win.isVisible() and not win.work_banner.isVisible() and win.status_label.text() == ""
+    assert win._work_timer.isActive()
+    clock.set(12, 54, 50)                         # 알림까지 10초: 30초를 기다리지 않는다
+    win._check_work_hours()
+    assert win._work_timer.interval() == 10_000 and not win.work_banner.isVisible()
+
+
+def test_five_minutes_before_closing_warns_once(make, qtbot):
+    clock = WorkClock(12, 57)                     # 닫히기 3분 전에 처음 열었다: 열자마자 알린다
+    win = shown(make(work_hours=clock))
+    qtbot.waitUntil(lambda: win.work_banner.isVisible())
+    assert win.work_banner.text() == "13:00부터 근무시간입니다 · 그때 저장하고 닫습니다"
+    assert win.status_label.text() == "13:00에 닫힘(근무시간)"
+    assert win._banner_timer.isActive() and win._banner_timer.interval() == w.BANNER_MS == 5000
+    assert win.view.rect().contains(win.work_banner.geometry())
+    win._banner_timer.timeout.emit()
+    assert not win.work_banner.isVisible()
+    clock.set(12, 58)
+    win._check_work_hours()
+    assert not win.work_banner.isVisible()                  # 같은 닫힘에 두 번 띄우지 않는다
+    assert win.status_label.text() == "13:00에 닫힘(근무시간)"
+    clock.set(12, 59, 50)
+    win._check_work_hours()
+    assert win._work_timer.interval() == 10_000              # 닫힐 시각에 맞춰 본다
+
+
+def test_closing_time_pauses_saves_and_hides_mid_bout(make, qtbot, app_dir):
+    clock = WorkClock(12, 59, 50)
+    win = fighting(make(work_hours=clock))
+    win.game.progress = replace(win.game.progress, level="hard")    # 저장할 것이 생겼다
+    clock.set(13, 0)
+    win._work_timer.timeout.emit()
+    assert not win.isVisible() and not win.timer.isActive() and not win._work_timer.isActive()
+    assert win.mode == "paused"                                   # 다시 열면(점심·퇴근 뒤) 멈춤 메뉴에서 잇는다
+    assert (app_dir / savefile.SUBFOLDER / "save.json").is_file()
+
+
+def test_shown_during_work_hours_hides_at_once(make, qtbot):
+    win = shown(make(work_hours=WorkClock(10, 0)))
+    qtbot.waitUntil(lambda: not win.isVisible())
+    assert not win._work_timer.isActive() and not win.timer.isActive()
+
+
+def test_hide_stops_the_work_check(make, qtbot):
+    win = shown(make(work_hours=WorkClock(12, 30)))
+    qtbot.waitUntil(lambda: win._work_timer.interval() == w.WORK_POLL_MS)
+    win.hide()
+    assert not win._work_timer.isActive()
+    win.show()
+    assert win._work_timer.isActive()                             # 다시 보이면 곧바로 다시 본다

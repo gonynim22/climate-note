@@ -18,7 +18,12 @@
   flow.Game.hidden을 부르고, 게임 화면 클릭은 건너뛰기다(활성화 직후 ACTIVATE_GRACE초 안의 누름은 활성화 클릭이라
   넘기지 않는다). start="title"(오프닝 없이 제목)·"match"(1대1)·"ending"(captain의 엔딩을 다시 보기로)은 개발 미리보기·시험
   전용이다.
+- 근무시간 잠금(2026-11-20 설계): 등록부가 넘긴 work_hours(지금 playtime.PlayStatus를 돌려주는 함수)가 있으면, 보이는
+  동안 늦어도 WORK_POLL_MS마다(다음 알림·닫힘이 더 가까우면 그때) 본다. 닫히기 5분 전이면 화면 위 띠를 한 번
+  띄우고 아래 띠에 닫힐 시각을 남기며, 닫힐 시각이면 숨김 경로(멈춤·저장)로 닫는다. 개발 도구·시험이 직접 만든 창은
+  work_hours가 없어 막히지 않는다.
 """
+from collections.abc import Callable
 import ctypes
 import logging
 import math
@@ -33,7 +38,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayo
 from ministry_fighter import content as game_content
 from ministry_fighter import ending as game_ending
 from ministry_fighter import opening as game_opening
-from ministry_fighter import cues, inputs, labels, render, savefile, sound, view_math
+from ministry_fighter import cues, inputs, labels, playtime, render, savefile, sound, view_math
 from ministry_fighter import progress as progress_store
 from ministry_fighter.content import ContentError
 from ministry_fighter.flow import AGAIN_DELAY, Game  # noqa: F401 (AGAIN_DELAY: 시험이 창 이름으로 본다)
@@ -48,6 +53,9 @@ TITLE = "정부대전 2026"
 BAR_HEIGHT, SHADOW_MARGIN = 34, 24
 FRAME_MS, TICKS_PER_SECOND, MAX_CATCH_UP = 16, 60, 5
 MUSIC_POLL_MS = 50             # 곡을 굽는 동안 다 됐는지 보는 간격(밀리초)
+WORK_POLL_MS = 30_000          # 근무시간을 다시 보는 간격(밀리초). 다음 알림·닫힘이 더 가까우면 그때 본다
+WORK_MIN_MS = 250              # 타이머가 조금 일찍 와도 너무 잦게 돌지 않게
+BANNER_MS = 5000               # 닫히기 5분 전 화면 위 띠가 머무는 시간(밀리초)
 ACTIVATE_GRACE = 0.25          # 창이 활성화된 뒤 이만큼(초) 안의 게임 화면 누름은 활성화 클릭이다(건너뛰지 않는다)
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES,
                                                      labels.MENU_RESTART)
@@ -74,6 +82,8 @@ STYLE = f"""
         border-bottom-left-radius:16px; border-bottom-right-radius:16px; }}
     QLabel#ministryFighterKeys {{ color:#2b3a55; font-size:12px; background:transparent; }}
     QLabel#ministryFighterStatus {{ color:#1d4ed8; font-size:12px; background:transparent; }}
+    QLabel#ministryFighterWorkBanner {{ background:rgba(23, 43, 77, 220); color:#ffffff; font-size:13px;
+        font-weight:bold; border-radius:8px; padding:6px 14px; }}
 """
 
 
@@ -134,11 +144,21 @@ class _View(QWidget):
             painter.end()
 
 
+def _work_wait_ms(state: playtime.PlayStatus) -> int:
+    """다음 근무시간 확인까지(밀리초): 늦어도 WORK_POLL_MS, 알림 시각이나 닫힐 시각이 더 가까우면 그때."""
+    wait = WORK_POLL_MS
+    if state.closes_at is not None:
+        target = state.closes_at if state.warning_due else state.closes_at - playtime.WARN_BEFORE
+        wait = min(wait, int((target - state.now).total_seconds() * 1000))
+    return max(WORK_MIN_MS, wait)
+
+
 class MinistryFighterWindow(QWidget):
     def __init__(self, parent=None, *, content_folder: Path | None = None, save_folder: Path | None = None,
                  start: str = "opening", player: str = "climate", rival: str = "climate", opponent: str = "stand",
                  level: str = "normal", show_input: bool = False, arena: str | None = None,
-                 captain: str = "climate", hd: bool = True):
+                 captain: str = "climate", hd: bool = True,
+                 work_hours: Callable[[], playtime.PlayStatus] | None = None):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName("ministryFighter")
         self.setWindowTitle(f"{TITLE} · 기후노트")
@@ -167,6 +187,15 @@ class MinistryFighterWindow(QWidget):
         self._drag_origin = None
         self._last_time: float | None = None
         self._carry = 0.0
+        self._work_hours = work_hours               # 근무시간 잠금(등록부만 넘긴다). None이면 보지 않는다
+        self._work_closing = None                   # 5분 안에 닫히는 시각(아래 띠에 남긴다)
+        self._warned_for = None                     # 화면 위 띠를 이미 띄운 닫힘 시각(한 번만)
+        self._work_timer = QTimer(self)
+        self._work_timer.setSingleShot(True)
+        self._work_timer.timeout.connect(self._check_work_hours)
+        self._banner_timer = QTimer(self)
+        self._banner_timer.setSingleShot(True)
+        self._banner_timer.setInterval(BANNER_MS)
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.setInterval(FRAME_MS)
@@ -206,6 +235,11 @@ class MinistryFighterWindow(QWidget):
         layout.addWidget(self.title_bar)
         self.view = _View(self)
         layout.addWidget(self.view, 0, Qt.AlignHCenter)
+        self.work_banner = QLabel("", self.view)            # 닫히기 5분 전 알림(게임 화면 위, 근무시간 잠금)
+        self.work_banner.setObjectName("ministryFighterWorkBanner")
+        self.work_banner.setAlignment(Qt.AlignCenter)
+        self.work_banner.hide()
+        self._banner_timer.timeout.connect(self.work_banner.hide)
         bar = QWidget(self.surface)
         bar.setObjectName("ministryFighterBar")
         bar.setAttribute(Qt.WA_StyledBackground)
@@ -424,6 +458,7 @@ class MinistryFighterWindow(QWidget):
         self.cancel_work()
         self._closed = True
         self.timer.stop()
+        self._work_timer.stop()
         self._end_music()
 
     def discard(self) -> None:
@@ -431,6 +466,7 @@ class MinistryFighterWindow(QWidget):
         self._closed = True
         self._down.clear()
         self.timer.stop()
+        self._work_timer.stop()
         self._end_music()
 
     def closeEvent(self, event):
@@ -570,10 +606,39 @@ class MinistryFighterWindow(QWidget):
         text = ""
         if self._save_failed:
             text = labels.STATUS_SAVE_FAILED
+        elif self._work_closing is not None:
+            text = labels.WORK_STATUS.format(time=f"{self._work_closing:%H:%M}")
         elif self.show_input and (self._trail or self._move_name):
             text = " ".join(self._trail) + (f"  →  {self._move_name}" if self._move_name else "")
         if self.status_label.text() != text:
             self.status_label.setText(text)
+
+    # ── 근무시간 잠금 ──
+    def _check_work_hours(self) -> None:
+        """닫힐 시각이면 숨긴다(숨김 경로가 멈춤·저장·음악 끄기). 5분 안이면 한 번 알리고 아래 띠에 남긴다."""
+        if self._work_hours is None or self._closed or not self.isVisible():
+            return
+        state = self._work_hours()
+        if not state.open:
+            self._work_closing = None
+            self.hide()
+            return
+        self._work_closing = state.closes_at if state.warning_due else None
+        if state.warning_due and self._warned_for != state.closes_at:
+            self._warned_for = state.closes_at
+            self._show_work_banner(state.closes_at)
+        self._show_status()
+        self._work_timer.start(_work_wait_ms(state))
+
+    def _show_work_banner(self, closes_at) -> None:
+        banner, inset = self.work_banner, 8
+        banner.setText(labels.WORK_WARNING.format(time=f"{closes_at:%H:%M}"))
+        banner.adjustSize()
+        banner.resize(min(banner.width(), self.view.width() - 2 * inset), banner.height())
+        banner.move((self.view.width() - banner.width()) // 2, inset)
+        banner.raise_()
+        banner.show()
+        self._banner_timer.start()
 
     # ── 창 이벤트 ──
     def event(self, event):
@@ -613,12 +678,17 @@ class MinistryFighterWindow(QWidget):
         if handle is not None and self._screen_signal is not handle:
             handle.screenChanged.connect(lambda screen: self.schedule_refit())
             self._screen_signal = handle
+        if self._work_hours is not None and not self._closed:
+            self._work_timer.start(0)               # 보이자마자 근무시간을 본다(보이는 중에 숨기지 않으려 한 박자 뒤)
         if self._closed:
             self._update_timer()
         else:
             self._refresh()
 
     def hideEvent(self, event):
+        self._work_timer.stop()
+        self._banner_timer.stop()
+        self.work_banner.hide()
         if not self._closed:
             self.cancel_work()
             self.game.hidden()
