@@ -42,6 +42,12 @@ NOTICE_KEEP_FAILED = "읽지 못한 저장을 옮기지 못해 시작할 수 없
 NOTICE_LOCKED = "다른 프로그램이 저장 파일을 쓰고 있어 읽지 못했습니다. Z: 이번에는 저장하지 않고 하기"
 STATUS_SAVE_FAILED = "저장하지 못했습니다"     # 창 아래 띠(쓰기가 실패해도 게임은 이어지고 다음 저장 시점에 다시 쓴다)
 
+# ── 근무시간 잠금(2026-11-20): 주머니 안내 두 줄, 닫히기 5분 전 화면 위 띠, 창 아래 띠 ──
+WORK_CLOSED = "근무시간에는 열리지 않습니다"
+WORK_OPENS = "오늘 {time}부터 할 수 있습니다"
+WORK_WARNING = "{time}부터 근무시간입니다 · 그때 저장하고 닫습니다"
+WORK_STATUS = "{time}에 닫힘(근무시간)"
+
 # ── 멈춤 메뉴·기술표·안내(창에서 옮겼다. 글은 그대로) ──
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
 MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
