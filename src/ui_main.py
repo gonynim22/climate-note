@@ -4962,6 +4962,8 @@ class MainCalendarWindow(QWidget):
         spec = next((s for s in optional_mini_apps.OPTIONAL_MINI_APPS if s.app_id == app_id), None)
         if spec is None:
             return
+        if spec.closed_notice is not None and spec.closed_notice() is not None:
+            return                  # 닫힌 시간(정부대전 근무시간): 안내는 주머니가 한다. 창을 만들지도 보이지도 않는다
         self._close_mini_apps()
         self._close_schedule_emoji_popups()
         win = self._optional_windows.get(app_id)

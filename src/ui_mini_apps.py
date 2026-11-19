@@ -4,8 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QStyle,
     QStyleOptionToolButton, QStylePainter, QToolButton, QVBoxLayout, QWidget,
@@ -19,6 +19,7 @@ POCKET_WIDTH, POCKET_HEIGHT = 252, 280
 SHADOW_MARGIN = 24
 TILE_SLOTS = 4
 MAX_VISIBLE_ROWS = 3
+CLOSED_NOTICE_MS = 3000        # 닫힌 시간에 타일을 누르면 뜨는 안내 말풍선이 머무는 시간(밀리초)
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,9 @@ class MiniAppSpec:
     fit_to_screen·shutdown을 제공한다 (optional_mini_apps.py 참고). 저장하는 앱의 창은 discard()도 둔다:
     데이터 초기화가 성공하면 저장하지 않고 폐기한다(없으면 shutdown). clear_data는 그 뒤 앱 자기 데이터를
     지운다(그 실행에서 창을 연 적이 없어도 부른다. 실패는 앱이 기록하고 초기화를 실패로 보이지 않는다).
-    reset_note는 초기화 확인 문구에 '… 기록도 함께 지워집니다'로 넣을 이름이다."""
+    reset_note는 초기화 확인 문구에 '… 기록도 함께 지워집니다'로 넣을 이름이다.
+    closed_notice는 지금 열 수 없으면 안내 글(여러 줄 가능)을, 열 수 있으면 None을 돌려준다(정부대전 근무시간 잠금).
+    닫힌 시간이면 주머니가 아이콘을 회색으로 그리고 누를 때 안내만 띄우며, 메인 창도 창을 만들지 않는다."""
     app_id: str
     title: str
     accessible_name: str
@@ -36,6 +39,20 @@ class MiniAppSpec:
     create_window: Callable
     clear_data: Callable | None = None
     reset_note: str = ""
+    closed_notice: Callable[[], str | None] | None = None
+
+
+def grayscale_icon(path: Path) -> QIcon:
+    """닫힌 시간의 타일 아이콘: 밝기만 남기고 투명도는 그대로 둔다(SVG·PNG 모두 256px로 그려서)."""
+    source = QIcon(str(path)).pixmap(QSize(256, 256)).toImage().convertToFormat(QImage.Format_ARGB32)
+    gray = source.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_ARGB32)
+    painter = QPainter(gray)
+    try:
+        painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)   # 원래 그림의 투명도를 씌운다
+        painter.drawImage(0, 0, source)
+    finally:
+        painter.end()
+    return QIcon(QPixmap.fromImage(gray))
 
 
 def pocket_body_height(app_count: int) -> int:
@@ -245,12 +262,13 @@ class MiniAppsPocket(QWidget):
         for spec in optional_apps:
             card = self.add_app(
                 spec.title, spec.app_id, spec.description,
-                lambda checked=False, app_id=spec.app_id: self.optional_app_requested.emit(app_id),
+                lambda checked=False, spec=spec: self._optional_clicked(spec),
                 icon=QIcon(str(spec.icon_path)),
             )
             card.setObjectName(f"optionalMiniApp_{spec.app_id}")
-            card.setAccessibleName(spec.accessible_name)
             self.optional_cards[spec.app_id] = card
+            self._show_open_state(spec, self._closed_text(spec))
+        self._build_closed_notice()
         for index in range(self._app_count, TILE_SLOTS):
             card = self._make_tile("준비 중", mini_app_icon("upcoming"))
             card.setObjectName(f"upcomingMiniApp{index}")
@@ -260,6 +278,64 @@ class MiniAppsPocket(QWidget):
             card.setCursor(Qt.ArrowCursor)
             self.apps_grid.addWidget(card, *divmod(index, 2))
             self.pending_cards.append(card)
+
+    def _build_closed_notice(self):
+        """닫힌 시간 안내 말풍선. 카드의 자식이다(새 최상위 창이 아니라 Win11 DWM 테두리가 붙지 않는다)."""
+        self.closed_notice_label = QLabel(self.card)
+        self.closed_notice_label.setObjectName("miniAppsClosedNotice")
+        self.closed_notice_label.setAlignment(Qt.AlignCenter)
+        self.closed_notice_label.setStyleSheet(
+            "QLabel#miniAppsClosedNotice{background:#EAF2FE;border:1px solid #8DB4F0;border-radius:8px;"
+            "color:#1D3A6E;font-size:12px;padding:6px 10px;}"
+        )
+        self.closed_notice_label.hide()
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.setInterval(CLOSED_NOTICE_MS)
+        self._notice_timer.timeout.connect(self.closed_notice_label.hide)
+
+    @staticmethod
+    def _closed_text(spec) -> str | None:
+        return spec.closed_notice() if spec.closed_notice is not None else None
+
+    def _show_open_state(self, spec, text: str | None) -> None:
+        """열 수 있으면 원래 아이콘·이름·설명, 닫힌 시간이면 회색 아이콘과 안내를 이름·툴팁에."""
+        tile = self.optional_cards[spec.app_id]
+        if text is None:
+            tile.setIcon(QIcon(str(spec.icon_path)))
+            tile.setAccessibleName(spec.accessible_name)
+            tile.setToolTip(spec.description)
+        else:
+            lines = text.splitlines()
+            tile.setIcon(grayscale_icon(spec.icon_path))
+            tile.setAccessibleName(f"{spec.accessible_name} ({lines[0]})")
+            tile.setToolTip(" · ".join(lines))
+
+    def _optional_clicked(self, spec) -> None:
+        """누를 때 다시 묻는다(11:59에 연 주머니를 12:00에 누르는 경우)."""
+        text = self._closed_text(spec)
+        self._show_open_state(spec, text)
+        if text is None:
+            self.closed_notice_label.hide()
+            self.optional_app_requested.emit(spec.app_id)
+        else:
+            self._show_closed_notice(self.optional_cards[spec.app_id], text)
+
+    def _show_closed_notice(self, tile, text: str) -> None:
+        """타일 바로 아래(카드 안에 자리가 없으면 바로 위)에 안내를 잠깐 띄운다."""
+        label, inset = self.closed_notice_label, 8
+        label.setText(text)
+        label.adjustSize()
+        label.resize(min(label.width(), self.card.width() - 2 * inset), label.height())
+        origin = tile.mapTo(self.card, QPoint(0, 0))
+        x = max(inset, min(origin.x() + (tile.width() - label.width()) // 2, self.card.width() - inset - label.width()))
+        y = origin.y() + tile.height() + 4
+        if y + label.height() > self.card.height() - inset:
+            y = origin.y() - 4 - label.height()
+        label.move(x, max(inset, y))
+        label.raise_()
+        label.show()
+        self._notice_timer.start()
 
     def _make_tile(self, title, icon):
         card = MiniAppTile(self.apps_scroll.widget())
@@ -317,5 +393,6 @@ class MiniAppsPocket(QWidget):
             super().keyPressEvent(event)
 
     def hideEvent(self, event):
+        self._notice_timer.stop()
         super().hideEvent(event)
         self.dismissed.emit(self._return_focus)
