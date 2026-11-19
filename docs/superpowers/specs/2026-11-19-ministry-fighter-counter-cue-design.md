@@ -1,6 +1,6 @@
 # 「정부대전 2026」 받아넘기기 표시 설계
 
-> 상태(2026-11-19): 사용자 결정(아래 4절) 반영, 사용자 승인("ㄱㄱ") → [계획](../plans/2026-11-19-ministry-fighter-counter-cue.md). 시안 `output/design/ministry-fighter-counter-cue-20261119/overview.png`(추적 안 함, 같은 폴더 `mock.py`로 다시 만든다).
+> 상태(2026-11-19): 사용자 결정(아래 4절) 반영, 사용자 승인("ㄱㄱ") → [계획](../plans/2026-11-19-ministry-fighter-counter-cue.md)대로 **구현**(작업 기록 '받아넘기기 표시' 절). 남은 것: 실기에서 빛·글이 읽히는지 사용자 확인. 시안 `output/design/ministry-fighter-counter-cue-20261119/overview.png`(추적 안 함, 같은 폴더 `mock.py`로 다시 만든다).
 
 [게임 설계](2026-11-12-ministry-fighter-design.md)의 2절 금지 항목, 4절 받아넘기기, 12절 검증은 그대로 따른다. 이 문서는 그 위에 얹는 작은 바꿈이다.
 
