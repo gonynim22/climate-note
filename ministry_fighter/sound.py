@@ -4,6 +4,8 @@
   시작하지 않는다. 한 번 트는 곡은 끝나면 곡이 바뀔 때까지 조용하다. 켬이 거짓이면 장치를 닫고, 들림이 거짓(창이 초점을
   잃음)이거나 멈춤 메뉴·기술표면 일시정지했다가 이어 듣는다. stop(숨김)은 장치를 닫고 다음 follow에서 지금 곡을 처음부터,
   close(닫기·폐기)는 끝이다.
+- 덮는 곡(follow의 cover, 엔딩 2027 예고 2026-11-19): 지금 곡이 멈춘(ducked) 동안 두 번째 재생기로 한 번 튼다. 멈춤이
+  풀리거나 cover가 없어지면 닫고 지금 곡을 이어 간다. 창이 들리지 않으면 같이 일시정지하고, 숨김·끔·장치 오류면 같이 닫는다.
 - 소리 크기(VOLUME)는 구울 때 표본에 곱한다. waveOutSetVolume은 곡이 아니라 Windows 볼륨 믹서의 앱 소리 크기를 바꾸고 그
   값이 남으므로 쓰지 않는다(최종 검토 I1, 2026-11-18).
 - 굽기만 작업 스레드(ThreadPoolExecutor 하나)에서 하고, waveOut 호출은 모두 follow·update·stop을 부르는 스레드(Qt 주
@@ -199,6 +201,10 @@ class Music:
         self._device_off = False             # 소리 장치 오류로 껐다(숨김·켬 전환 때 다시 시도)
         self._numpy_off = False              # numpy가 없어 껐다(다시 시도하지 않는다)
         self._closed = False
+        self._cover: str | None = None       # 덮는 곡(지금 곡이 멈춘 동안 따로 트는 곡)
+        self._cover_player = None
+        self._covering: str | None = None    # 두 번째 재생기에 넣은 덮는 곡
+        self._cover_paused = False
 
     # ── 보기 ──
     @property
@@ -208,6 +214,10 @@ class Music:
     @property
     def playing(self) -> str | None:
         return self._playing
+
+    @property
+    def covering(self) -> str | None:
+        return self._covering
 
     @property
     def rendered(self) -> tuple:
@@ -224,18 +234,20 @@ class Music:
 
     # ── 창이 부른다 ──
     def follow(self, track: str | None, *, enabled: bool, audible: bool, ducked: bool,
-               upcoming: str | None = None) -> None:
+               upcoming: str | None = None, cover: str | None = None) -> None:
         if self._closed:
             return
         self._collect()
         if not enabled:
             self._device_off = False                         # 껐다 켜면 장치를 한 번 더 시도한다
         if not enabled or self.off:
-            self._want, self._upcoming, self._audible = track, None, False
+            self._want, self._upcoming, self._audible, self._cover = track, None, False, None
             self._close_player()
+            self._close_cover()
             return
         self._want, self._upcoming, self._audible, self._menu = track, upcoming, audible, ducked
-        for ident in (track, upcoming):
+        self._cover = cover
+        for ident in (track, upcoming, cover):
             self._request(ident)
         self._collect()                                      # 이미 끝난 굽기(작은 곡)는 바로 거둔다
         self._apply()
@@ -255,6 +267,7 @@ class Music:
         self._audible = False
         self._device_off = False
         self._close_player()
+        self._close_cover()
 
     def close(self) -> None:
         """닫기·폐기: 장치를 닫고 굽기를 버린다. 다시 쓰지 않는다."""
@@ -262,6 +275,7 @@ class Music:
             return
         self._closed = True
         self._close_player()
+        self._close_cover()
         for job in self._jobs.values():
             job.cancel()
         self._jobs.clear()
@@ -270,7 +284,7 @@ class Music:
             self._executor.shutdown(wait=False, cancel_futures=True)
 
     def startup_check(self) -> None:
-        """곡 파일 열셋이 있는지 보고, 작은 곡 하나를 작업 스레드에서 굽기만 한다(재생하지 않는다). 실패는 기록만 한다
+        """곡 파일 열넷이 있는지 보고, 작은 곡 하나를 작업 스레드에서 굽기만 한다(재생하지 않는다). 실패는 기록만 한다
         (EXE 시나리오가 오류 기록으로 본다, 음악 설계 11절·최종 검토 I2)."""
         missing = [ident for ident in cues.TRACKS if not (self._folder / f"{ident}.mid").is_file()]
         if missing:
@@ -312,11 +326,16 @@ class Music:
                 _logger.error("정부대전 음악: 곡을 굽지 못했습니다: %s (%s)", ident, type(error).__name__)
 
     def _trim(self) -> None:
-        keep = {self._want, self._upcoming, self._playing}
+        keep = {self._want, self._upcoming, self._playing, self._cover, self._covering}
         for ident in [ident for ident in self._ready if ident not in keep]:
             del self._ready[ident]
 
     def _apply(self) -> None:
+        self._apply_track()
+        if not self.off:
+            self._apply_cover()
+
+    def _apply_track(self) -> None:
         if not self._audible or self._menu:
             if self._player is not None and self._playing is not None and not self._paused:
                 self._safely(self._player.pause)
@@ -340,6 +359,28 @@ class Music:
         if self._player is not None and self._paused and self._safely(self._player.resume):
             self._paused = False
 
+    def _apply_cover(self) -> None:
+        """덮는 곡: 지금 곡이 멈춘 동안만, 두 번째 재생기로 처음부터 한 번(창이 들리지 않으면 일시정지)."""
+        want = self._cover if self._menu else None
+        if self._covering is not None and self._covering != want:
+            self._close_cover()
+        if want is None or want in self._failed:
+            return
+        if not self._audible:
+            if self._cover_player is not None and not self._cover_paused and self._safely(self._cover_player.pause):
+                self._cover_paused = True
+            return
+        if self._covering is None:
+            pcm = self._ready.get(want)
+            if pcm is None:
+                return                                      # 굽는 중: update가 다시 부른다
+            self._cover_player = (self._factory or make_player)()
+            if self._safely(self._cover_player.play, pcm):
+                self._covering, self._cover_paused = want, False
+            return
+        if self._cover_paused and self._safely(self._cover_player.resume):
+            self._cover_paused = False
+
     def _safely(self, action, *args) -> bool:
         try:
             action(*args)
@@ -348,6 +389,7 @@ class Music:
                 _logger.error("정부대전 음악: 소리 장치를 쓰지 못해 음악을 껐습니다 (%s)", error)
             self._device_off = True
             self._close_player()
+            self._close_cover()
             return False
         return True
 
@@ -359,3 +401,12 @@ class Music:
                 player.stop()
             except SoundError as error:
                 _logger.error("정부대전 음악: 소리 장치를 닫지 못했습니다 (%s)", error)
+
+    def _close_cover(self) -> None:
+        player, self._cover_player = self._cover_player, None
+        self._covering, self._cover_paused = None, False
+        if player is not None:
+            try:
+                player.stop()
+            except SoundError as error:
+                _logger.error("정부대전 음악: 덮는 곡 장치를 닫지 못했습니다 (%s)", error)

@@ -1067,6 +1067,20 @@ def test_hide_stops_and_show_restarts_from_the_start(make, qtbot):
     assert second is not first and second.calls == [("play",)]
 
 
+def test_the_teaser_covers_the_paused_ending_track(make, qtbot):
+    """엔딩 2027 예고: 엔딩 곡을 멈추고 작은 예고 곡을 두 번째 재생기로 튼다. 크레딧이 다시 굴러가면 엔딩 곡을 이어 간다."""
+    win = shown(make(start="ending", captain="climate"))
+    main = playing(win, qtbot, "ending")
+    start, back = win.game.ending.teaser_span()
+    win.game.clock = start
+    win.advance(1)
+    qtbot.waitUntil(lambda: win.music.covering == "teaser", timeout=5000)
+    assert main.calls[-1] == ("pause",) and win.music.player is main
+    win.game.clock = back
+    win.advance(1)
+    assert win.music.covering is None and main.calls[-1] == ("resume",)
+
+
 @pytest.mark.parametrize("end", ["close", "shutdown", "discard"])
 def test_close_shutdown_and_discard_end_the_music(make, qtbot, end):
     win = shown(make(start="title"))

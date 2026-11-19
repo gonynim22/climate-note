@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from ministry_fighter import cues
-from ministry_fighter.cues import TRACKS, ducked, track_for, upcoming_for
+from ministry_fighter.cues import TEASER_TRACK, TRACKS, cover_for, ducked, track_for, upcoming_for
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,6 +53,19 @@ def test_teaser_pauses_the_ending_track(shipped_ending):
     assert not ducked(at(start, mode="champion")) and not ducked(at(start, mode="endings"))
 
 
+def test_teaser_covers_the_pause_with_its_quiet_track(shipped_ending):
+    """예고 동안 엔딩 곡을 멈춘 자리에 작은 예고 곡을 덮는다(2026-11-19 사용자 '멈춘 구간이 어색, 미스터리한 곡을 아주 작게')."""
+    start, back = shipped_ending.teaser_span()
+
+    def at(clock, mode="ending"):
+        return game(mode, ending=shipped_ending, clock=clock)
+    assert cover_for(at(start)) == TEASER_TRACK == "teaser" and cover_for(at(back - 1)) == "teaser"
+    assert cover_for(at(start - 1)) is None and cover_for(at(back)) is None
+    assert cover_for(at(start, mode="champion")) is None and cover_for(game("paused", "river")) is None
+    assert upcoming_for(at(0)) == "teaser"                      # 엔딩이 시작되면 미리 굽는다
+    assert cover_for(game("ending", clock=start)) is None and upcoming_for(game("ending")) is None   # 예고 없는 엔딩
+
+
 def test_fight_without_arena_is_silent():
     assert track_for(game("fight", arena=None)) is None
     assert track_for(game("fight", arena="nowhere")) is None      # 모르는 무대는 곡이 없다
@@ -79,11 +92,12 @@ def test_every_mode_in_flow_is_covered():
     assert modes and modes <= set(cues.MODES), sorted(modes - set(cues.MODES))
 
 
-def test_tracks_are_the_thirteen_of_the_spec():
-    assert len(TRACKS) == 13 and len(set(TRACKS)) == 13
+def test_tracks_are_the_fourteen_of_the_spec():
+    """화면 곡 열셋과 덮는 곡(예고) 하나."""
+    assert len(TRACKS) == 14 and len(set(TRACKS)) == 14
     assert {track_for(game(mode, arena=arena, result=result)) for mode in cues.MODES
             for arena in ("assembly", "sejong", "parade", "river", "gym", "cyber") for result in ("win", "loss")} \
-        == set(TRACKS)
+        | {TEASER_TRACK} == set(TRACKS)
 
 
 def test_every_track_has_a_file():

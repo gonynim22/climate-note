@@ -3,7 +3,7 @@
 곡 id는 ministry_fighter.cues.TRACKS와 같다(tests/test_ministry_fighter_music_data.py가 맞춰 본다).
 """
 from tools.ministry_fighter_music import (ending, evolve, lose, pick, stage_assembly, stage_cyber, stage_gym,
-                                          stage_parade, stage_river, stage_sejong, title, versus, win)
+                                          stage_parade, stage_river, stage_sejong, teaser, title, versus, win)
 
 SONGS = {
     "title": title.song,
@@ -19,4 +19,5 @@ SONGS = {
     "win": win.song,
     "lose": lose.song,
     "ending": ending.song,
+    "teaser": teaser.song,
 }

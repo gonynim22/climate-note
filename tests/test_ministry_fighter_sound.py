@@ -57,8 +57,8 @@ def folder(tmp_path):
     return tmp_path
 
 
-def follow(music, track, *, enabled=True, audible=True, ducked=False, upcoming=None):
-    music.follow(track, enabled=enabled, audible=audible, ducked=ducked, upcoming=upcoming)
+def follow(music, track, *, enabled=True, audible=True, ducked=False, upcoming=None, cover=None):
+    music.follow(track, enabled=enabled, audible=audible, ducked=ducked, upcoming=upcoming, cover=cover)
 
 
 def plays(player):
@@ -351,3 +351,102 @@ def test_missing_numpy_stays_off_after_hide(folder, monkeypatch):
     follow(music, "title", enabled=False)
     follow(music, "title")
     assert music.off and music.player is None
+
+
+# ── 덮는 곡(엔딩 2027 예고, 2026-11-19): 지금 곡이 멈춘 동안 두 번째 재생기로 한 번 튼다 ──
+def counted(folder, executor=None, factory=SilentPlayer):
+    made = []
+    music = Music(folder, lambda: made.append(factory()) or made[-1], executor=executor or NowExecutor())
+    return music, made
+
+
+def test_cover_plays_on_its_own_player_while_the_track_waits(folder):
+    write_song(folder, "teaser", loop=False)
+    music, made = counted(folder)
+    follow(music, "title")
+    follow(music, "title", ducked=True, cover="teaser")
+    follow(music, "title", ducked=True, cover="teaser")             # 같은 덮는 곡은 다시 틀지 않는다
+    main, cover = made
+    assert main.calls == [("play",), ("pause",)] and cover.calls == [("play",)]
+    assert music.playing == "title" and music.covering == "teaser"
+    follow(music, "title")
+    assert cover.calls == [("play",), ("stop",)] and main.calls[-1] == ("resume",) and music.covering is None
+    assert len(made) == 2
+
+
+def test_cover_sounds_only_while_the_track_is_ducked(folder):
+    write_song(folder, "teaser", loop=False)
+    music, made = counted(folder)
+    follow(music, "title", cover="teaser")
+    assert len(made) == 1 and music.covering is None
+
+
+def test_cover_pauses_with_the_window_and_resumes(folder):
+    write_song(folder, "teaser", loop=False)
+    music, made = counted(folder)
+    follow(music, "title")
+    follow(music, "title", ducked=True, cover="teaser")
+    follow(music, "title", audible=False, ducked=True, cover="teaser")
+    follow(music, "title", ducked=True, cover="teaser")
+    main, cover = made
+    assert cover.calls == [("play",), ("pause",), ("resume",)] and main.calls == [("play",), ("pause",)]
+
+
+def test_hide_and_turning_off_close_the_cover(folder):
+    write_song(folder, "teaser", loop=False)
+    music, made = counted(folder)
+    follow(music, "title")
+    follow(music, "title", ducked=True, cover="teaser")
+    music.stop()
+    assert [player.calls[-1] for player in made] == [("stop",), ("stop",)] and music.covering is None
+    follow(music, "title", ducked=True, cover="teaser")             # 보이면 덮는 곡을 처음부터
+    assert music.covering == "teaser" and made[-1].calls == [("play",)]
+    follow(music, "title", enabled=False, ducked=True, cover="teaser")
+    assert made[-1].calls[-1] == ("stop",) and music.covering is None
+
+
+def test_cover_waits_for_its_render_and_drops_it_when_over(folder):
+    write_song(folder, "teaser", loop=False)
+    write_song(folder, "teaser2", loop=False)
+    executor = ManualExecutor()
+    music, made = counted(folder, executor)
+    follow(music, "title")
+    executor.run("title")
+    music.update()
+    follow(music, "title", ducked=True, cover="teaser")
+    assert len(made) == 1 and music.busy
+    executor.run("teaser")
+    music.update()
+    assert music.covering == "teaser" and made[-1].calls == [("play",)]
+    follow(music, "title")
+    follow(music, "title", ducked=True, cover="teaser2")
+    follow(music, "title")                                          # 굽는 사이에 끝났다
+    executor.run("teaser2")
+    music.update()
+    assert music.covering is None and len(made) == 2
+
+
+def test_missing_cover_is_silent_and_the_track_still_resumes(folder, caplog):
+    music, made = counted(folder)
+    follow(music, "title")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title", ducked=True, cover="teaser")
+        follow(music, "title", ducked=True, cover="teaser")
+    assert len(made) == 1 and music.covering is None
+    assert len([r for r in caplog.records if "teaser" in r.getMessage()]) == 1
+    follow(music, "title")
+    assert made[0].calls == [("play",), ("pause",), ("resume",)]
+
+
+def test_cover_device_error_turns_music_off(folder, caplog):
+    write_song(folder, "teaser", loop=False)
+
+    class Broken(SilentPlayer):
+        def play(self, pcm):
+            raise SoundError("두 번째 장치 없음")
+    kinds = iter((SilentPlayer, Broken))
+    music, made = counted(folder, factory=lambda: next(kinds)())
+    follow(music, "title")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        follow(music, "title", ducked=True, cover="teaser")
+    assert music.off and music.player is None and music.covering is None and made[0].calls[-1] == ("stop",)

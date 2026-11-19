@@ -532,7 +532,7 @@ class MinistryFighterWindow(QWidget):
         game = self.game
         self.music.follow(cues.track_for(game), enabled=game.progress.music,
                           audible=self._active and self.isVisible(), ducked=cues.ducked(game),
-                          upcoming=cues.upcoming_for(game))
+                          upcoming=cues.upcoming_for(game), cover=cues.cover_for(game))
         if self.music.busy and not self._music_timer.isActive():
             self._music_timer.start()
 
