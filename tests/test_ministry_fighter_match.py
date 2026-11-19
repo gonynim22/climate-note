@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ministry_fighter import content, controllers, match as match_module
+from ministry_fighter import content, controllers, hud, match as match_module
 from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
@@ -1122,6 +1122,20 @@ def test_counter_does_not_catch_projectiles_or_throws(climate, defense, kind):
     assert caught_while_open                                          # 창이 열린 채 맞거나 잡혔다
     assert left.state != "held"
 
+
+def test_a_shot_ends_the_counter_glow(climate):
+    """검토 초점 1: 탄은 받지 못한다. 빛나는 받는 자세가 탄에 맞으면 빛이 바로 꺼진다(받는 중이라고 거짓 안내하지 않게)."""
+    game = _counter_game(climate, climate, gap=60)
+    left, right = game.fighters
+    _both(game, (hold(2), hold(3), tap(6, "main_light")), ())         # 바람도 출근한다(약)
+    until(game, lambda: game.projectiles, limit=30)
+    shot = game.projectiles[0]
+    until(game, lambda: abs(shot.x - right.x) <= 12 * shot.spec.speed, limit=60)
+    _both(game, (), QCB_LIGHT)
+    until(game, right.catching, limit=10)
+    assert hud.counter_glow(right, motion=False)                       # 창이 열려 빛난다
+    until(game, lambda: right.health < FULL, limit=60)
+    assert not hud.counter_glow(right, motion=False)                   # 맞으면 바로 꺼진다
 
 def test_counter_catches_a_jump_attack_and_drops_it_from_the_air(climate):
     game = _counter_game(climate, climate, gap=56)

@@ -13,7 +13,8 @@
   'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
 - 초필살기(2026-11-18 컷인 설계 A안): 멈춤 동안 대표색 띠·일러스트 얼굴(`art:<캐릭터>`, 부드럽게)·기술 이름(컷인),
   마지막 타격이 맞은 자리에 터짐·고리 그림과 가로 흔들림(stage_camera). 움직임 끄기면 띠가 제자리이고 흔들리지 않는다.
-- 받아넘기기(2026-11-19 표시 설계): 받으면 받은 쪽 머리 위에 금색 '회수!'가 1초 뜬다(컷인·결과 때는 숨긴다).
+- 받아넘기기(2026-11-19 표시 설계): 받는 창 동안 몸 둘레 금빛(counter_glow, render·체험판이 그린다), 받으면 받은 쪽 머리
+  위에 금색 '회수!'가 1초 뜬다(컷인·결과 때는 숨긴다).
 """
 from dataclasses import dataclass
 import math
@@ -63,6 +64,8 @@ CAUGHT_TICKS, CAUGHT_FADE = 60, 12      # '회수!': 1초 보이고 마지막 12
 CAUGHT_RISE_TICKS, CAUGHT_RISE = 6, 3   # 처음 6틱 동안 3도트 떠오른다(움직임 끄기면 가만히)
 CAUGHT_Y, CAUGHT_PX = 62, 9             # 글 위 끝 = GROUND_Y − 62(머리 위), 글자 높이 9도트
 CAUGHT_MARGIN = 16                      # 글 가운데 x는 화면 양쪽 끝에서 이만큼 안(벽 앞에서 받아도 잘리지 않게)
+GLOW = "#ffec96"                        # 받는 창 동안 몸 둘레 1도트 빛(옅은 금빛, 시안 A)
+GLOW_ON, GLOW_OFF = 4, 2                # 창 첫 틱부터 4틱 켜고 2틱 끈다(움직임 끄기면 늘 켠다)
 
 
 @dataclass(frozen=True)
@@ -365,6 +368,14 @@ def stage_camera(match, motion: bool = True) -> int:
     앱(render)·브라우저 확인판이 같은 값을 쓴다."""
     a, b = match.fighters
     return max(0, min(camera_x(a.x, b.x) + super_shake(match, motion), STAGE_W - VIEW_W))
+
+
+def counter_glow(fighter, motion: bool = True) -> bool:
+    """이 틱에 받는 자세의 몸 둘레가 빛나는가: 받는 창(catching) 안이고, 움직임 끄기거나 깜빡임의 켜진 틱이다.
+    앱(render)·브라우저 확인판이 같은 값을 쓴다."""
+    if not fighter.catching():
+        return False
+    return not motion or (fighter.move_tick - fighter.move.counter.window[0]) % (GLOW_ON + GLOW_OFF) < GLOW_ON
 
 
 def _cutin_age(match) -> int | None:

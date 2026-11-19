@@ -10,6 +10,7 @@ import pytest
 
 from ministry_fighter import content, hud
 from ministry_fighter import match as match_module
+from ministry_fighter.inputs import InputFrame, hold, tap
 from ministry_fighter.match import Match
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W
 
@@ -581,3 +582,30 @@ def test_a_new_catch_restarts_the_caught_text(game):
     game.caught = (game.tick, 1, middle(game))
     fresh, = caught_texts(game)
     assert fading.alpha < 255 == fresh.alpha
+
+
+# ── 받아넘기기 표시: 받는 창 동안 몸 테두리 빛(2026-11-19 설계 4절) ──
+
+def test_counter_glow_follows_the_window_and_blinks(edition):
+    """빛은 받는 창(catching) 안에서만, 창 첫 틱부터 4틱 켬·2틱 끔. 움직임 끄기면 창 동안 늘 켠다."""
+    game = Match(edition.characters["budget"], edition.characters["climate"], intro=False)
+    me = game.fighters[0]
+    for frame in (hold(2), hold(1), tap(4, "main_light")):              # ↓↙← + 약(한 번 더 검토)
+        game.step(frame, InputFrame())
+    first, last = me.move.counter.window
+    seen, still = {}, {}
+    while me.move is not None and me.move.counter is not None:
+        seen[me.move_tick] = hud.counter_glow(me)
+        still[me.move_tick] = hud.counter_glow(me, motion=False)
+        game.step(InputFrame(), InputFrame())
+    assert first - 1 in seen and last + 1 in seen                       # 창 앞뒤 틱도 보았다
+    assert not seen[first - 1] and not seen[last + 1]
+    assert [seen[tick] for tick in range(first, first + 6)] == [True] * 4 + [False] * 2
+    assert all(still[tick] for tick in range(first, last + 1))
+    assert not any(lit for tick, lit in still.items() if not first <= tick <= last)
+
+
+def test_fighters_without_a_counter_never_glow(game):
+    for _ in range(30):
+        game.step(tap(5, "main_heavy"), InputFrame())
+        assert not any(hud.counter_glow(fighter, motion=False) for fighter in game.fighters)

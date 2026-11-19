@@ -193,6 +193,36 @@ def silhouette(frame: QImage, color: str) -> QImage:
     return out
 
 
+GLOW_STEPS = tuple((dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy)   # 빛 테두리: 여덟 방향 1도트
+
+
+def glow_outline(frame: QImage, unit: int) -> QImage:
+    """받는 창의 몸 둘레 빛(2026-11-19 시안 A): 그림 실루엣을 빛 색(hud.GLOW)으로 칠해 여덟 방향으로 unit(도트 하나의
+    화소)씩 민 합. 크기는 그림보다 양쪽 unit씩 크고, (left − unit, top − unit)에 그린 뒤 캐릭터를 위에 그린다."""
+    glow = silhouette(frame, hud.GLOW)
+    out = QImage(frame.width() + 2 * unit, frame.height() + 2 * unit, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    try:
+        for dx, dy in GLOW_STEPS:
+            painter.drawImage(unit + dx * unit, unit + dy * unit, glow)
+    finally:
+        painter.end()
+    return out
+
+
+def _paint_glow(painter: QPainter, frame: QImage, left: int, top: int, unit: int, wade: Wade | None) -> None:
+    """빛 테두리를 캐릭터 밑에 깐다. 물 무대면 수면 줄 위로만(수면 아래 몸 둘레는 그리지 않는다)."""
+    painter.save()
+    try:
+        if wade is not None:
+            surface = (GROUND_Y - wade.depth) * unit
+            painter.setClipRect(QRect(left - unit, top - unit, frame.width() + 2 * unit, max(0, surface - top + unit)))
+        painter.drawImage(left - unit, top - unit, glow_outline(frame, unit))
+    finally:
+        painter.restore()
+
+
 EYE_ROW = 10        # 얼굴 칸 위 끝 + 2에서 눈 윗줄까지(기후부에서 예전 식 '발 기준 37칸 위'와 같은 자리가 나오는 값)
 
 
@@ -718,6 +748,8 @@ class ScenePainter:
         origin_x, origin_y = atlas.origin(fighter.facing)
         left, top = fighter.x // SUB - camera - origin_x, GROUND_Y - fighter.y // SUB - origin_y
         frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing)
+        if hud.counter_glow(fighter, motion):
+            _paint_glow(painter, frame, left, top, 1, wade)
         if wade is None:
             painter.drawImage(left, top, frame)
         else:
@@ -735,6 +767,8 @@ class ScenePainter:
             origin_x, origin_y = atlas.origin(fighter.facing)
             frame = upscale(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing), k)   # 키운 장은 쌓지 않는다
             left, top = (x - origin_x) * k, (y - origin_y) * k
+        if hud.counter_glow(fighter, motion):
+            _paint_glow(painter, frame, left, top, k, wade)
         if wade is None:
             painter.drawImage(left, top, frame)
         else:

@@ -1799,3 +1799,69 @@ def test_the_cutin_paints_the_illustration_and_the_finish_shakes_the_stage(editi
     still, _ = _super_frames(edition, k=2, ticks=200, motion=False)
     assert still.super_finish == match.super_finish     # 움직임 끄기도 판은 같다(그리기만 다르다)
     assert finish > start
+
+
+# ── 받아넘기기 표시: 받는 창 동안 몸 둘레 금빛(2026-11-19 설계 4절) ──
+
+def _budget_in_window(edition, *, flip: bool = False) -> Match:
+    """기획처가 ↓↙← + 약(한 번 더 검토)으로 받는 자세를 잡고 받는 창 첫 틱(빛 켬)에 선 판. flip이면 기획처가 오른쪽."""
+    budget, climate = edition.characters["budget"], edition.characters["climate"]
+    game = Match(climate, budget, intro=False) if flip else Match(budget, climate, intro=False)
+    me = game.fighters[1 if flip else 0]
+    for frame in (inputs.hold(2), inputs.hold(1), inputs.tap(4, "main_light")):
+        game.step(*((InputFrame(), frame) if flip else (frame, InputFrame())))
+    while me.move_tick < me.move.counter.window[0]:
+        game.step(InputFrame(), InputFrame())
+    assert hud.counter_glow(me)
+    return game
+
+
+def glow_pixels(image) -> np.ndarray:
+    """빛 색과 같은 화소(높이 × 폭 참거짓)."""
+    return np.all(rgb(image) == color(hud.GLOW), axis=2)
+
+
+def _no_glow(monkeypatch) -> None:
+    monkeypatch.setattr(hud, "counter_glow", lambda fighter, motion=True: False)
+
+
+@pytest.mark.parametrize("hd", [True, False])
+def test_counter_window_paints_a_gold_outline(edition, hd, monkeypatch):
+    game = _budget_in_window(edition)
+    scene = render.ScenePainter(edition, hd=hd)
+    lit = scene.paint_scaled(game, 3)
+    _no_glow(monkeypatch)
+    plain = scene.paint_scaled(game, 3)
+    assert glow_pixels(lit).sum() > 50 and glow_pixels(plain).sum() == 0
+
+
+def test_glow_leaves_frames_outside_the_window_alone(edition, monkeypatch):
+    game = Match(edition.characters["budget"], edition.characters["climate"], intro=False)   # 서 있기
+    scene = render.ScenePainter(edition, hd=True)
+    before = rgb(scene.paint_scaled(game, 3))
+    _no_glow(monkeypatch)
+    assert np.array_equal(before, rgb(scene.paint_scaled(game, 3)))
+
+
+def test_glow_hugs_a_fighter_facing_left(edition):
+    """검토 초점 4: 오른쪽(왼쪽을 보는) 사람의 빛도 뒤집힌 그림 둘레 1도트 안에 붙는다."""
+    game = _budget_in_window(edition, flip=True)
+    scene = render.ScenePainter(edition, hd=True)
+    image = scene.paint_scaled(game, 3)
+    fighter, atlas = game.fighters[1], scene.hd_atlas("budget")
+    frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing, 3)
+    left, _top = atlas.place(render.screen_x(game, fighter.x), GROUND_Y - fighter.y // SUB, fighter.facing, 3)
+    xs = np.flatnonzero(glow_pixels(image).any(axis=0))
+    assert xs.size and left - 3 <= xs.min() and xs.max() < left + frame.width() + 3
+
+
+def test_glow_is_not_drawn_under_the_water(edition, monkeypatch):
+    """검토 초점 5: 강가(물) 무대에서는 수면 위 몸 둘레에만 빛을 그린다."""
+    game = _budget_in_window(edition)
+    scene = render.ScenePainter(edition, hd=True)
+    lit = rgb(scene.paint_scaled(game, 3, arena="river"))
+    _no_glow(monkeypatch)
+    plain = rgb(scene.paint_scaled(game, 3, arena="river"))
+    changed = np.any(lit != plain, axis=2)
+    surface = (GROUND_Y - edition.arenas["river"].wade.depth) * 3
+    assert changed[:surface].sum() > 50 and changed[surface:].sum() == 0
