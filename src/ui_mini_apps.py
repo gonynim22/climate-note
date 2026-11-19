@@ -288,6 +288,7 @@ class MiniAppsPocket(QWidget):
             "QLabel#miniAppsClosedNotice{background:#EAF2FE;border:1px solid #8DB4F0;border-radius:8px;"
             "color:#1D3A6E;font-size:12px;padding:6px 10px;}"
         )
+        self.closed_notice_label.setAttribute(Qt.WA_TransparentForMouseEvents)   # 덮은 타일 누름을 가로채지 않는다
         self.closed_notice_label.hide()
         self._notice_timer = QTimer(self)
         self._notice_timer.setSingleShot(True)
@@ -379,6 +380,8 @@ class MiniAppsPocket(QWidget):
             self.dismiss()
             event.accept()
         else:
+            self._notice_timer.stop()               # 카드 안 다른 곳을 누르면 닫힌 시간 안내를 거둔다
+            self.closed_notice_label.hide()
             super().mousePressEvent(event)
 
     def dismiss(self):

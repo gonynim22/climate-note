@@ -956,3 +956,32 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
     with pytest.raises(verify.VerificationFailure, match="ministry_fighter.window"):
         verify.ministry_fighter_check("app.exe", root=root)
     assert verify.ministry_fighter_check("app.exe", root=tmp_path / "absent")["status"] == "skipped"
+
+
+# ── 근무시간 잠금(2026-11-20): 근무시간에 돌린 release는 게임 창을 EXE에서 열어 보지 않았다고 요약에 적는다 ──
+def fighter_report(mode=None):
+    report = {"profile": "release", "status": "passed", "exit_code": 0, "steps": []}
+    if mode is not None:
+        report["smoke"] = {"status": "passed",
+                           "scenarios": {"ministry_fighter": {"status": "passed", "mode": mode}}}
+    return report
+
+
+def test_summary_marks_a_work_hours_release_as_unchecked_game_window(tmp_path):
+    verify.save_report(tmp_path, fighter_report("work_hours"))
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "## 정부대전 게임 창" in summary
+    assert "근무시간이라 EXE에서 게임 창을 열어 보지 않았다" in summary
+    assert "- [ ] 정부대전 게임 창을 EXE에서 열어 보기(근무시간 release라 미확인" in summary
+
+
+def test_summary_records_an_opened_game_window(tmp_path):
+    verify.save_report(tmp_path, fighter_report("open"))
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "## 정부대전 게임 창" in summary and "mode `open`" in summary
+    assert "근무시간 release라 미확인" not in summary
+
+
+def test_summary_without_smoke_says_nothing_about_the_game(tmp_path):
+    verify.save_report(tmp_path, fighter_report())
+    assert "정부대전 게임 창" not in (tmp_path / "summary.md").read_text(encoding="utf-8")

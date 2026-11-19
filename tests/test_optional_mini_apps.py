@@ -379,3 +379,17 @@ def test_window_opened_at_lunch_is_not_shown_again_after_lunch(qtbot, with_close
     fake.calls.clear()
     win._open_optional_mini_app("fake_closed")
     assert not fake.isVisible() and "show_near" not in fake.calls
+
+
+def test_notice_lets_clicks_through_and_hides_on_another_click(qtbot, with_closed):
+    """최종 검토 5: 말풍선은 밑의 타일 누름을 가로채지 않고, 카드 안 다른 곳을 누르면 사라진다(설계 2절)."""
+    from PySide6.QtCore import QPoint
+    win = window(qtbot)
+    popup = open_pocket(qtbot, win)
+    qtbot.mouseClick(popup.optional_cards["fake_closed"], Qt.LeftButton)
+    label = popup.closed_notice_label
+    assert label.isVisible()
+    assert popup.childAt(label.mapTo(popup, label.rect().center())) is not label    # 누름은 밑의 위젯으로 간다
+    qtbot.mouseClick(popup.card, Qt.LeftButton, pos=QPoint(popup.card.width() // 2, 24))   # 머리 띠 빈 곳
+    assert not label.isVisible() and not popup._notice_timer.isActive() and popup.isVisible()
+    win._close_mini_apps()

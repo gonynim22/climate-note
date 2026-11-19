@@ -353,12 +353,22 @@ def save_report(run_dir, report):
         for observation in report["root_dist"]:
             lines.append(f"- {observation['stage']}: 파일 {len(observation['files'])}개, "
                          f"소실/변경 {len(observation['changed'])}개")
+    # 정부대전 근무시간 잠금(2026-11-20): 근무시간에 돌린 release는 EXE에서 게임 창을 열어 보지 못한다
+    fighter_mode = report.get("smoke", {}).get("scenarios", {}).get("ministry_fighter", {}).get("mode")
+    if fighter_mode == "work_hours":
+        lines += ["", "## 정부대전 게임 창", "",
+                  "- **근무시간이라 EXE에서 게임 창을 열어 보지 않았다**(mode `work_hours`: 회색 타일을 눌러 창이 뜨지 않는 "
+                  "잠금만 확인). 게임 창은 점심·퇴근 뒤·주말·공휴일에 release를 다시 돌려 확인한다."]
+    elif fighter_mode == "open":
+        lines += ["", "## 정부대전 게임 창", "", "- EXE에서 게임 창을 열어 오프닝 동안 멈추지 않음을 확인했다(mode `open`)."]
     lines += ["", "## 실행 단계", "", "| 단계 | 결과 | 실제 종료 코드 | 로그 |",
               "|---|---|---|---|"]
     for step in report["steps"]:
         lines.append(f"| {step['name']} | {step['status']} | {step.get('returncode', '')} | [{step['log']}]({step['log']}) |")
     lines += ["", "## 수동 확인", "", "자동 검증 결과는 배포 승인이나 아래 항목의 통과를 의미하지 않습니다.", ""]
     lines.extend(f"- [ ] {item}" for item in MANUAL_CHECKS)
+    if fighter_mode == "work_hours":
+        lines.append("- [ ] 정부대전 게임 창을 EXE에서 열어 보기(근무시간 release라 미확인, 점심·퇴근 뒤·주말에 release 다시)")
     lines += ["", "상세 환경·명령·입력 해시·EXE 결과는 [result.json](result.json)에 있습니다.", ""]
     # summary 실패도 성공 JSON을 남기지 않도록 summary를 먼저 게시한다.
     atomic_text(run_dir / "summary.md", "\n".join(lines))

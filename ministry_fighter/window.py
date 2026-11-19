@@ -691,6 +691,7 @@ class MinistryFighterWindow(QWidget):
         self._work_timer.stop()
         self._banner_timer.stop()
         self.work_banner.hide()
+        self._warned_for = None                     # 5분 안에 다시 열면 띠를 다시 띄운다(최종 검토 4)
         if not self._closed:
             self.cancel_work()
             self.game.hidden()

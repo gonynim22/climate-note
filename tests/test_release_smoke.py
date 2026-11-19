@@ -483,4 +483,3 @@ def test_closed_now_needs_no_app_modules(tmp_path):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script)], capture_output=True, text=True,
                           encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
-

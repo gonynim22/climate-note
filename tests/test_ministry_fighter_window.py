@@ -1239,3 +1239,15 @@ def test_hide_stops_the_work_check(make, qtbot):
     assert not win._work_timer.isActive()
     win.show()
     assert win._work_timer.isActive()                             # 다시 보이면 곧바로 다시 본다
+
+
+def test_reopened_inside_the_last_five_minutes_warns_again(make, qtbot):
+    """최종 검토 4: 12:57에 띠를 본 뒤 숨겼다가 12:59에 다시 열어도 열자마자 띠가 뜬다(설계 3절)."""
+    clock = WorkClock(12, 57)
+    win = shown(make(work_hours=clock))
+    qtbot.waitUntil(lambda: win.work_banner.isVisible())
+    win.hide()
+    clock.set(12, 59)
+    shown(win)
+    qtbot.waitUntil(lambda: win.work_banner.isVisible())
+    assert win.work_banner.text() == "13:00부터 근무시간입니다 · 그때 저장하고 닫습니다"
