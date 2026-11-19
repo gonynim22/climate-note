@@ -756,6 +756,20 @@ def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):
     assert win.menu_label() == w.MENU_RESUME
 
 
+def test_a_counter_fighters_move_list_fits_between_title_and_hint(make):
+    """받아넘기기 설명 줄이 더해진 12줄도 제목과 아래 안내 사이에 겹치지 않고 든다(2026-11-19 표시 설계)."""
+    from ministry_fighter import labels, screens
+    win = fighting(make(player="budget"))
+    win.press("menu")
+    win.press("down")
+    win.press("main_light")
+    texts = list(screens.layers(win.game)[0].texts)
+    title, lines, hint = texts[0], texts[1:-1], texts[-1]
+    assert len(lines) == 12 and labels.COUNTER_HELP in [text.text for text in lines]
+    assert title.y + title.px <= lines[0].y
+    assert all(later.y - earlier.y >= earlier.px for earlier, later in zip(lines, lines[1:]))
+    assert lines[-1].y + lines[-1].px <= hint.y
+
 # ── 기술표가 화면 폭 안에 든다 ──
 
 def test_every_move_list_line_fits_the_screen(qapp):

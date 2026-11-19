@@ -52,6 +52,7 @@ MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르�
 MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 멈춤 메뉴의 음악 줄. 고르거나 M 키로 바꾼다(음악 설계 8절)
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
 MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
+COUNTER_HELP = "받아넘기기 — 몸이 빛날 때 닿은 타격을 되받아친다"   # 받아넘기기가 있는 캐릭터만(2026-11-19 표시 설계)
 
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
@@ -136,6 +137,11 @@ def _use(character: Character, motion: str) -> str:
     return " (붙잡기)" if move.throw else ""
 
 
+def _has_counter(character: Character) -> bool:
+    """특수기 셋·필살기 가운데 약 판이 받는 자세인 것이 있는가(_use와 같이 약 판 자료로 가른다)."""
+    return any(character.moves[versions["light"]].counter is not None for versions in character.commands.values())
+
+
 def move_list_lines(character: Character) -> list[str]:
     """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
     stance = character.stance
@@ -152,6 +158,8 @@ def move_list_lines(character: Character) -> list[str]:
     ]
     lines += [f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 약·강{_use(character, motion)}"
               for motion in ("qcf", "qcb", "charge_up") if motion in character.commands]
+    if _has_counter(character):
+        lines.append(COUNTER_HELP)
     lines += ["강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)", "이어 넣기 — 기본기가 닿은 순간 커맨드"]
     if "super" in character.commands:
         use = _use(character, "super").strip(" ()")          # 받아넘기기·붙잡기 필살기(5묶음 계획 과제 3, 4묶음 사소 2)

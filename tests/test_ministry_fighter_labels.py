@@ -165,3 +165,19 @@ def test_a_lone_boss_is_never_called_a_team():
     assert labels.bout_with("재경부 · 진화", drawn=False, alone=True) == "재경부 · 진화에게"
     assert labels.bout_with("재경부 · 진화", drawn=True, alone=True) == "재경부 · 진화와"
     assert labels.bout_with("보스 셋", drawn=True, alone=True) == "보스 셋과"
+
+
+# ── 받아넘기기 설명 줄(2026-11-19 표시 설계 4절) ──
+
+@pytest.mark.parametrize("ident", ["budget", "justice", "veterans", "boss_budget"])
+def test_counter_fighters_explain_the_counter_once(ident):
+    """받아넘기기가 있는 캐릭터는 특수기 줄 바로 뒤(강화판 줄 앞)에 설명 한 줄을 한 번 둔다."""
+    lines = labels.move_list_lines(content.load_edition(DATA).fighters[ident])     # 보스는 fighters에만 있다
+    assert labels.COUNTER_HELP == "받아넘기기 — 몸이 빛날 때 닿은 타격을 되받아친다"
+    assert lines.count(labels.COUNTER_HELP) == 1
+    assert lines[lines.index(labels.COUNTER_HELP) + 1].startswith("강화판 — ")
+
+
+@pytest.mark.parametrize("ident", ["climate", "ocean", "foreign"])
+def test_other_fighters_have_no_counter_line(ident):
+    assert labels.COUNTER_HELP not in labels.move_list_lines(content.load_edition(DATA).characters[ident])
