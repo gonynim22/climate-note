@@ -1523,3 +1523,9 @@
 - **검사**: quick `20261119-233128-088e6ac074`(art·content·face·hd_align·hd_menu·hd_pilot·hud·opening·pack·render·screens·tools·torso) 2,701 통과·실패 0.
 - **사용자 승인**(2026-11-19 밤): 비교판·겨루기 영상을 보고 게임 서 있기도 "이대로 두기"(fix7). 고친 것 없음.
 - **남은 것**: 앱 실기, 체험판 반영(바뀐 그림 여섯: art·faces·sprites_hd·menu 둘·portraits).
+
+## 체험판 14판 — 해수부 노 목 뒤로 (2026-11-19 밤)
+
+- **올림**(사용자 "올려줘"): `rebuild_local.sh`(터치 판정 시험 통과, 파일 200개, copied 5 = 해수부 `art`·`faces`·`sprites_hd`·`sprites_hd/menu` 그림과 `menu/portraits.png`). 페이지는 해수부 메뉴 칸 크기(`MENU_HD`·`FILES`의 `menu/ocean.json`, 144×132 → 141×132)만 바뀌었다(템플릿 줄 차이 0). 아티팩트 `HHk9hpZL8wfRM6jdG3y2CP` 같은 주소 **14판**(버전 id `1795099653-445f`), 페이지와 그림 다섯을 올렸다. 올라간 다섯의 SHA-256이 저장소와 같다.
+- **확인**(로컬 `artifact/local.html`): 처음에는 페이지만 새것이고 그림 다섯은 브라우저 캐시의 옛 파일이었다(크기가 옛 것과 같음). `fetch(..., {cache: "reload"})`로 받은 뒤 다시 읽으니 게임 파일 시스템의 `art/ocean.png`가 새 크기(130,803바이트)였다. 콘솔 오류는 원래 있던 진동 막힘뿐. 아티팩트 안 실행은 못 봤다(내장 브라우저 claude.ai 미로그인). 휴대폰·PC에서 옛 그림이 보이면 새로 고침이 필요할 수 있다.
+- **사용자 확인 남음**: 체험판 14판 실기(해수부 선택 화면·서 있기, 세종청사, 받아넘기기 표시), 앱 실기.
