@@ -283,6 +283,17 @@ def test_build_spec_excludes_python_openssl_modules(tmp_path):
     assert {"ssl", "_ssl", "_hashlib"} <= set(_spec_analysis(tmp_path)["excludes"])
 
 
+def test_build_spec_drops_only_the_standalone_onnxruntime_dll(tmp_path):
+    (tmp_path / "screen_text").mkdir()
+    drop = (r"onnxruntime\capi\ONNXRUNTIME.DLL", "standalone", "BINARY")
+    keep = [
+        ("onnxruntime/capi/onnxruntime_pybind11_state.pyd", "python", "EXTENSION"),
+        ("onnxruntime/capi/onnxruntime_providers_shared.dll", "provider", "BINARY"),
+        ("other/onnxruntime.dll", "other", "BINARY"),
+    ]
+    assert _spec_analysis(tmp_path, [drop, *keep])["exe_args"][2] == keep
+
+
 def test_without_openssl_drops_only_openssl_files():
     keep = [(r"PySide6\plugins\tls\qschannelbackend.dll", "a", "BINARY"), ("python313.dll", "b", "BINARY"),
             (r"cryptography\hazmat\bindings\_rust.pyd", "c", "EXTENSION")]

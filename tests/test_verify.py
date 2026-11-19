@@ -651,12 +651,20 @@ def test_bundle_check_accepts_environment_binaries_and_matching_qt(tmp_path, mon
     files = _bundle_env(tmp_path, monkeypatch)
     toc = tmp_path / "Analysis-00.toc"
     _write_toc(toc, files)
-    monkeypatch.setattr(verify, "_embedded_reader",
-                        lambda _exe: lambda name: files[name].read_bytes())
+    monkeypatch.setattr(verify, "_embedded_archive", lambda _exe: (list(files), lambda name: files[name].read_bytes()))
     result = verify.bundle_check(toc, tmp_path / "app.exe")
     assert result["binary_entries"] == len(files)
     assert result["outside_environment"] == []
     assert [item["name"] for item in result["qt_dlls"]] == ["PySide6/Qt6Core.dll"]
+
+
+def test_bundle_check_rejects_standalone_onnxruntime_in_final_exe(tmp_path, monkeypatch):
+    files = _bundle_env(tmp_path, monkeypatch)
+    toc = tmp_path / "Analysis-00.toc"
+    _write_toc(toc, files)
+    monkeypatch.setattr(verify, "_embedded_archive", lambda _exe: ([r"onnxruntime\capi\onnxruntime.dll"], None))
+    with pytest.raises(verify.VerificationFailure, match=r"onnxruntime\.dll"):
+        verify.bundle_check(toc, tmp_path / "app.exe")
 
 
 def test_bundle_check_rejects_git_mingw_and_other_outside_binaries(tmp_path, monkeypatch):
@@ -668,8 +676,6 @@ def test_bundle_check_rejects_git_mingw_and_other_outside_binaries(tmp_path, mon
     other.write_bytes(b"foreign")
     toc = tmp_path / "Analysis-00.toc"
     _write_toc(toc, {**files, "libcrypto-3-x64.dll": mingw, "foreign.dll": other})
-    monkeypatch.setattr(verify, "_embedded_reader",
-                        lambda _exe: lambda name: files[name].read_bytes())
     with pytest.raises(verify.VerificationFailure, match="검증 환경 밖") as caught:
         verify.bundle_check(toc, tmp_path / "app.exe")
     assert "libcrypto-3-x64.dll" in str(caught.value) and "foreign.dll" in str(caught.value)
@@ -679,7 +685,7 @@ def test_bundle_check_rejects_qt_dll_that_differs_from_environment(tmp_path, mon
     files = _bundle_env(tmp_path, monkeypatch)
     toc = tmp_path / "Analysis-00.toc"
     _write_toc(toc, files)
-    monkeypatch.setattr(verify, "_embedded_reader", lambda _exe: lambda _name: b"other Qt build")
+    monkeypatch.setattr(verify, "_embedded_archive", lambda _exe: (list(files), lambda _name: b"other Qt build"))
     with pytest.raises(verify.VerificationFailure, match="Qt6Core.dll"):
         verify.bundle_check(toc, tmp_path / "app.exe")
 

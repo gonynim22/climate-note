@@ -33,8 +33,8 @@
 
 ## 완료 결과
 
-- 이 작업 폴더의 AGENTS.md: 75,488 → 10,090 bytes. 상세 지침은 [개발·빌드](../agent-guides/WORKFLOW.md), [데이터](../agent-guides/DATA.md), [UI](../agent-guides/UI.md), [미니앱](../agent-guides/MINI_APPS.md), [글자 따기](../agent-guides/SCREEN_TEXT.md), [저장소](../agent-guides/REPOSITORY.md)로 이전했다.
-- 이 worktree에만 있는 [정부대전 상세 지침](../agent-guides/MINISTRY_FIGHTER.md), 게임 import·주머니6칸·일러스트 PNG 아이콘 예외를 그대로 보존했다. main으로 게임 계약을 옮기지 않았다.
+- 정부대전 작업 폴더(`ministry-fighter` 브랜치)의 AGENTS.md: 75,488 → 10,090 bytes. main 작업 폴더의 AGENTS.md: 72,835 → 9,055 bytes. 상세 지침은 [개발·빌드](../agent-guides/WORKFLOW.md), [데이터](../agent-guides/DATA.md), [UI](../agent-guides/UI.md), [미니앱](../agent-guides/MINI_APPS.md), [글자 따기](../agent-guides/SCREEN_TEXT.md), [저장소](../agent-guides/REPOSITORY.md)로 이전했다.
+- 정부대전 브랜치에만 있던 [정부대전 상세 지침](../agent-guides/MINISTRY_FIGHTER.md), 게임 import·주머니6칸·일러스트 PNG 아이콘 예외를 그대로 보존했다. 2026-11-20 버전 관문에서 main을 브랜치로 합치며 두 판을 하나로 모았다.
 - 전역+main+게임 worktree의 AGENTS.md를 보수적으로 합산해도 21,399 / 32,768 bytes다. 새 문서 모두 루트 안내표에 연결하고 관련 작업 전 읽도록 명시했다.
 - 원문 전체의 본문은 보존했으며 제목·공백 배치와 Markdown 상대 경로만 조정했다. 기존 사용자 미추적 파일은 유지했다. CLAUDE.md·전역 지침·앱·게임 소스·이미지·사용자 데이터는 변경하지 않았다.
 - 재검증 명령: `.\.venv\Scripts\python.exe -X utf8 "D:\04_Project\GC\MyDesktopCalendar\output\harness\agents-split-20261118-000102\verify_documents.py"`. 검증 입력 해시·줄별 이전표·작업 전 원본·실제 상세 결과는 같은 폴더의 `inputs.json`, `migration-map.json`, `*-AGENTS-before.md`, `result.json`에 있다.
