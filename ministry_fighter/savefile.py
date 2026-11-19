@@ -122,13 +122,20 @@ def quarantine(folder: Path) -> list[Path]:
 
 
 def erase(folder: Path) -> None:
-    """게임이 만든 파일만 지운다. 폴더가 비면 폴더도 지운다."""
+    """게임이 만든 파일만 지운다. 폴더가 비면 폴더도 지운다. 지우지 못한 파일이 있어도 나머지는 끝까지 지우고
+    마지막 오류를 올린다(잠긴 save.json 하나 때문에 보관본·격리본이 남지 않게, 2026-11-20 최종 검토 사소 1)."""
     folder = Path(folder)
     if not folder.is_dir():
         return
     targets = [folder / name for name in (MAIN_NAME, BACKUP_NAME, TEMP_NAME)]
     targets += [path for path in folder.glob("save.corrupt-*.json") if _CORRUPT.fullmatch(path.name)]
+    failure: OSError | None = None
     for path in targets:
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:                 # 잠김·권한: 이 파일만 남기고 다음 파일로 간다
+            failure = error
+    if failure is not None:
+        raise failure
     if not any(folder.iterdir()):
         folder.rmdir()

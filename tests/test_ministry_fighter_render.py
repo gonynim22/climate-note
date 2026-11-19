@@ -464,6 +464,30 @@ def test_an_unreadable_arena_falls_back_to_the_plain_backdrop(qapp, edition, tmp
     assert tuple(rgb(scene.paint(game, arena="broken"))[HUD_ROWS + 2, 0]) == color(render.SKY_MID)
 
 
+def test_a_picture_that_cannot_be_decoded_is_logged_once(qapp, caplog, tmp_path):
+    """2026-11-20 최종 검토 중요 1: EXE에서 WebP를 못 풀면 그림이 조용히 비었고 release는 통과했다. 파일은 있는데
+    Qt가 못 푸는 그림은 app_error에 한 번 남겨 EXE 시나리오의 오류 기록 검사가 잡게 한다. 없는 파일은 남기지 않는다."""
+    from ministry_fighter.content import Sheet
+
+    def broken(name):
+        path = tmp_path / name
+        path.write_bytes(b"RIFF" + bytes(4) + b"WEBPVP8 " + bytes(32))       # 머리만 WebP
+        return path
+
+    picture, sheet, layer, art = (broken(f"{name}.webp") for name in ("picture", "sheet", "layer", "art"))
+    with caplog.at_level("ERROR", logger="app_error"):
+        assert render._decoded(picture) is None
+        assert render._decoded(picture) is None                               # 같은 그림은 한 번만 남긴다
+        assert not render.HdAtlas(Sheet(path=sheet, cell=(12, 6), origin=(6, 5), columns=1,
+                                        animations={"idle": (0,)}, dot_scale=3)).load()
+        assert not render.Backdrop(_arena("broken", _layer(layer))).usable
+        assert render.Atlas(Sheet(path=art, cell=(12, 6), origin=(6, 5), columns=1,
+                                  animations={"idle": (0,)}))._image.isNull()
+        assert render._decoded(tmp_path / "없는.webp") is None
+    assert sorted(record.getMessage() for record in caplog.records) == [
+        f"정부대전 그림을 풀지 못했습니다: {name}.webp" for name in ("art", "layer", "picture", "sheet")]
+
+
 GROUND = (90, 90, 90)
 WATER = "#0000ff"
 RIPPLE = "#ff00ff"                                   # 캐릭터 그림에 없는 색(흰색은 운동화에 있다)

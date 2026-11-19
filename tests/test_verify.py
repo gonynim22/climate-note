@@ -206,6 +206,28 @@ def test_release_artifact_failure_has_exit_one(runner, monkeypatch):
     assert "EXE" in verify.read_json(runner / "result.json")["error"]
 
 
+@pytest.mark.parametrize("profile, limit", [("quick", 1800), ("data", 1800), ("full", 3600), ("release", 3600)])
+def test_whole_suite_pytest_step_gets_the_longer_limit(profile, limit):
+    # 2026-11-20 full의 pytest 단계가 1,746초(정부대전 시험 포함)로 1,800초 한도에 바짝 붙었다.
+    # 전체 시험을 도는 full·release만 한도를 늘리고, 묶음이 작은 quick·data는 그대로 둔다.
+    assert verify.pytest_limit(profile) == limit
+
+
+def test_full_passes_the_whole_suite_limit_to_the_pytest_step(runner, monkeypatch):
+    limits = {}
+
+    def step(name, _command, directory, _env, **kwargs):
+        limits[name] = kwargs.get("timeout")
+        record = {"name": name, "status": "passed", "returncode": 0, "log": f"{name}.log"}
+        kwargs["report"]["steps"].append(record)
+        verify.atomic_text(directory / f"{name}.xml", "<testsuite><testcase name='ok'/></testsuite>")
+        return record
+
+    monkeypatch.setattr(verify, "run_step", step)
+    assert verify.execute("full") == 0
+    assert limits == {"pytest": 3600}
+
+
 def test_metadata_powershell_uses_its_own_security_module():
     # 이미 설치된 Python EXE로 실제 메타데이터 명령만 검사한다.
     # 기후노트가 아니므로 마지막 버전 비교에서 실패해야 한다.

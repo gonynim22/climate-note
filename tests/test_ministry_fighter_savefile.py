@@ -122,6 +122,25 @@ def test_quarantine_renames_and_never_deletes(tmp_path):
     assert [path.name for path in s.quarantine(tmp_path)] == ["save.corrupt-3.json"]
 
 
+def test_erase_keeps_going_past_a_locked_file(tmp_path, monkeypatch):
+    """2026-11-20 최종 검토 사소 1: 잠긴 save.json 하나 때문에 보관본·격리본까지 남지 않게 끝까지 지우고, 오류는 올린다."""
+    folder = tmp_path / "save"
+    s.write(folder, A)
+    s.write(folder, B)
+    (folder / "save.corrupt-1.json").write_bytes(b"x")
+    unlink = Path.unlink
+
+    def locked(path, missing_ok=False):
+        if path.name == "save.json":
+            raise PermissionError("잠김")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    with pytest.raises(PermissionError):
+        s.erase(folder)
+    assert [path.name for path in folder.iterdir()] == ["save.json"]
+
+
 def test_erase_removes_only_game_files(tmp_path):
     folder = tmp_path / "save"
     s.erase(folder)                                     # 없는 폴더

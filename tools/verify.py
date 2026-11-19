@@ -203,6 +203,15 @@ def validate_targets(targets, root=ROOT):
     return list(dict.fromkeys(normalized))
 
 
+PYTEST_LIMIT = 1800          # pytest 한 단계의 시간 한도(초)
+WHOLE_SUITE_LIMIT = 3600     # 전체 시험(full·release)의 한도. 2026-11-20 full이 1,746초(정부대전 시험 포함)였다
+
+
+def pytest_limit(profile):
+    """pytest 단계의 시간 한도. tests 전체를 도는 full·release만 길게 준다."""
+    return WHOLE_SUITE_LIMIT if profile in {"full", "release"} else PYTEST_LIMIT
+
+
 def pytest_command(profile, extra, run_dir):
     targets = (list(QUICK_TESTS) + list(extra) if profile == "quick"
                else list(DATA_TESTS) if profile == "data" else ["tests"])
@@ -696,7 +705,8 @@ def execute(profile, extra=()):
         report["inputs_before"] = source_snapshot()
         code = 0
         if profile != "doctor":
-            step = run_step("pytest", pytest_command(profile, extra, run_dir), run_dir, env, report=report)
+            step = run_step("pytest", pytest_command(profile, extra, run_dir), run_dir, env,
+                            timeout=pytest_limit(profile), report=report)
             report["tests"] = junit_result(run_dir / "pytest.xml")
             code = pytest_exit(step["returncode"], report["tests"])
             if code == 0 and profile in {"data", "release"}:

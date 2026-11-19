@@ -14,6 +14,7 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter
@@ -337,7 +338,10 @@ class Atlas:
     @property
     def _image(self) -> QImage:
         if self._sheet_image is None:
-            self._sheet_image = QImage(str(self.sheet.path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            image = QImage(str(self.sheet.path))
+            if image.isNull():
+                _note_undecodable(self.sheet.path)
+            self._sheet_image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
         return self._sheet_image
 
     def origin(self, facing: int = 1) -> tuple:
@@ -395,10 +399,10 @@ class HdAtlas:
     def load(self) -> bool:
         """시트 그림을 읽어 둔다(이미 읽었으면 그대로). 읽지 못하면 거짓."""
         if self._image is None:
-            image = QImage(str(self.sheet.path))
-            if image.isNull():
+            image = _decoded(self.sheet.path)
+            if image is None:
                 return False
-            self._image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            self._image = image
         return True
 
     def release(self) -> None:
@@ -518,13 +522,12 @@ class Backdrop:
         self.usable = True
         self._layers: list = []
         for layer in arena.layers:
-            frames = [QImage(str(path)) for path in layer.frames]
-            if any(image.isNull() for image in frames):
+            frames = [_decoded(path) for path in layer.frames]
+            if any(image is None for image in frames):
                 self.usable = False
                 self._layers = []
                 return
-            self._layers.append((layer, tuple(image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
-                                              for image in frames)))
+            self._layers.append((layer, tuple(frames)))
 
     def paint(self, painter: QPainter, camera: int, tick: int, motion: bool) -> None:
         for layer, frames in self._layers:
@@ -876,10 +879,27 @@ RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스
 LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
 
 
+_UNDECODABLE: set = set()                # app_error에 이미 남긴, 파일은 있는데 풀지 못한 그림
+
+
+def _note_undecodable(path) -> None:
+    """파일은 있는데 Qt가 풀지 못한 그림을 app_error에 한 번 남긴다(2026-11-20 최종 검토 중요 1). 배포 EXE의 그림은
+    WebP라 이미지 플러그인이 빠지면 화면이 조용히 비는데, 이 한 줄을 EXE 시나리오의 오류 기록 검사가 잡는다.
+    없는 파일은 자료 검사(content)가 먼저 막고, 일부러 없는 그림도 있어 남기지 않는다."""
+    path = Path(path)
+    if path in _UNDECODABLE or not path.is_file():
+        return
+    _UNDECODABLE.add(path)
+    _logger.error("정부대전 그림을 풀지 못했습니다: %s", path.name)
+
+
 def _decoded(path) -> QImage | None:
-    """그림 파일을 칠하기 좋은 형식(미리 곱한 알파)으로 푼다. 읽지 못하면 None."""
+    """그림 파일을 칠하기 좋은 형식(미리 곱한 알파)으로 푼다. 읽지 못하면 None(파일이 있으면 app_error에 한 번 남긴다)."""
     image = QImage(str(path))
-    return None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    if image.isNull():
+        _note_undecodable(path)
+        return None
+    return image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
 
 
 class GamePainter:
@@ -984,8 +1004,7 @@ class GamePainter:
         if ident in self._arts:
             self._arts[ident] = self._arts.pop(ident)                # 가장 최근으로
         else:
-            image = QImage(str(character.art))
-            self._arts[ident] = None if image.isNull() else image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            self._arts[ident] = _decoded(character.art)
             while len(self._arts) > RECENT_ARTS:
                 del self._arts[next(iter(self._arts))]
         key = (ident, width, height)
