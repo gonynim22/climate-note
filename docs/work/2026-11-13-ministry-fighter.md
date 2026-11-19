@@ -1521,4 +1521,5 @@
   - 128 서 있기: 승인 대기 원본(`roster-idle-v1/characters/ocean/idle-generated.png`, 노가 가슴 앞)을 Codex `gpt-6.2-sol`/medium으로 노만 고쳐 다시 그림(`motion-128/ocean/idle-fix7`·`idle-fix7b` 두 장, 노 높이·손이 F에 가까운 fix7). `motion-128/ocean/idle_fix7.py`: 옛 `idle.png`가 `hd_pilot.derive_idle(원본, 알파 상자, 128, 110)`과 같음을 확인한 뒤 같은 방법으로 새 `idle.png`(124×110)를 만들고, 색은 옛 48색 가운데 가까운 색(41색 사용)으로, 조립 팔레트도 옛 것으로 둬 다른 자세 화소가 바뀌지 않게 했다. 바꾸기 전 파일은 `backup-idlefix7/`. 조립 뒤 바뀐 칸은 대기 자세를 쓰는 17칸뿐(대기 16 + 등장 끝 장). 굽기 전에 지금 폴더로 다시 구우면 저장소 시트와 바이트까지 같음을 먼저 확인했다. 굽기 `sprites_hd/ocean.png`(목록 JSON 그대로, 바뀐 칸 17), `--menu`(해수부 메뉴 칸 144→141폭, 얼굴 모음) `--menu --check` 맞음.
 - **확인 자료**(`output/design/ministry-fighter-ocean-oar-20261119/`, 추적 안 함): `before_after.png`(선택 일러스트·게임 서 있기 전후), `select_ocean_screen.png`(팀 짜기 화면), `match/match.mp4`(보통 컴퓨터 해수부 대 기후부, 세종청사, 씨앗 2, 15초).
 - **검사**: quick `20261119-233128-088e6ac074`(art·content·face·hd_align·hd_menu·hd_pilot·hud·opening·pack·render·screens·tools·torso) 2,701 통과·실패 0.
-- **남은 것**: 사용자 영상 확인(게임 서 있기 새 그림, 후보 둘 가운데 fix7 — 원하면 fix7b로 `idle_fix7.py idle-fix7b`), 앱 실기, 체험판 반영(바뀐 그림 여섯: art·faces·sprites_hd·menu 둘·portraits).
+- **사용자 승인**(2026-11-19 밤): 비교판·겨루기 영상을 보고 게임 서 있기도 "이대로 두기"(fix7). 고친 것 없음.
+- **남은 것**: 앱 실기, 체험판 반영(바뀐 그림 여섯: art·faces·sprites_hd·menu 둘·portraits).
