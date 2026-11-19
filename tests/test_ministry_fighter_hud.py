@@ -584,6 +584,21 @@ def test_a_new_catch_restarts_the_caught_text(game):
     assert fading.alpha < 255 == fresh.alpha
 
 
+def test_caught_text_takes_the_place_of_the_fight_banner(edition):
+    """최종 검토 사소 1(중요로 올림): 겨루기 첫 1초에 받으면 FIGHT! 대신 '회수!'만 보인다(컷인 선례처럼 겹치지 않게)."""
+    climate = edition.characters["climate"]
+    game = Match(climate, climate)
+    while game.phase != "fight":
+        game.step(InputFrame(), InputFrame())
+
+    def names():
+        return [picture.name for picture in hud.Hud().layout(game).pictures]
+
+    assert hud.BANNER + "fight" in names()
+    game.caught = (game.tick, 1, middle(game))
+    assert hud.BANNER + "fight" not in names() and caught_texts(game)
+
+
 # ── 받아넘기기 표시: 받는 창 동안 몸 테두리 빛(2026-11-19 설계 4절) ──
 
 def test_counter_glow_follows_the_window_and_blinks(edition):

@@ -319,8 +319,9 @@ def _start_pictures(match) -> list:
     """등장이 있던 판: 등장하는 동안(READY_FROM틱부터) READY, 겨루기 첫 FIGHT_TICKS틱 FIGHT!."""
     if match.phase == "intro" and match.tick >= READY_FROM:
         return [_banner("ready", VIEW_W / 2, BANNER_Y)]
-    if match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS and _cutin_age(match) is None:
-        return [_banner("fight", VIEW_W / 2, BANNER_Y)]          # 첫 1초의 초필살기 컷인과 겹치지 않게(검토 2026-11-18)
+    if (match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS and _cutin_age(match) is None
+            and _caught_age(match) is None):     # 첫 1초의 초필살기 컷인·'회수!'와 겹치지 않게(검토 2026-11-18·2026-11-19)
+        return [_banner("fight", VIEW_W / 2, BANNER_Y)]
     return []
 
 
@@ -453,14 +454,20 @@ def _cutin(match, motion: bool, boxes: list, pictures: list, texts: list) -> Non
                           outline=INK))
 
 
-def _caught_texts(match, motion: bool) -> list:
-    """받아넘기기로 받은 뒤 CAUGHT_TICKS틱 동안 받은 쪽 머리 위의 금색 '회수!'. 판이 끝났거나(결과 그림) 컷인이 보이면 없다."""
+def _caught_age(match) -> int | None:
+    """'회수!'가 보이는 틱이면 받은 뒤 지난 틱, 아니면 None(판이 끝났거나 컷인이 보이면 None: 결과 그림·컷인과 겹치지 않게)."""
     if match.caught is None or match.phase == "over" or _cutin_age(match) is not None:
+        return None
+    age = match.tick - match.caught[0]
+    return age if 0 <= age < CAUGHT_TICKS else None
+
+
+def _caught_texts(match, motion: bool) -> list:
+    """받아넘기기로 받은 뒤 CAUGHT_TICKS틱 동안 받은 쪽 머리 위의 금색 '회수!'(그동안 FIGHT!는 내지 않는다)."""
+    age = _caught_age(match)
+    if age is None:
         return []
-    start, _side, x = match.caught
-    age = match.tick - start
-    if not 0 <= age < CAUGHT_TICKS:
-        return []
+    x = match.caught[2]
     middle = min(max(x - stage_camera(match, motion), CAUGHT_MARGIN), VIEW_W - CAUGHT_MARGIN)
     rise, alpha = 0, 255
     if motion:
