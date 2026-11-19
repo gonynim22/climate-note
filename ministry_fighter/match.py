@@ -8,6 +8,7 @@
 - 체력이 다하거나 시간이 끝나면 phase가 "over"가 되고 그 뒤에는 입력이 먹지 않는다.
 - 초필살기(컷인 설계 2026-11-18): 시작한 사람·틱·멈춤 길이(super_from)와 마지막 타격(그 전에 KO면 KO시킨 타격)이 맞은
   틱·자리(super_finish)를 적는다. 그리기(hud 컷인·마무리)만 쓰고 규칙에는 쓰지 않는다. 초필살기(그 탄 포함)가 맞힌 타격은 큰 별(super_star)이다.
+- 받아넘기기(표시 설계 2026-11-19): 받은 순간의 틱·받은 사람·자리(caught)를 적는다. 그리기(hud '회수!')만 쓴다.
 - 연습 판(practice)은 끝나지 않는다: 시간이 없고 체력은 1 밑으로 내려가지 않으며, 두 사람이 움직일 수 있는 자세로
   마지막으로 체력이 깎인 뒤 PRACTICE_REFILL틱이 지나면 두 사람 체력과 왼쪽(나) 기력이 가득 찬다.
 """
@@ -121,6 +122,7 @@ class Match:
         self.flash = 0                   # 필살기 번쩍임이 남은 틱(그리기용)
         self.super_from: tuple | None = None     # (사람 번호, 시작 틱, 멈춤 틱): 초필살기 컷인(그리기용)
         self.super_finish: tuple | None = None   # (틱, x, y 도트): 초필살기 마지막 타격이 맞은 순간(그리기용)
+        self.caught: tuple | None = None         # (틱, 받은 사람 번호, x 도트): 마지막 받아넘기기(그리기용)
         self.practice = practice
         self._calm = 0                   # 연습 판: 마지막으로 체력이 깎인 뒤 지난 틱
         self._seen_health = tuple(fighter.health for fighter in self.fighters)
@@ -318,6 +320,7 @@ class Match:
         strong = _is_super(defender)                             # 붙드는 동작으로 바뀌기 전에 본다
         if (attacker.x - defender.x) * defender.facing < 0:
             defender.facing = -defender.facing
+        self.caught = (self.tick, self.fighters.index(defender), defender.x // SUB)
         attacker.connected.add(index)
         attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
         defender.begin_toss(counter.toss)

@@ -1085,6 +1085,16 @@ def test_counter_outside_its_window_is_hit(climate):
     assert right.state == "hit_high" and left.state != "held"
 
 
+def test_counter_records_who_caught_for_drawing(climate):
+    """받은 순간(틱·받은 사람·x)을 그리기용으로 적는다(받아넘기기 표시 설계 4절, hud의 '회수!'). 규칙에는 쓰지 않는다."""
+    game = _counter_game(climate, climate)
+    left, right = game.fighters
+    assert game.caught is None
+    _both(game, (NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT)
+    until(game, lambda: left.state == "held", limit=20)
+    assert game.caught == (game.tick, 1, right.x // SUB)
+
+
 @pytest.mark.parametrize("kind", ["shot", "throw", "grab"])
 def test_counter_does_not_catch_projectiles_or_throws(climate, defense, kind):
     """검토 초점 1: 날아오는 기술·잡기·붙잡기는 받지 못한다(받는 자세는 잡힌다)."""

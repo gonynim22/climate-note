@@ -11,7 +11,7 @@ import pytest
 from ministry_fighter import content, hud
 from ministry_fighter import match as match_module
 from ministry_fighter.match import Match
-from ministry_fighter.view_math import STAGE_W, VIEW_H, VIEW_W
+from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 
@@ -520,3 +520,64 @@ def test_fight_banner_and_results_never_overlap_the_cutin(edition):
     game.phase = "over"
     layout = hud.Hud().layout(game)
     assert not _cut_pictures(layout) and not any(text.text == hud.TEXT_SUPER for text in layout.texts)
+
+
+# ── 받아넘기기 표시: 받으면 받은 쪽 머리 위에 '회수!'(2026-11-19 설계 4절) ──
+
+def caught_texts(game, motion=True):
+    return [text for text in hud.Hud().layout(game, motion=motion).texts if text.text == hud.TEXT_CAUGHT]
+
+
+def middle(game):
+    """두 사람 가운데(무대 x 도트): 화면 안쪽 자리."""
+    a, b = game.fighters
+    return (a.x + b.x) // (2 * SUB)
+
+
+def test_caught_text_floats_over_the_catcher_for_one_second(game):
+    at = middle(game)
+    game.caught = (game.tick, 1, at)
+    first, = caught_texts(game)
+    assert (first.x, first.y, first.px, first.color, first.outline, first.align) == (
+        at - hud.stage_camera(game), GROUND_Y - hud.CAUGHT_Y, 9, hud.GOLD, hud.INK, "center")
+    game.caught = (game.tick - 6, 1, at)
+    assert caught_texts(game)[0].y == GROUND_Y - hud.CAUGHT_Y - 3
+    game.caught = (game.tick - 59, 1, at)
+    assert caught_texts(game)[0].alpha < 255
+    game.caught = (game.tick - 60, 1, at)
+    assert caught_texts(game) == []
+
+
+def test_caught_text_stays_still_without_motion(game):
+    seen = set()
+    for age in (0, 6, 30, 59):
+        game.caught = (game.tick - age, 1, middle(game))
+        text, = caught_texts(game, motion=False)
+        seen.add((text.y, text.alpha))
+    assert seen == {(GROUND_Y - hud.CAUGHT_Y, 255)}
+
+
+def test_caught_text_hides_for_results_and_the_cutin(game):
+    game.caught = (game.tick, 1, middle(game))
+    game.super_from = (0, game.tick, 36)                       # 컷인이 보이는 틱
+    assert caught_texts(game) == []
+    game.super_from = None
+    game.phase, game.result, game.reason, game.over_tick = "over", "right", "ko", game.tick   # 받아서 판이 끝났다
+    assert caught_texts(game) == []
+
+
+def test_caught_text_stays_inside_the_screen(game):
+    """검토 초점 2: 벽 앞에서 받아도 글이 화면 밖으로 잘리지 않는다."""
+    for x in (0, STAGE_W):
+        game.caught = (game.tick, 0, x)
+        text, = caught_texts(game)
+        assert hud.CAUGHT_MARGIN <= text.x <= VIEW_W - hud.CAUGHT_MARGIN
+
+
+def test_a_new_catch_restarts_the_caught_text(game):
+    """검토 초점 3: 연습 판에서 연달아 받으면 '회수!'가 처음부터 다시 뜬다."""
+    game.caught = (game.tick - 59, 1, middle(game))
+    fading, = caught_texts(game)
+    game.caught = (game.tick, 1, middle(game))
+    fresh, = caught_texts(game)
+    assert fading.alpha < 255 == fresh.alpha

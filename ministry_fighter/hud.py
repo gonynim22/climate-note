@@ -13,6 +13,7 @@
   'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
 - 초필살기(2026-11-18 컷인 설계 A안): 멈춤 동안 대표색 띠·일러스트 얼굴(`art:<캐릭터>`, 부드럽게)·기술 이름(컷인),
   마지막 타격이 맞은 자리에 터짐·고리 그림과 가로 흔들림(stage_camera). 움직임 끄기면 띠가 제자리이고 흔들리지 않는다.
+- 받아넘기기(2026-11-19 표시 설계): 받으면 받은 쪽 머리 위에 금색 '회수!'가 1초 뜬다(컷인·결과 때는 숨긴다).
 """
 from dataclasses import dataclass
 import math
@@ -32,6 +33,7 @@ TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당�
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
 TEXT_SUPER = "초필살기"                           # 초필살기 컷인 띠의 작은 금색 글
+TEXT_CAUGHT = "회수!"                            # 받아넘기기로 받은 순간 받은 쪽 머리 위(사용자 2026-11-19 '반려 아니라 회수')
 
 BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)이 틀만 덮고 줄은 덮지 않게 73칸
 CELL_X, CELL_W, CELL_H = 20, 23, 4
@@ -57,6 +59,10 @@ RESULT_DIM, RESULT_BAND = 70, 140                 # 결과 때 장면 가라앉�
 BANNER_Y = 33                   # 큰 글자 위 끝(가운데 46)
 STAMP_OVERLAP, STAMP_DY = 10, 12   # 도장 왼쪽 끝이 큰 글자 오른쪽 끝에 이만큼 걸치고, 가운데는 큰 글자 가운데에서 아래로
 RESULT_SHIFT = -30             # 끝내는 판: 큰 글자·재치 글을 왼쪽으로 옮겨 오른쪽에 큰 도장 자리를 낸다(2026-11-18 '크게, 기울여')
+CAUGHT_TICKS, CAUGHT_FADE = 60, 12      # '회수!': 1초 보이고 마지막 12틱 동안 옅어진다
+CAUGHT_RISE_TICKS, CAUGHT_RISE = 6, 3   # 처음 6틱 동안 3도트 떠오른다(움직임 끄기면 가만히)
+CAUGHT_Y, CAUGHT_PX = 62, 9             # 글 위 끝 = GROUND_Y − 62(머리 위), 글자 높이 9도트
+CAUGHT_MARGIN = 16                      # 글 가운데 x는 화면 양쪽 끝에서 이만큼 안(벽 앞에서 받아도 잘리지 않게)
 
 
 @dataclass(frozen=True)
@@ -186,6 +192,7 @@ class Hud:
             self._side(side, fighter, trail, lamps, boxes, portraits, texts)
         self._clock(match, boxes, texts)
         boxes += over
+        texts += _caught_texts(match, motion)
         texts += _result_texts(match, again, final, outcome)
         pictures = _start_pictures(match) + _result_pictures(match, final, motion, outcome)
         pictures += _finish_pictures(match, motion)
@@ -433,6 +440,23 @@ def _cutin(match, motion: bool, boxes: list, pictures: list, texts: list) -> Non
         texts.append(Text(x, CUTIN_Y + 17, character.command_names.get("super", ""), 11, align, WHITE, outline=INK))
         texts.append(Text(x, CUTIN_Y + 32, character.short_name, 8, align, _mix(character.accent, WHITE, 0.75),
                           outline=INK))
+
+
+def _caught_texts(match, motion: bool) -> list:
+    """받아넘기기로 받은 뒤 CAUGHT_TICKS틱 동안 받은 쪽 머리 위의 금색 '회수!'. 판이 끝났거나(결과 그림) 컷인이 보이면 없다."""
+    if match.caught is None or match.phase == "over" or _cutin_age(match) is not None:
+        return []
+    start, _side, x = match.caught
+    age = match.tick - start
+    if not 0 <= age < CAUGHT_TICKS:
+        return []
+    middle = min(max(x - stage_camera(match, motion), CAUGHT_MARGIN), VIEW_W - CAUGHT_MARGIN)
+    rise, alpha = 0, 255
+    if motion:
+        rise = min(age, CAUGHT_RISE_TICKS) * CAUGHT_RISE // CAUGHT_RISE_TICKS
+        if age >= CAUGHT_TICKS - CAUGHT_FADE:
+            alpha = round(255 * (CAUGHT_TICKS - age) / CAUGHT_FADE)
+    return [Text(middle, GROUND_Y - CAUGHT_Y - rise, TEXT_CAUGHT, CAUGHT_PX, "center", GOLD, outline=INK, alpha=alpha)]
 
 
 def _finish_pictures(match, motion: bool) -> list:
