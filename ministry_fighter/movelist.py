@@ -122,6 +122,16 @@ def _advance(move: Move, tick: int) -> int:
                for first, last, speed in move.advance if first <= step <= last)
 
 
+def reach(character: Character, entry: Entry) -> tuple:
+    """시범 한 바퀴 동안 시작 자리에서 가장 뒤·가장 앞으로 간 도트(뒤로 물러나는 기술은 음수). 시범 시작 자리를 정한다."""
+    move = character.moves[entry.move]
+    after = _after(character, move)
+    places = [_advance(move, tick) for tick in range(move.total + 1)]
+    if after is not None:
+        places += [places[-1] + _advance(after, tick) for tick in range(after.total + 1)]
+    return min(places) // SUB, max(places) // SUB
+
+
 def _shots(edition, move: Move, tick: int) -> tuple:
     """강 판 시작부터 tick째 틱의 탄(나오는 틱부터, 수명이 다하거나 포물선이 땅 아래로 가면 없다)."""
     shot = move.projectile

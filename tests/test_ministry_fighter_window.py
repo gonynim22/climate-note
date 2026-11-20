@@ -747,6 +747,17 @@ def test_a_counter_fighters_move_list_explains_the_counter(make):
         assert word in shown, word
 
 
+# ── 캐릭터 고르기 ──
+
+def test_player_and_rival_choose_the_two_characters(make):
+    win = fighting(make(player="defense", rival="climate"))
+    left, right = win.match.fighters
+    assert (left.character.id, right.character.id) == ("defense", "climate")
+    assert win.game.move_list()[0].title == "5분 대기"
+    win.restart()
+    assert [f.character.id for f in win.match.fighters] == ["defense", "climate"]
+
+
 def test_default_is_climate_against_climate(make):
     win = make()
     assert [f.character.id for f in win.match.fighters] == ["climate", "climate"]

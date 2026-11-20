@@ -32,6 +32,7 @@ LIST_TOP, LIST_STEP = 32, 14                      # 목록 줄(기본 조작 + �
 DEMO_BOX = (99, 6, 118, 54)                       # 시범 칸(대전 그림·탄은 이 밖을 칠하지 않는다)
 DEMO_FEET_Y = 54                                  # 시범 발 줄(시범 칸 아래에서 6도트 위)
 DEMO_X, DEMO_RUSH_X = 135, 121                    # 시범 시작 발 자리(돌진은 앞으로 나갈 자리를 남긴다)
+DEMO_MARGIN = 20                                  # 발 자리가 시범 칸 양쪽 끝에서 떨어질 여유(몸 절반)
 DETAIL_X = 100
 CHIP_Y, NAME_Y, KEYS_Y, TEXT_Y, TEXT2_Y, TAGS_Y = 62, 73, 84, 97, 104, 111
 DEEP, FLOOR, MUTED = "#1f2850", "#18203f", "#aab4d8"        # 시범 칸·딱지 안, 시범 바닥, 흐린 안내 글
@@ -557,13 +558,15 @@ def _movelist_detail(layer, game, me, entry) -> None:
     layer.box(left, DEMO_FEET_Y, width, 1, me.accent, 200)
     layer.box(left, DEMO_FEET_Y + 1, width, top + height - DEMO_FEET_Y - 1, FLOOR)
     shown = movelist.demo(game.edition, me, entry, game.movelist_clock, game.motion)
-    start = DEMO_RUSH_X if entry.kind == "rush" else DEMO_X
-    layer.figure(start + shown.x, DEMO_FEET_Y, me.id, shown.anim, shown.frame, 1, glow=shown.glow, clip=DEMO_BOX,
-                 battle=True)
+    low, high = left + DEMO_MARGIN, left + width - DEMO_MARGIN
+    back, ahead = movelist.reach(me, entry)          # 멀리 달리는 기술(중기부 초필살기 97도트)도 칸 안에서 보이게
+    start = max(low - back, min(DEMO_RUSH_X if entry.kind == "rush" else DEMO_X, high - ahead))
+    feet = max(low, min(start + shown.x, high))       # 칸보다 멀리 가면 칸 끝에서 멈춘다(무대 끝처럼)
+    layer.figure(feet, DEMO_FEET_Y, me.id, shown.anim, shown.frame, 1, glow=shown.glow, clip=DEMO_BOX, battle=True)
     for shot in shown.shots:
         layer.effect(start + shot.x, DEMO_FEET_Y - shot.y, shot.effect, shot.frame, 1, DEMO_BOX)
     if shown.caught:
-        layer.text(start + shown.x + 20, top + 2, hud.TEXT_CAUGHT, hud.CAUGHT_PX, "center", GOLD, outline=INK)
+        layer.text(feet, top + 2, hud.TEXT_CAUGHT, hud.CAUGHT_PX, "center", GOLD, outline=INK)   # 몸 위(안내 글과 떨어진다)
     if shown.note:
         layer.text(left + width - 3, top + 3, shown.note, 5, "right", GOLD if shown.caught else hud.GLOW,
                    bold=False, outline=None)

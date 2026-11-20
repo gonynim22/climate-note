@@ -1168,3 +1168,44 @@ def test_every_movelist_row_fits_at_scales_3_to_6(qapp, edition, more_states, k)
             problems += _misfits(f"movelist_{ident}_{cursor}", _all_layers(game), k)
         game.movelist_cursor, game.movelist_clock = 1, 0
     assert not problems, "\n".join(map(str, problems))
+
+
+def test_demo_feet_stay_inside_the_demo_box(edition, more_states):
+    """최종 검토 중요 1: 22명의 모든 줄·모든 틱에서 시범 발 자리가 칸 양쪽 여유 안(중기부 초필살기는 97도트를 달린다)."""
+    left, _, width, _ = screens.DEMO_BOX
+    low, high = left + screens.DEMO_MARGIN, left + width - screens.DEMO_MARGIN
+    problems = []
+    for ident in edition.fighters:
+        game = more_states[f"movelist_{ident}"]
+        character = game.match.fighters[0].character
+        for cursor, entry in enumerate(game.move_list(), 1):
+            game.movelist_cursor = cursor
+            for clock in range(movelist.demo_length(character, entry)):
+                game.movelist_clock = clock
+                (figure,) = [f for layout in screens.layers(game) for f in layout.figures]
+                if not low <= figure.x <= high:
+                    problems.append((ident, entry.motion, clock, figure.x))
+                    break
+        game.movelist_cursor, game.movelist_clock = 1, 0
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("k", LAYOUT_SCALES)
+def test_caught_text_and_demo_note_do_not_touch(qapp, edition, more_states, k):
+    """최종 검토 사소 1(배율 5에서 '회수!'와 '닿으면 되받아침'이 붙어 보임): 받은 뒤 동작 동안 두 글 상자가 떨어져 있다."""
+    from PySide6.QtCore import QRect
+    checked = 0
+    for ident in edition.fighters:
+        game = more_states[f"movelist_{ident}"]
+        character = game.match.fighters[0].character
+        for cursor, entry in enumerate(game.move_list(), 1):
+            if entry.kind != "counter":
+                continue
+            game.movelist_cursor = cursor
+            game.movelist_clock = movelist.LEAD_TICKS + character.moves[entry.move].total + 1
+            texts = {text.text: text for layout in screens.layers(game) for text in layout.texts}
+            caught, note = (QRect(*render.text_rect(texts[word], k)) for word in (hud.TEXT_CAUGHT, labels.DEMO_CAUGHT))
+            assert not caught.adjusted(-k, -k, k, k).intersects(note), (ident, entry.motion)
+            checked += 1
+        game.movelist_cursor, game.movelist_clock = 1, 0
+    assert checked == 5
