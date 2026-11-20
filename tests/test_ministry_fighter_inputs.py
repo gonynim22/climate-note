@@ -398,8 +398,20 @@ def test_neutral_inside_the_motion_breaks_it():
     assert "launch" not in run((6, 5), (3, 3), (5, 1), (6, 2, H)).commands(H)
 
 
-def test_two_diagonal_dips_are_not_launch():
+def test_two_dips_ending_on_the_diagonal_are_not_launch():
     assert "launch" not in run((6, 5), (3, 2), (6, 2), (3, 2, H)).commands(H)
+
+
+def test_a_wobbling_lever_from_a_walk_is_still_launch():
+    """→에서 시작했으면 ↘/→ 경계에서 떨려 ↘를 두 번 스쳐도 올려치기다(휴대폰 레버)."""
+    assert run((6, 5), (3, 2), (6, 2), (3, 2), (6, 2, H)).commands(H) == ("launch",)
+
+
+def test_quarter_circle_with_a_wobble_at_the_end_is_still_qcf():
+    """검토 지적(2026-11-20): ↓↘→ 끝에서 ↘를 한 번 더 스쳐도 올려치기로 바뀌지 않는다(앞쪽 구간이 ↘로 시작한다)."""
+    assert run((2, 3), (3, 2), (6, 2), (3, 1), (6, 1, H)).commands(H) == ("qcf",)
+    assert run((1, 3), (2, 2), (3, 2), (6, 2), (3, 1), (6, 1, H)).commands(H) == ("qcf",)
+    assert run((2, 3), (3, 3), (6, 4), (3, 3), (6, 1, H)).commands(H) == ("qcf",)
 
 
 def test_from_a_crouch_launch_ranks_above_qcf():
@@ -415,8 +427,26 @@ def test_late_button_is_not_launch():
 
 
 def test_button_first_then_motion_is_read_again():
-    history = run((6, 5), (3, 2, H), (6, 2))
+    history = run((6, 5), (6, 1, H), (3, 2), (6, 2))      # → 위에서 단추를 먼저 누르고 ↘ → 를 마쳤다
     assert "launch" in history.commands(H, reuse=True)
+
+
+def test_button_pressed_on_the_diagonal_never_becomes_launch():
+    """검토 지적(2026-11-20): 걷다가 ↘ + 강(앉아 강)을 누른 뒤 →로 돌아와도 올려치기로 다시 읽지 않는다."""
+    for held in (1, 3, 5):
+        history = run((6, 8), (3, held, H), (6, 2))
+        assert "launch" not in history.commands(H, reuse=True), held
+
+
+def test_button_just_after_letting_go_of_forward_is_still_launch():
+    assert run((6, 5), (3, 2), (6, 2), (5, 3), (5, 1, H)).commands(H) == ("launch",)
+
+
+def test_lenient_reread_accepts_a_roll_that_ends_on_the_diagonal():
+    """사슬로 나간 기본기의 다시 읽기(lenient): 단추를 먼저 누르고 ↘에서 끝낸 ↓↘도 받는다(이어 넣기 창의 옛 판정)."""
+    history = run((5, 3), (2, 1, H), (3, 2))
+    assert history.commands(H, reuse=True) == ()
+    assert history.commands(H, reuse=True, lenient=True) == ("qcf",)
 
 
 def test_back_side_motion_is_not_launch():

@@ -1107,3 +1107,25 @@ def test_launched_body_draws_the_fall_frames(me, climate):
     assert (me.anim, me.anim_frame) == ("fall", 0)
     run(me, hold(), 25)                      # 내려오는 중
     assert me.state == "launched" and (me.anim, me.anim_frame) == ("fall", 1)
+
+
+# ── 검토 지적(2026-11-20): 기존 조작이 달라지지 않는다 ──
+
+def test_walking_crouch_heavy_stays_a_crouch_heavy(me):
+    """걷다가 ↘ + 강(앉아 강)을 3~5틱 누르고 →로 돌아와도 올려치기로 바뀌지 않는다."""
+    for held in (3, 4, 5):
+        who = Fighter(me.character, START, 1)
+        run(who, hold(6), 8)
+        run(who, tap(3, "main_heavy"))
+        run(who, hold(3), held - 1)
+        run(who, hold(6), 3)
+        assert who.move.name == "crouch_main_heavy", held
+
+
+def test_chained_normal_still_turns_into_a_special_when_the_roll_ends_on_the_diagonal(me):
+    """이어 넣기 창에서 ↓ + 강을 먼저 누르고 ↘에서 끝내면 전처럼 ↓↘→ 기술이 나간다(사슬이 누름을 먹지 않는다)."""
+    _light_connected(me)
+    run(me, tap(2, "main_heavy"))
+    assert me.move.name == "crouch_main_heavy"       # 그 틱에는 사슬 기본기
+    run(me, hold(3))
+    assert me.move.name == "special_breeze_heavy"    # ↘가 들어오면 기술로 바뀐다

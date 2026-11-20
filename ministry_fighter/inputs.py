@@ -188,10 +188,12 @@ class History:
         found = self.commands(button)
         return found[0] if found else None
 
-    def commands(self, button: str, *, reuse: bool = False) -> tuple:
+    def commands(self, button: str, *, reuse: bool = False, lenient: bool = False) -> tuple:
         """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, launch, qcf, qcb.
 
-        reuse는 이미 기본기에 쓴 누름도 다시 본다(단추를 먼저 누르고 커맨드를 뒤에 마친 경우).
+        reuse는 이미 기본기에 쓴 누름도 다시 본다(단추를 먼저 누르고 커맨드를 뒤에 마친 경우). 이때는 대각선을 지나
+        옆까지 돌린 것만 받는다. lenient면 reuse여도 넉넉한 판정 그대로다(사슬로 나간 기본기: 이어 넣기 창의 누름이
+        사슬에 쓰였어도 ↘에서 끝낸 굴리기가 전처럼 기술이 된다, 검토 2026-11-20).
         """
         pressed_at = self._button_index(button, reuse)
         if pressed_at is None:
@@ -199,7 +201,8 @@ class History:
         directions = [frame.direction for frame in self._frames]
         shortcut = self._frames[pressed_at].shortcut
         found = [] if shortcut is None else [shortcut]             # 바로 기술이 먼저(돌린 커맨드는 그다음)
-        forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=reuse)
+        full = reuse and not lenient
+        forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=full)
         if forward is not None and _doubled(directions, forward, pressed_at):
             found.append("super")
         if _charged(directions, pressed_at):
@@ -208,7 +211,7 @@ class History:
             found.append("launch")
         if forward is not None:
             found.append("qcf")
-        if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=reuse) is not None:
+        if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=full) is not None:
             found.append("qcb")
         return tuple(dict.fromkeys(found))
 
@@ -255,7 +258,7 @@ def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple, 
 
 
 def _forward_tap(directions: list, pressed_at: int) -> bool:
-    """올려치기 →↘→: 가장 최근의 앞쪽(→·↘) 구간이 → … ↘ … → 꼴(↘ 구간은 하나)이고 단추가 가까운가.
+    """올려치기 →↘→: 가장 최근의 앞쪽(→·↘) 구간이 →로 시작해 ↘를 거쳐 →로 끝나고 단추가 가까운가.
 
     단추는 마지막 → 뒤 BUTTON_GAP 틱 안, ↘가 시작된 뒤 LAUNCH_SPAN 틱 안이어야 한다. 단추를 먼저 눌렀으면(다시 읽기)
     ↘의 시작부터 마지막 →까지를 LAUNCH_SPAN으로 잰다. 첫 →는 길어도 된다(걷던 중).
@@ -263,12 +266,15 @@ def _forward_tap(directions: list, pressed_at: int) -> bool:
     end = _last(directions, len(directions) - 1, _FORWARD)
     if end is None or directions[end] != 6:
         return False
+    if directions[pressed_at] in _DOWNS:                         # ↘(앉아) 위에서 누른 단추는 앉아 기본기다: 뒤에 →로
+        return False                                             # 돌아와도 올려치기로 다시 읽지 않는다(걷다가 앉아 강)
+    start = _run_start(directions, end, _FORWARD)                # 앞쪽(→·↘)만 이어진 구간의 시작
+    if directions[start] != 6:                                   # ↘로 시작했으면 ↓↘→(끝에서 ↘를 또 스친 것 포함)다
+        return False
     last_flat = _run_start(directions, end, (6,))                # 마지막 →가 시작된 자리
-    if last_flat == 0 or directions[last_flat - 1] != 3:
+    if last_flat == start:                                       # ↘를 거치지 않았다
         return False
-    diagonal = _run_start(directions, last_flat - 1, (3,))       # ↘가 시작된 자리
-    if diagonal == 0 or directions[diagonal - 1] != 6:           # ↘ 바로 앞이 →여야 한다(↓·중립이 끼면 아니다)
-        return False
+    diagonal = _run_start(directions, last_flat - 1, (3,))       # 마지막 ↘가 시작된 자리(레버가 떨려 여러 번이어도 된다)
     return pressed_at - end <= BUTTON_GAP and max(pressed_at, end) - diagonal <= LAUNCH_SPAN
 
 

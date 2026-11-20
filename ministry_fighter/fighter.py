@@ -65,6 +65,7 @@ class Fighter:
         self._land_left = 0
         self._cancel_left = 0                    # 닿은 기본기를 특수기로 이어 넣을 수 있는 남은 틱
         self._chain: set[str] = set()            # 이 사슬에서 쓴 기본기 이름(같은 기본기는 한 번만, 콤보 설계 4.1절)
+        self._chained = False
         self.serial = 0                          # 시작한 동작의 번호(match가 '어느 동작이 때렸나'의 표로 쓴다)
         self._upgrade: str | None = None         # 지금 특수기의 강화판(짝 단추가 조금 늦게 와도 바꿔 준다)
         self._meter_before = 0                   # 지금 동작을 내기 전의 기력
@@ -226,7 +227,7 @@ class Fighter:
                 return
         if move.name in NORMALS and not self.connected and self.move_tick + 1 < BUTTON_BUFFER:
             # 단추를 먼저 누르고 커맨드를 바로 뒤에 마쳤다: 나가던 기본기를 특수기로 바꾼다
-            special = self._special_for(self._button, projectile_free, reuse=True)
+            special = self._special_for(self._button, projectile_free, reuse=True, lenient=self._chained)
             if special is not None:
                 self._begin(special, self._button)
                 return
@@ -362,7 +363,8 @@ class Fighter:
                 if name is not None:
                     return name
         if self.rereading():
-            return self._special_for(self._button, projectile_free, reuse=True, history=history)
+            return self._special_for(self._button, projectile_free, reuse=True, history=history,
+                                     lenient=self._chained)
         return None
 
     def rereading(self) -> bool:
@@ -375,11 +377,12 @@ class Fighter:
         """아직 쓰지 않은 누름을 기억하고 있는가(움직일 수 있게 되면 그 누름으로 공격을 고른다)."""
         return any(self.history.pressed(button) for button in _ORDER)
 
-    def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False, history=None) -> str | None:
+    def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False, history=None,
+                     lenient: bool = False) -> str | None:
         """단추에 붙은 커맨드의 동작. 같은 줄의 약·강을 함께 눌렀고 기력이 되면 강화판을 먼저 고른다."""
         history = self.history if history is None else history
         together = not reuse and history.together(button)
-        for motion in history.commands(button, reuse=reuse):
+        for motion in history.commands(button, reuse=reuse, lenient=lenient):
             versions = self.character.commands.get(motion, {})
             for version in (("ex", STRENGTH[button]) if together else (STRENGTH[button],)):
                 if self._usable(versions.get(version), self.meter, projectile_free):
@@ -403,6 +406,7 @@ class Fighter:
     def _begin(self, name: str, button: str, *, chained: bool = False) -> None:
         move = self.character.moves[name]
         self.serial += 1
+        self._chained = chained                  # 사슬로 나간 기본기인가(다시 읽기를 넉넉한 판정으로 본다)
         if not chained:
             self._chain = set()
         if name in NORMALS:
