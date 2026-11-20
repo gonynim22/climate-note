@@ -48,7 +48,9 @@ def test_kind_follows_the_heavy_version_shown_in_the_demo(edition):
         assert entry.kind == "rush" and entry.text == labels.KIND_TEXT["rush"]
     for character in edition.fighters.values():
         for entry in movelist.entries(character):
-            assert entry.move == character.commands[entry.motion]["heavy"]
+            # 올려치기가 있는 캐릭터의 솟구치는 기술만 약 판을 보인다(→↓→ + 강은 올려치기라 강 판을 낼 수 없다, 콤보 설계 11.5절)
+            split = entry.motion == "charge_up" and "launch" in character.commands
+            assert entry.move == character.commands[entry.motion]["light" if split else "heavy"]
 
 
 def test_guard_tags_follow_both_versions(edition):
@@ -213,3 +215,36 @@ def test_still_demo_when_motion_is_off(edition):
         assert (still.anim, still.frame) == (move.anim, move.frame_at(key(move)))
         assert still.glow == (motion == "qcb" and ident == "budget")
         assert len(still.shots) == (1 if move.projectile else 0)
+
+
+# ── →↓→ 묶음(콤보 설계 11.5절): 솟구치는 기술 줄 아래에 올려치기 줄 ──
+
+def test_launcher_gets_its_own_row_right_after_the_rising_special(edition):
+    climate = edition.characters["climate"]
+    found = movelist.entries(climate)
+    assert [entry.motion for entry in found] == ["qcf", "qcb", "charge_up", "launch", "super"]
+    launch = found[3]
+    assert (launch.title, launch.move, launch.kind, launch.family) == ("올려치기", "launch", "hit", "attack")
+    assert launch.tags == (labels.TAG_LAUNCH,) and launch.text == labels.LAUNCH_TEXT and not launch.is_super
+    assert launch.buttons == labels.STRENGTHS["heavy"]
+    assert [entry.motion for entry in movelist.entries(edition.characters["finance"])] == ["qcf", "qcb", "charge_up", "super"]
+
+
+def test_rising_special_row_shows_the_buttons_and_version_a_player_can_use(edition):
+    """올려치기가 있으면 →↓→ + 강은 올려치기라 솟구치는 기술 줄은 '약'과 약 판 시범이다. 없으면 '약·강'과 강 판 그대로."""
+    climate, finance = edition.characters["climate"], edition.characters["finance"]
+    with_launcher = next(entry for entry in movelist.entries(climate) if entry.motion == "charge_up")
+    without = next(entry for entry in movelist.entries(finance) if entry.motion == "charge_up")
+    assert (with_launcher.buttons, with_launcher.move) == (labels.STRENGTHS["light"], climate.commands["charge_up"]["light"])
+    assert (without.buttons, without.move) == (labels.BUTTON_STRENGTHS, finance.commands["charge_up"]["heavy"])
+    assert labels.TAG_INVINCIBLE in with_launcher.tags
+    others = [entry.buttons for entry in movelist.entries(climate) if entry.motion in ("qcf", "qcb", "super")]
+    assert others == [labels.BUTTON_STRENGTHS, labels.BUTTON_STRENGTHS, labels.BUTTON_ANY]
+
+
+def test_launcher_demo_plays_the_launcher(edition):
+    climate = edition.characters["climate"]
+    launch = next(entry for entry in movelist.entries(climate) if entry.motion == "launch")
+    shown = movelist.demo(edition, climate, launch, movelist.LEAD_TICKS + 8)
+    move = climate.moves["launch"]
+    assert (shown.anim, shown.frame) == (move.anim, move.frame_at(8))

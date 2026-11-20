@@ -1,17 +1,19 @@
 """기술표의 자료(2026-11-20 기술표 C안 설계). Qt를 쓰지 않는다(앱 창과 브라우저 체험판이 같이 쓴다).
 
-- entries(character): 기술표 줄. 특수기(qcf·qcb·charge_up)와 초필살기(super)를 가진 것만 그 차례로 낸다.
+- entries(character): 기술표 줄. 특수기(qcf·qcb·charge_up), 올려치기(launch), 초필살기(super)를 가진 것만 그 차례로 낸다.
+  charge_up(솟구치는 기술)과 launch(올려치기)는 같은 →↓→ 묶음이다(콤보 설계 11절): 올려치기가 있으면 솟구치는 기술 줄은
+  사람이 낼 수 있는 약 판을 보이고 단추 칸이 '약', 올려치기 줄은 '강'이다.
 - 종류는 시범이 보이는 강 판의 자료로 가른다: 받는 자세 → 받아넘기기, 잡기 → 붙잡기, 탄 → 날리기, 앞으로 나감 → 돌진,
   그 밖 → 치기. 막는 법은 약·강 판의 타격 높이를 모은다.
 """
 from dataclasses import dataclass
 
 from ministry_fighter import labels
-from ministry_fighter.content import Character, Move
+from ministry_fighter.content import LAUNCH, Character, Move
 from ministry_fighter.hud import GLOW_OFF, GLOW_ON
 from ministry_fighter.view_math import SUB
 
-MOTIONS = ("qcf", "qcb", "charge_up", "super")
+MOTIONS = ("qcf", "qcb", "charge_up", LAUNCH, "super")
 FAMILIES = {"shot": "attack", "rush": "attack", "hit": "attack", "grab": "grab", "counter": "counter"}
 
 
@@ -25,8 +27,9 @@ class Entry:
     tags: tuple                          # 딱지 글(초필살기는 '기력 가득'이 맨 앞)
     text: str                            # 종류 설명 한 줄
     guard_text: str                      # 막는 법 설명 한 줄(없으면 빈 글)
-    move: str                            # 시범할 동작(강 판)
+    move: str                            # 시범할 동작(강 판. 올려치기가 있는 캐릭터의 솟구치는 기술은 약 판)
     is_super: bool
+    buttons: str = labels.BUTTON_STRENGTHS   # 커맨드 뒤 단추 칸의 글(약·강, 약, 강, 단추)
 
 
 def kind_of(move: Move) -> str:
@@ -58,10 +61,16 @@ def _guard_tag(kind: str, moves: tuple) -> str | None:
 
 def _entry(character: Character, motion: str) -> Entry:
     versions = character.commands[motion]
-    heavy = character.moves[versions["heavy"]]
+    if motion == LAUNCH:                 # 강 판뿐이다. 종류는 '치기'로 두고(앞으로 나가도 돌진이 아니다) 딱지로 띄우기를 알린다
+        return Entry(motion, character.command_names[motion], "hit", FAMILIES["hit"], (labels.TAG_LAUNCH,),
+                     labels.LAUNCH_TEXT, "", versions["heavy"], False, labels.STRENGTHS["heavy"])
+    split = motion == "charge_up" and LAUNCH in character.commands       # →↓→ + 강은 올려치기의 자리다
+    shown = versions["light"] if split else versions["heavy"]
+    heavy = character.moves[shown]
     kind = kind_of(heavy)
     guard = _guard_tag(kind, (character.moves[versions["light"]], heavy))
     is_super = motion == "super"
+    buttons = labels.BUTTON_ANY if is_super else labels.STRENGTHS["light"] if split else labels.BUTTON_STRENGTHS
     tags = [guard] if guard is not None else []
     if is_super:
         tags.insert(0, labels.TAG_SUPER)
@@ -69,8 +78,8 @@ def _entry(character: Character, motion: str) -> Entry:
         tags.append(labels.TAG_INVINCIBLE)
     arc = kind == "shot" and heavy.projectile.drop > 0
     return Entry(motion, character.command_names[motion], kind, FAMILIES[kind], tuple(tags),
-                 labels.KIND_TEXT["arc" if arc else kind], labels.GUARD_TEXT.get(guard, ""), versions["heavy"],
-                 is_super)
+                 labels.KIND_TEXT["arc" if arc else kind], labels.GUARD_TEXT.get(guard, ""), shown,
+                 is_super, buttons)
 
 
 def entries(character: Character) -> tuple:

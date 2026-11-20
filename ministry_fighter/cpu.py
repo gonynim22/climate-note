@@ -8,8 +8,9 @@
 - 기본기·특수기는 동작 자료(타격 범위·탄·무적·전진)로 고르므로 캐릭터가 늘어도 이 코드를 고치지 않는다(roles).
 - 손발이 짧은 쪽(상대 땅 기본기가 더 멀리 닿는다)은 상대 기본기만 닿는 거리로 걸어 들어가지 않는다. 막으며 기다리다
   상대가 헛친 틈에 파고들고, 위협이 한동안 보이지 않을 때만 다가간다(3단계 진단).
-- 기다리는 동안 솟구치기 기술을 모으는 캐릭터는 아래·뒤(↙)로 앉아 막는다(막을지는 난이도의 막기 확률로). 모아 둔
-  솟구치기가 닿는 곳에 떠 있는 상대는 내려올 때 맞받는다. 결승 팀의 컴퓨터는 boosted로 더 잘 싸운다.
+- 솟구치기 기술(→↓→ 묶음)을 가진 캐릭터는 기다리는 동안 아래·뒤(↙)로 앉아 막고(막을지는 난이도의 막기 확률로), 그렇게
+  RISE_WAIT 틱 기다린 뒤에만 솟구치기를 쓴다(옛 모으기의 습관. 아래 '모은다'는 이 기다림이다). 누르는 것은 휴대폰
+  [기술] 단추와 같은 '바로 기술' 한 장이다(rise_frames). 기다려 둔 솟구치기가 닿는 곳에 떠 있는 상대는 내려올 때 맞받는다. 결승 팀의 컴퓨터는 boosted로 더 잘 싸운다.
 - 올려치기(→↘→ + 강, 콤보 설계 4.6절)는 고르지 않는다: roles가 빼고, 걷다가 우연히 나갈 판은 _no_stray_command가 막는다.
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
@@ -18,8 +19,8 @@ from dataclasses import dataclass, replace
 import secrets
 
 from ministry_fighter.content import LAUNCH, NORMALS
-from ministry_fighter.fighter import LOCKED, NEUTRAL
-from ministry_fighter.inputs import BUTTON_BUFFER, CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
+from ministry_fighter.fighter import LOCKED, NEUTRAL, RISING
+from ministry_fighter.inputs import BUTTON_BUFFER, LAUNCH_GAP, LAUNCH_TAP, STEP_GAP, InputFrame, hold, tap
 from ministry_fighter.match import MAX_SPREAD, WALL
 from ministry_fighter.view_math import STAGE_W, SUB
 
@@ -41,6 +42,8 @@ STRIKE_GAP = 26         # 그 밖의 특수기는 이 거리 안에서
 THROW_CHANCE = 25       # 잡을 거리에서 잡기를 고를 확률(%)
 COMBO_CHANCE = 60       # combo 난이도가 이어지는 기본기를 칠 때 특수기를 이어 넣을 확률(%)
 EX_CHANCE = 50          # 기력 절반 이상일 때 강화판을 고를 확률(%)
+RISE_WAIT = 40          # 솟구치는 기술을 쓰기 전에 앉아 기다리는 틱. 옛 모으기 시간이다: 입력은 →↓→로 바뀌었지만
+                        # 컴퓨터의 세기를 그대로 두려고 '앉아 기다린 뒤에만 쓴다'는 습관을 남긴다(콤보 설계 11.4절)
 COMBO_DELAY = 2         # 기본기 뒤 커맨드를 시작하기 전 틱(누른 단추로 바로 특수기가 되지 않게)
 JUMPY_SPAN, JUMPY_SHARE = 90, 35     # 최근 이 틱 동안 상대가 떠 있던 비율(%)이 이 이상이면 '자꾸 뛰는 상대'로 본다
 QUICK_TICKS = 16        # 자꾸 뛰는 상대에게는 전체 틱이 이 이하인 기본기만 쓴다(긴 기술에 묶여 막지 못하지 않게)
@@ -100,10 +103,21 @@ class SecretDice:
         return secrets.randbelow(n)
 
 
+def rise_frames(buttons: tuple) -> list:
+    """솟구치는 기술의 마지막 입력: 휴대폰 [기술] 단추와 같은 '바로 기술' 누름 한 장(모으기를 없애기 전의 ↑ + 단추 자리).
+
+    사람의 키보드 입력 →, ↓, → + 단추(세 장)를 그대로 넣으면 앉아 막다가 두 틱 동안 막기를 풀어야 해, 깊게 뛰어든 공격에
+    번번이 먼저 맞아 맞받아치기가 무너졌다(2026-11-21 실측: 기후부·국방부 6판 모두). 세기를 그대로 두려고(콤보 설계
+    11.4절) 사람도 가진 한 장짜리 입력을 쓴다. 약·강 판과 강화판 모두 전처럼 고른다.
+    """
+    pressed = frozenset(buttons)
+    return [InputFrame(5, pressed, pressed, RISING)]
+
+
 def motion_frames(motion: str, buttons: tuple) -> list:
     """커맨드 하나의 입력 순서(바라보는 쪽 기준, 한 틱에 하나). buttons가 같은 줄의 약·강 둘이면 강화판이다."""
-    if motion == "charge_up":
-        return [hold(2)] * (CHARGE_TICKS + 2) + [tap(8, *buttons)]
+    if motion == "charge_up":                           # 앉아 기다린 뒤 바로 기술 누름(콤보 설계 11.4절)
+        return [hold(2)] * (RISE_WAIT + 2) + rise_frames(buttons)
     *directions, last = _MOTIONS[motion]
     return [hold(direction) for direction in directions] + [tap(last, *buttons)]
 
@@ -264,6 +278,7 @@ class Cpu:
         self._struck = READ_TICKS + 1        # 상대가 치는 것을 마지막으로 본 뒤 지난 틱(받아넘기기형이 미리 받는다)
         self._seen_air = 0                   # 상대가 뛰어(뛰기 직전·공중) 있는 것을 이어서 본 틱
         self._air_counter = False            # 뛰어든 상대를 받아넘기기로 받으려고 때를 기다리는 중
+        self._ahead = self._ahead_idle = 0   # 앞(→)을 이어서 쥔 틱, 그것을 뗀 뒤의 중립 틱(_not_forward_down)
         self._command_press = None           # (고른 커맨드의 마지막 누름 장, 커맨드 모양) — _mark가 남긴다(_no_stray_command)
         self._recent = (None, 0)             # (방금 낸 고른 커맨드 모양, 남은 틱) — 기억된 누름·다시 읽기로 늦게 나와도 고른 것
         self._direction = 5                  # 지난 장의 방향(초필살기 멈춤 동안 그대로 쥔다)
@@ -280,11 +295,29 @@ class Cpu:
             # 쥔 방향만 낸다. 끝쪽 SUPER_LIVE틱은 예전 멈춤처럼 보고 정한다(아예 멈추면 초필살기를 보고 막을 준비를 못 해
             # 보스 승률이 크게 흔들렸다, 2026-11-18)
             return InputFrame(self._direction)
-        chosen = self._frame(match, side)
+        chosen = self._not_forward_down(self._frame(match, side))
         own_shot = any(shot.owner == side for shot in match.projectiles)
         result = self._no_stray_command(match.fighters[side], chosen, own_shot)
         self._direction = result.direction
+        if result.direction == 6:                        # 앞(→)을 이어서 쥔 틱과, 그것을 뗀 뒤의 중립 틱을 센다
+            self._ahead, self._ahead_idle = (self._ahead + 1 if self._ahead_idle == 0 else 1), 0
+        elif result.direction == 5 and self._ahead:
+            self._ahead_idle += 1
+        else:
+            self._ahead = self._ahead_idle = 0
         return result
+
+    def _not_forward_down(self, frame: InputFrame) -> InputFrame:
+        """→ 를 짧게 쥔 직후의 ↓ 는 ↙ 로 바꿔 낸다: 컴퓨터의 평소 입력(조금 다가가 앉기, 앉아 치기, ↓↘→)이 →↓→ 묶음
+        (솟구치는 기술·올려치기, 콤보 설계 11절)으로 읽히지 않게 한다. 사람의 → 톡, ↓, → 와 같은 꼴이 되면 고른 적 없는
+        기술이 나갈 판이라 단추가 버려졌다(2026-11-21 실측: 결승 팀이 보통 팀보다 약해졌다, 80판 41·30 → 39·37).
+        ↙ 는 같은 앉은 자세이고 ↓↘→(↙ 에서 굴린 것 포함)·앉아 기본기가 그대로 나간다. 고른 커맨드의 누름 장은 건드리지 않는다.
+        """
+        marked = self._command_press
+        if (frame.direction == 2 and 0 < self._ahead <= LAUNCH_TAP and self._ahead_idle <= LAUNCH_GAP
+                and not (marked is not None and frame is marked[0])):
+            return replace(frame, direction=1)
+        return frame
 
     def _mark(self, motion: str, frames: list) -> list:
         """고른 커맨드 입력: 마지막 누름 장을 이 계획만의 장으로 바꿔 (장, 모양)을 남긴다(_no_stray_command가 알아본다)."""
@@ -529,7 +562,7 @@ class Cpu:
             if roll < 15 and can_jump:
                 return self._jump_in(me, kit)
             if roll < 30 and self._charges(me):
-                return [self._waiting(me)] * self._between(CHARGE_TICKS // 2, CHARGE_TICKS + 10)   # 앉아 모은다
+                return [self._waiting(me)] * self._between(RISE_WAIT // 2, RISE_WAIT + 10)   # 앉아 기다린다
             if roll < 40 and level.reaction <= LEVELS["normal"].reaction:
                 return [hold(6), hold(5)] + [hold(6)] * self._between(8, 20)      # 앞 앞: 달리기
             return [hold(6)] * self._between(8, 24)
@@ -605,7 +638,7 @@ class Cpu:
         else:
             buttons = (strength or self._strength(),)
         if motion == "charge_up" and self._charged():
-            return self._mark(motion, [tap(8, *buttons)])     # 이미 모았다
+            return self._mark(motion, rise_frames(buttons))   # 이미 앉아 기다렸다
         return self._mark(motion, motion_frames(motion, buttons))
 
     @staticmethod
@@ -817,7 +850,7 @@ class Cpu:
         return self._level.anti_air >= LEVELS["normal"].anti_air and "charge_up" in kit.roles
 
     def _charged(self) -> bool:
-        return self._down >= CHARGE_TICKS
+        return self._down >= RISE_WAIT
 
     @staticmethod
     def _normal_input(normal: _Normal) -> InputFrame:

@@ -65,6 +65,13 @@ def render_x(game: Match, x: int) -> int:
     return x // SUB - camera_x(left.x, right.x)
 
 
+
+def rise(game: Match, button: str = "main_light", other: InputFrame = NEUTRAL) -> None:
+    """왼쪽 사람이 →, ↓, → + 단추를 넣는다(→↓→ 묶음: 솟구치는 기술·올려치기. 콤보 설계 11절, 모으기를 없앴다)."""
+    game.step(hold(6), other)
+    run(game, 2, hold(2), other)
+    game.step(tap(6, button), other)
+
 def qcf(game: Match, button: str = "main_light", side: int = 0) -> None:
     for frame in (hold(2), hold(3), tap(6, button)):
         game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
@@ -728,12 +735,11 @@ def test_defense_axe_kick_beats_a_crouching_block_but_not_a_standing_one(climate
 
 
 def test_defense_knee_is_invulnerable_at_the_start(defense, climate):
-    """기상 나팔(↓ 모았다 ↑)은 처음 몇 틱 맞지 않는다."""
+    """기상 나팔(→↓→ + 약)은 처음 몇 틱 맞지 않는다."""
     game = Match(defense, climate, intro=False)
     left = game.fighters[0]
     place(game, 60)
-    run(game, 42, left=hold(2))
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light")
     move = left.move
     assert move.name == "special_knee_light" and move.invulnerable == (0, 4)
     seen = []
@@ -858,10 +864,10 @@ def test_defense_knee_springs_forward_as_it_rises(defense, climate, button, at_l
     game = Match(defense, climate, intro=False)
     left = game.fighters[0]
     place(game, 90)
-    run(game, 42, left=hold(2))
     start = left.x
-    game.step(tap(8, button), NEUTRAL)
-    assert left.move.name.startswith("special_knee")
+    pressed = frozenset({button})                          # 국방부는 →↓→ + 강이 올려치기라, 강 판은 휴대폰 바로 기술 누름으로 낸다
+    game.step(InputFrame(5, pressed, pressed, "charge_up"), NEUTRAL)
+    assert left.move.name == "special_knee_" + ("light" if button == "main_light" else "heavy")
     run(game, 30)
     assert (left.x - start) // SUB >= at_least
 
@@ -1358,8 +1364,7 @@ def test_budget_leap_must_be_blocked_standing(climate, budget, guard, blocked):
     place(game, 26, at=match_module.WALL + 4)
     right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다
     left.x = right.x - 30 * SUB
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
-    game.step(tap(8, "main_light"), hold(guard))
+    rise(game, "main_light", hold(guard))
     assert left.move.name == "special_leap_light"
     seen = set()
     while left.state == "attack":
@@ -1696,8 +1701,7 @@ def test_veterans_still_active_must_be_blocked_crouching_and_knocks_down(climate
     left, right = game.fighters
     right.x = (STAGE_W - match_module.WALL) * SUB                   # 막는 쪽은 벽에 등을 댄다
     left.x = right.x - 30 * SUB
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
-    game.step(tap(8, "main_light"), hold(guard))
+    rise(game, "main_light", hold(guard))
     assert left.move.name == "special_active_light"
     seen = set()
     while left.state == "attack":
@@ -1777,8 +1781,7 @@ def test_labor_stamp_must_be_blocked_standing(climate, labor, guard, blocked):
     left, right = game.fighters
     right.x = (STAGE_W - match_module.WALL) * SUB
     left.x = right.x - 30 * SUB
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), hold(guard))
-    game.step(tap(8, "main_light"), hold(guard))
+    rise(game, "main_light", hold(guard))
     assert left.move.name == "special_stamp_light"
     seen = set()
     while left.state == "attack":
@@ -1846,7 +1849,7 @@ def test_land_stop_pushes_far_and_frees_the_attacker_first_when_blocked(climate,
 
 
 def test_land_signal_hits_a_jumping_opponent(climate, land):
-    """교통 안전(↓ 모았다 ↑ + 강): 표지판을 머리 위로 크게 휘둘러 올려 점프 정점 근처의 상대에게 닿는다(무적 없음, 넘어뜨림)."""
+    """교통 안전(→↓→ + 강): 표지판을 머리 위로 크게 휘둘러 올려 점프 정점 근처의 상대에게 닿는다(무적 없음, 넘어뜨림)."""
     signal = land.moves["special_signal_heavy"]
     assert len(signal.hits) == 1 and signal.invulnerable is None and signal.hits[0].knockdown
     assert not land.moves["special_signal_light"].hits[0].knockdown
@@ -1854,10 +1857,9 @@ def test_land_signal_hits_a_jumping_opponent(climate, land):
     game = Match(land, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    until(game, lambda: right.state == "air", limit=10, left=hold(2), right=hold(8))     # 제자리에서 뛴다
-    until(game, lambda: right.y >= 16 * SUB, limit=30, left=hold(2))                     # 오르는 중
-    game.step(tap(8, "main_heavy"), NEUTRAL)
+    until(game, lambda: right.state == "air", limit=10, right=hold(8))                   # 제자리에서 뛴다
+    until(game, lambda: right.y >= 10 * SUB, limit=30)                                   # 오르는 중
+    rise(game, "main_heavy", NEUTRAL)
     assert left.move.name == "special_signal_heavy"
     height = right.y
     for _ in range(40):
@@ -1914,8 +1916,7 @@ def test_industry_lift_hits_twice(climate, industry):
     game = Match(industry, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light", NEUTRAL)
     assert left.move.name == "special_lift_light"
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
@@ -2015,8 +2016,7 @@ def test_unification_shoulder_rises_from_tick_zero_invulnerable(climate, unifica
     game = Match(unification, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light", NEUTRAL)
     assert left.move.name == "special_shoulder_light"
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
@@ -2121,7 +2121,7 @@ def test_interior_evacuate_at_the_wall_stays_inside(climate, interior):
 
 
 def test_interior_alert_hits_a_jumping_opponent(climate, interior):
-    """안전 점검(↓ 모았다 ↑ + 강): 확성기를 위로 들어 짧게 외쳐 머리 위를 친다(무적 없음, 강은 넘어뜨림)."""
+    """안전 점검(→↓→ + 강): 확성기를 위로 들어 짧게 외쳐 머리 위를 친다(무적 없음, 강은 넘어뜨림)."""
     alert = interior.moves["special_alert_heavy"]
     assert len(alert.hits) == 1 and alert.invulnerable is None and alert.hits[0].knockdown
     assert not interior.moves["special_alert_light"].hits[0].knockdown and alert.projectile is None
@@ -2129,10 +2129,9 @@ def test_interior_alert_hits_a_jumping_opponent(climate, interior):
     game = Match(interior, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    until(game, lambda: right.state == "air", limit=10, left=hold(2), right=hold(8))     # 제자리에서 뛴다
-    until(game, lambda: right.y >= 16 * SUB, limit=30, left=hold(2))                     # 오르는 중
-    game.step(tap(8, "main_heavy"), NEUTRAL)
+    until(game, lambda: right.state == "air", limit=10, right=hold(8))                   # 제자리에서 뛴다
+    until(game, lambda: right.y >= 10 * SUB, limit=30)                                   # 오르는 중
+    rise(game, "main_heavy", NEUTRAL)
     assert left.move.name == "special_alert_heavy"
     height = right.y
     for _ in range(40):
@@ -2324,8 +2323,7 @@ def test_family_balance_rises_from_tick_zero_invulnerable(climate, family):
     game = Match(family, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light", NEUTRAL)
     assert left.move.name == "special_balance_light"
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
@@ -2397,8 +2395,7 @@ def test_sme_invest_rises_from_tick_zero_invulnerable(climate, sme):
     game = Match(sme, climate, intro=False)
     left, right = game.fighters
     place(game, 14)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light", NEUTRAL)
     assert left.move.name == "special_invest_light"
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
@@ -2526,8 +2523,7 @@ def test_ocean_spin_hits_front_above_and_behind(climate, ocean):
     game = Match(ocean, climate, intro=False)
     left, right = game.fighters
     place(game, 16)
-    run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-    game.step(tap(8, "main_light"), NEUTRAL)
+    rise(game, "main_light", NEUTRAL)
     assert left.move.name == "special_spin_light"
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)
@@ -2648,8 +2644,7 @@ def test_agriculture_vigor_and_super_rise_from_tick_zero_invulnerable(climate, a
         _command(game, SUPER_INPUT)
     else:
         place(game, 14)
-        run(game, inputs.CHARGE_TICKS + 2, hold(2), NEUTRAL)
-        game.step(tap(8, "main_light"), NEUTRAL)
+        rise(game, "main_light", NEUTRAL)
     assert left.move.name == move_name
     while left.state == "attack":
         game.step(NEUTRAL, NEUTRAL)

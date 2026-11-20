@@ -29,6 +29,7 @@ IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기�
 # ── 기술표 값(2026-11-20 C안 설계 '자리'): 왼쪽 목록 판·오른쪽 시범 판 ──
 LIST_PANEL, DETAIL_PANEL = (4, 3, 90, 120), (96, 3, 124, 120)
 LIST_TOP, LIST_STEP = 32, 14                      # 목록 줄(기본 조작 + 특수기 셋 + 초필살기)
+LIST_STEP_TIGHT = 12                              # 올려치기 줄이 더 있는 캐릭터(기본 조작 + 다섯 줄): 아래 키 안내 위에 들게
 DEMO_BOX = (99, 6, 118, 54)                       # 시범 칸(대전 그림·탄은 이 밖을 칠하지 않는다)
 DEMO_FEET_Y = 54                                  # 시범 발 줄(시범 칸 아래에서 6도트 위)
 DEMO_X, DEMO_RUSH_X = 135, 121                    # 시범 시작 발 자리(돌진은 앞으로 나갈 자리를 남긴다)
@@ -40,7 +41,7 @@ KIND_COLORS = {"attack": ("#e2574c", WHITE), "grab": ("#9a6ad8", WHITE), "counte
                "super": (GOLD, INK)}             # 종류 딱지(바탕, 글·아이콘). 반격은 받아넘기기 빛과 같은 색
 TAG_COLORS = {labels.TAG_LOW: "#6fd3ff", labels.TAG_HIGH: "#ffa94d", labels.TAG_MIXED: "#ff8fd0",
               labels.TAG_GRAB: "#c9a6ff", labels.TAG_COUNTER: hud.GLOW, labels.TAG_INVINCIBLE: WHITE,
-              labels.TAG_SUPER: GOLD}
+              labels.TAG_SUPER: GOLD, labels.TAG_LAUNCH: "#8be28b"}
 
 
 def _turned(rows: tuple) -> tuple:
@@ -56,7 +57,8 @@ def _mirrored(rows: tuple) -> tuple:
 _ARROWS = {"r": ("..#..", "...#.", "#####", "...#.", "..#.."), "dr": ("#....", ".#...", "..#.#", "...##", "..###")}
 _ARROWS.update(d=_turned(_ARROWS["r"]), l=_mirrored(_ARROWS["r"]), dl=_mirrored(_ARROWS["dr"]))
 _ARROWS["u"] = _turned(_ARROWS["l"])
-_MOTION_KEYS = {"qcf": ("d", "dr", "r"), "qcb": ("d", "dl", "l"), "charge_up": ("d", "u"), "super": ("d", "dr", "r")}
+_MOTION_KEYS = {"qcf": ("d", "dr", "r"), "qcb": ("d", "dl", "l"), "charge_up": ("r", "d", "r"), "launch": ("r", "d", "r"),
+                "super": ("d", "dr", "r")}       # charge_up(솟구치는 기술)·launch(올려치기)는 같은 →↓→ 묶음(모으기는 없앴다)
 # 종류 아이콘 7×7(시안 output/design/ministry-fighter-movelist-20261120의 BMP)
 _ICONS = {
     "shot": (".......", "....##.", ".#.####", "#.#####", ".#.####", "....##.", "......."),
@@ -526,8 +528,9 @@ def _movelist(game) -> tuple:
     layer.box(10, 18, 2, 7, me.accent)
     layer.text(15, 18, labels.fighter_name(me), 6, "left", outline=None)
     layer.box(6, 28, 86, 1, PLATE_LIGHT)
+    step = LIST_STEP if len(rows) <= 4 else LIST_STEP_TIGHT
     for index in range(len(rows) + 1):
-        top, here = LIST_TOP + index * LIST_STEP, index == game.movelist_cursor
+        top, here = LIST_TOP + index * step, index == game.movelist_cursor
         if here:
             layer.box(6, top - 2, 86, 13, PLATE_LIGHT)
             layer.box(6, top - 2, 1, 13, GOLD)
@@ -577,7 +580,7 @@ def _movelist_detail(layer, game, me, entry) -> None:
         x += _chip(layer, x, CHIP_Y, "super", "bolt", labels.SUPER_NAME) + 2
     _chip(layer, x, CHIP_Y, entry.family, entry.kind, labels.KIND_NAMES[entry.kind])
     layer.text(DETAIL_X, NAME_Y, entry.title, 8, "left", GOLD if entry.is_super else WHITE, outline=None)
-    _command(layer, DETAIL_X, KEYS_Y, entry.motion)
+    _command(layer, DETAIL_X, KEYS_Y, entry.motion, entry.buttons)
     layer.text(DETAIL_X, TEXT_Y, entry.text, 5, "left", WHITE, bold=False, outline=None)
     if entry.guard_text:
         guard = next(tag for tag in entry.tags if tag in labels.GUARD_TEXT)
@@ -630,20 +633,16 @@ def _keycap(layer, x: int, y: int, glyph: str) -> int:
     return 9
 
 
-def _command(layer, x: int, y: int, motion: str) -> None:
-    """키 모양 커맨드: 키 사이 1도트. 모으기는 ↓ 키 아래 금색 막대, 초필살기는 ↓↘→ ×2. 뒤에 + 와 단추 칸."""
+def _command(layer, x: int, y: int, motion: str, words: str) -> None:
+    """키 모양 커맨드: 키 사이 1도트. 초필살기는 ↓↘→ ×2. 뒤에 + 와 단추 칸(words: 약·강, 약, 강, 단추)."""
     for glyph in _MOTION_KEYS[motion]:
         _keycap(layer, x, y, glyph)
-        if motion == "charge_up" and glyph == "d":
-            layer.box(x, y + 10, 9, 2, INK)
-            layer.box(x + 1, y + 10, 6, 1, GOLD)
         x += 10
     if motion == "super":
         layer.text(x, y + 2, labels.TIMES_TWO, 6, "left", GOLD, outline=None)       # 키 줄 가운데 높이
         x += text_width(labels.TIMES_TWO, 6) + 2
     layer.text(x + 1, y + 2, "+", 5, "left", MUTED, bold=False, outline=None)
     x += 6
-    words = labels.BUTTON_ANY if motion == "super" else labels.BUTTON_STRENGTHS
     width = text_width(words, 5) + 4
     layer.box(x, y, width, 9, INK)
     layer.box(x + 1, y + 1, width - 2, 7, FACE_BG_TOP)

@@ -286,15 +286,19 @@ def test_quarter_circle_back_is_the_spin_and_it_advances(me):
     assert me.x == start + 10 * 64                        # 8~17틱 동안 64씩
 
 
-def test_charge_up_during_prejump_replaces_the_jump(me):
-    run(me, hold(2), 40)
-    run(me, hold(8))
-    assert me.state == "prejump"
-    run(me, tap(8, "main_heavy"))
-    assert (me.state, me.move.name, me.y) == ("attack", "special_rise_heavy", 0)
+def test_rising_special_comes_out_with_forward_down_forward_and_a_light_button(me):
+    """솟구치는 기술(새싹 쑥쑥)은 →↓→ + 약이다(콤보 설계 11절: 모으기를 없앴다)."""
+    motion(me, 6, 2, 2, 6, button="main_light")
+    assert (me.state, me.move.name, me.y) == ("attack", "special_rise_light", 0)
     assert me.hurtbox() is None                           # 시동부터 무적
-    run(me, hold(5), 8)
+    run(me, hold(5), 12)
     assert me.hurtbox() is not None
+
+
+def test_holding_down_then_up_is_no_longer_a_special(me):
+    run(me, hold(2), 45)
+    run(me, tap(8, "main_heavy"))
+    assert me.move.name == "stand_main_heavy"             # 모으기는 없다: 그냥 서서 강이 나간다
 
 
 def test_super_needs_a_full_meter(me):
@@ -768,8 +772,9 @@ def test_enhanced_special_after_letting_go_of_the_direction(me):
 
 def test_rising_enhanced_special_cannot_be_hit_for_ten_ticks(me):
     me.meter = 50
-    run(me, hold(2), 40)
-    run(me, inputs.tap(8, *BOTH))
+    run(me, hold(6))
+    run(me, hold(2), 2)
+    run(me, inputs.tap(6, *BOTH))
     assert me.move.name == "special_rise_ex"
     for _ in range(9):
         assert me.hurtbox() is None
@@ -858,9 +863,9 @@ def test_forward_downforward_forward_heavy_launches(me):
     assert me.move.name == "launch"
 
 
-def test_launch_motion_with_a_light_button_is_a_normal(me):
-    motion(me, 6, 6, 3, 3, 6, button="main_light")
-    assert me.move.name == "stand_main_light"
+def test_launch_motion_with_a_light_button_is_the_rising_special(me):
+    motion(me, 6, 6, 3, 3, 6, button="main_light")      # →를 쥔 채 ↓ 톡 + 약: 솟구치는 기술(콤보 설계 11절)
+    assert me.move.name == "special_rise_light"
 
 
 def test_launch_beats_the_throw_at_close_range(me):
@@ -868,12 +873,12 @@ def test_launch_beats_the_throw_at_close_range(me):
     assert me.move.name == "launch"
 
 
-def test_fighter_without_the_launcher_gets_a_normal(climate):
+def test_fighter_without_the_launcher_gets_the_heavy_rising_special(climate):
     plain = replace(climate, commands={motion: versions for motion, versions in climate.commands.items()
                                        if motion != "launch"})
     who = Fighter(plain, START, 1)
     motion(who, 6, 6, 3, 3, 6, button="main_heavy")
-    assert who.move.name == "stand_main_heavy"
+    assert who.move.name == "special_rise_heavy"         # 올려치기가 없으면 강 = 솟구치는 기술 강 판(콤보 설계 11절)
 
 
 def test_connected_light_chains_into_a_heavy(me):
@@ -1140,9 +1145,9 @@ def test_forward_down_forward_heavy_launches_with_either_heavy(climate):
         assert who.move.name == "launch", button
 
 
-def test_forward_down_forward_with_a_light_button_is_the_old_quarter_circle(me):
+def test_forward_down_forward_with_a_light_button_is_the_rising_special(me):
     motion(me, 6, 6, 2, 2, 6, button="main_light")
-    assert me.move.name == "special_breeze_light"         # ↓ → + 약은 전부터 넉넉한 ↓↘→다
+    assert me.move.name == "special_rise_light"           # →를 톡 친 뒤의 ↓ → 는 약·강 모두 →↓→ 묶음이다
 
 
 def test_connected_light_cancels_into_the_tapped_launcher(me):
@@ -1157,3 +1162,58 @@ def test_walking_then_down_forward_heavy_is_still_the_special(me):
     run(me, hold(6), 30)
     motion(me, 2, 2, 6, button="main_heavy")
     assert me.move.name == "special_breeze_heavy"
+
+
+# ── →↓→ 묶음(콤보 설계 11절): 약 = 솟구치는 기술, 강 = 올려치기(없으면 강 판), 약·강 = 강화판 ──
+
+BOTH_MAIN = ("main_light", "main_heavy")
+
+
+def _family(who, *buttons, meter=0, shortcut=None):
+    """→, ↓, → + buttons를 넣는다(shortcut이면 방향 없이 휴대폰 [기술] 누름)."""
+    who.meter = meter
+    if shortcut is None:
+        run(who, hold(6))
+        run(who, hold(2), 2)
+        run(who, inputs.tap(6, *buttons))
+    else:
+        pressed = frozenset(buttons)
+        run(who, InputFrame(5, pressed, pressed, shortcut))
+    return who.move.name if who.move is not None else None
+
+
+def test_rising_family_on_a_fighter_with_the_launcher(climate):
+    assert _family(Fighter(climate, START, 1), "main_light") == "special_rise_light"
+    assert _family(Fighter(climate, START, 1), "sub_light") == "special_rise_light"
+    assert _family(Fighter(climate, START, 1), "main_heavy") == "launch"
+    assert _family(Fighter(climate, START, 1), *BOTH_MAIN, meter=50) == "special_rise_ex"
+    assert _family(Fighter(climate, START, 1), *BOTH_MAIN, meter=0) == "launch"      # 기력이 없으면 강 = 올려치기
+
+
+def test_heavy_rising_special_is_not_reachable_when_the_fighter_has_the_launcher(climate):
+    for buttons, meter in ((("main_heavy",), 0), (("sub_heavy",), 100), (BOTH_MAIN, 0), (BOTH_MAIN, 49)):
+        assert _family(Fighter(climate, START, 1), *buttons, meter=meter) != "special_rise_heavy", (buttons, meter)
+
+
+def test_rising_family_on_a_fighter_without_the_launcher():
+    finance = content.load_edition(DATA).characters["finance"]
+    assert "launch" not in finance.commands
+    assert _family(Fighter(finance, START, 1), "main_light") == finance.commands["charge_up"]["light"]
+    assert _family(Fighter(finance, START, 1), "main_heavy") == finance.commands["charge_up"]["heavy"]
+    assert _family(Fighter(finance, START, 1), *BOTH_MAIN, meter=50) == finance.commands["charge_up"]["ex"]
+
+
+def test_launcher_turns_into_the_enhanced_rising_special_when_the_light_arrives_a_tick_late(climate):
+    who = Fighter(climate, START, 1)
+    who.meter = 50
+    run(who, hold(6))
+    run(who, hold(2), 2)
+    run(who, tap(6, "main_heavy"))
+    assert who.move.name == "launch"
+    run(who, tap(6, "main_light"))
+    assert who.move.name == "special_rise_ex" and who.meter == 0
+
+
+def test_phone_skill_button_still_gives_the_heavy_rising_special(climate):
+    """휴대폰 [기술] + ↓ 는 그대로다(콤보 설계 11.2절): 바로 기술 누름은 커맨드를 넣지 않고 솟구치는 기술 강 판을 낸다."""
+    assert _family(Fighter(climate, START, 1), "main_heavy", shortcut="charge_up") == "special_rise_heavy"

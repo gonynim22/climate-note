@@ -1501,3 +1501,65 @@ def test_cpu_never_launches(climate, defense, level, seed):
 def test_cpu_does_not_try_to_grab_a_launched_rival():
     assert Cpu._grabbable(cpu._Seen(0, 0, "idle", None, 0, ()))
     assert not Cpu._grabbable(cpu._Seen(0, 0, "launched", None, 0, ()))     # 막 맞아 아직 땅 높이인 틱도 잡지 못한다
+
+
+# ── 모으기 없애기(콤보 설계 11절): 사람은 →↓→ 묶음으로, 컴퓨터는 앉아 기다린 뒤 '바로 기술' 한 장으로 낸다 ──
+
+def test_rise_frames_are_one_shortcut_press():
+    """컴퓨터의 솟구치는 기술 입력은 휴대폰 [기술] 단추와 같은 한 장이다(세 장짜리 →, ↓, → 는 막기를 풀어야 해 대공이
+    무너졌다). 앉아 기다리는 습관(RISE_WAIT)은 그대로다."""
+    (frame,) = cpu.rise_frames(("main_light",))
+    assert (frame.pressed, frame.shortcut) == (frozenset({"main_light"}), "charge_up")
+    waited = cpu.motion_frames("charge_up", ("main_light",))
+    assert [item.direction for item in waited[:-1]] == [2] * (cpu.RISE_WAIT + 2) and waited[-1] == frame
+    assert cpu.RISE_WAIT == 40
+
+
+@pytest.mark.parametrize("who", ["climate", "defense", "finance", "budget"])
+@pytest.mark.parametrize("version, buttons", [("light", ("main_light",)), ("heavy", ("main_heavy",))])
+def test_cpu_rising_input_comes_out_after_waiting_crouched(edition, who, version, buttons):
+    """앉아(↙) 기다린 컴퓨터의 누름이 실제 판정에서 솟구치는 기술 약·강 판으로 나간다. 올려치기가 있는 캐릭터의 강 판도
+    그대로다(컴퓨터의 세기를 바꾸지 않는다)."""
+    character = edition.characters[who]
+    game = Match(character, edition.characters["climate"], intro=False)
+    place(game, 60, 120)
+    me = game.fighters[0]
+    for _ in range(cpu.RISE_WAIT + 2):
+        game.step(hold(1), InputFrame())
+    for frame in cpu.rise_frames(buttons):
+        game.step(frame, InputFrame())
+    assert (me.state, me.move.name if me.move else None) == ("attack", character.commands["charge_up"][version])
+
+
+def test_cpu_never_makes_the_forward_down_forward_shape(climate):
+    """컴퓨터는 → 를 짧게 쥔 직후의 ↓ 를 ↙ 로 낸다: 평소 입력이 →↓→ 묶음으로 읽혀 단추가 버려지지 않게(실측 2026-11-21).
+    길게 걸은 뒤나 한참 쉰 뒤의 ↓ 는 그대로다."""
+    game = Match(climate, climate, intro=False)
+
+    def fed(*directions):
+        player = Cpu("normal", SeededDice(1))
+        out = []
+        for direction in directions:
+            player._plan, player._rest, player._guard = [hold(direction)], 0, None
+            out.append(player.frame(game, 0).direction)
+        return out
+
+    assert fed(6, 6, 6, 2, 2, 6) == [6, 6, 6, 1, 2, 6]                    # 짧게 앞으로 → 앉기: 첫 ↓ 만 ↙
+    assert fed(6, 6, 5, 5, 2) == [6, 6, 5, 5, 1]                          # 사이의 짧은 중립도 같다
+    assert fed(*[6] * (cpu.LAUNCH_TAP + 1), 2)[-1] == 2                   # 길게 걸은 뒤는 그대로
+    assert fed(6, *[5] * (cpu.LAUNCH_GAP + 1), 2)[-1] == 2                # 한참 쉰 뒤도 그대로
+    assert fed(4, 4, 2) == [4, 4, 2]
+
+
+def test_cpu_quarter_circle_after_a_short_walk_is_still_its_special(edition):
+    """짧게 다가간 뒤의 ↓↘→ 가 →↓→ 묶음으로 읽히지 않고 고른 기술(국방부 5분 대기)로 나간다."""
+    defense = edition.characters["defense"]
+    game = Match(defense, edition.characters["climate"], intro=False)
+    place(game, 60, 120)
+    player = Cpu("normal", SeededDice(2))
+    me = game.fighters[0]
+    frames = [hold(6)] * 4 + player._mark("qcf", cpu.motion_frames("qcf", ("main_light",)))
+    for frame in frames:
+        player._plan, player._rest, player._guard = [frame], 0, None
+        game.step(player.frame(game, 0), InputFrame())
+    assert me.move is not None and me.move.name == defense.commands["qcf"]["light"]

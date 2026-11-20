@@ -1233,3 +1233,39 @@ def test_caught_text_and_demo_note_do_not_touch(qapp, edition, more_states, k):
             checked += 1
         game.movelist_cursor, game.movelist_clock = 1, 0
     assert checked == 5
+
+
+# ── →↓→ 묶음의 기술표(콤보 설계 11.5절) ──
+
+def test_rising_family_is_drawn_as_forward_down_forward():
+    assert screens._MOTION_KEYS["charge_up"] == screens._MOTION_KEYS["launch"] == ("r", "d", "r")
+
+
+def test_movelist_with_the_launcher_row_keeps_every_row_inside_the_list_panel(edition):
+    """줄이 하나 늘어도(기본 조작 + 다섯 줄) 목록이 아래 키 안내(↑↓ 고르기)와 겹치지 않는다."""
+    game = _movelist_game(edition, "climate")
+    assert len(game.move_list()) == 5
+    for _ in range(4):
+        press(game, "down")                                    # 마지막 줄(초필살기)을 고른다
+    assert game.movelist_cursor == 5
+    layout = screens.layers(game)[-1]
+    names = [climate_name for climate_name in (edition.characters["climate"].command_names[m]
+                                               for m in ("qcf", "qcb", "charge_up", "launch", "super"))]
+    rows = sorted(text.y for text in layout.texts if text.text in names and text.x == 21)
+    assert len(rows) == 5 and rows == sorted(set(rows))
+    assert rows[-1] + 8 <= 102                                 # 키 안내(↑↓, y 103) 위에서 끝난다
+    highlight = [box for box in layout.boxes if box.x == 6 and box.w == 86 and box.h == 13]
+    assert highlight and all(box.y + box.h <= 103 for box in highlight)
+    shown = [text.text for text in layout.texts]
+    assert "올려치기" in shown
+
+
+def test_launcher_detail_shows_the_heavy_button_and_the_launch_tag(edition):
+    game = _movelist_game(edition, "climate")
+    for _ in range(3):
+        press(game, "down")                                    # 올려치기 줄
+    assert game.move_list()[game.movelist_cursor - 1].motion == "launch"
+    shown = [text.text for text in _texts(screens.layers(game))]
+    for word in (labels.TAG_LAUNCH, labels.LAUNCH_TEXT, labels.STRENGTHS["heavy"]):
+        assert word in shown, word
+    assert labels.BUTTON_STRENGTHS not in shown

@@ -9,7 +9,7 @@ exhausted(지쳐 주저앉음), win.
 
 사슬(콤보 설계 2026-11-20): 닿은 땅 약 기본기는 이어 넣기 창 동안 다른 약·강 기본기로도 넘어간다(커맨드 기술이 먼저).
 """
-from ministry_fighter.content import CROUCH_NORMALS, NORMALS, STATE_FRAMES, Character, Move
+from ministry_fighter.content import CROUCH_NORMALS, LAUNCH, NORMALS, STATE_FRAMES, Character, Move
 from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, EX_GAP, PARTNER, STRENGTH, History, InputFrame
 from ministry_fighter.view_math import SUB
 
@@ -33,6 +33,7 @@ JUGGLE_POP = (45, 40, 35, 30, 25)    # 받아치기 횟수(동작 단위)마다 
 JUGGLE_MAX = len(JUGGLE_POP)         # 이 횟수째 받아치기의 마지막 타격 뒤에는 fall(무적)로 떨어진다
 JUGGLE_HOLD = 8         # 여러 번 치는 동작의 앞 타격이 뜬 상대를 그 자리에 붙드는 틱(다음 타격이 올 때까지 떨어지지 않게)
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
+RISING = "charge_up"    # 솟구치는 기술의 커맨드 이름(옛 입력 ↓ 모았다 ↑ 에서 온 이름. 지금은 올려치기와 같은 →↓→ 묶음이다)
 _ORDER = ("main_heavy", "sub_heavy", "main_light", "sub_light")      # 같은 틱에 여러 단추면 앞의 것부터 본다
 assert set(_ORDER) == set(BUTTONS)
 
@@ -379,12 +380,24 @@ class Fighter:
 
     def _special_for(self, button: str, projectile_free: bool, *, reuse: bool = False, history=None,
                      lenient: bool = False) -> str | None:
-        """단추에 붙은 커맨드의 동작. 같은 줄의 약·강을 함께 눌렀고 기력이 되면 강화판을 먼저 고른다."""
+        """단추에 붙은 커맨드의 동작. 같은 줄의 약·강을 함께 눌렀고 기력이 되면 강화판을 먼저 고른다.
+
+        →↓→ 묶음(콤보 설계 11절)은 올려치기(launch)와 솟구치는 기술(charge_up)이 같은 입력이다: 강 = 올려치기, 약 =
+        솟구치는 기술, 약·강 함께 = 솟구치는 기술 강화판(기력이 안 되면 올려치기). 올려치기가 있는 캐릭터는 솟구치는
+        기술의 강 판을 커맨드로 내지 못한다(휴대폰 바로 기술 누름은 낸다). 올려치기가 없으면 강 = 솟구치는 기술 강 판.
+        """
         history = self.history if history is None else history
         together = not reuse and history.together(button)
+        commands = self.character.commands
+        rising = commands.get(RISING, {})
+        typed = LAUNCH in commands and not history.shortcut_press(button)       # 커맨드로 넣은 →↓→이고 올려치기가 있다
         for motion in history.commands(button, reuse=reuse, lenient=lenient):
-            versions = self.character.commands.get(motion, {})
+            if motion == LAUNCH and together and self._usable(rising.get("ex"), self.meter, projectile_free):
+                continue                                 # 약·강 함께 + 기력: 올려치기 대신 강화판(다음의 charge_up에서 고른다)
+            versions = commands.get(motion, {})
             for version in (("ex", STRENGTH[button]) if together else (STRENGTH[button],)):
+                if motion == RISING and version == "heavy" and typed:
+                    continue                             # 강은 올려치기의 자리다
                 if self._usable(versions.get(version), self.meter, projectile_free):
                     return versions[version]
         return None
@@ -427,6 +440,8 @@ class Fighter:
             self.gain_share(SPECIAL_METER * 100, self.stats.health)
             self._upgrade = next((versions["ex"] for versions in self.character.commands.values()
                                   if "ex" in versions and name in (versions.get("light"), versions.get("heavy"))), None)
+            if name == LAUNCH:                   # 강을 먼저 누르고 약이 조금 늦게 왔다: 솟구치는 기술 강화판으로 바꿔 준다
+                self._upgrade = self.character.commands.get(RISING, {}).get("ex")
         self._freeze = move.freeze
 
     def landed(self, index: int) -> None:

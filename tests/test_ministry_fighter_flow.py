@@ -2069,18 +2069,20 @@ def test_movelist_opens_on_the_first_special(edition):
 
 def test_movelist_up_down_wraps_and_resets_the_demo(edition):
     game = _in_movelist(edition)
+    rows = len(game.move_list())                 # 기후부는 올려치기 줄까지 다섯(콤보 설계 11.5절)
+    assert rows == 5
     seen = []
-    for _ in range(4):
+    for _ in range(rows):
         run(game, 7)
         press(game, "down")
         seen.append((game.movelist_cursor, game.movelist_clock))
-    assert seen == [(2, 0), (3, 0), (4, 0), (0, 0)]
+    assert seen == [(2, 0), (3, 0), (4, 0), (5, 0), (0, 0)]
     press(game, "up")
-    assert game.movelist_cursor == 4
+    assert game.movelist_cursor == rows
     run(game, 5)
     for action in ("left", "right", "sub_light", "sub_heavy"):
         press(game, action)
-    assert (game.mode, game.movelist_cursor, game.movelist_clock) == ("movelist", 4, 5)
+    assert (game.mode, game.movelist_cursor, game.movelist_clock) == ("movelist", rows, 5)
 
 
 @pytest.mark.parametrize("action", ["main_light", "main_heavy", "menu"])

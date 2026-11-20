@@ -10,14 +10,16 @@
 - 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
 - 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
-- 올려치기(콤보 설계 4.2절, 2026-11-20)만은 넉넉히 읽지 않는다. 두 꼴을 받는다.
+- 모으기(↓ 모았다 ↑)는 없앴다(콤보 설계 11절, 2026-11-20 사용자 "잘 발동이 안 돼"). 솟구치는 기술(charge_up)은 올려치기와
+  같은 →↓→ 묶음으로 낸다: 약 = 솟구치는 기술, 강 = 올려치기(없으면 솟구치는 기술 강 판), 약·강 = 강화판.
+- →↓→ 묶음(콤보 설계 4.2절)만은 넉넉히 읽지 않는다. 두 꼴을 받는다.
   · →↓→(사용자 "대각선이 어렵다"): → 를 톡 치고(LAUNCH_TAP 틱 안) ↓, → + 단추. 키가 겹쳐 ↘가 스치거나 키 사이에
     잠깐(LAUNCH_GAP 틱) 중립이 끼어도 된다. 길게 걷다가 넣은 ↓→·↓↘→, 굴리기 끝의 →에서 이어 넣은 것(↓↘→ ↓↘→)은
     전과 같은 ↓↘→·초필살기다.
   · →↘→(→를 쥔 채 ↓를 톡): 앞쪽(→·↘)만 이어진 구간이 →로 시작해 ↘를 거쳐 →로 끝난다. 첫 →는 길어도 된다.
   어느 꼴이든 아래(↓·↘·↙) 위에서 누른 단추는 올려치기가 아니다(앉아 기본기).
 - 바로 기술(휴대폰 체험판 [기술]·[초필살] 단추, 2026-11-18): 장의 shortcut이 커맨드 이름이면 그 장에 누른 단추를 그
-  커맨드로 돌린 것으로 본다(모으기도 다 한 것으로). 키보드·컴퓨터 상대는 쓰지 않는다.
+  커맨드로 돌린 것으로 본다. 키보드는 쓰지 않고, 컴퓨터 상대는 솟구치는 기술에만 쓴다(cpu.rise_frames).
 """
 from collections import deque
 from dataclasses import dataclass
@@ -28,8 +30,6 @@ BUTTON_GAP = 10         # 마지막 방향 뒤 단추가 들어와야 하는 틱
 DIAGONAL_GAP = 8        # 대각선에서 끝난 굴리기: 대각선이 시작된 뒤 단추까지의 틱
 SKIP_SPAN = 14          # 대각선을 건너뛴 굴리기: 아래를 뗀 뒤 단추까지의 틱
 BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
-CHARGE_TICKS = 40       # 모으는 틱
-CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
 LAUNCH_SPAN = 20        # 올려치기: 아래(↓·↘)가 시작된 뒤 단추(단추가 먼저면 마지막 →)까지의 틱
 LAUNCH_TAP = 10         # 올려치기 →↓→: 첫 →를 누르고 있던 틱(이보다 길면 걷던 것이다: ↓→는 ↓↘→ 기술로 읽는다)
@@ -195,7 +195,10 @@ class History:
         return found[0] if found else None
 
     def commands(self, button: str, *, reuse: bool = False, lenient: bool = False) -> tuple:
-        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, launch, qcf, qcb.
+        """단추에 붙은 커맨드를 급이 높은 순서로: super, launch, charge_up, qcf, qcb.
+
+        launch(올려치기)와 charge_up(솟구치는 기술)은 같은 입력 →↓→ 묶음이다(콤보 설계 11절, 2026-11-20: 모으기를
+        없앴다. charge_up이라는 이름은 옛 입력 ↓ 모았다 ↑ 에서 왔다). 어느 판이 나갈지는 싸움꾼이 단추로 고른다.
 
         reuse는 이미 기본기에 쓴 누름도 다시 본다(단추를 먼저 누르고 커맨드를 뒤에 마친 경우). 이때는 대각선을 지나
         옆까지 돌린 것만 받는다. lenient면 reuse여도 넉넉한 판정 그대로다(사슬로 나간 기본기: 이어 넣기 창의 누름이
@@ -211,10 +214,8 @@ class History:
         forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=full)
         if forward is not None and _doubled(directions, forward, pressed_at):
             found.append("super")
-        if _charged(directions, pressed_at):
-            found.append("charge_up")
         if _forward_tap(directions, pressed_at) or _forward_down_forward(directions, pressed_at):
-            found.append("launch")
+            found += ["launch", "charge_up"]
         if forward is not None:
             found.append("qcf")
         if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=full) is not None:
@@ -289,6 +290,7 @@ def _forward_down_forward(directions: list, pressed_at: int) -> bool:
 
     뒤에서부터 읽는다: 마지막 → 구간, 그 앞의 아래 구간(↓·↘와 짧은 중립, ↓가 하나는 있어야 한다), 그 앞의 첫 → 구간.
     첫 →는 LAUNCH_TAP 틱 안이어야 하고(길면 걷던 것), ↓(↘)→ 굴리기의 끝이면 안 된다(↓↘→ ↓↘→가 초필살기·↓↘→로 남게).
+    다만 그 ↓를 LAUNCH_TAP 틱 넘게 쥐고 있었으면(앉아서 기다리다 넣은 것) 받는다: 솟구치는 기술로 대공을 친다.
     """
     last = _last(directions, len(directions) - 1, _FORWARD)
     if last is None or directions[last] != 6 or directions[pressed_at] in _DOWNS:
@@ -307,8 +309,9 @@ def _forward_down_forward(directions: list, pressed_at: int) -> bool:
     tap_end = zone_start - 1                                     # 첫 →의 끝
     if tap_end - _run_start(directions, tap_end, (6,)) + 1 > LAUNCH_TAP:
         return False
-    if _quarter(directions, tap_end, None, _FORWARD) is not None:
-        return False
+    rolled = _quarter(directions, tap_end, None, _FORWARD)       # 첫 →가 ↓(↘)→ 굴리기의 끝인가
+    if rolled is not None and rolled[0] - _run_start(directions, rolled[0], _DOWNS) + 1 <= LAUNCH_TAP:
+        return False                                             # 짧게 스친 ↓ 뒤다(↓→↓→ 초필살기 커맨드). 오래 앉았다 넣은 것은 받는다
     first_down = zone_start + next(index for index, direction in enumerate(zone) if direction != 5)
     return pressed_at - last <= BUTTON_GAP and max(pressed_at, last) - first_down <= LAUNCH_SPAN
 
@@ -318,16 +321,3 @@ def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:
     second_down_start = _run_start(directions, second[0], (2,))
     first = _quarter(directions, second_down_start - 1, None, _FORWARD)
     return first is not None and max(pressed_at, second[1]) - first[0] <= SUPER_SPAN
-
-
-def _charged(directions: list, pressed_at: int) -> bool:
-    last_up = _last(directions, len(directions) - 1, _UPS)
-    if last_up is None or pressed_at - last_up > BUTTON_GAP:
-        return False
-    up_start = _run_start(directions, last_up, _UPS)
-    if max(pressed_at, up_start) - up_start > MOTION_SPAN:
-        return False
-    down_end = _last(directions, up_start - 1, _DOWNS)
-    if down_end is None or up_start - down_end > CHARGE_RELEASE:
-        return False
-    return down_end - _run_start(directions, down_end, _DOWNS) + 1 >= CHARGE_TICKS
