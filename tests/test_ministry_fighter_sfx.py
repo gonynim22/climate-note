@@ -1,0 +1,43 @@
+"""「정부대전」 효과음 합성(ministry_fighter/sfx, 효과음 설계 4.4절): 열 가지 이름·우선, 길이·최고 크기·딸깍 없음·같은 출력."""
+import numpy as np
+import pytest
+
+from ministry_fighter import sfx
+from ministry_fighter.synth import PEAK, RATE
+
+
+def _samples(data: bytes) -> np.ndarray:
+    return np.frombuffer(data, dtype="<i2").astype(np.int64)
+
+
+def test_priorities_follow_the_design_table():
+    assert sfx.NAMES == ("hit_light", "hit_heavy", "block", "throw", "down", "counter", "shot", "special", "crash", "bell")
+    assert sfx.PRIORITY == {"hit_light": 2, "hit_heavy": 3, "block": 1, "throw": 3, "down": 2, "counter": 4, "shot": 1,
+                            "special": 4, "crash": 5, "bell": 5}
+
+
+@pytest.mark.parametrize("name", sfx.NAMES)
+@pytest.mark.parametrize("gain", [1.0, 0.55])
+def test_every_sound_renders_short_and_within_peak(name, gain):
+    pcm = sfx.render(name, gain)
+    wave = _samples(pcm.intro)
+    assert pcm.loop is None and pcm.rate == RATE
+    assert 0 < sfx.seconds(pcm) <= 0.8 and sfx.seconds(pcm) == len(wave) / RATE
+    assert np.abs(wave).max() <= round(PEAK * gain * 32767) + 1
+    assert np.abs(wave).max() >= 0.2 * PEAK * gain * 32767            # 들릴 만큼은 크다
+    assert abs(wave[0]) <= 64 and abs(wave[-1]) <= 64                 # 딸깍 없이 0에서 시작해 0으로 사라진다
+
+
+def test_sounds_are_the_same_bytes_each_time():
+    assert sfx.render_all(0.55) == sfx.render_all(0.55)
+    assert set(sfx.render_all()) == set(sfx.NAMES)
+
+
+def test_sounds_differ_from_each_other():
+    baked = sfx.render_all()
+    assert len({pcm.intro for pcm in baked.values()}) == len(sfx.NAMES)
+
+
+def test_an_unknown_name_is_refused():
+    with pytest.raises(KeyError):
+        sfx.render("whoosh")

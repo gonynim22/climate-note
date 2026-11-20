@@ -9,6 +9,8 @@
 - 초필살기(컷인 설계 2026-11-18): 시작한 사람·틱·멈춤 길이(super_from)와 마지막 타격(그 전에 KO면 KO시킨 타격)이 맞은
   틱·자리(super_finish)를 적는다. 그리기(hud 컷인·마무리)만 쓰고 규칙에는 쓰지 않는다. 초필살기(그 탄 포함)가 맞힌 타격은 큰 별(super_star)이다.
 - 받아넘기기(표시 설계 2026-11-19): 받은 순간의 틱·받은 사람·자리(caught)를 적는다. 그리기(hud '회수!')만 쓴다.
+- 효과음(효과음 설계 4.4절, 2026-11-20): 틱마다 sounds를 비우고 그 틱의 사건(맞음·막음·잡기·받아넘기기·탄·멈춤 기술·
+  넘어져 눕기·KO·시간 끝)을 소리 이름(sfx.NAMES)으로 적는다. 흐름(flow.Game)이 모아 창·체험판에 넘긴다. 규칙·snapshot에는 쓰지 않는다.
 - 연습 판(practice)은 끝나지 않는다: 시간이 없고 체력은 1 밑으로 내려가지 않으며, 두 사람이 움직일 수 있는 자세로
   마지막으로 체력이 깎인 뒤 PRACTICE_REFILL틱이 지나면 두 사람 체력과 왼쪽(나) 기력이 가득 찬다.
 """
@@ -25,6 +27,7 @@ MAX_SPREAD = 188        # 두 사람이 벌어질 수 있는 거리(도트). 화
 JUMP_OVER = 20          # 높이가 이만큼(도트) 다르면 몸이 부딪히지 않는다
 SETTLE_STEP = 3         # 넘어지는 동안 겹친 몸이 땅에 닿은 뒤 한 틱에 벌어지는 거리(도트, 둘 합). 한 번에 튕기지 않게(5단계 ①)
 HIT_PAUSE, BLOCK_PAUSE = 4, 2       # 닿은 순간 잠깐 멈추는 틱(타격감)
+HEAVY_DAMAGE = 9        # 이 피해 이상이거나 넘어뜨리는 타격은 센 타격 소리(hit_heavy, 효과음 설계 4.4절)
 EFFECT_TICKS = 12
 SPARK_HEIGHT = 18       # 강화판 효과를 띄우는 높이(도트, 가슴께)
 SUPER = "super"         # 초필살기 동작 이름(모든 캐릭터 같다)
@@ -86,6 +89,17 @@ def _is_super(fighter: Fighter) -> bool:
     return fighter.move is not None and fighter.move.name == SUPER
 
 
+def _hit_sound(hit, *, blocked: bool = False, strong: bool = False, grab: bool = False) -> str:
+    """닿은 타격의 소리 이름: 막음 → 초필살기 → 잡기 → 센·약한 타격 차례로 고른다."""
+    if blocked:
+        return "block"
+    if strong:
+        return "crash"
+    if grab:
+        return "throw"
+    return "hit_heavy" if hit.knockdown or hit.damage >= HEAVY_DAMAGE else "hit_light"
+
+
 def _overlap(a: tuple, b: tuple) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -126,9 +140,11 @@ class Match:
         self.practice = practice
         self._calm = 0                   # 연습 판: 마지막으로 체력이 깎인 뒤 지난 틱
         self._seen_health = tuple(fighter.health for fighter in self.fighters)
+        self.sounds: list[str] = []      # 이번 틱의 효과음 이름(step 맨 앞에서 비운다, 소리용)
 
     # ── 틱 ──
     def step(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
+        self.sounds = []
         self.tick += 1
         self._age_effects()
         if self.freeze > 0:
@@ -146,8 +162,11 @@ class Match:
                 self.phase = "fight"
             return
         if self.phase == "over":
+            before = [fighter.state for fighter in self.fighters]
             for fighter in self.fighters:
                 fighter.step(_NEUTRAL)
+            for was, fighter in zip(before, self.fighters):
+                self._note_landing(was, fighter)       # KO로 넘어지던 사람도 끝난 뒤에 쿵
             self._keep_apart()
             return
         self._fight(left_frame, right_frame)
@@ -169,21 +188,29 @@ class Match:
                 self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
                                              shot.y * SUB, fighter.facing, shot.hits, vy=shot.rise,
                                              strong=_is_super(fighter)))
+                self.sounds.append("shot")
             spark = fighter.take_spark()
             if spark is not None:
                 self.effects.append(Effect(spark, fighter.x // SUB, SPARK_HEIGHT))
             pause = fighter.take_freeze()
             if pause:
                 self.freeze = self.flash = pause
+                self.sounds.append("special")
                 if _is_super(fighter):
                     self.super_from = (index, self.tick, pause)
             if before[index] in ("air", "fall") and fighter.state in ("land", "down", "exhausted"):
                 self.effects.append(Effect("dust", fighter.x // SUB, 0))
+            self._note_landing(before[index], fighter)
         self._keep_apart(places)
         self._resolve_hits()
         self._move_shots()
         self.clock += 1
         self._judge()
+
+    def _note_landing(self, was: str, fighter: Fighter) -> None:
+        """넘어지던(fall) 사람이 땅에 누웠다(down, KO면 exhausted): 쿵."""
+        if was == "fall" and fighter.state in ("down", "exhausted"):
+            self.sounds.append("down")
 
     @property
     def cinematic(self) -> bool:
@@ -306,6 +333,7 @@ class Match:
             x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
             y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             self._impact(x, y, blocked, strong=strong, last=last)
+            self.sounds.append(_hit_sound(hit, blocked=blocked, strong=strong, grab=grab))
         for attacker, distance, toward in rebounds:
             attacker.add_shove(distance, toward)
 
@@ -325,6 +353,9 @@ class Match:
         attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
         defender.begin_toss(counter.toss)
         self._reward(defender, attacker, counter.damage, False)
+        self.sounds.append("counter")
+        if strong:
+            self.sounds.append("crash")                          # 받아넘기기 초필살기: 받은 순간이 마무리다
         x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
         y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
         if strong:                                               # 받아넘기기 초필살기: 받은 순간이 마무리다
@@ -368,6 +399,7 @@ class Match:
                     shot.hits_left -= 1
                     other.hits_left -= 1
                     self.effects.append(Effect("block_puff", (shot.x + other.x) // (2 * SUB), shot.y // SUB))
+                    self.sounds.append("block")
         for shot in self.projectiles:
             defender = self.fighters[1 - shot.owner]
             body = defender.hurtbox()
@@ -381,6 +413,7 @@ class Match:
             defender.take_hit(blow, blocked=blocked, toward=shot.direction)
             self._reward(self.fighters[shot.owner], defender, blow.damage, blocked)
             self._impact(shot.x // SUB, shot.y // SUB, blocked, strong=shot.strong, last=last or defender.health <= 0)
+            self.sounds.append(_hit_sound(blow, blocked=blocked, strong=shot.strong))
             shot.hits_left -= 1
             shot.cooldown = shot.spec.gap
         self.projectiles = [shot for shot in self.projectiles
@@ -414,6 +447,7 @@ class Match:
     def _finish(self, result: str, reason: str) -> None:
         self.phase, self.result, self.reason = "over", result, reason
         self.over_tick = self.tick
+        self.sounds.append("crash" if reason == "ko" else "bell")
         self.projectiles = []
         for index, fighter in enumerate(self.fighters):
             won = result == ("left", "right")[index]

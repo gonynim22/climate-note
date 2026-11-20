@@ -207,6 +207,8 @@ class MinistryFighterWindow(QWidget):
         self._music_timer.setInterval(MUSIC_POLL_MS)
         self._music_timer.timeout.connect(self._poll_music)
         self.music.startup_check()
+        self.effects = sound.Effects()           # 효과음(효과음 설계 4.5절): 만들 때 굽고 화면 갱신마다 판의 소리를 넘긴다
+        self.effects.start()
         self._build()
         self._motion = motion_allowed()            # Windows '애니메이션 효과'(무대의 꾸밈 움직임). 다시 보일 때 다시 읽는다
         self._load(start, player, rival, opponent, level, arena, captain)
@@ -471,6 +473,7 @@ class MinistryFighterWindow(QWidget):
         if not self._closed:
             self.cancel_work()
         self.music.stop()                       # 닫은 창은 다시 열 수 있다: 숨김처럼 멈추기만(끝은 shutdown·discard)
+        self.effects.stop()
         super().closeEvent(event)
 
     # ── 입력 ──
@@ -557,6 +560,7 @@ class MinistryFighterWindow(QWidget):
         self.view.update()
         self._update_timer()
         self._follow_music()
+        self._play_effects()
 
     # ── 음악 ──
     def _follow_music(self) -> None:
@@ -575,9 +579,17 @@ class MinistryFighterWindow(QWidget):
         if not self.music.busy:
             self._music_timer.stop()
 
+    def _play_effects(self) -> None:
+        """판이 적은 효과음을 튼다(설정의 효과음 켬, 창이 보이고 활성일 때만). 틀지 않아도 꺼내서 버린다."""
+        if self._closed:
+            return
+        self.effects.play(self.game.take_sounds(), enabled=self.game.progress.sfx,
+                          audible=self._active and self.isVisible())
+
     def _end_music(self) -> None:
         self._music_timer.stop()
         self.music.close()
+        self.effects.close()
 
     def _update_timer(self):
         running = not self._closed and self._active and self.isVisible() and self.game.animating
@@ -694,6 +706,7 @@ class MinistryFighterWindow(QWidget):
             self.game.hidden()
             self._painter.forget_opening()      # 오프닝 도중에 숨겨도 그림(약 57MB)을 들고 있지 않는다(로고 둘만)
         self.music.stop()                       # 숨김·잠금·트레이: 장치를 닫는다(다시 보이면 지금 곡을 처음부터)
+        self.effects.stop()
         super().hideEvent(event)
 
     # ── 그리기 ──

@@ -464,3 +464,160 @@ def test_cover_device_error_silences_only_the_cover(folder, caplog, fails):
     music.stop()
     follow(music, "title", ducked=True, cover="teaser")                         # 숨겼다 보이면 다시 시도
     assert music.covering == "teaser" and len(made) == 3
+
+
+# ── 대전 음악 줄이기(효과음 설계 4.3절): 무대 곡 여섯만 절반 크기로 굽는다 ──
+def test_stage_tracks_are_baked_at_half_volume():
+    from ministry_fighter import cues
+    assert sound.volume_for("stage_river") == VOLUME * 0.5 and sound.STAGE_SHARE == 0.5
+    stages = [ident for ident in cues.TRACKS if ident.startswith("stage_")]
+    assert len(stages) == 6 and all(sound.volume_for(ident) == VOLUME * 0.5 for ident in stages)
+    assert all(sound.volume_for(ident) == VOLUME for ident in cues.TRACKS if ident not in stages)
+
+
+def test_stage_track_samples_are_half_as_loud(folder):
+    import numpy as np
+    music = Music(folder, SilentPlayer, executor=NowExecutor())
+    follow(music, "stage_river")
+    raw = synth.render(midi.read((folder / "stage_river.mid").read_bytes()))
+    played = np.abs(np.frombuffer(music.player.pcm.intro, "<i2").astype(int)).max()
+    assert abs(played - VOLUME * 0.5 * np.abs(np.frombuffer(raw.intro, "<i2").astype(int)).max()) <= 1
+
+
+# ── 효과음(효과음 설계 4.5절): 두 번째 장치 하나, 우선이 높은 소리 하나, 끔·안 들림·오류 ──
+from ministry_fighter import sfx  # noqa: E402
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class Made:
+    """재생기를 만들 때마다 모은다(앞 것은 raising이 참이면 SoundError를 낸다)."""
+    def __init__(self, *broken: bool):
+        self.players: list = []
+        self._broken = list(broken)
+
+    def __call__(self):
+        player = BrokenPlayer() if (self._broken and self._broken.pop(0)) else SilentPlayer()
+        self.players.append(player)
+        return player
+
+
+class BrokenPlayer(SilentPlayer):
+    def play(self, pcm) -> None:
+        super().play(pcm)
+        raise SoundError("waveOutOpen 실패(2)")
+
+
+def effects(*broken: bool, executor=None):
+    clock, made = FakeClock(), Made(*broken)
+    fx = sound.Effects(made, executor=executor or NowExecutor(), clock=clock)
+    fx.start()
+    return fx, made, clock
+
+
+def hear(fx, *names, enabled=True, audible=True):
+    fx.play(list(names), enabled=enabled, audible=audible)
+
+
+def test_effects_play_the_loudest_sound():
+    fx, made, _ = effects()
+    assert fx.ready and fx.playing is None and made.players == []
+    hear(fx, "hit_light", "crash", "block")
+    assert fx.playing == "crash" and plays(made.players[0]) == [("play",)]
+    assert made.players[0].pcm == sfx.render("crash", sound.SFX_VOLUME) and sound.SFX_VOLUME == VOLUME
+
+
+def test_effects_lower_priority_waits_for_a_louder_sound():
+    """같은 갱신에 KO와 약한 타격이 함께면 KO만, 울리는 동안 약한 소리가 끊지 못한다(검토 초점 3)."""
+    fx, made, clock = effects()
+    hear(fx, "crash")
+    clock.now = 0.1
+    hear(fx, "hit_light")
+    assert fx.playing == "crash" and len(plays(made.players[0])) == 1
+    clock.now = sfx.seconds(sfx.render("crash")) + 0.001
+    hear(fx, "hit_light")
+    assert fx.playing == "hit_light" and len(plays(made.players[0])) == 2
+    clock.now += 0.01
+    hear(fx, "down")                                                   # 같은 우선은 끊고 튼다
+    hear(fx, "hit_heavy")                                              # 더 높은 우선도
+    assert fx.playing == "hit_heavy" and len(plays(made.players[0])) == 4 and len(made.players) == 1
+
+
+def test_effects_nothing_to_play_does_nothing():
+    fx, made, _ = effects()
+    hear(fx)
+    assert made.players == [] and fx.playing is None
+
+
+def test_effects_off_or_unheard_plays_nothing():
+    fx, made, _ = effects()
+    hear(fx, "crash")
+    hear(fx, "block", enabled=False)
+    assert made.players[0].calls[-1] == ("stop",) and fx.playing is None and fx.player is None
+    hear(fx, "crash", audible=False)
+    assert fx.playing is None and len(made.players) == 1
+
+
+def test_effects_wait_for_the_bake():
+    executor = ManualExecutor()
+    fx, made, _ = effects(executor=executor)
+    hear(fx, "crash")
+    assert not fx.ready and made.players == []
+    executor.run()
+    hear(fx, "crash")
+    assert fx.ready and fx.playing == "crash"
+
+
+def test_effects_bake_even_when_sound_is_off():
+    """효과음을 꺼도 창을 만들 때 굽는다(EXE 시나리오가 오류 기록으로 합성을 확인한다)."""
+    fx, made, _ = effects()
+    hear(fx, "crash", enabled=False)
+    assert fx.ready and made.players == []
+
+
+def test_effects_device_error_turns_off_until_toggled(caplog):
+    """장치 오류는 한 번 기록하고 효과음만 끈다. 설정에서 껐다 켜거나 숨겼다 보이면 한 번 더 시도한다(검토 초점 4)."""
+    fx, made, _ = effects(True, True)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        hear(fx, "crash")
+        hear(fx, "crash")
+    assert fx.off and fx.playing is None and len(made.players) == 1
+    assert sum("정부대전 효과음" in record.getMessage() for record in caplog.records) == 1
+    hear(fx, enabled=False)
+    assert not fx.off
+    hear(fx, "crash")                                                  # 두 번째도 고장: 다시 끈다
+    assert fx.off and len(made.players) == 2
+    fx.stop()
+    hear(fx, "crash")
+    assert not fx.off and fx.playing == "crash" and len(made.players) == 3
+
+
+def test_effects_without_numpy_stay_off(monkeypatch, caplog):
+    def missing(gain):
+        raise synth.SynthError("numpy를 읽지 못해 효과음을 합성할 수 없습니다")
+    monkeypatch.setattr(sfx, "render_all", missing)
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        fx, made, _ = effects()
+        hear(fx, "crash")
+    assert fx.off and not fx.ready and made.players == []
+    assert sum("정부대전 효과음" in record.getMessage() for record in caplog.records) == 1
+    hear(fx, enabled=False)
+    fx.stop()
+    hear(fx, "crash")
+    assert fx.off and made.players == []
+
+
+def test_effects_close_is_final():
+    fx, made, _ = effects()
+    hear(fx, "crash")
+    fx.close()
+    assert made.players[0].calls[-1] == ("stop",) and fx.player is None
+    hear(fx, "crash")
+    fx.start()
+    assert fx.player is None and len(made.players) == 1

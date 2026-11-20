@@ -16,6 +16,10 @@
   장치 오류로 꺼진 것은 숨겼다 보이거나(stop) M으로 껐다 켜면 한 번 더 시도한다(나중에 이어폰을 꽂는 PC, 최종 검토 I3).
   곡 파일이 없거나 깨졌으면 그 곡만 조용하고 한 번 기록한다. 게임은 언제나 그대로 논다.
 - 시험은 실제 장치를 열지 않는다(tests/conftest.py가 make_player를 SilentPlayer로 바꾼다).
+- 효과음(Effects, 효과음 설계 4.5절, 2026-11-20): 음악과 따로 waveOut 장치 하나. 창을 만들 때 작업 스레드에서 열 가지를 굽고
+  (효과음을 꺼도), 화면을 갱신할 때마다 play(모은 소리, 켬, 들림)로 우선이 가장 높은 하나를 튼다. 울리는 소리가 더 높은
+  우선이고 아직 끝나지 않았으면 건너뛴다(같거나 높으면 끊고 튼다). 장치 오류는 한 번 기록하고 효과음만 끄며, 숨김(stop)이나
+  끔을 거치면 한 번 더 시도한다. numpy가 없으면 다시 시도하지 않는다.
 """
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
@@ -23,13 +27,16 @@ from ctypes import wintypes
 import logging
 from pathlib import Path
 import sys
+import time
 
-from ministry_fighter import cues, midi, synth
+from ministry_fighter import cues, midi, sfx, synth
 
 _logger = logging.getLogger("app_error")
 
 VOLUME = 0.55                   # 표본에 곱하는 소리 크기(곡 최고 크기 synth.PEAK × 이 값)
+STAGE_SHARE = 0.5               # 무대 곡(겨루는 동안)은 이만큼 더 작게(효과음 설계 4.3절, 2026-11-20 사용자 "결투 중 음악 줄여")
 CHECK_TRACK = "lose"            # 시작 점검에서 굽기만 해 보는 작은 곡(211바이트)
+SFX_VOLUME = VOLUME             # 효과음 크기(무대 곡을 줄이기 전 음악과 비슷하게, 효과음 설계 4.4절)
 
 
 class SoundError(RuntimeError):
@@ -170,10 +177,15 @@ def make_player():
     return WaveOutPlayer() if sys.platform == "win32" else SilentPlayer()
 
 
+def volume_for(ident: str) -> float:
+    """곡 id의 소리 크기: 무대 곡(stage_*)은 VOLUME × STAGE_SHARE, 나머지는 VOLUME(체험판 music_web.py도 쓴다)."""
+    return VOLUME * STAGE_SHARE if ident.startswith("stage_") else VOLUME
+
+
 def _bake(path: Path):
     with open(path, "rb") as handle:
         data = handle.read()
-    return synth.render(midi.read(data), VOLUME)
+    return synth.render(midi.read(data), volume_for(path.stem))
 
 
 def _check_bake(path: Path) -> None:
@@ -424,3 +436,124 @@ class Music:
                 player.stop()
             except SoundError as error:
                 _logger.error("정부대전 음악: 덮는 곡 장치를 닫지 못했습니다 (%s)", error)
+
+
+class Effects:
+    """효과음 재생(효과음 설계 4.5절). 창이 start(만들 때)·play(화면 갱신마다)·stop(숨김·닫기)·close(끝)를 부른다."""
+    def __init__(self, player_factory=None, *, executor=None, clock=time.monotonic):
+        self._factory = player_factory
+        self._executor = executor
+        self._own_executor = executor is None
+        self._clock = clock
+        self._job = None
+        self._baked: dict | None = None      # 이름 → synth.Pcm
+        self._player = None
+        self._playing: str | None = None
+        self._until = 0.0                    # 울리는 소리가 끝나는 시각(clock)
+        self._device_off = False             # 소리 장치 오류로 껐다(숨김·끔을 거치면 다시 시도)
+        self._bake_off = False               # numpy가 없거나 굽지 못해 껐다(다시 시도하지 않는다)
+        self._closed = False
+
+    # ── 보기 ──
+    @property
+    def ready(self) -> bool:
+        self._collect()
+        return self._baked is not None
+
+    @property
+    def player(self):
+        return self._player
+
+    @property
+    def playing(self) -> str | None:
+        return self._playing
+
+    @property
+    def off(self) -> bool:
+        return self._device_off or self._bake_off
+
+    # ── 창이 부른다 ──
+    def start(self) -> None:
+        """열 가지를 작업 스레드에서 굽는다(한 번만, 효과음을 꺼도)."""
+        if self._closed or self._job is not None or self._baked is not None or self._bake_off:
+            return
+        self._job = self._pool().submit(sfx.render_all, SFX_VOLUME)
+        self._collect()
+
+    def play(self, names, *, enabled: bool, audible: bool) -> None:
+        if self._closed:
+            return
+        self._collect()
+        if not enabled:
+            self._device_off = False                          # 껐다 켜면 장치를 한 번 더 시도한다
+            self._close_player()
+            return
+        if not audible or not names or self.off or self._baked is None:
+            return
+        top = max(names, key=lambda name: sfx.PRIORITY.get(name, 0))      # 같으면 앞의 것
+        pcm = self._baked.get(top)
+        if pcm is None:
+            return
+        if (self._playing is not None and self._clock() < self._until
+                and sfx.PRIORITY[self._playing] > sfx.PRIORITY[top]):
+            return                                            # 더 큰 소리가 아직 울린다
+        if self._player is None:
+            self._player = (self._factory or make_player)()
+        try:
+            self._player.play(pcm)
+        except SoundError as error:
+            if not self._device_off:
+                _logger.error("정부대전 효과음: 소리 장치를 쓰지 못해 효과음을 껐습니다 (%s)", error)
+            self._device_off = True
+            self._close_player()
+            return
+        self._playing, self._until = top, self._clock() + sfx.seconds(pcm)
+
+    def stop(self) -> None:
+        """숨김·창 닫기: 장치를 닫는다(장치 오류로 꺼졌으면 다음에 다시 시도)."""
+        self._device_off = False
+        self._close_player()
+
+    def close(self) -> None:
+        """앱 종료·초기화 성공: 장치를 닫고 굽기를 버린다. 다시 쓰지 않는다."""
+        if self._closed:
+            return
+        self._closed = True
+        self._close_player()
+        if self._job is not None:
+            self._job.cancel()
+            self._job = None
+        if self._own_executor and self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+
+    # ── 안쪽 ──
+    def _pool(self):
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ministry-fighter-sfx")
+        return self._executor
+
+    def _collect(self) -> None:
+        job = self._job
+        if job is None or not job.done():
+            return
+        self._job = None
+        if job.cancelled():
+            return
+        error = job.exception()
+        if error is None:
+            self._baked = job.result()
+            return
+        self._bake_off = True
+        if isinstance(error, synth.SynthError):
+            _logger.error("정부대전 효과음: numpy를 읽지 못해 효과음을 껐습니다 (%s)", error)
+        else:
+            _logger.error("정부대전 효과음: 효과음을 굽지 못했습니다 (%s)", type(error).__name__)
+
+    def _close_player(self) -> None:
+        player, self._player = self._player, None
+        self._playing = None
+        if player is not None:
+            try:
+                player.stop()
+            except SoundError as error:
+                _logger.error("정부대전 효과음: 소리 장치를 닫지 못했습니다 (%s)", error)

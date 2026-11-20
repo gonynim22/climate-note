@@ -47,6 +47,7 @@ _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
 _FIGHTING = ("fight", "paused", "movelist")
+SOUND_KEEP = 16                         # 꺼내지 않은 효과음은 최근 이만큼만 남긴다(효과음 설계 4.4절)
 
 
 def _grid_move(cursor: int, size: int, action: str) -> int:
@@ -110,6 +111,7 @@ class Game:
         self.pick: Pick | None = None
         self.menu_index = 0
         self.settings_open = False               # 제목·멈춤 메뉴 위에 설정(음악·효과음 켬끔)을 열었다(효과음 설계 4.2절)
+        self._sounds: list = []                  # 진행한 판이 적은 효과음 이름(take_sounds가 꺼낸다)
         self.clock = 0                           # 지금 화면이 된 뒤의 틱
         self.result: str | None = None           # 마지막 겨루기 결과 "win"·"loss"·"draw"
         self.champion_team: tuple | None = None  # 방금 우승한 팀(우승 화면이 그린다. 대회는 비운 뒤다)
@@ -625,9 +627,18 @@ class Game:
         self.last_frame = frame
         return frame
 
+    def take_sounds(self) -> list:
+        """진행한 판이 적은 효과음 이름을 꺼내고 비운다(창·체험판이 화면을 갱신할 때 부른다)."""
+        sounds, self._sounds = self._sounds, []
+        return sounds
+
+    def _collect(self, match: Match) -> None:
+        self._sounds = (self._sounds + match.sounds)[-SOUND_KEEP:]
+
     def _step_bout(self) -> None:
         match = self.bout.match
         self.bout.step(self._my_frame(match), self.opponent.frame(match, 1))
+        self._collect(match)
         if self.bout.decided is not None and self._after_bout is None:
             self._settle(self.bout.decided)          # 정해진 틱에 대회에 넣고 저장한다(판 사이 2초에 닫아도 남게)
         if self.bout.finished:
@@ -636,6 +647,7 @@ class Game:
     def _step_single(self) -> None:
         match = self._single
         match.step(self._my_frame(match), self.opponent.frame(match, 1))
+        self._collect(match)
         if match.phase == "over":
             self._over += 1
 

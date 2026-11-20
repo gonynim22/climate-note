@@ -2126,3 +2126,43 @@ def test_hiding_in_movelist_keeps_the_cursor_and_restarts_the_demo(edition):
     game.hidden()
     game.show(True)
     assert (game.mode, game.movelist_cursor, game.movelist_clock) == ("movelist", 3, 0)
+
+
+# ── 효과음 모으기(효과음 설계 4.4절): 흐름이 진행한 판의 소리를 모아 take_sounds가 꺼낸다 ──
+def _noisy_steps(monkeypatch) -> None:
+    """판이 틱마다 막는 소리를 하나씩 적게 한다(규칙은 그대로)."""
+    from ministry_fighter import match as match_module
+    original = match_module.Match.step
+
+    def noisy(self, left, right):
+        original(self, left, right)
+        self.sounds.append("block")
+    monkeypatch.setattr(match_module.Match, "step", noisy)
+
+
+@pytest.mark.parametrize("kind", ["tour", "free"])
+def test_take_sounds_returns_and_clears(edition, monkeypatch, kind):
+    _noisy_steps(monkeypatch)
+    game, _ = make(edition, saved())
+    if kind == "tour":
+        to_fight(game)
+    else:
+        game.free_match("climate", "defense")
+    game.take_sounds()
+    run(game, 3)
+    assert game.take_sounds() == ["block"] * 3 and game.take_sounds() == []
+
+
+def test_take_sounds_keeps_only_the_latest(edition, monkeypatch):
+    """꺼내지 않으면(효과음 끔·창이 숨음) 최근 SOUND_KEEP개만 남는다(검토 초점 2)."""
+    _noisy_steps(monkeypatch)
+    game, _ = make(edition, saved())
+    to_fight(game)
+    run(game, 40)
+    assert flow.SOUND_KEEP == 16 and game.take_sounds() == ["block"] * 16
+
+
+def test_no_sounds_outside_a_fight(edition):
+    game, _ = make(edition)
+    run(game, 30)
+    assert game.take_sounds() == []

@@ -1213,3 +1213,47 @@ def test_reopened_inside_the_last_five_minutes_warns_again(make, qtbot):
     shown(win)
     qtbot.waitUntil(lambda: win.work_banner.isVisible())
     assert win.work_banner.text() == "13:00부터 근무시간입니다 · 그때 저장하고 닫습니다"
+
+
+# ── 효과음(효과음 설계 4.5절): 판의 소리를 화면 갱신마다 넘긴다, 설정의 끔·숨김·닫기 ──
+def _noisy(monkeypatch, name="crash"):
+    from ministry_fighter import match as match_module
+    original = match_module.Match.step
+
+    def noisy(self, left, right):
+        original(self, left, right)
+        self.sounds.append(name)
+    monkeypatch.setattr(match_module.Match, "step", noisy)
+
+
+def _effects_ready(win, qtbot):
+    qtbot.waitUntil(lambda: win.effects.ready, timeout=5000)        # 창을 만들 때 작업 스레드에서 굽는다
+
+
+def test_window_plays_effects_from_the_fight(make, qtbot, monkeypatch):
+    _noisy(monkeypatch)
+    win = fighting(make())
+    _effects_ready(win, qtbot)
+    win.advance(1)
+    assert win.effects.playing == "crash" and win.effects.player.calls[-1] == ("play",)
+
+
+def test_window_effects_follow_the_sfx_setting(make, qtbot, monkeypatch):
+    _noisy(monkeypatch)
+    win = fighting(make())
+    _effects_ready(win, qtbot)
+    win.game.toggle_sfx()
+    win.advance(1)
+    assert win.effects.playing is None and win.effects.player is None
+    assert savefile.read(win.save_folder).data["sfx"] is False
+
+
+@pytest.mark.parametrize("end", ["hide", "close", "shutdown", "discard"])
+def test_window_hide_close_and_end_stop_effects(make, qtbot, monkeypatch, end):
+    _noisy(monkeypatch)
+    win = fighting(make())
+    _effects_ready(win, qtbot)
+    win.advance(1)
+    player = win.effects.player
+    getattr(win, end)()
+    assert player.calls[-1] == ("stop",) and win.effects.player is None and win.effects.playing is None

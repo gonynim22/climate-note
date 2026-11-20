@@ -2992,3 +2992,141 @@ def test_the_cutin_part_of_a_super_freeze_is_cinematic_and_the_rest_is_the_old_f
         lengths.append(len(other.history._frames) - before)
     assert marks == [True] * 16 + [False] * match_module.SUPER_LIVE and game.freeze == 0
     assert lengths == [0] * 16 + [1] * 20                              # 기록이 아직 가득 차지 않았다(판 시작 직후)
+
+
+# ── 효과음 사건(효과음 설계 4.4절): 판은 틱마다 소리 이름만 적는다(규칙·snapshot은 그대로) ──
+HEARD: set = set()                       # 이 구역 시험에서 나온 이름(모두 sfx.NAMES 안이어야 한다)
+
+
+def _heard(game: Match, ticks: int, left: InputFrame = NEUTRAL, right: InputFrame = NEUTRAL) -> list:
+    """ticks틱 동안 틱마다 적힌 소리를 차례로 모은다."""
+    out = []
+    for _ in range(ticks):
+        game.step(left, right)
+        out += game.sounds
+    HEARD.update(out)
+    return out
+
+
+def _press_heard(game: Match, frames, right: InputFrame = NEUTRAL) -> list:
+    out = []
+    for frame in frames:
+        game.step(frame, right)
+        out += game.sounds
+    HEARD.update(out)
+    return out
+
+
+def test_sounds_are_cleared_every_tick(game):
+    place(game, 20)
+    game.step(tap(5, "main_light"), NEUTRAL)
+    game.sounds.append("stale")
+    game.step(NEUTRAL, NEUTRAL)
+    assert "stale" not in game.sounds
+
+
+def test_light_and_heavy_hits_sound(game):
+    place(game, 20)
+    light = _press_heard(game, [tap(5, "main_light")]) + _heard(game, 30)
+    assert light.count("hit_light") == 1 and "hit_heavy" not in light
+    run(game, 60)
+    place(game, 20)
+    heavy = _press_heard(game, [tap(5, "main_heavy")]) + _heard(game, 40)
+    assert heavy.count("hit_heavy") == 1 and "hit_light" not in heavy
+    assert match_module.HEAVY_DAMAGE == 9
+
+
+def test_blocked_hit_sounds_block(game):
+    place(game, 20)
+    heard = _press_heard(game, [tap(5, "main_light")], right=hold(4)) + _heard(game, 30, right=hold(4))
+    assert heard.count("block") == 1 and not {"hit_light", "hit_heavy"} & set(heard)
+
+
+def test_throw_sounds_throw_then_down(game):
+    place(game, 14)
+    heard = _press_heard(game, [tap(6, "main_heavy")], right=hold(4)) + _heard(game, 120)
+    assert heard.count("throw") == 1 and heard.count("down") == 1
+    assert heard.index("throw") < heard.index("down") and not {"hit_light", "hit_heavy"} & set(heard)
+
+
+def test_counter_sounds_counter(climate):
+    game = _counter_game(climate, climate)
+    out = []
+    for left, right in zip((NEUTRAL, NEUTRAL, tap(5, "main_heavy")), QCB_LIGHT):
+        game.step(left, right)
+        out += game.sounds
+    out += _heard(game, 20)
+    HEARD.update(out)
+    assert out.count("counter") == 1 and not {"hit_light", "hit_heavy", "crash"} & set(out)
+
+
+def test_shot_sounds_when_it_leaves(game):
+    heard = _press_heard(game, (hold(2), hold(3), tap(6, "main_light")))
+    for _ in range(40):
+        if game.projectiles:
+            break
+        heard += _heard(game, 1)
+    assert game.projectiles and heard.count("shot") == 1 and heard[-1] == "shot"      # 나가는 틱에 슝
+
+
+def test_super_sounds_special_then_crash(defense, climate):
+    game = Match(defense, climate, intro=False)
+    place(game, 40)
+    game.fighters[0].meter = 100
+    heard = _press_heard(game, SUPER_INPUT) + _heard(game, 160)
+    assert heard[0] == "special" and heard.count("special") == 1 and "crash" in heard
+    assert "hit_light" not in heard and "hit_heavy" not in heard       # 초필살기 타격은 모두 큰 소리
+
+
+def test_knockout_sounds_crash(game):
+    place(game, 20)
+    game.fighters[1].health = 4
+    heard = _press_heard(game, [tap(5, "main_light")]) + _heard(game, 30)
+    assert game.phase == "over" and heard.count("crash") == 1 and "hit_light" in heard
+
+
+def test_time_up_sounds_bell(climate):
+    game = Match(climate, climate, intro=False, round_ticks=5)
+    heard = _heard(game, 8)
+    assert game.reason == "time" and heard == ["bell"]
+
+
+def test_practice_never_sounds_an_ending(climate):
+    game = Match(climate, climate, intro=False, practice=True, round_ticks=5)
+    assert _heard(game, 30) == []
+
+
+def test_sounds_do_not_change_the_snapshot(climate):
+    """같은 입력이면 소리가 있든 없든 틱마다 같은 판이다(소리는 적기만 한다)."""
+    first, second = Match(climate, climate, intro=False), Match(climate, climate, intro=False)
+    for game in (first, second):
+        place(game, 20)
+    frames = [tap(5, "main_light")] + [NEUTRAL] * 20 + [tap(5, "main_heavy")] + [NEUTRAL] * 40
+    for frame in frames:
+        first.step(frame, NEUTRAL)
+        second.step(frame, NEUTRAL)
+        second.sounds.clear()
+        assert first.snapshot() == second.snapshot()
+
+
+def test_every_sound_name_is_known():
+    """판이 적는 소리 이름(sounds.append와 _hit_sound의 글)은 모두 효과음 목록 안이다. 위 시험에서 나온 이름도 그렇다."""
+    from ministry_fighter import sfx
+    tree = ast.parse(Path(match_module.__file__).read_text(encoding="utf-8"))
+
+    def said(node) -> set:
+        """node가 내는 글(비교 안의 글은 빼고: `reason == "ko"`는 소리 이름이 아니다)."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return {node.value}
+        if isinstance(node, ast.Compare):
+            return set()
+        return set().union(*(said(child) for child in ast.iter_child_nodes(node)))
+    written = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append"
+                and isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "sounds"):
+            written |= set().union(*(said(arg) for arg in node.args))
+        if isinstance(node, ast.FunctionDef) and node.name == "_hit_sound":
+            written |= set().union(*(said(leaf.value) for leaf in ast.walk(node) if isinstance(leaf, ast.Return)))
+    assert {"throw", "counter", "shot", "special", "down", "block", "crash", "bell", "hit_light", "hit_heavy"} <= written
+    assert written <= set(sfx.NAMES) and HEARD <= set(sfx.NAMES)
