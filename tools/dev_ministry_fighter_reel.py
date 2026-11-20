@@ -56,6 +56,8 @@ def labels_for(character_id: str) -> dict:
     names = dict(NAMES)
     names.update({name: labels.display_name(character, name) for name in content.NORMALS})
     for motion, versions in character.commands.items():
+        if motion == content.LAUNCH:             # 올려치기는 강 판뿐이고 그림을 솟구치는 기술에서 빌린다(이름표는 그 기술의 것)
+            continue
         kind = "필살기" if motion == "super" else "특수기"
         names[character.moves[versions["light"]].anim] = f"{kind}: {character.command_names[motion]}"
     return names
