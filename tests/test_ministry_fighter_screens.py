@@ -131,6 +131,13 @@ def states(edition) -> dict:
     press(moves, "menu")
     choose(moves, labels.MENU_MOVES)
     found["movelist"] = moves
+    title_settings = game_at(edition, saved(4))                # 설정(효과음 설계 4.2절): 제목·멈춤 메뉴 위
+    choose(title_settings, labels.MENU_SETTINGS)
+    found["title_settings"] = title_settings
+    paused_settings = to_fight(game_at(edition, saved()))
+    press(paused_settings, "menu")
+    choose(paused_settings, labels.MENU_SETTINGS)
+    found["paused_settings"] = paused_settings
     practice = game_at(edition)
     choose(practice, labels.TITLE_PRACTICE)
     press(practice, "main_light", "main_light")
@@ -355,10 +362,10 @@ def test_result_screen_fits_the_easier_hint(states):
 
 
 def test_title_full_lines_fit(states):
-    """이어 하기·새 대회·연습·엔딩 모음·난이도 다섯 줄(우리 기관 줄은 2026-11-18에 없앴다): 글 줄끼리, 메뉴 판과 아래
-    안내가 겹치지 않는다."""
+    """이어 하기·새 대회·연습·엔딩 모음·난이도·설정 여섯 줄(우리 기관 줄은 2026-11-18에 없앴다, 설정 줄은 2026-11-20):
+    글 줄끼리, 메뉴 판과 아래 안내가 겹치지 않는다."""
     game = states["title_full"]
-    assert len(game.title_lines()) == 5 and not any(line.startswith("우리 기관") for line in game.title_lines())
+    assert len(game.title_lines()) == 6 and not any(line.startswith("우리 기관") for line in game.title_lines())
     layers = screens.layers(game)
     texts = sorted((text for layout in layers for text in layout.texts), key=lambda text: text.y)
     for upper, lower in zip(texts, texts[1:]):
@@ -429,7 +436,7 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     assert paused[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
     found = words(paused)
     assert found[0] == labels.MENU_TITLE and found[-1] == labels.MENU_HINT
-    assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", "음악 켬", labels.MENU_QUIT]
+    assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", labels.MENU_SETTINGS, labels.MENU_QUIT]
     assert words(screens.layers(states["practice_paused"]))[3] == "상대 가만히"
     moves = screens.layers(states["movelist"])
     assert moves[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
@@ -437,8 +444,25 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     assert found[0] == labels.MENU_MOVES and labels.MOVES_FACING in found and labels.MOVES_HINT in found
 
 
+def test_title_settings_draws_settings_lines_and_hint(states):
+    found = words(screens.layers(states["title_settings"]))
+    assert labels.HINT_SETTINGS in found and labels.HINT_TITLE not in found and labels.TITLE_NEW not in found
+    assert ["▶ 음악 켬", "효과음 켬", labels.MENU_BACK] == [
+        word for word in found if word.lstrip("▶ ").startswith((labels.MENU_MUSIC, labels.MENU_SFX, labels.MENU_BACK))]
+
+
+def test_pause_settings_header_and_hint(states):
+    found = words(screens.layers(states["paused_settings"]))
+    assert found[0] == labels.MENU_SETTINGS and found[-1] == labels.HINT_SETTINGS
+    assert found[1:-1] == ["▶ 음악 켬", "효과음 켬", labels.MENU_BACK]
+
+
+def test_settings_hint_fits_the_screen():
+    assert screens.text_width(labels.HINT_SETTINGS, 6) <= VIEW_W - 8
+
+
 def test_every_pause_menu_ends_above_its_hint(states):
-    """연습 방 멈춤 메뉴는 무대·음악 줄이 더해져 여섯 줄, 대회는 음악 줄이 더해져 다섯 줄이다(무대 설계 9절, 음악 설계
+    """연습 방 멈춤 메뉴는 무대·설정 줄이 더해져 여섯 줄, 대회는 설정 줄이 더해져 다섯 줄이다(무대 설계 9절, 음악 설계
     8절): 마지막 줄이 아래 안내 줄과 겹치지 않는다. 다섯 줄 넘는 메뉴는 42부터 안내 줄 위에 들게 좁힌다."""
     for name in ("paused", "practice_paused"):
         texts = [text for layout in screens.layers(states[name]) for text in layout.texts]

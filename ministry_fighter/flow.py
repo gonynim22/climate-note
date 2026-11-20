@@ -109,6 +109,7 @@ class Game:
         self.opponent = None                     # 오른쪽 조종기
         self.pick: Pick | None = None
         self.menu_index = 0
+        self.settings_open = False               # 제목·멈춤 메뉴 위에 설정(음악·효과음 켬끔)을 열었다(효과음 설계 4.2절)
         self.clock = 0                           # 지금 화면이 된 뒤의 틱
         self.result: str | None = None           # 마지막 겨루기 결과 "win"·"loss"·"draw"
         self.champion_team: tuple | None = None  # 방금 우승한 팀(우승 화면이 그린다. 대회는 비운 뒤다)
@@ -183,6 +184,8 @@ class Game:
         return FIGHT_TICK_RATE if self.mode in ("fight", "movelist") else TICK_RATE     # 기술표 시범은 대전 빠르기
 
     def menu_labels(self) -> list:
+        if self.settings_open:
+            return self.settings_lines()
         if self.mode == "paused":
             if self.kind == "tour":
                 middle, last = [self._level_line()], labels.MENU_QUIT
@@ -193,7 +196,7 @@ class Game:
             else:
                 cpu = isinstance(self.opponent, Cpu)
                 middle, last = [self._level_line(self._free_level)] if cpu else [], labels.MENU_RESTART
-            return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, self._music_line(), last]
+            return [labels.MENU_RESUME, labels.MENU_MOVES, *middle, labels.MENU_SETTINGS, last]
         if self.mode == "title":
             return self.title_lines()
         if self.mode == "confirm_new":
@@ -208,7 +211,7 @@ class Game:
         """제목 메뉴의 줄(대회가 있으면 '이어 하기 · <대진 이름>'이 맨 위, 엔딩 자료가 있으면 `연습` 다음에 엔딩 모음).
         묻는 화면도 이 줄 위에 그린다."""
         lines = [labels.TITLE_NEW, labels.TITLE_PRACTICE, *([labels.TITLE_ENDINGS] if self.ending else []),
-                 self._level_line()]
+                 self._level_line(), labels.MENU_SETTINGS]
         saved = self.progress.tournament
         if saved is not None:
             lines.insert(0, f"{labels.TITLE_CONTINUE} · {self.stage_name(saved)}")
@@ -244,13 +247,42 @@ class Game:
         index = order.index(self.progress.level)
         return order[index - 1] if index > 0 else None
 
-    def _music_line(self) -> str:
-        return f"{labels.MENU_MUSIC} {labels.MUSIC_STATES[self.progress.music]}"
+    def settings_lines(self) -> list:
+        """설정의 세 줄(효과음 설계 4.2절): 음악·효과음 켬끔과 돌아가기."""
+        states = labels.MUSIC_STATES
+        return [f"{labels.MENU_MUSIC} {states[self.progress.music]}", f"{labels.MENU_SFX} {states[self.progress.sfx]}",
+                labels.MENU_BACK]
 
     def toggle_music(self) -> None:
-        """음악 켬·끔을 바꾸고 저장한다(M 키·멈춤 메뉴, 음악 설계 8절). 소리는 창이 progress.music을 보고 낸다."""
+        """음악 켬·끔을 바꾸고 저장한다(M 키·설정, 음악 설계 8절). 소리는 창이 progress.music을 보고 낸다."""
         self.progress = replace(self.progress, music=not self.progress.music)
         self.save_now()
+
+    def toggle_sfx(self) -> None:
+        """효과음 켬·끔을 바꾸고 저장한다(설정, 효과음 설계 4.2절). 소리는 창이 progress.sfx를 보고 낸다."""
+        self.progress = replace(self.progress, sfx=not self.progress.sfx)
+        self.save_now()
+
+    def _open_settings(self) -> None:
+        self.settings_open, self.menu_index = True, 0
+
+    def _close_settings(self) -> None:
+        """설정을 닫고 원래 메뉴의 설정 줄로 커서를 둔다."""
+        self.settings_open = False
+        self.menu_index = self.menu_labels().index(labels.MENU_SETTINGS)
+
+    def _key_settings(self, action: str) -> None:
+        """↑↓ 고르기, Z는 켬끔 바꾸기(돌아가기 줄은 닫기), X·Esc 닫기. 멈춤 메뉴에서 열었어도 겨루기로 돌아가지 않는다."""
+        line = self._menu_key(action)
+        if line is None:
+            if action in _BACK:
+                self._close_settings()
+        elif line.startswith(labels.MENU_MUSIC):
+            self.toggle_music()
+        elif line.startswith(labels.MENU_SFX):
+            self.toggle_sfx()
+        elif line == labels.MENU_BACK:
+            self._close_settings()
 
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
@@ -317,7 +349,7 @@ class Game:
         self._held.pop(action, None)
         self._held[action] = None
         self._idle = 0
-        handler = getattr(self, f"_key_{self.mode}", None)
+        handler = self._key_settings if self.settings_open else getattr(self, f"_key_{self.mode}", None)
         if handler is not None:
             handler(action)
 
@@ -422,6 +454,8 @@ class Game:
             self._go("pick")
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
+        elif line == labels.MENU_SETTINGS:
+            self._open_settings()
 
     def _key_confirm_new(self, action: str) -> None:
         if action in _DIRECTIONS:
@@ -475,8 +509,8 @@ class Game:
             self.movelist_cursor, self.movelist_clock = (1 if self.move_list() else 0), 0
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
-        elif line.startswith(labels.MENU_MUSIC):
-            self.toggle_music()
+        elif line == labels.MENU_SETTINGS:
+            self._open_settings()
         elif line.startswith(labels.MENU_DUMMY):
             self.opponent = Dummy(KINDS[(KINDS.index(self.opponent.kind) + 1) % len(KINDS)])
         elif line.startswith(labels.MENU_ARENA):
@@ -541,7 +575,7 @@ class Game:
         if action not in _CONFIRM or self._on_fresh is None or self.edition is None:
             return
         if self._on_fresh():
-            self.progress, self.notice, self._on_fresh = Progress(music=self.progress.music), None, None   # 끈 음악은 그대로
+            self.progress, self.notice, self._on_fresh = Progress(music=self.progress.music, sfx=self.progress.sfx), None, None   # 끈 음악·효과음은 그대로
             self._saved = self._content()
             self._title()
         else:
@@ -609,6 +643,7 @@ class Game:
     def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
         self.keys.clear()
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
+        self.settings_open = False               # 다른 화면으로 가면 설정은 닫힌다
         self._idle = 0
         self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다
         if mode != "evolve":

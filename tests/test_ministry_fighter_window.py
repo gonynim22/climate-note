@@ -205,7 +205,7 @@ def test_timer_runs_only_while_visible_active_and_fighting(make):
 def test_escape_opens_the_menu_and_escape_again_resumes(make):
     win = fighting(make())
     win.press("menu")
-    assert (win.mode, win.menu_labels()) == ("paused", [w.MENU_RESUME, w.MENU_MOVES, "음악 켬", w.MENU_RESTART])
+    assert (win.mode, win.menu_labels()) == ("paused", [w.MENU_RESUME, w.MENU_MOVES, labels.MENU_SETTINGS, w.MENU_RESTART])
     win.press("menu")
     assert win.mode == "fight"
 
@@ -502,7 +502,8 @@ def test_a_saved_tournament_with_unknown_characters_is_dropped_but_the_level_sta
                             "tournament": {"team": team, "opponents": others, "stage": 1}})
     with caplog.at_level(logging.ERROR, logger="app_error"):
         win = shown(make(start="title", save_folder=folder))
-    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 어려움"]
+    assert win.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 어려움",
+                                 labels.MENU_SETTINGS]
     assert "정부대전 저장한 대회를 이 판에서 이어 갈 수 없어 버렸습니다" in caplog.text
 
 
@@ -776,7 +777,7 @@ def test_unknown_character_shows_the_notice_instead_of_crashing(make, options):
 def test_cpu_opponent_menu_has_a_level_line_that_cycles(make):
     win = fighting(make(opponent="cpu", level="normal"))
     win.press("menu")
-    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, "난이도 보통", "음악 켬", w.MENU_RESTART]
+    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, "난이도 보통", labels.MENU_SETTINGS, w.MENU_RESTART]
     win.press("down")
     win.press("down")
     for name, level in (("어려움", "hard"), ("쉬움", "easy"), ("보통", "normal")):
@@ -787,7 +788,7 @@ def test_cpu_opponent_menu_has_a_level_line_that_cycles(make):
 def test_practice_dummy_has_no_level_line(make):
     win = fighting(make(opponent="attack"))
     win.press("menu")
-    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, "음악 켬", w.MENU_RESTART]
+    assert win.menu_labels() == [w.MENU_RESUME, w.MENU_MOVES, labels.MENU_SETTINGS, w.MENU_RESTART]
 
 
 def test_restart_gives_the_cpu_a_fresh_start_at_the_chosen_level(make):

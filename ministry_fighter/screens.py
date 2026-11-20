@@ -257,10 +257,11 @@ def _title(game) -> tuple:
         layer.text(MIDDLE, 9, labels.GAME_NAME, 16)
         layer.text(MIDDLE, 28, str(game.edition.year), 9, color=GOLD)
     layer.text(MIDDLE, 47, labels.SUBTITLE, 6)
-    lines = game.title_lines()
+    settings = game.settings_open                        # 설정(효과음 설계 4.2절): 메뉴 자리에 설정 세 줄
+    lines = game.menu_labels() if settings else game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
     layer.menu(lines, picked, top=58, px=6, step=10 if len(lines) <= 5 else 8, minimum=76)   # 여섯 줄이면 좁혀 안내 위에 둔다
-    layer.text(MIDDLE, 114, labels.HINT_TITLE, 5)
+    layer.text(MIDDLE, 114, labels.HINT_SETTINGS if settings else labels.HINT_TITLE, 5)
     return (layer.done(),)
 
 
@@ -500,7 +501,8 @@ def _notice(game) -> tuple:
 def _paused(game) -> tuple:
     layer = _Layer()
     layer.dim(PAUSE_ALPHA)
-    layer.text(MIDDLE, 26, labels.MENU_TITLE, 12, outline=None)
+    settings = game.settings_open                        # 설정(효과음 설계 4.2절): 머리글·안내만 바뀐다
+    layer.text(MIDDLE, 26, labels.MENU_SETTINGS if settings else labels.MENU_TITLE, 12, outline=None)
     lines = game.menu_labels()
     # 네 줄까지는 A안 자리(48부터 14 간격). 연습 방은 무대 줄이 더해져 다섯 줄이라 42부터 안내 줄(104) 위에 들게 좁힌다
     top, step = (48, 14) if len(lines) <= 4 else (42, min(14, (104 - 11 - 42) // (len(lines) - 1)))
@@ -508,7 +510,7 @@ def _paused(game) -> tuple:
         here = index == game.menu_index
         layer.text(MIDDLE, top + index * step, f"▶ {line}" if here else line, 9, color=GOLD if here else WHITE,
                    outline=None)
-    layer.text(MIDDLE, 104, labels.MENU_HINT, 6, bold=False, outline=None)
+    layer.text(MIDDLE, 104, labels.HINT_SETTINGS if settings else labels.MENU_HINT, 6, bold=False, outline=None)
     return (layer.done(),)
 
 

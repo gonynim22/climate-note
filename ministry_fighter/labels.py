@@ -48,7 +48,11 @@ MOVES_HINT = "Z · X · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
 MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르면 무대가 차례로 바뀐다(무대 설계 9절)
-MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 멈춤 메뉴의 음악 줄. 고르거나 M 키로 바꾼다(음악 설계 8절)
+MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 설정의 음악 줄. 고르거나 M 키로 바꾼다(음악 설계 8절)
+# 설정(효과음 설계 4.2절, 2026-11-20 사용자 "M 키 모르는 사람 있을 수도 있으니 설정에서"): 제목 메뉴 끝·멈춤 메뉴의 줄,
+# 열면 메뉴 자리에 음악·효과음·돌아가기 세 줄. 멈춤 쪽 머리글도 MENU_SETTINGS다
+MENU_SETTINGS, MENU_SFX, MENU_BACK = "설정", "효과음", "돌아가기"
+HINT_SETTINGS = "↑↓ 고르기 · Z 바꾸기 · X 돌아가기"
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
 MOVES_FACING = "오른쪽 볼 때"                # 기술표 왼쪽 판 제목 줄 오른쪽(방향은 오른쪽을 볼 때 기준)
 MOVES_BASICS, MOVES_PICK = "기본 조작", "고르기"     # 기술표 첫 줄·↑↓ 키 옆 안내

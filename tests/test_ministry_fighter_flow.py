@@ -135,7 +135,7 @@ def end_bout(game: Game, *, loser: tuple = (1,)) -> None:
 def test_title_lists_new_practice_and_level(edition):
     game, saves = make(edition)
     assert (game.mode, game.kind, game.bout, game.match) == ("title", None, None, None)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통", labels.MENU_SETTINGS]
     assert game.animating and not saves.calls
 
 
@@ -177,7 +177,8 @@ def test_a_tournament_saved_before_the_reorder_continues_the_same(edition):
 
 def test_title_offers_to_continue_a_saved_tournament(edition):
     game, _ = make(edition, saved())
-    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"]
+    assert game.menu_labels() == ["이어 하기 · 1회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통",
+                                  labels.MENU_SETTINGS]
     final, _ = make(edition, saved(4))
     assert final.menu_labels()[0] == "이어 하기 · 5회전"         # 5회전은 보통 팀전이다(진화 보스 설계 5절)
     press(game, "main_light")
@@ -826,7 +827,7 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     to_fight(tour)
     press(tour, "menu")
     assert tour.mode == "paused" and not tour.animating
-    assert tour.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 보통", "음악 켬", labels.MENU_QUIT]
+    assert tour.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 보통", labels.MENU_SETTINGS, labels.MENU_QUIT]
     ticked = tour.match.tick
     run(tour, 30)
     assert tour.match.tick == ticked                          # 멈춘 동안 판이 흐르지 않는다
@@ -836,16 +837,16 @@ def test_pause_lines_depend_on_what_you_are_playing(edition):
     practicing(practice)
     press(practice, "menu")
     assert practice.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "상대 가만히", "무대 세종청사 앞",
-                                      "음악 켬", labels.MENU_TO_TITLE]
+                                      labels.MENU_SETTINGS, labels.MENU_TO_TITLE]
     free, _ = make(edition)
     free.free_match("climate", "defense", "cpu", "hard")
     press(free, "menu")
-    assert free.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 어려움", "음악 켬",
+    assert free.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "난이도 어려움", labels.MENU_SETTINGS,
                                   labels.MENU_RESTART]
     plain, _ = make(edition)
     plain.free_match("climate", "climate")
     press(plain, "menu")
-    assert plain.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, "음악 켬", labels.MENU_RESTART]
+    assert plain.menu_labels() == [labels.MENU_RESUME, labels.MENU_MOVES, labels.MENU_SETTINGS, labels.MENU_RESTART]
 
 
 # ── 음악 켬끔(음악 설계 8절, 사용자 2026-11-18 '가': M 키 + 멈춤 메뉴 줄, 제목 메뉴에는 줄이 없다) ──
@@ -918,15 +919,68 @@ def test_m_without_edition_does_not_break(edition):
     assert game.mode == "notice" and game.progress.music is False
 
 
-def test_pause_menu_music_line_toggles(edition):
+# ── 설정(효과음 설계 4.2절, 사용자 2026-11-20 'M 키 모르는 사람 있을 수도 있으니 설정에서') ──
+def test_title_menu_ends_with_settings(edition):
+    game, _ = make(edition, saved())
+    assert game.menu_labels()[-1] == labels.MENU_SETTINGS
+    plain, _ = make(edition)
+    assert plain.title_lines()[-1] == labels.MENU_SETTINGS and not plain.settings_open
+
+
+def test_settings_toggle_music_and_sfx_and_save(edition):
+    game, saves = make(edition)
+    choose(game, labels.MENU_SETTINGS)
+    assert game.mode == "title" and game.settings_open
+    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_BACK] and game.menu_index == 0
+    press(game, "main_light")
+    assert game.progress.music is False and saves.last["music"] is False
+    assert game.menu_labels()[game.menu_index] == "음악 끔"            # 줄에 남는다
+    press(game, "down", "main_light")
+    assert game.progress.sfx is False and saves.last["sfx"] is False and saves.last["music"] is False
+    assert game.menu_labels() == ["음악 끔", "효과음 끔", labels.MENU_BACK] and game.menu_index == 1
+    press(game, "main_light")
+    assert game.progress.sfx is True and [call["sfx"] for call in saves.calls] == [True, False, True]
+
+
+def test_settings_back_line_returns_to_the_settings_row(edition):
+    game, _ = make(edition, saved())
+    choose(game, labels.MENU_SETTINGS)
+    choose(game, labels.MENU_BACK)
+    assert game.mode == "title" and not game.settings_open
+    assert game.menu_labels()[game.menu_index] == labels.MENU_SETTINGS
+
+
+@pytest.mark.parametrize("back", ["menu", "main_heavy"])
+def test_settings_back_closes_only_the_settings(edition, back):
+    """멈춤 메뉴에서 연 설정은 X·Esc로 설정만 닫힌다(겨루기로 돌아가지 않는다, 검토 초점 1)."""
     game, saves = make(edition, saved())
     to_fight(game)
     press(game, "menu")
-    choose(game, labels.MENU_MUSIC)
-    assert game.mode == "paused" and game.progress.music is False and saves.last["music"] is False
-    assert game.menu_labels()[game.menu_index] == "음악 끔"           # 줄에 남는다
+    choose(game, labels.MENU_SETTINGS)
+    assert game.mode == "paused" and game.settings_open and game.menu_labels()[0] == "음악 켬"
     press(game, "main_light")
-    assert game.progress.music is True and game.menu_labels()[game.menu_index] == "음악 켬"
+    assert game.progress.music is False and saves.last["music"] is False
+    press(game, back)
+    assert game.mode == "paused" and not game.settings_open
+    assert game.menu_labels()[game.menu_index] == labels.MENU_SETTINGS
+    press(game, back)
+    assert game.mode == "fight"
+
+
+def test_settings_close_when_the_screen_changes(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    press(game, "menu")
+    choose(game, labels.MENU_SETTINGS)
+    game._go("title")
+    assert not game.settings_open and game.menu_labels()[-1] == labels.MENU_SETTINGS
+
+
+def test_m_still_toggles_music_inside_the_settings(edition):
+    game, _ = make(edition)
+    choose(game, labels.MENU_SETTINGS)
+    press(game, "music")
+    assert game.settings_open and game.progress.music is False and game.menu_labels()[0] == "음악 끔"
 
 
 def test_quitting_a_bout_keeps_the_tournament(edition):
@@ -1768,7 +1822,8 @@ def test_the_title_lists_endings_only_with_ending_data(edition, shipped_ending):
     plain, _ = make(edition)
     assert labels.TITLE_ENDINGS not in plain.menu_labels()
     game, _ = make(edition, ending=shipped_ending)
-    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 보통"]
+    assert game.menu_labels() == [labels.TITLE_NEW, labels.TITLE_PRACTICE, labels.TITLE_ENDINGS, "난이도 보통",
+                                  labels.MENU_SETTINGS]
 
 
 def test_gallery_counts_only_known_seen_endings(edition, shipped_ending):
@@ -1879,6 +1934,14 @@ def test_m_on_an_unreadable_save_notice_writes_nothing(edition, keeps):
         press(game, "music")
         game.save_now()
     assert saves.calls == []
+
+
+def test_new_start_keeps_sfx_off(edition):
+    """읽지 못한 저장 안내에서 새로 시작해도 끈 효과음은 그대로(끈 음악과 같다, 효과음 설계 4.1절)."""
+    game = Game(edition, Progress(music=False, sfx=False), notice=labels.NOTICE_UNREADABLE, save=Saves(),
+                on_fresh=lambda: True)
+    press(game, "main_light")
+    assert game.mode == "title" and game.progress.music is False and game.progress.sfx is False
 
 
 
