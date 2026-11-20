@@ -3135,7 +3135,7 @@ def test_every_sound_name_is_known():
 # ── 콤보 수·피해 보정·뜬 상대(콤보 설계 4.3~4.5절, 2026-11-20) ──
 
 def test_combo_damage_table():
-    assert [match_module.combo_damage(20, nth) for nth in range(1, 9)] == [20, 20, 17, 15, 13, 11, 10, 10]
+    assert [match_module.combo_damage(20, nth) for nth in range(1, 10)] == [20, 20, 17, 15, 13, 11, 9, 8, 8]
     assert match_module.combo_damage(1, 7) == 1
 
 
@@ -3330,3 +3330,22 @@ def test_throw_starts_a_combo_at_one(game):
     until(game, lambda: game.fighters[1].state == "fall")
     run(game, 1)
     assert game.combos[0] == 0
+
+
+def test_bodies_overlapping_under_a_launched_rival_part_slowly_at_the_wall(game):
+    """검토(2026-11-20): 벽의 뜬 몸 밑으로 걸어 들어가 겹친 채 눕혀도 두 몸이 한 번에 튕기지 않는다."""
+    left, right = game.fighters
+    wall = (STAGE_W - match_module.WALL) * SUB
+    left.x, right.x = wall - 16 * SUB, wall
+    _launcher(game)
+    until(game, lambda: right.state == "launched")
+    until(game, lambda: right.state == "down", left=hold(6))       # 뜬 몸 밑으로 벽까지 걸어 들어간다
+    need = (left.stats.width + right.stats.width) * SUB // 2
+    assert abs(right.x - left.x) < need                            # 누운 순간 두 몸이 겹쳐 있다
+    steps = []
+    for _ in range(40):
+        before = (left.x, right.x)
+        game.step(NEUTRAL, NEUTRAL)
+        steps.append(abs(left.x - before[0]) + abs(right.x - before[1]))
+    assert 0 < max(steps) <= match_module.SETTLE_STEP * SUB
+    assert abs(right.x - left.x) >= need

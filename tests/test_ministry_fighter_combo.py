@@ -45,17 +45,21 @@ def test_example_combo_lands_as_one_combo(edition, who):
 
 @pytest.mark.parametrize("who", WHO)
 def test_example_combo_is_a_true_combo(edition, who):
-    """보기 콤보 동안 맞는 쪽은 한 번도 움직일 수 없다(콤보 수가 거짓이 아니다)."""
+    """보기 콤보의 첫 타격부터 끝 타격까지 맞는 쪽은 한 번도 움직일 수 없다(콤보 수가 거짓이 아니다).
+    콤보 수가 아니라 맞는 쪽 상태를 직접 본다(검토 2026-11-20: 수는 풀리는 틱에 0이 돼 그것으로는 볼 수 없다)."""
     character = edition.characters[who]
     game = combo.start(character)
     right = game.fighters[1]
-    started, free = False, 0
+    states, hits = [], []
     for frame in combo.script(who):
         game.step(frame, NEUTRAL)
-        started = started or game.combos[0] > 0
-        if started and game.combos[0] > 0 and right.actionable():
-            free += 1
-    assert started and free == 0
+        states.append(right.state)
+        mark = game.combo_marks[0]
+        if mark is not None and mark[1] == game.tick:
+            hits.append(len(states) - 1)
+    assert len(hits) >= 6
+    between = set(states[hits[0]:hits[-1] + 1])
+    assert between <= {"hit_high", "hit_low", "launched"}, between
 
 
 @pytest.mark.parametrize("who", WHO)
@@ -66,6 +70,14 @@ def test_mashing_the_fastest_light_cannot_keep_a_rival_up(edition, who):
 @pytest.mark.parametrize("who", WHO)
 def test_meter_full_best_combo_stays_under_half_health(edition, who):
     assert combo.best_damage(edition.characters[who]) <= FULL // 2
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_strongest_known_combos_stay_under_half_health(who):
+    """찾아 둔 가장 센 콤보(기력 가득, 국방부는 뛰어들어 친 뒤)도 최대 체력의 절반을 넘지 않는다(설계 2절·7절).
+    검토(2026-11-20)의 빔 탐색이 찾은 길이다. 숫자를 바꿔 길이 끊기면 ValueError가 난다: 다시 찾아 STRONGEST를 고친다."""
+    worst = combo.strongest_damage(who)
+    assert 60 <= worst <= FULL // 2, worst
 
 
 def test_defense_super_lands_every_hit_on_a_launched_rival(edition):

@@ -41,8 +41,10 @@ ROUND_TICKS = 2700       # 한 판의 시간(틱, 45초). 60초에서 줄였다(
 PRACTICE_REFILL = 60    # 연습 판: 마지막으로 체력이 깎인 뒤 이만큼(틱) 지나면 가득 찬다
 _STUNNED =("block_stand", "block_crouch", "hit_high", "hit_low")
 _NEUTRAL = InputFrame()
-COMBO_SCALE = (100, 100, 85, 75, 65, 55)    # 콤보의 1·2·…번째 동작(탄)의 피해(%). 그 뒤는 COMBO_FLOOR
-COMBO_FLOOR = 50
+# 콤보의 1·2·…번째 동작(탄)의 피해(%). 그 뒤는 COMBO_FLOOR. 일곱째부터를 더 깎은 것은 찾아 둔 가장 센 콤보(국방부
+# 9타 여덟 동작, 73/144)가 최대 체력의 절반을 넘지 않게 하려는 것이다(검토 2026-11-20. 여섯 동작 보기 콤보는 그대로)
+COMBO_SCALE = (100, 100, 85, 75, 65, 55, 45)
+COMBO_FLOOR = 40
 _COMBO_STATES = ("hit_high", "hit_low", "launched", "held")     # 맞는 쪽이 움직일 수 없어 콤보가 이어지는 상태
 _AIRBORNE = ("fall", "launched")            # 몸이 부딪히지 않고, 땅에 닿으면 먼지·쿵이 나는 상태
 CARRY_STEP = 6          # 붙든 뜬 상대를 공격자 앞으로 데려갈 때 한 틱에 옮기는 거리(도트)

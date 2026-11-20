@@ -29,6 +29,7 @@ WHO = ("climate", "defense")
 SPECIAL = {"climate": "qcb", "defense": "qcf"}       # 보기 콤보를 끝내는 특수기 커맨드(강 판)
 GAP = 14                                             # 시작할 때 두 사람 사이(도트): 몸이 맞닿은 거리
 AT = 150                                             # 왼쪽 사람 자리(도트). 벽에서 멀다
+LEAD_AT = 120                                        # 뛰어들어 시작하는 판의 왼쪽 사람 자리(도트)
 DELAYS = 60                                          # 앞 단계가 맞은 뒤 다음 입력까지 기다려 보는 틱(0~59)
 SETTLE = 70                                          # 입력을 넣은 뒤 그 단계가 맞는지 지켜보는 틱
 ROOM = 4                                             # 단계마다 누를 수 있어야 하는 틱 수(설계 7절)
@@ -52,10 +53,27 @@ def _characters() -> dict:
     return _edition.characters
 
 
-def start(character, meter: int = 0) -> Match:
-    """같은 캐릭터 둘이 맞닿아 선 판(왼쪽이 친다, 오른쪽은 가만히 있다)."""
+def start(character, meter: int = 0, lead: tuple | None = None) -> Match:
+    """같은 캐릭터 둘이 맞닿아 선 판(왼쪽이 친다, 오른쪽은 가만히 있다).
+
+    lead (사이 도트, 누르는 틱, 단추)를 주면 그 거리에서 앞으로 뛰어들어 공중 기본기를 맞히고 내려선 판이다
+    (가장 센 콤보는 뛰어든 타격으로 시작한다). 뛰어든 타격이 맞지 않으면 ValueError."""
     game = Match(character, character, intro=False, meter=(meter, 0))
-    game.fighters[0].x, game.fighters[1].x = AT * SUB, (AT + GAP) * SUB
+    if lead is None:
+        game.fighters[0].x, game.fighters[1].x = AT * SUB, (AT + GAP) * SUB
+        return game
+    gap, press, button = lead
+    game.fighters[0].x, game.fighters[1].x = LEAD_AT * SUB, (LEAD_AT + gap) * SUB
+    for tick in range(80):
+        game.step(hold(9) if tick < 3 else (tap(5, button) if tick == press else NEUTRAL), NEUTRAL)
+        if game.combos[0] == 1:
+            break
+    else:
+        raise ValueError(f"{character.id}: 뛰어든 타격이 맞지 않았다")
+    for _ in range(30):
+        if game.fighters[0].state == "land":
+            break
+        game.step(NEUTRAL, NEUTRAL)
     return game
 
 
@@ -90,10 +108,11 @@ class Run:
     game: Match
 
 
-def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0) -> Run:
+def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0, lead: tuple | None = None) -> Run:
     """steps를 delays대로 넣는다. delays[i]는 앞 단계가 맞은 틱 뒤(첫 단계는 시작 뒤) i번째 단계 입력까지 기다리는 틱.
-    어느 단계가 콤보로 맞지 않으면 거기서 멈춘다. tail은 끝난 뒤 더 돌리는 틱(남은 타격을 다 맞힌다)."""
-    game = start(character, meter)
+    어느 단계가 콤보로 맞지 않으면 거기서 멈춘다. tail은 끝난 뒤 더 돌리는 틱(남은 타격을 다 맞힌다).
+    lead는 start의 뛰어들기다(그때 frames에는 뛰어든 입력이 들지 않고, 첫 단계도 콤보로 이어져야 한다)."""
+    game = start(character, meter, lead)
     left, right = game.fighters
     fed, landed = [], 0
 
@@ -114,7 +133,7 @@ def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0) 
         target, came_out, hit = _target(character, move), False, False
         for _ in range(SETTLE):
             came_out = came_out or (left.move is not None and left.move.name == target)
-            if game.combos[0] > before and came_out and (index == 0 or before > 0):
+            if game.combos[0] > before and came_out and ((index == 0 and lead is None) or before > 0):
                 hit = True
                 break
             if came_out and left.move is None and game.freeze == 0:      # 동작이 끝났는데 맞지 않았다
@@ -171,7 +190,7 @@ def launched(character, meter: int = 0) -> Match:
 
 
 def juggle_with(character, step: tuple, meter: int = 100) -> int:
-    """뜬 상대에게 step을 넣었을 때 그 동작이 맞힌 타격 수의 최댓값(지연 0~DELAYS-1 가운데)."""
+    """뜬 상대에게 step을 넣었을 때 그 동작이 맞힌 타격 수의 최댓값(지연 0~2·DELAYS-1 가운데)."""
     best = 0
     for delay in range(DELAYS * 2):
         game = launched(character, meter)
@@ -188,8 +207,38 @@ def juggle_with(character, step: tuple, meter: int = 100) -> int:
     return best
 
 
+EX = ("main_light", "main_heavy")                    # 강화판(같은 줄 약·강 함께)
+# 찾아 둔 가장 센 콤보(2026-11-20 검토의 빔 탐색, 기력 가득): (뛰어들기, 단계들, 지연들). 전수 탐색은 아니다.
+# 띄우는 값·기본기 자료·피해 보정을 바꾸면 길이 끊기거나 더 센 길이 생긴다: 다시 찾아 고친다.
+STRONGEST = {
+    "climate": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", EX), ("command", "qcf", EX), ("normal", "stand_main_heavy"),
+                  ("command", "qcb", ("main_heavy",))),
+                 (0, 5, 21, 3, 12, 20, 0)),),
+    "defense": (((49, 33, "main_heavy"),
+                 (("normal", "stand_main_heavy"), ("launch",), ("command", "qcf", ("main_heavy",)),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "qcb", EX)),
+                 (0, 5, 23, 28, 14, 0, 0)),),
+}
+
+
+def strongest_damage(who: str) -> int:
+    """STRONGEST의 길들이 주는 가장 큰 피해. 어느 길이 끝까지 이어지지 않으면 ValueError(숫자가 바뀌어 길이 끊겼다)."""
+    character = _characters()[who]
+    worst = 0
+    for lead, steps, delays in STRONGEST[who]:
+        run = play(character, steps, delays, meter=100, tail=150, lead=lead)
+        if run.landed != len(steps):
+            raise ValueError(f"{who}: 찾아 둔 콤보가 {run.landed}/{len(steps)}단계에서 끊긴다. 다시 찾아 STRONGEST를 고친다")
+        worst = max(worst, run.damage)
+    return worst
+
+
 def best_damage(character) -> int:
-    """기력 가득에서 보기 콤보의 끝을 특수기 강·강화판·초필살기로 바꾼 것 가운데 가장 큰 피해(끊기면 끊긴 데까지)."""
+    """기력 가득에서 보기 콤보의 끝을 특수기 강·강화판·초필살기로 바꾼 것 가운데 가장 큰 피해(끊기면 끊긴 데까지).
+    가장 센 콤보는 아니다(그것은 strongest_damage). 보기 콤보를 기력으로 끝냈을 때의 값어치를 본다."""
     who = character.id
     head = example(who)[:-1]
     enders = [("command", SPECIAL[who], ("main_heavy",)), ("command", "super", ("main_heavy",))]
@@ -225,7 +274,8 @@ def report(who: str) -> str:
     if len(delays) == len(steps):
         run = play(character, steps, delays, tail=90)
         lines.append(f"  타격 수 {run.hits}, 피해 {run.damage} / 최대 체력 {character.stats.health}")
-    lines.append(f"  기력 가득에서 가장 큰 피해 {best_damage(character)} (한도 {character.stats.health // 2})")
+    lines.append(f"  보기 콤보를 기력으로 끝낸 피해 {best_damage(character)}")
+    lines.append(f"  찾아 둔 가장 센 콤보의 피해 {strongest_damage(who)} (한도 {character.stats.health // 2})")
     lines.append(f"  약 연타로 눕기까지 {mash_ticks(character)}틱")
     super_hits = len(character.moves['super'].hits)
     if super_hits:
