@@ -1602,3 +1602,30 @@
   - quick `20261120-093758-2a8e9b3771` 2,595 통과(고해상도·메뉴·묶음·그리기·화면·창 등).
 - **확인 그림**: 게임 창으로 찍은 `ingame/climate_ingame.gif`(대기→걷기→대기→몸약)·`climate_ingame_idle.png`(시험판 폴더 아래).
 - **남은 것**: 다른 스물한 명을 같은 방식으로 할지 정하기(사용자), 체험판 반영, v5.0 다시 release(이 변경도 포함).
+
+## 나머지 스물한 명 대기 다시 그리기 (2026-11-20 오전)
+
+- **요청**: 사용자 "다른 캐릭터도" → 세 묶음으로 나눠 묶음마다 "추천대로".
+- **원인 하나 더**: roster-idle-v1 대기 요청서가 "Huge round head 40% body height, squat 2.5 heads"를 요구했다. 그래서 대기 머리가 컸다.
+- **방법**: `output/design/ministry-fighter-sprite-redraw/idle-redo-20261120/`
+  - prepare.py: 걷기 첫 자세와 옛 대기를 ×6으로 놓는다. 요청서 v3는 기후부에서 세 번 고친 것(걷기 몸·걷기 색·다리 굵기)을 하나로 합쳤고, Subject 문장에서 머리·키 지시를 뺐다.
+  - run_batch.sh: codex 6.2-sol·medium을 일곱 개씩 병렬로 돌린다.
+  - compare_batch.py: 게임 칸에 넣어 비교판과 잰 값을 만든다.
+  - integrate.py: 해수부 idle_fix7 방식으로 옛 팔레트를 쓰고, 대기 칸만 바뀌었는지 확인한다.
+- **고른 후보**:
+  - 1묶음: 과기 A·법무 B·국방 A·중기 A·보훈 B·재경 B·농식품 B
+  - 2묶음: 외교 A·복지 A·노동 B·산업 A·예산 A·국토 B·해수 B
+  - 3묶음: 문체 A·교육 B(바지만 한 번 더 legs-b)·행안 B·통일 B·성평등 A·보스 예산 A·보스 재경 B
+- **굽기 문제와 고침**: 굽기(hd_align)가 새 대기에서 몸통 색을 다시 뽑았다. 그래서 대기가 아닌 장이 최대 25화소 옮겨졌다.
+  - `torso.FINE_COLORS`(`tools/ministry_fighter_art/torso_fine_colors.json`, 옛 대기에서 뽑은 색, 손 규칙이 있는 기후·해수 제외)를 만들었다.
+  - `fine_torso_rule`을 새 그림 시트에만 쓴다(hd_align 굽기·unknown_rows, hd_pilot.build). 옛 도트 시트는 그대로다.
+  - 다시 구운 뒤 스물한 명 모두 대기 칸만 바뀌었다.
+  - 해수부는 처음 조립 때의 팔레트(backup-idlefix7)를 써야 다른 장의 색이 그대로였다.
+- **시험**
+  - `test_redrawn_idle_has_the_build_of_the_walk`(REDRAWN_IDLE 21명): 얼굴 ≤ 걷기의 1.13배, 다리 0.85~1.15배. 다리 띠에 소품이 겹치는 국토·해수·보스 둘은 다리를, 얼굴 없는 성평등은 얼굴을 보지 않는다.
+  - fine rule 시험 셋. 가슴 색 시험은 얼린 색을 보게 바꿨다.
+  - 모두 RED→GREEN.
+  - quick `20261120-105051-12f6afd8fc`(14704a2) 2,784 통과(묶음·그리기·화면·창·오프닝·엔딩·HUD·등록 포함).
+- **커밋**: e485fca(1묶음·도구), 14704a2(2·3묶음). 메뉴 칸이 법무·교육·성평등·보스 둘에서 바뀌었다(도구가 그림에 맞춤).
+- **전후 그림**: `idle-redo-20261120/all_before_after.png`(22명 옛 대기·새 대기·걷기·몸약).
+- **남은 것**: 실제 키보드로 해 보기, 체험판 반영, v5.0 다시 release(점심·퇴근 뒤).
