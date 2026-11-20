@@ -494,3 +494,26 @@ def test_ocean_torso_is_the_cream_sweater_not_the_white_beard():
         saturation = (picked.max(axis=1).astype(int) - picked.min(axis=1)) / np.maximum(picked.max(axis=1), 1)
         assert saturation.min() >= 0.1, folder                                       # 무채색(수염·흰 테두리) 없음
         assert hd_align.torso_x(idle, "ocean") is not None
+
+
+def _build(px: np.ndarray) -> tuple[int, int]:
+    """(얼굴 폭, 두 다리 합 굵기): 얼굴은 가장 큰 살색 덩어리, 다리는 겉옷 아래~운동화 위 행마다 불투명 화소 수의 중앙값."""
+    solid = px[:, :, 3] >= torso.OPAQUE
+    face = torso.largest_skin_box(px)
+    r, g, b = (px[:, :, c].astype(int) for c in range(3))
+    hip = int(np.nonzero(torso.climate_jacket(r, g, b) & solid)[0].max())
+    foot = int(np.nonzero(solid)[0].max())
+    legs = [int(row.sum()) for row in solid[hip + 2:foot - 8] if row.any()]
+    return face[2] - face[0], int(np.median(legs))
+
+
+def test_climate_idle_has_the_build_of_the_walk():
+    """사용자 의견 2026-11-20 '대기는 통통한데 걷거나 기술을 쓰면 홀쭉해진다': 대기 그림을 걷기 몸으로 다시 그렸다(E1).
+    같은 키에서 대기 얼굴 폭이 걷기 얼굴 폭 중앙값의 1.08배를 넘지 않고, 두 다리 합 굵기가 걷기 범위 안에 든다."""
+    sheet, manifest = _sheet_image(DATA / "sprites_hd", "climate")
+    px = _rgba(sheet)
+    idle_face, idle_legs = _build(hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0]))
+    walk = [_build(hd_align.cell_pixels(px, manifest, i)) for i in manifest["animations"]["walk_f"]]
+    walk_face = float(np.median([face for face, _ in walk]))
+    assert idle_face / walk_face <= 1.08, (idle_face, walk_face)
+    assert min(legs for _, legs in walk) <= idle_legs <= max(legs for _, legs in walk), (idle_legs, walk)
