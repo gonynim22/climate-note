@@ -5,6 +5,8 @@
 
 상태: intro, idle, walk_f, walk_b, crouch, prejump, air, land, attack, block_stand, block_crouch, hit_high, hit_low,
 held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
+
+사슬(콤보 설계 2026-11-20): 닿은 땅 약 기본기는 이어 넣기 창 동안 다른 약·강 기본기로도 넘어간다(커맨드 기술이 먼저).
 """
 from ministry_fighter.content import CROUCH_NORMALS, NORMALS, STATE_FRAMES, Character, Move
 from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, EX_GAP, PARTNER, STRENGTH, History, InputFrame
@@ -55,6 +57,8 @@ class Fighter:
         self._jump_dir = 0
         self._land_left = 0
         self._cancel_left = 0                    # 닿은 기본기를 특수기로 이어 넣을 수 있는 남은 틱
+        self._chain: set[str] = set()            # 이 사슬에서 쓴 기본기 이름(같은 기본기는 한 번만, 콤보 설계 4.1절)
+        self.serial = 0                          # 시작한 동작의 번호(match가 '어느 동작이 때렸나'의 표로 쓴다)
         self._upgrade: str | None = None         # 지금 특수기의 강화판(짝 단추가 조금 늦게 와도 바꿔 준다)
         self._meter_before = 0                   # 지금 동작을 내기 전의 기력
         self._spark: str | None = None
@@ -207,6 +211,8 @@ class Fighter:
                 if special is not None:
                     self._begin(special, button)
                     return
+            if self._chain_next(frame):          # 커맨드 기술이 없으면: 닿은 약 기본기 → 다른 기본기(사슬)
+                return
         if move.name in NORMALS and not self.connected and self.move_tick + 1 < BUTTON_BUFFER:
             # 단추를 먼저 누르고 커맨드를 바로 뒤에 마쳤다: 나가던 기본기를 특수기로 바꾼다
             special = self._special_for(self._button, projectile_free, reuse=True)
@@ -296,6 +302,25 @@ class Fighter:
                 return True
         return False
 
+    def _chain_next(self, frame) -> bool:
+        """사슬(콤보 설계 4.1절): 닿은 땅 약 기본기의 이어 넣기 창에서 새로 누른 단추의 기본기로 넘어간다.
+
+        다른 약 기본기와 강 기본기로만 가고, 한 사슬에서 같은 기본기는 한 번만 쓴다. 강 기본기에서는 넘어가지 않는다.
+        자세는 그 틱의 방향으로 정한다(아래 = 앉아). 잡기는 나가지 않고, 바로 기술 누름(휴대폰)은 사슬이 되지 않는다.
+        """
+        name = self.move.name
+        if not name.startswith(("stand_", "crouch_")) or STRENGTH.get(name.split("_", 1)[1]) != "light":
+            return False
+        posture = "crouch" if frame.direction in _DOWN else "stand"
+        for button in _ORDER:
+            if not self.history.pressed(button) or self.history.shortcut_press(button):
+                continue
+            target = f"{posture}_{button}"
+            if target not in self._chain:
+                self._begin(target, button, chained=True)
+                return True
+        return False
+
     def special_next(self, history, projectile_free: bool) -> str | None:
         """history(이 싸움꾼의 입력 기록 사본에 다음 장을 더한 것)로 다음 틱에 시작될 특수기·필살기 동작(없으면 None).
         엔진이 특수기를 내는 세 길과 같다: 움직일 수 있을 때 누른 단추(기억한 단추 포함), 닿은 기본기의 이어 넣기, 기본기를
@@ -351,8 +376,13 @@ class Fighter:
         self._begin(self._upgrade, button)
         return True
 
-    def _begin(self, name: str, button: str) -> None:
+    def _begin(self, name: str, button: str, *, chained: bool = False) -> None:
         move = self.character.moves[name]
+        self.serial += 1
+        if not chained:
+            self._chain = set()
+        if name in NORMALS:
+            self._chain.add(name)
         self.move, self.move_tick = move, 0
         self.state, self.state_tick = "attack", 0
         self.connected = set()
@@ -380,6 +410,7 @@ class Fighter:
     def begin_toss(self, name: str | None = None) -> None:
         """잡기가 들어갔다: 넘기는 동작으로 이어 간다. name이 없으면 지금 잡기 동작의 toss(받아넘기기는 이름을 준다)."""
         name = name or self.move.toss
+        self.serial += 1
         self.move, self.move_tick = self.character.moves[name], 0
         self.state, self.state_tick = "attack", 0
         self.connected = set()

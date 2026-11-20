@@ -842,3 +842,110 @@ def test_catching_is_true_only_inside_the_counter_window(climate):
         seen[tick] = fighter.catching()
     assert [tick for tick, catching in seen.items() if catching] == list(range(first, last + 1))
     assert not Fighter(climate, START, 1).catching()
+
+
+# ── 올려치기 나가기와 기본기 사슬(콤보 설계 4.1·4.2절, 2026-11-20) ──
+
+def _light_connected(me, button="main_light", direction=5):
+    """약 기본기를 내고 닿은 것으로 만든다(이어 넣기 창이 열린다)."""
+    run(me, tap(direction, button))
+    run(me, hold(direction), 4)
+    me.landed(0)
+
+
+def test_forward_downforward_forward_heavy_launches(me):
+    motion(me, 6, 6, 3, 3, 6, button="main_heavy")
+    assert me.move.name == "launch"
+
+
+def test_launch_motion_with_a_light_button_is_a_normal(me):
+    motion(me, 6, 6, 3, 3, 6, button="main_light")
+    assert me.move.name == "stand_main_light"
+
+
+def test_launch_beats_the_throw_at_close_range(me):
+    motion(me, 6, 6, 3, 3, 6, button="main_heavy", throwable=True)
+    assert me.move.name == "launch"
+
+
+def test_fighter_without_the_launcher_gets_a_normal(climate):
+    plain = replace(climate, commands={motion: versions for motion, versions in climate.commands.items()
+                                       if motion != "launch"})
+    who = Fighter(plain, START, 1)
+    motion(who, 6, 6, 3, 3, 6, button="main_heavy")
+    assert who.move.name == "stand_main_heavy"
+
+
+def test_connected_light_chains_into_a_heavy(me):
+    _light_connected(me)
+    run(me, tap(5, "main_heavy"))
+    assert me.move.name == "stand_main_heavy" and me.move_tick == 0
+
+
+def test_connected_light_chains_into_another_light_once(me):
+    _light_connected(me)
+    run(me, tap(5, "sub_light"))
+    assert me.move.name == "stand_sub_light"
+    run(me, hold(), 3)
+    me.landed(0)
+    run(me, tap(5, "main_light"))            # 이 사슬에서 이미 쓴 기본기
+    assert me.move.name == "stand_sub_light"
+
+
+def test_whiffed_light_does_not_chain(me):
+    run(me, tap(5, "main_light"))
+    run(me, hold(), 4)
+    run(me, tap(5, "main_heavy"))
+    assert me.move.name == "stand_main_light"
+
+
+def test_heavy_does_not_chain_into_a_normal(me):
+    run(me, tap(5, "main_heavy"))
+    run(me, hold(), 9)
+    me.landed(0)
+    run(me, tap(5, "sub_heavy"))
+    assert me.move.name == "stand_main_heavy"
+
+
+def test_chain_reads_the_posture_from_the_direction(me):
+    _light_connected(me)
+    run(me, tap(2, "sub_heavy"))
+    assert me.move.name == "crouch_sub_heavy"
+
+
+def test_chain_never_throws(me):
+    _light_connected(me)
+    run(me, tap(6, "main_heavy"), throwable=True)
+    assert me.move.name == "stand_main_heavy"
+
+
+def test_connected_light_cancels_into_the_launcher(me):
+    run(me, tap(6, "main_light"))
+    run(me, hold(6), 3)
+    me.landed(0)
+    run(me, hold(3), 2)
+    run(me, tap(6, "main_heavy"))
+    assert me.move.name == "launch"
+
+
+def test_chain_starts_over_from_neutral(me):
+    _light_connected(me)
+    run(me, tap(5, "main_heavy"))
+    run(me, hold(), 60)
+    assert me.state == "idle"
+    _light_connected(me)
+    run(me, tap(5, "main_heavy"))
+    assert me.move.name == "stand_main_heavy"
+
+
+def test_unusable_shortcut_press_does_not_leak_into_a_chain(me):
+    _light_connected(me)
+    pressed = frozenset({"main_heavy"})
+    run(me, InputFrame(5, pressed, pressed, "super"))     # 휴대폰 [초필살], 기력이 없어 낼 수 없다
+    assert me.move.name == "stand_main_light"
+
+
+def test_serial_counts_every_started_move(me):
+    before = me.serial
+    run(me, tap(5, "main_light"))
+    assert me.serial == before + 1
