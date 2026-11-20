@@ -697,11 +697,14 @@ def test_combo_text_goes_away_after_a_second(game):
 
 
 def test_combo_text_bumps_and_fades_only_with_motion(game):
+    """수가 오르면 잠깐 2도트 튀어 오른다. 글자 크기는 그대로다(게임 글꼴은 16화소 배수에서만 또렷해 크기를 바꾸면
+    화면 배율마다 달라진다)."""
     game.combo_marks[0] = (4, game.tick)
-    assert _combo_texts(game, motion=True)[0].px == hud.COMBO_PX + hud.COMBO_BUMP
-    assert _combo_texts(game, motion=False)[0].px == hud.COMBO_PX
+    assert _combo_texts(game, motion=True)[0].y == hud.COMBO_Y - hud.COMBO_BUMP
+    assert _combo_texts(game, motion=False)[0].y == hud.COMBO_Y
+    assert {_combo_texts(game, motion=flag)[0].px for flag in (True, False)} == {hud.COMBO_PX}
     game.tick += hud.COMBO_BUMP_TICKS
-    assert _combo_texts(game, motion=True)[0].px == hud.COMBO_PX
+    assert _combo_texts(game, motion=True)[0].y == hud.COMBO_Y
     game.tick = game.combo_marks[0][1] + hud.COMBO_TICKS - 3
     assert _combo_texts(game, motion=True)[0].alpha < 255
     assert _combo_texts(game, motion=False)[0].alpha == 255
@@ -710,7 +713,7 @@ def test_combo_text_bumps_and_fades_only_with_motion(game):
 def test_combo_text_sits_below_the_name_plate_and_clear_of_the_meter(game):
     game.combo_marks[0] = (12, game.tick)
     (text,) = _combo_texts(game)
-    assert text.y >= 26 and text.y + hud.COMBO_PX + hud.COMBO_BUMP <= VIEW_H - 20
+    assert text.y >= 26 and text.y + hud.COMBO_PX <= VIEW_H - 20 and text.px in (5, 6, 8)      # 판 짜기가 쓰는 글자 크기
 
 
 def test_combo_text_is_hidden_after_the_match(game):

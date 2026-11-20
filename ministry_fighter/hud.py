@@ -67,7 +67,8 @@ CAUGHT_MARGIN = 16                      # 글 가운데 x는 화면 양쪽 끝�
 TEXT_HIT = "HIT"                        # 콤보 수 뒤의 글: '3 HIT'(콤보 설계 6.1절, 2026-11-20)
 COMBO_TICKS, COMBO_FADE = 60, 12        # 마지막으로 맞힌 뒤 1초 보이고 마지막 12틱 동안 옅어진다(움직임 끄기면 그대로 있다 사라진다)
 COMBO_X, COMBO_Y, COMBO_PX = 4, 30, 8   # 공격자 쪽 화면 끝에서 4도트, 이름판·팀 얼굴 칸 아래. 글자 높이 8도트
-COMBO_BUMP_TICKS, COMBO_BUMP = 6, 2     # 수가 오른 뒤 6틱 동안 2도트 크게(움직임 끄기면 늘 제 크기)
+COMBO_BUMP_TICKS, COMBO_BUMP = 6, 2     # 수가 오른 뒤 6틱 동안 2도트 위에(움직임 끄기면 늘 제자리). 크기는 안 바꾼다:
+                                        # 게임 글꼴은 16화소 배수에서만 또렷해 크기를 바꾸면 화면 배율마다 달라진다
 GLOW = "#ffec96"                      # 받는 창 동안 몸 둘레 1도트 빛(옅은 금빛, 시안 A)
 GLOW_ON, GLOW_OFF = 4, 2                # 창 첫 틱부터 4틱 켜고 2틱 끈다(움직임 끄기면 늘 켠다)
 
@@ -516,14 +517,14 @@ def _combo_texts(match, motion: bool) -> list:
         age = match.tick - mark[1]
         if not 0 <= age < COMBO_TICKS:
             continue
-        px, alpha = COMBO_PX, 255
+        y, alpha = COMBO_Y, 255
         if motion:
             if age < COMBO_BUMP_TICKS:
-                px += COMBO_BUMP
+                y -= COMBO_BUMP
             if age >= COMBO_TICKS - COMBO_FADE:
                 alpha = round(255 * (COMBO_TICKS - age) / COMBO_FADE)
         right = side == 1
-        texts.append(Text(VIEW_W - COMBO_X if right else COMBO_X, COMBO_Y, f"{mark[0]} {TEXT_HIT}", px,
+        texts.append(Text(VIEW_W - COMBO_X if right else COMBO_X, y, f"{mark[0]} {TEXT_HIT}", COMBO_PX,
                           "right" if right else "left", GOLD, outline=INK, alpha=alpha))
     return texts
 
