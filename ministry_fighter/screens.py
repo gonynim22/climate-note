@@ -634,7 +634,7 @@ def _command(layer, x: int, y: int, motion: str) -> None:
             layer.box(x + 1, y + 10, 6, 1, GOLD)
         x += 10
     if motion == "super":
-        layer.text(x, y + 1, labels.TIMES_TWO, 6, "left", GOLD, outline=None)
+        layer.text(x, y + 2, labels.TIMES_TWO, 6, "left", GOLD, outline=None)       # 키 줄 가운데 높이
         x += text_width(labels.TIMES_TWO, 6) + 2
     layer.text(x + 1, y + 2, "+", 5, "left", MUTED, bold=False, outline=None)
     x += 6

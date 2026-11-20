@@ -295,7 +295,7 @@ PORTRAIT_FACE_Y = 0.55     # 새 그림 얼굴 칸: 얼굴 가운데를 둘 줄(
 
 
 def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, picture=None,
-                 sprites: "MenuSprites | None" = None) -> None:
+                 sprites: "MenuSprites | None" = None, battle: "ScenePainter | None" = None) -> None:
     """screens·hud의 층을 k배 화면에 차례로 칠한다: 층마다 상자 → 일러스트 → 그림 → 몸 그림 → 얼굴 칸 → 글자.
 
     상자·몸 그림·얼굴 칸은 도트 하나를 k×k로(보간 없이) 키워 칠하고, 글자는 k배 화면 글꼴로 그린다. 일러스트는
@@ -325,6 +325,8 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, pic
             if image is not None:
                 paint_picture(painter, item, k, image)
         for figure in layout.figures:
+            if figure.battle and battle is not None and _paint_battle_figure(painter, figure, k, battle):
+                continue
             fine = sprites.figure(figure.character_id, figure.anim) if sprites is not None else None
             if fine is not None:
                 left, top = fine.place(figure.x, figure.y, figure.facing, k)
@@ -345,8 +347,48 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, pic
                 x, y = _portrait_at(face, atlas)
                 painter.drawImage(x * k, y * k, atlas.scaled("idle", 0, face.facing, k, face.shade))
             painter.restore()
+        if battle is not None:
+            for cell in layout.effects:
+                _paint_effect_cell(painter, cell, k, battle.effects)
         for text in layout.texts:
             draw_text(painter, text, k)
+
+
+def _clipped(painter: QPainter, clip: tuple | None, k: int) -> None:
+    """clip(도트 x, y, w, h)이 있으면 그 밖은 칠하지 않는다(부르는 쪽이 save·restore)."""
+    if clip is not None:
+        left, top, width, height = clip
+        painter.setClipRect(QRect(left * k, top * k, width * k, height * k))
+
+
+def _paint_battle_figure(painter: QPainter, figure, k: int, battle: "ScenePainter") -> bool:
+    """기술표 시범의 몸 그림을 대전 새 그림으로(판 화면의 장면과 같은 자리 식, 빛은 몸 밑). 새 그림이 없으면 거짓."""
+    fine = battle.usable_hd(figure.character_id)
+    if fine is None or figure.anim not in fine.sheet.animations:
+        return False
+    frame = fine.frame(figure.anim, figure.frame, figure.facing, k)
+    left, top = fine.place(figure.x, figure.y, figure.facing, k)
+    painter.save()
+    try:
+        _clipped(painter, figure.clip, k)
+        if figure.glow:
+            _paint_glow(painter, frame, left, top, k, None)
+        painter.drawImage(left, top, frame)
+    finally:
+        painter.restore()
+    return True
+
+
+def _paint_effect_cell(painter: QPainter, cell, k: int, effects: "Atlas") -> None:
+    """효과 시트 한 장(기술표 시범의 탄)을 도트 k배로, clip 안에만."""
+    origin_x, origin_y = effects.origin(cell.facing)
+    painter.save()
+    try:
+        _clipped(painter, cell.clip, k)
+        painter.drawImage((cell.x - origin_x) * k, (cell.y - origin_y) * k,
+                          upscale(effects.frame(cell.effect, cell.frame, cell.facing), k))
+    finally:
+        painter.restore()
 
 
 class Atlas:
@@ -674,7 +716,7 @@ class ScenePainter:
         어둡게·그림자)을 도트 판에 그려 키우고, 그 위에 캐릭터를 키운 화면 크기로(새 시트면 HdAtlas, 아니면 도트를 k배)
         그린 뒤, 위층(탄·효과·상태 표시)을 투명 도트 판에 그려 키워 얹는다(2026-11-18 기후부 시험 교체).
         """
-        fine = {fighter.character.id: self._usable_hd(fighter.character.id) for fighter in match.fighters}
+        fine = {fighter.character.id: self.usable_hd(fighter.character.id) for fighter in match.fighters}
         if not any(fine.values()):
             return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
                                       motion=motion), k)
@@ -716,7 +758,7 @@ class ScenePainter:
             self._hd_atlases[ident] = HdAtlas(sheet) if sheet is not None else None
         return self._hd_atlases[ident]
 
-    def _usable_hd(self, ident: str) -> HdAtlas | None:
+    def usable_hd(self, ident: str) -> HdAtlas | None:
         """그릴 수 있는 새 그림 시트(읽어 둔다). 읽지 못하면 그 캐릭터는 이 그림판에서 옛 도트로 그린다."""
         atlas = self.hd_atlas(ident)
         if atlas is not None and not atlas.load():
@@ -1122,7 +1164,8 @@ class GamePainter:
         try:
             if on_stage:                                             # 시작·결과 그림과 글자, 그 위에 멈춤 층
                 self.scene.overlay(painter, match, k, **options, motion=motion)
-            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites,
+                         battle=self.scene)
         finally:
             painter.end()
         return image
@@ -1145,7 +1188,8 @@ class GamePainter:
         image = self._scene_frame(game, k, motion, shot)
         painter = QPainter(image)
         try:
-            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites)
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites,
+                         battle=self.scene)
         finally:
             painter.end()
         return image
@@ -1174,7 +1218,8 @@ class GamePainter:
         try:
             painter.translate(shot.shake[0] * k, shot.shake[1] * k)
             painter.drawImage(0, 0, upscale(small, k))
-            paint_layers(painter, shot.layers, k, self.atlases, self.art, self.picture, self.sprites)
+            paint_layers(painter, shot.layers, k, self.atlases, self.art, self.picture, self.sprites,
+                         battle=self.scene)
         finally:
             painter.end()
         return image

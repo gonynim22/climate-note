@@ -1965,3 +1965,92 @@ def test_an_out_team_face_is_drawn_once_and_reused(edition, monkeypatch):
     _team_painted(scene, match)
     _team_painted(scene, match)
     assert len(calls) == 1
+
+
+# ── 기술표 C안(2026-11-20): 시범 칸은 대전 새 그림·빛·자르기 ──
+
+def _movelist_of(edition, ident: str, row: int):
+    """대회에서 ident로 겨루다 멈추고 기술표의 row째 줄을 고른 게임(0 = 기본 조작)."""
+    from ministry_fighter import labels
+    from ministry_fighter.flow import VERSUS_TICKS, Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
+    from tools.dev_ministry_fighter_balance import SeededDice
+    game = Game(edition, Progress(tournament=Tournament((ident, "defense", "climate"),
+                                                        (("defense", "climate", "defense"),) * 5, 0)),
+                dice=SeededDice(0))
+
+    def press(*actions):
+        for action in actions:
+            game.key_down(action)
+            game.key_up(action)
+
+    def choose(prefix):
+        lines = game.menu_labels()
+        index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
+        while game.menu_index != index:
+            press("down")
+        press("main_light")
+
+    choose(labels.TITLE_CONTINUE)
+    for _ in range(VERSUS_TICKS + 200):
+        game.tick()
+    press("menu")
+    choose(labels.MENU_MOVES)
+    while game.movelist_cursor != row:
+        press("down")
+    return game
+
+
+def test_movelist_demo_uses_the_battle_sheet(edition, monkeypatch):
+    """시범의 기술 동작은 메뉴 시트(기술 동작이 없다)로 새지 않고 대전 새 그림으로 그린다."""
+    from ministry_fighter import movelist
+    game = _movelist_of(edition, "budget", 2)
+    game.movelist_clock = movelist.LEAD_TICKS + 3
+    menu_asked, battle_drawn = [], []
+    real_menu, real_frame = render.MenuSprites.figure, render.HdAtlas.frame
+    monkeypatch.setattr(render.MenuSprites, "figure",
+                        lambda self, ident, anim: menu_asked.append(anim) or real_menu(self, ident, anim))
+    monkeypatch.setattr(render.HdAtlas, "frame",
+                        lambda self, anim, *rest: battle_drawn.append(anim) or real_frame(self, anim, *rest))
+    render.GamePainter(edition, hd=True).frame(game, 3)
+    move = edition.characters["budget"].moves[game.move_list()[1].move]
+    assert move.anim in battle_drawn and move.anim not in menu_asked
+
+
+def test_counter_demo_paints_the_glow(edition):
+    """받는 창 켜진 틱에는 시범 칸에 빛 색 화소가 있고, 꺼진 틱에는 없다(앱 render._paint_glow와 같은 빛)."""
+    from ministry_fighter import movelist, screens
+    game = _movelist_of(edition, "budget", 2)
+    move = edition.characters["budget"].moves[game.move_list()[1].move]
+    painter, k = render.GamePainter(edition, hd=True), 3
+    left, top, _, height = screens.DEMO_BOX
+
+    def glow_pixels(clock: int) -> int:
+        game.movelist_clock = clock
+        found = rgb(painter.frame(game, k))[top * k:(top + height) * k, left * k:170 * k]
+        return int(np.all(found == color(hud.GLOW), axis=2).sum())
+
+    first = movelist.LEAD_TICKS + move.counter.window[0]
+    assert glow_pixels(first) > 50
+    assert glow_pixels(first + hud.GLOW_ON) == 0
+
+
+def test_paint_layers_clips_battle_figures(edition):
+    """검토 초점 4(앱 쪽): 대전 그림·탄은 clip 밖을 칠하지 않는다."""
+    from ministry_fighter.hud import EffectCell, Figure, Layout
+    scene = render.ScenePainter(edition, hd=True)
+    clip, k = (10, 10, 20, 20), 2
+    layout = Layout((), (), (), (Figure(20, 40, "climate", "idle", 0, 1, glow=True, clip=clip, battle=True),),
+                    effects=(EffectCell(28, 22, "breeze", 0, 1, clip),))
+    image = QImage(VIEW_W * k, VIEW_H * k, QImage.Format_ARGB32_Premultiplied)
+    image.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(image)
+    try:
+        render.paint_layers(painter, (layout,), k, scene.atlases, battle=scene)
+    finally:
+        painter.end()
+    alpha = rgba_alpha(image)
+    inside = np.zeros_like(alpha, dtype=bool)
+    inside[clip[1] * k:(clip[1] + clip[3]) * k, clip[0] * k:(clip[0] + clip[2]) * k] = True
+    assert alpha[inside].any() and not alpha[~inside].any()
