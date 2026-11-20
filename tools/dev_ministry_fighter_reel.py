@@ -349,7 +349,9 @@ def play_script(match, opponent: list, step) -> None:
         hold(2); hold(turn); tap(last, *both); hold(5, wait)
     settle(); close_in(20)
     me.meter = 50
-    hold(2, 42); tap(8, *both); hold(5, 70)                    # 강화판: 새싹 쑥쑥
+    hold(5, 39)                                                # 걷던 →와 끊는다(→↓→의 첫 →는 톡 친 것이어야 한다).
+    # 길이는 옛 모으기(↓ 42틱 + 단추)와 같게 둔다: 뒤의 '상대가 치고 나는 막는다'가 상대의 치는 박자에 맞춰져 있다
+    hold(6); hold(2, 2); tap(6, *both); hold(5, 70)            # 강화판: 새싹 쑥쑥(→↓→ + 약·강, 모으기는 없앴다)
     refill()
     settle(); back_off(70)
     me.meter = 100
