@@ -2,6 +2,16 @@
  "agriculture": {
   "bottom": 1218,
   "dots": 34,
+  "holes": [
+   [
+    221,
+    510
+   ],
+   [
+    378,
+    474
+   ]
+  ],
   "source": "e54b8efc348c5715",
   "top": 24
  },
@@ -65,11 +75,27 @@
  },
  "climate": {
   "bottom": 1195,
+  "holes": [
+   [
+    521,
+    1088
+   ],
+   [
+    704,
+    411
+   ]
+  ],
   "source": "4e9d8e74822a337c",
   "top": 168
  },
  "culture": {
   "bottom": 1224,
+  "holes": [
+   [
+    599,
+    443
+   ]
+  ],
   "source": "bb731b0553857ca7",
   "top": 17
  },
@@ -80,6 +106,12 @@
  },
  "education": {
   "bottom": 1213,
+  "holes": [
+   [
+    744,
+    434
+   ]
+  ],
   "source": "4780df0f8591917a",
   "top": 18
  },
@@ -102,18 +134,48 @@
  "industry": {
   "bottom": 1207,
   "dots": 36,
+  "holes": [
+   [
+    392,
+    171
+   ],
+   [
+    474,
+    360
+   ],
+   [
+    755,
+    455
+   ]
+  ],
   "source": "1a990af0e7f5cbe2",
   "top": 188
  },
  "interior": {
   "bottom": 1194,
   "dots": 37,
+  "holes": [
+   [
+    725,
+    438
+   ]
+  ],
   "source": "d4b709fadb0356b6",
   "top": 67
  },
  "justice": {
   "bottom": 1208,
   "dots": 38,
+  "holes": [
+   [
+    300,
+    433
+   ],
+   [
+    455,
+    447
+   ]
+  ],
   "source": "9560b267dadee02b",
   "top": 35
  },
@@ -125,12 +187,28 @@
  "land": {
   "bottom": 1226,
   "dots": 39,
+  "holes": [
+   [
+    742,
+    327
+   ]
+  ],
   "source": "e89ab603c7d62c2f",
   "top": 31
  },
  "ocean": {
   "bottom": 1205,
   "dots": 37,
+  "holes": [
+   [
+    347,
+    1041
+   ],
+   [
+    607,
+    1036
+   ]
+  ],
   "source": "76943be439798059",
   "top": 61
  },
@@ -142,6 +220,12 @@
  "sme": {
   "bottom": 1216,
   "dots": 35,
+  "holes": [
+   [
+    797,
+    150
+   ]
+  ],
   "source": "46a016783deca9c6",
   "top": 16
  },

@@ -1045,6 +1045,30 @@ def test_every_character_has_its_select_art(edition):
         assert character.art.stat().st_size <= 400 * 1024, (ident, character.art.stat().st_size)
 
 
+ART_BACKGROUND = (224, 228, 235)        # Codex 원본의 옅은 회청색 바탕(테두리 중앙값, 캐릭터마다 ±3)
+
+
+def test_no_art_keeps_a_trapped_background_pocket():
+    """팔·소품·고리에 갇혀 지워지지 않은 원본 바탕(옅은 회청색 덩어리)이 일러스트에 남지 않는다(2026-11-20 사용자:
+    '산업부 스패너 근처가 투명하지 않고 단색으로 채워져 있다'. 오리기 도구의 --hole로 함께 지운다)."""
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage
+    found = {}
+    for path in sorted((DATA / "2026" / "art").glob("*.png")):
+        with Image.open(path) as image:
+            pixels = np.asarray(image.convert("RGBA")).astype(int)
+        near = (pixels[..., 3] >= 200) & np.all(np.abs(pixels[..., :3] - ART_BACKGROUND) <= 8, axis=2)  # 팔레트라 253~254
+        labels, count = ndimage.label(near)
+        biggest = int(ndimage.sum(near, labels, range(1, count + 1)).max()) if count else 0
+        if biggest > 150 and path.stem not in ART_PALE_PARTS:
+            found[path.stem] = biggest
+    assert not found, found
+
+
+ART_PALE_PARTS = {"finance": "옅은 하늘색 셔츠의 밝은 면", "labor": "형광 조끼의 회색 반사띠"}   # 바탕색과 비슷한 진짜 그림(눈으로 확인)
+
+
 def test_a_broken_art_file_is_reported(copy):
     (copy / "2026" / "art" / "climate.png").write_bytes(b"not a png")
     assert "art/climate.png" in _problems(copy)
