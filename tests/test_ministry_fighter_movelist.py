@@ -81,3 +81,135 @@ def test_arc_projectile_uses_the_arc_text(edition):
     assert _entry(edition, "finance", "qcf").text == labels.KIND_TEXT["arc"]
     assert _entry(edition, "climate", "qcf").text == labels.KIND_TEXT["shot"]
     assert _entry(edition, "budget", "qcb").text == labels.KIND_TEXT["counter"]
+
+
+# ── 시범 시간표 ──
+
+def _heavy(edition, ident: str, motion: str):
+    character = edition.fighters[ident]
+    return character, character.moves[character.commands[motion]["heavy"]]
+
+
+def _advance_until(move, tick: int) -> int:
+    """fighter.py와 같은 틱 규칙(move_tick을 1부터 세고 total 앞에서 멈춘다)으로 tick까지 앞으로 간 거리(1/16 도트)."""
+    return sum(speed for u in range(1, min(tick, move.total - 1) + 1)
+               for first, last, speed in move.advance if first <= u <= last)
+
+
+def test_demo_length_is_lead_move_after_and_tail(edition):
+    lead, tail = movelist.LEAD_TICKS, movelist.TAIL_TICKS
+    character, move = _heavy(edition, "climate", "qcf")
+    assert movelist.demo_length(character, _entry(edition, "climate", "qcf")) == lead + move.total + tail
+    character, move = _heavy(edition, "budget", "qcb")
+    toss = character.moves[move.counter.toss]
+    assert movelist.demo_length(character, _entry(edition, "budget", "qcb")) == lead + move.total + toss.total + tail
+    character, move = _heavy(edition, "ocean", "qcf")
+    toss = character.moves[move.toss]
+    assert movelist.demo_length(character, _entry(edition, "ocean", "qcf")) == lead + move.total + toss.total + tail
+
+
+def test_demo_is_a_pure_function_of_the_clock(edition):
+    for ident in ("climate", "budget", "finance", "ocean", "industry", "justice"):
+        character = edition.fighters[ident]
+        for entry in movelist.entries(character):
+            length = movelist.demo_length(character, entry)
+            for clock in range(0, length + 5, 7):
+                first = movelist.demo(edition, character, entry, clock)
+                assert first == movelist.demo(edition, character, entry, clock)
+                assert first == movelist.demo(edition, character, entry, clock + length)
+
+
+def test_demo_plays_idle_then_the_move(edition):
+    character, move = _heavy(edition, "climate", "qcb")
+    entry = _entry(edition, "climate", "qcb")
+    assert movelist.demo(edition, character, entry, 0).anim == "idle"
+    for t in range(move.total):
+        frame = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + t)
+        assert (frame.anim, frame.frame) == (move.anim, move.frame_at(t))
+    end = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + move.total)
+    assert end.anim == "idle"
+
+
+def test_rush_moves_forward_with_the_advance_data(edition):
+    from ministry_fighter.view_math import SUB
+    character, move = _heavy(edition, "industry", "qcf")
+    entry = _entry(edition, "industry", "qcf")
+    assert movelist.demo(edition, character, entry, 0).x == 0
+    for t in (0, 3, 9, move.total - 1):
+        assert movelist.demo(edition, character, entry, movelist.LEAD_TICKS + t).x == _advance_until(move, t) // SUB
+    final = _advance_until(move, move.total) // SUB
+    assert final > 0
+    assert movelist.demo(edition, character, entry, movelist.demo_length(character, entry) - 1).x == final
+    assert movelist.demo(edition, character, entry, movelist.demo_length(character, entry)).x == 0
+
+
+def test_counter_glows_only_in_its_window_and_then_shows_caught(edition):
+    character, move = _heavy(edition, "budget", "qcb")
+    entry = _entry(edition, "budget", "qcb")
+    first, last = move.counter.window
+    for t in range(move.total):
+        frame = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + t)
+        assert frame.glow == (first <= t <= last and (t - first) % 6 < 4), t
+        assert (frame.note, frame.caught) == (labels.DEMO_STANCE, False)
+    toss = character.moves[move.counter.toss]
+    for t in range(toss.total):
+        frame = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + move.total + t)
+        assert (frame.anim, frame.frame) == (toss.anim, toss.frame_at(t))
+        assert frame.caught and frame.note == labels.DEMO_CAUGHT and not frame.glow
+    assert movelist.demo(edition, character, entry, 0).note == ""
+
+
+def test_grab_plays_its_toss_without_caught(edition):
+    character, move = _heavy(edition, "ocean", "super")
+    entry = _entry(edition, "ocean", "super")
+    toss = character.moves[move.toss]
+    frame = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + move.total)
+    assert frame.anim == toss.anim and not frame.caught and frame.note == ""
+
+
+def test_shot_appears_at_its_tick_and_flies(edition):
+    from ministry_fighter.view_math import SUB
+    character, move = _heavy(edition, "climate", "qcf")
+    entry, shot = _entry(edition, "climate", "qcf"), move.projectile
+    lead = movelist.LEAD_TICKS
+    assert movelist.demo(edition, character, entry, lead + shot.at - 1).shots == ()
+    for age in (0, 1, 5):
+        found = movelist.demo(edition, character, entry, lead + shot.at + age).shots
+        assert len(found) == 1
+        assert (found[0].x, found[0].y) == ((shot.x * SUB + age * shot.speed) // SUB, shot.y)
+        assert found[0].effect == shot.effect
+        assert found[0].frame == age // 4 % len(edition.effects.animations[shot.effect])
+
+
+def test_arc_shot_falls_and_disappears_below_the_ground(edition):
+    from ministry_fighter.view_math import SUB
+    character, move = _heavy(edition, "finance", "qcf")
+    entry, shot = _entry(edition, "finance", "qcf"), move.projectile
+    assert shot.drop > 0
+    seen_gone = False
+    for age in range(0, 120):
+        clock = movelist.LEAD_TICKS + shot.at + age
+        if clock >= movelist.demo_length(character, entry):
+            break
+        found = movelist.demo(edition, character, entry, clock).shots
+        height = shot.y * SUB + age * shot.rise - shot.drop * age * (age - 1) // 2
+        if height < 0 or age >= shot.life:
+            assert found == ()
+            seen_gone = True
+        else:
+            assert found[0].y == height // SUB
+    assert seen_gone
+
+
+def test_still_demo_when_motion_is_off(edition):
+    cases = {("climate", "qcb"): lambda m: m.hits[0].active[0], ("climate", "qcf"): lambda m: m.projectile.at,
+             ("budget", "qcb"): lambda m: m.counter.window[0], ("ocean", "qcf"): lambda m: m.hits[0].active[0]}
+    for (ident, motion), key in cases.items():
+        character, move = _heavy(edition, ident, motion)
+        entry = _entry(edition, ident, motion)
+        frames = {movelist.demo(edition, character, entry, clock, motion=False) for clock in (0, 17, 40, 99)}
+        assert len(frames) == 1
+        still = frames.pop()
+        assert (still.anim, still.frame) == (move.anim, move.frame_at(key(move)))
+        assert still.glow == (motion == "qcb" and ident == "budget")
+        assert len(still.shots) == (1 if move.projectile else 0)

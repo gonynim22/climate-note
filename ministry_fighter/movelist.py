@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from ministry_fighter import labels
 from ministry_fighter.content import Character, Move
+from ministry_fighter.hud import GLOW_OFF, GLOW_ON
+from ministry_fighter.view_math import SUB
 
 MOTIONS = ("qcf", "qcb", "charge_up", "super")
 FAMILIES = {"shot": "attack", "rush": "attack", "hit": "attack", "grab": "grab", "counter": "counter"}
@@ -73,3 +75,101 @@ def _entry(character: Character, motion: str) -> Entry:
 
 def entries(character: Character) -> tuple:
     return tuple(_entry(character, motion) for motion in MOTIONS if motion in character.commands)
+
+
+# ── 시범 칸 시간표: [서 있기 LEAD] [강 판] [받은·잡은 뒤 동작] [서 있기 TAIL]을 되풀이한다 ──
+LEAD_TICKS, TAIL_TICKS = 18, 30
+IDLE_FRAME_TICKS = 5                     # 서 있기 장을 넘기는 틱(메뉴의 서 있기와 같다)
+EFFECT_FRAME_TICKS = 4                   # 탄 장을 넘기는 틱(render.EFFECT_FRAME_TICKS와 같은 값, Qt를 피해 따로 둔다)
+
+
+@dataclass(frozen=True)
+class Shot:
+    """시범 칸의 탄 한 장: 시작 발 자리에서 앞(+)·위(+)로 잰 도트."""
+    effect: str
+    frame: int
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class DemoFrame:
+    """시범 칸의 한 틱 모습."""
+    anim: str
+    frame: int
+    x: int                               # 시작 자리에서 앞으로 나간 도트
+    glow: bool                           # 받는 창 빛(대전과 같은 4틱 켬·2틱 끔)
+    caught: bool                         # 받은 뒤 동작('회수!')
+    note: str                            # 시범 칸 오른쪽 위 작은 글(받아넘기기만)
+    shots: tuple
+
+
+def _after(character: Character, move: Move) -> Move | None:
+    """받은·잡은 뒤 이어 가는 동작(받아넘기기는 counter.toss, 붙잡기는 move.toss). 없으면 None."""
+    name = move.counter.toss if move.counter is not None else move.toss if move.throw else None
+    return character.moves.get(name) if name is not None else None
+
+
+def demo_length(character: Character, entry: Entry) -> int:
+    move = character.moves[entry.move]
+    after = _after(character, move)
+    return LEAD_TICKS + move.total + (after.total if after is not None else 0) + TAIL_TICKS
+
+
+def _advance(move: Move, tick: int) -> int:
+    """fighter.py와 같은 틱 규칙(move_tick 1부터, total 앞까지)으로 tick까지 앞으로 간 거리(1/16 도트)."""
+    return sum(speed for step in range(1, min(tick, move.total - 1) + 1)
+               for first, last, speed in move.advance if first <= step <= last)
+
+
+def _shots(edition, move: Move, tick: int) -> tuple:
+    """강 판 시작부터 tick째 틱의 탄(나오는 틱부터, 수명이 다하거나 포물선이 땅 아래로 가면 없다)."""
+    shot = move.projectile
+    if shot is None or tick < shot.at:
+        return ()
+    age = tick - shot.at
+    height = shot.y * SUB + (age * shot.rise - shot.drop * age * (age - 1) // 2 if shot.drop else 0)
+    if age >= shot.life or height < 0:
+        return ()
+    frames = len(edition.effects.animations[shot.effect])
+    x = _advance(move, shot.at) + shot.x * SUB + age * shot.speed
+    return (Shot(shot.effect, age // EFFECT_FRAME_TICKS % frames, x // SUB, height // SUB),)
+
+
+def _key_tick(move: Move) -> int:
+    """멈춘 시범(애니메이션 효과 끔)의 틱: 첫 타격 활성 시작, 탄은 나오는 틱, 받아넘기기는 받는 창 첫 틱."""
+    if move.counter is not None:
+        return move.counter.window[0]
+    if move.hits:
+        return move.hits[0].active[0]
+    return move.projectile.at if move.projectile is not None else 0
+
+
+def demo(edition, character: Character, entry: Entry, clock: int, motion: bool = True) -> DemoFrame:
+    move = character.moves[entry.move]
+    counter = move.counter is not None
+    stance = labels.DEMO_STANCE if counter else ""
+    if not motion:
+        key = _key_tick(move)
+        return DemoFrame(move.anim, move.frame_at(key), _advance(move, key) // SUB, counter, False, stance,
+                         _shots(edition, move, key))
+    clock %= demo_length(character, entry)
+    idle = len(character.sheet.animations["idle"])
+    if clock < LEAD_TICKS:
+        return DemoFrame("idle", clock // IDLE_FRAME_TICKS % idle, 0, False, False, "", ())
+    tick = clock - LEAD_TICKS
+    shots = _shots(edition, move, tick)
+    if tick < move.total:
+        glow = counter and move.counter.window[0] <= tick <= move.counter.window[1] and \
+            (tick - move.counter.window[0]) % (GLOW_ON + GLOW_OFF) < GLOW_ON
+        return DemoFrame(move.anim, move.frame_at(tick), _advance(move, tick) // SUB, glow, False, stance, shots)
+    moved = _advance(move, move.total)
+    after = _after(character, move)
+    tick -= move.total
+    if after is not None and tick < after.total:
+        return DemoFrame(after.anim, after.frame_at(tick), (moved + _advance(after, tick)) // SUB, False, counter,
+                         labels.DEMO_CAUGHT if counter else "", shots)
+    if after is not None:
+        moved += _advance(after, after.total)
+        tick -= after.total
+    return DemoFrame("idle", tick // IDLE_FRAME_TICKS % idle, moved // SUB, False, False, "", shots)

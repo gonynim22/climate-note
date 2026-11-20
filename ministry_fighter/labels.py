@@ -63,6 +63,7 @@ TAG_LOW, TAG_HIGH, TAG_MIXED = "앉아 막기", "서서 막기", "아래·위 �
 TAG_GRAB, TAG_COUNTER, TAG_INVINCIBLE, TAG_SUPER = "못 막음", "탄은 못 받음", "무적", "기력 가득"
 GUARD_TEXT = {TAG_LOW: "앉아서만 막힌다", TAG_HIGH: "서서만 막힌다", TAG_MIXED: "아래·위를 섞어 친다"}
 SUPER_NAME, SUPER_TEXT = "초필살기", "기력이 가득일 때만"
+DEMO_STANCE, DEMO_CAUGHT = "받는 자세", "닿으면 되받아침"     # 받아넘기기 시범 칸 오른쪽 위
 
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
