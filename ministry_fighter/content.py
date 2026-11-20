@@ -10,6 +10,8 @@
 
 단위: 타격 범위·몸 상자는 발 기준 도트 [x1, y1, x2, y2](오른쪽을 볼 때, y는 위로). 속도는 1/16 도트/틱.
 막는 법(guard): any 서서·앉아서, low 앉아서만, high 서서만, none 막을 수 없음(잡기).
+올려치기(콤보 설계 2026-11-20): 동작·커맨드 이름 launch. 타격의 launch는 맞으면 띄우는 올라가는 속도(1/16 도트/틱)이고
+올려치기 동작에만 쓴다. 동작의 frames는 그 그림의 몇 번째 장을 차례로 쓸지다(없으면 모든 장을 차례로).
 """
 from dataclasses import dataclass, field, replace
 import json
@@ -37,6 +39,7 @@ REQUIRED_MOVES = NORMALS + ("throw", "throw_toss", "intro")
 _PNG = b"\x89PNG\r\n\x1a\n"
 REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
+LAUNCH = "launch"                        # 올려치기: 동작 이름이자 커맨드 이름(→↘→ + 강, 강 판만, 있어도 없어도 된다)
 GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
 VERSIONS = ("light", "heavy", "ex")        # 커맨드에 붙는 판(약·강·강화판). 강화판은 기력을 쓴다
@@ -75,6 +78,7 @@ class Hit:
     blockstun: int
     push: int                            # 밀려나는 거리(도트)
     knockdown: bool
+    launch: int = 0                      # 맞으면 띄우는 올라가는 속도(1/16 도트/틱). 0이면 띄우지 않는다
 
 
 @dataclass(frozen=True)
@@ -125,6 +129,7 @@ class Move:
     toss: str = "throw_toss"             # 잡기가 들어간 뒤 이어 가는 동작(붙잡기 특수기는 제 동작)
     hold: int = 0                        # 잡힌 상대를 붙드는 틱(0이면 fighter.HELD_TICKS)
     counter: Counter | None = None       # 받는 자세(받아넘기기)
+    frames: tuple | None = None          # 그림의 몇 번째 장을 차례로 쓸지(없으면 0, 1, 2 …)
 
     @property
     def total(self) -> int:
@@ -136,8 +141,10 @@ class Move:
         for index, length in enumerate(self.ticks):
             passed += length
             if tick < passed:
-                return index
-        return len(self.ticks) - 1
+                break
+        else:
+            index = len(self.ticks) - 1
+        return index if self.frames is None else self.frames[index]
 
 
 @dataclass(frozen=True)
@@ -510,7 +517,7 @@ def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: 타격 형식이 맞지 않습니다")
         return None
-    good = _amounts(raw, ("chip", "hitstun", "blockstun", "push"), where, problems, required=("damage",))
+    good = _amounts(raw, ("chip", "hitstun", "blockstun", "push", "launch"), where, problems, required=("damage",))
     if not _window(raw.get("active"), total):
         problems.append(f"{where}: 타격 틱(active)이 동작 길이 밖입니다")
         good = False
@@ -523,7 +530,8 @@ def _hit(raw, total: int, where: str, problems: list[str]) -> Hit | None:
     if not good:
         return None
     return Hit(tuple(raw["active"]), tuple(raw["box"]), raw["damage"], raw.get("chip", 0), raw["guard"],
-               raw.get("hitstun", 0), raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)))
+               raw.get("hitstun", 0), raw.get("blockstun", 0), raw.get("push", 0), bool(raw.get("knockdown", False)),
+               raw.get("launch", 0))
 
 
 def _projectile(raw, total: int, effects: Sheet | None, where: str, problems: list[str]) -> Projectile | None:
@@ -582,10 +590,18 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
         return None
     total = sum(ticks)
     before = len(problems)
+    frames = raw.get("frames")
+    if frames is not None and not (isinstance(frames, list) and len(frames) == len(ticks)
+                                   and all(_is_int(cell) and cell >= 0 for cell in frames)):
+        problems.append(f"{where}: 장 고르기(frames)는 틱 {len(ticks)}개와 같은 수의 장 번호여야 합니다")
+        frames = None
     if sheet is not None:
         cells = sheet.animations.get(raw["anim"])
         if cells is None:
             problems.append(f"{where}: 그림 {raw['anim']}이 시트에 없습니다")
+        elif frames is not None:
+            if max(frames) >= len(cells):
+                problems.append(f"{where}: 장 고르기(frames)가 그림 {len(cells)}장을 벗어납니다")
         elif len(cells) != len(ticks):
             problems.append(f"{where}: 틱 {len(ticks)}개와 그림 {len(cells)}장이 맞지 않습니다")
     raw_hits = raw.get("hits", [])
@@ -630,7 +646,7 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
                 bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark, toss=toss,
-                hold=raw.get("hold", 0), counter=counter)
+                hold=raw.get("hold", 0), counter=counter, frames=None if frames is None else tuple(frames))
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:
@@ -705,10 +721,20 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
             local.append(f"동작 {name}: 넘기는 동작 {move.toss}가 없습니다")
         if move.counter is not None and move.counter.toss not in raw_moves:
             local.append(f"동작 {name}: 되받아치는 동작 {move.counter.toss}가 없습니다")
+    for name, move in moves.items():                     # 올려치기(콤보 설계 4.2절)
+        lifts = [hit for hit in move.hits if hit.launch > 0]
+        if name != LAUNCH and lifts:
+            local.append(f"동작 {name}: launch는 올려치기 동작에만 씁니다")
+        elif name == LAUNCH and (not lifts or any(hit.knockdown for hit in lifts)):
+            local.append(f"동작 {LAUNCH}: 띄우는 타격(launch)이 있어야 하고 넘어뜨리는 타격이면 안 됩니다")
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
-    if "super" not in commands or len(commands) != 4:
+    if "super" not in commands or len([motion for motion in commands if motion != LAUNCH]) != 4:
         local.append("커맨드는 필살기 하나와 특수기 셋이어야 합니다")
     for motion, buttons in commands.items():
+        if motion == LAUNCH:                             # 강 판 하나뿐이고 올려치기 동작을 가리킨다
+            if buttons != {"heavy": LAUNCH} or LAUNCH not in raw_moves:
+                local.append(f"커맨드 {LAUNCH}: 강 판 하나가 올려치기 동작({LAUNCH})을 가리켜야 합니다")
+            continue
         if (motion not in MOTIONS or not isinstance(buttons, dict) or set(buttons) - set(VERSIONS)
                 or not {"light", "heavy"} <= set(buttons)):
             local.append(f"커맨드 {motion}: 형식이 맞지 않습니다(약·강 판이 있어야 합니다)")

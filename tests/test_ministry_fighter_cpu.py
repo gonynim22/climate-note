@@ -1463,3 +1463,10 @@ def test_a_full_meter_counter_super_waits_for_an_approaching_jump(edition):
             name = me.move.name if me.move is not None else None
             starts += name != was and name == "super"
     assert starts == 0, starts
+
+
+# ── 올려치기(콤보 설계 4.6절): 컴퓨터는 고르지 않는다 ──
+
+def test_roles_leave_the_launcher_out(climate, defense):
+    assert content.LAUNCH in climate.commands and content.LAUNCH in defense.commands
+    assert content.LAUNCH not in cpu.roles(climate) and content.LAUNCH not in cpu.roles(defense)

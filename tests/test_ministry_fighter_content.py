@@ -226,7 +226,7 @@ def test_commands_map_motions_and_buttons_to_moves(edition):
 def test_every_command_has_a_display_name_for_the_move_list(edition):
     climate = edition.characters["climate"]
     assert climate.command_names == {"qcf": "바람도 출근한다", "qcb": "자원 순환", "charge_up": "새싹 쑥쑥",
-                                     "super": "탄소중립 2050"}
+                                     "super": "탄소중립 2050", "launch": "올려치기"}
 
 
 def test_command_without_a_name_is_reported(copy):
@@ -1362,3 +1362,60 @@ def test_every_fighter_has_a_face_box_for_the_super_cutin(edition):
     """초필살기 컷인은 face_boxes.json(얼굴 칸 굽기와 같은 표)으로 일러스트 얼굴을 띠에 맞춘다: 명단 스물·보스 둘 모두 있다."""
     missing = [ident for ident, character in edition.fighters.items() if character.face_box is None]
     assert len(edition.fighters) == 22 and not missing
+
+
+# ── 올려치기(콤보 설계 4.2절·5절, 2026-11-20): 띄우는 타격·장 고르기·launch 커맨드 ──
+
+def test_climate_and_defense_have_the_launcher(edition):
+    for who in ("climate", "defense"):
+        character = edition.characters[who]
+        move = character.moves[content.LAUNCH]
+        assert character.commands[content.LAUNCH] == {"heavy": content.LAUNCH}
+        assert character.command_names[content.LAUNCH] == "올려치기"
+        assert move.total == 30 and move.cancel == 0 and move.invulnerable is None
+        assert [hit.launch for hit in move.hits] == [53]
+        assert move.hits[0].active[0] == 8 and move.hits[0].guard == "any" and not move.hits[0].knockdown
+        assert move.hits[0].blockstun == 10
+
+
+def test_other_fighters_have_no_launcher_yet(edition):
+    assert content.LAUNCH not in edition.characters["finance"].commands
+
+
+def test_frames_pick_cells_of_the_animation(edition):
+    move = edition.characters["climate"].moves[content.LAUNCH]
+    assert move.frames is not None and len(move.frames) == len(move.ticks)
+    assert move.frame_at(0) == move.frames[0] and move.frame_at(move.total + 5) == move.frames[-1]
+    plain = edition.characters["climate"].moves["stand_main_light"]
+    assert plain.frames is None and plain.frame_at(0) == 0
+
+
+def test_frames_outside_the_animation_are_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["launch"].update(frames=[0, 1, 2, 99, 2, 1]))
+    assert "frames" in _problems(copy)
+
+
+def test_frames_must_match_the_ticks(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["launch"].update(frames=[0, 1, 2]))
+    assert "frames" in _problems(copy)
+
+
+def test_launch_hit_belongs_to_the_launch_move_only(copy):
+    _edit(copy, "characters/climate.json",
+          lambda data: data["moves"]["stand_main_light"]["hits"][0].update(launch=53))
+    assert "stand_main_light" in _problems(copy) and "launch" in _problems(copy)
+
+
+def test_launch_command_has_only_the_heavy_version(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["commands"]["launch"].update(light="launch"))
+    assert "launch" in _problems(copy)
+
+
+def test_launch_move_without_a_launching_hit_is_reported(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["moves"]["launch"]["hits"][0].pop("launch"))
+    assert "launch" in _problems(copy)
+
+
+def test_launch_command_needs_a_display_name(copy):
+    _edit(copy, "characters/climate.json", lambda data: data["names"].pop("launch"))
+    assert "launch" in _problems(copy)

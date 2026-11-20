@@ -77,18 +77,23 @@
    {"at": 10, "effect": "gale", "x": 28, "y": 18, "speed": 40, "box": [-10, -11, 10, 11], "hits": 4, "gap": 6,
     "damage": 6, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 150}},
 
+  "launch": {"anim": "special_rise", "frames": [0, 1, 2, 3, 2, 1], "ticks": [3, 3, 2, 6, 8, 8],
+   "hits": [{"active": [8, 11], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 53}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "charge_up": {"light": "special_rise_light", "heavy": "special_rise_heavy", "ex": "special_rise_ex"},
   "qcf": {"light": "special_breeze_light", "heavy": "special_breeze_heavy", "ex": "special_breeze_ex"},
-  "qcb": {"light": "special_spin_light", "heavy": "special_spin_heavy", "ex": "special_spin_ex"}
+  "qcb": {"light": "special_spin_light", "heavy": "special_spin_heavy", "ex": "special_spin_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "바람도 출근한다",
   "qcb": "자원 순환",
   "charge_up": "새싹 쑥쑥",
-  "super": "탄소중립 2050"
+  "super": "탄소중립 2050",
+  "launch": "올려치기"
  }
 }

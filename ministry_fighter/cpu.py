@@ -16,7 +16,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 import secrets
 
-from ministry_fighter.content import NORMALS
+from ministry_fighter.content import LAUNCH, NORMALS
 from ministry_fighter.fighter import LOCKED, NEUTRAL
 from ministry_fighter.inputs import BUTTON_BUFFER, CHARGE_TICKS, STEP_GAP, InputFrame, hold, tap
 from ministry_fighter.match import MAX_SPREAD, WALL
@@ -112,7 +112,7 @@ def roles(character) -> dict:
     무적), rush(전진하며 친다), strike(그 밖). grab·counter는 정해진 자리에서만 쓴다(_special이 고르지 않는다)."""
     result = {}
     for motion, versions in character.commands.items():
-        if motion == "super":
+        if motion in ("super", LAUNCH):                  # 올려치기는 고르지 않는다(콤보 설계 4.6절: 이번에는 사람만 쓴다)
             continue
         move = character.moves[versions["light"]]
         if move.throw:
