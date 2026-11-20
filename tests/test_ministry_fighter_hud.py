@@ -660,3 +660,77 @@ def test_fighters_without_a_counter_never_glow(game):
     for _ in range(30):
         game.step(tap(5, "main_heavy"), InputFrame())
         assert not any(hud.counter_glow(fighter, motion=False) for fighter in game.fighters)
+
+
+# ── 콤보 수 'N HIT'(콤보 설계 6.1절, 2026-11-20) ──
+
+def _combo_texts(game, motion=True):
+    return [text for text in hud.Hud().layout(game, motion=motion).texts if text.text.endswith(hud.TEXT_HIT)]
+
+
+def test_combo_text_shows_from_two_hits_on_the_attacker_side(game):
+    game.combo_marks[0] = (3, game.tick)
+    (text,) = _combo_texts(game, motion=False)
+    assert (text.text, text.align, text.x, text.y) == ("3 HIT", "left", hud.COMBO_X, hud.COMBO_Y)
+    assert (text.color, text.outline, text.px) == (hud.GOLD, hud.INK, hud.COMBO_PX)
+    game.combo_marks[0], game.combo_marks[1] = None, (2, game.tick)
+    (text,) = _combo_texts(game, motion=False)
+    assert (text.text, text.align, text.x) == ("2 HIT", "right", VIEW_W - hud.COMBO_X)
+
+
+def test_both_sides_can_show_a_combo_at_once(game):
+    game.combo_marks[0], game.combo_marks[1] = (2, game.tick), (5, game.tick)
+    assert sorted(text.text for text in _combo_texts(game)) == ["2 HIT", "5 HIT"]
+
+
+def test_single_hit_shows_nothing(game):
+    game.combo_marks[0] = (1, game.tick)
+    assert _combo_texts(game) == []
+
+
+def test_combo_text_goes_away_after_a_second(game):
+    game.combo_marks[0] = (4, game.tick)
+    game.tick += hud.COMBO_TICKS - 1
+    assert len(_combo_texts(game)) == 1
+    game.tick += 1
+    assert _combo_texts(game) == []
+
+
+def test_combo_text_bumps_and_fades_only_with_motion(game):
+    game.combo_marks[0] = (4, game.tick)
+    assert _combo_texts(game, motion=True)[0].px == hud.COMBO_PX + hud.COMBO_BUMP
+    assert _combo_texts(game, motion=False)[0].px == hud.COMBO_PX
+    game.tick += hud.COMBO_BUMP_TICKS
+    assert _combo_texts(game, motion=True)[0].px == hud.COMBO_PX
+    game.tick = game.combo_marks[0][1] + hud.COMBO_TICKS - 3
+    assert _combo_texts(game, motion=True)[0].alpha < 255
+    assert _combo_texts(game, motion=False)[0].alpha == 255
+
+
+def test_combo_text_sits_below_the_name_plate_and_clear_of_the_meter(game):
+    game.combo_marks[0] = (12, game.tick)
+    (text,) = _combo_texts(game)
+    assert text.y >= 26 and text.y + hud.COMBO_PX + hud.COMBO_BUMP <= VIEW_H - 20
+
+
+def test_combo_text_is_hidden_after_the_match(game):
+    game.combo_marks[0] = (4, game.tick)
+    game.phase = "over"
+    assert _combo_texts(game) == []
+
+
+def test_combo_text_is_hidden_during_the_cutin(edition):
+    game = _cutin_match(edition)
+    game.tick = game.super_from[1] + 5
+    game.combo_marks[0] = (4, game.tick)
+    assert _combo_texts(game) == []
+
+
+def test_a_real_combo_reaches_the_screen(game):
+    game.fighters[0].x, game.fighters[1].x = 150 * SUB, 170 * SUB
+    game.step(tap(5, "main_light"), InputFrame())
+    for _ in range(40):
+        game.step(tap(5, "main_heavy"), InputFrame())
+        if game.combos[0] == 2:
+            break
+    assert [text.text for text in _combo_texts(game)] == ["2 HIT"]

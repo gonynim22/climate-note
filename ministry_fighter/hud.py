@@ -64,7 +64,11 @@ CAUGHT_TICKS, CAUGHT_FADE = 60, 12      # '회수!': 1초 보이고 마지막 12
 CAUGHT_RISE_TICKS, CAUGHT_RISE = 6, 3   # 처음 6틱 동안 3도트 떠오른다(움직임 끄기면 가만히)
 CAUGHT_Y, CAUGHT_PX = 62, 9             # 글 위 끝 = GROUND_Y − 62(머리 위), 글자 높이 9도트
 CAUGHT_MARGIN = 16                      # 글 가운데 x는 화면 양쪽 끝에서 이만큼 안(벽 앞에서 받아도 잘리지 않게)
-GLOW = "#ffec96"                        # 받는 창 동안 몸 둘레 1도트 빛(옅은 금빛, 시안 A)
+TEXT_HIT = "HIT"                        # 콤보 수 뒤의 글: '3 HIT'(콤보 설계 6.1절, 2026-11-20)
+COMBO_TICKS, COMBO_FADE = 60, 12        # 마지막으로 맞힌 뒤 1초 보이고 마지막 12틱 동안 옅어진다(움직임 끄기면 그대로 있다 사라진다)
+COMBO_X, COMBO_Y, COMBO_PX = 4, 30, 8   # 공격자 쪽 화면 끝에서 4도트, 이름판·팀 얼굴 칸 아래. 글자 높이 8도트
+COMBO_BUMP_TICKS, COMBO_BUMP = 6, 2     # 수가 오른 뒤 6틱 동안 2도트 크게(움직임 끄기면 늘 제 크기)
+GLOW = "#ffec96"                      # 받는 창 동안 몸 둘레 1도트 빛(옅은 금빛, 시안 A)
 GLOW_ON, GLOW_OFF = 4, 2                # 창 첫 틱부터 4틱 켜고 2틱 끈다(움직임 끄기면 늘 켠다)
 
 
@@ -215,6 +219,7 @@ class Hud:
         self._clock(match, boxes, texts)
         boxes += over
         texts += _caught_texts(match, motion)
+        texts += _combo_texts(match, motion)
         texts += _result_texts(match, again, final, outcome)
         pictures = _start_pictures(match) + _result_pictures(match, final, motion, outcome)
         pictures += _finish_pictures(match, motion)
@@ -495,6 +500,32 @@ def _caught_texts(match, motion: bool) -> list:
         if age >= CAUGHT_TICKS - CAUGHT_FADE:
             alpha = round(255 * (CAUGHT_TICKS - age) / CAUGHT_FADE)
     return [Text(middle, GROUND_Y - CAUGHT_Y - rise, TEXT_CAUGHT, CAUGHT_PX, "center", GOLD, outline=INK, alpha=alpha)]
+
+
+def _combo_texts(match, motion: bool) -> list:
+    """이어 맞힌 수 'N HIT': 두 대부터, 마지막으로 맞힌 뒤 COMBO_TICKS틱 동안 공격자 쪽 체력 줄 아래에 낸다.
+
+    판이 끝났거나 컷인이 보이면 내지 않는다(결과 그림·컷인과 겹치지 않게). 수는 match.combo_marks를 그대로 쓴다.
+    """
+    if match.phase == "over" or _cutin_age(match) is not None:
+        return []
+    texts = []
+    for side, mark in enumerate(match.combo_marks):
+        if mark is None or mark[0] < 2:
+            continue
+        age = match.tick - mark[1]
+        if not 0 <= age < COMBO_TICKS:
+            continue
+        px, alpha = COMBO_PX, 255
+        if motion:
+            if age < COMBO_BUMP_TICKS:
+                px += COMBO_BUMP
+            if age >= COMBO_TICKS - COMBO_FADE:
+                alpha = round(255 * (COMBO_TICKS - age) / COMBO_FADE)
+        right = side == 1
+        texts.append(Text(VIEW_W - COMBO_X if right else COMBO_X, COMBO_Y, f"{mark[0]} {TEXT_HIT}", px,
+                          "right" if right else "left", GOLD, outline=INK, alpha=alpha))
+    return texts
 
 
 def _finish_pictures(match, motion: bool) -> list:
