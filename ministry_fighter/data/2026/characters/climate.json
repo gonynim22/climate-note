@@ -77,7 +77,7 @@
    {"at": 10, "effect": "gale", "x": 28, "y": 18, "speed": 40, "box": [-10, -11, 10, 11], "hits": 4, "gap": 6,
     "damage": 6, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 150}},
 
-  "launch": {"anim": "special_rise", "frames": [0, 1, 2, 3, 2, 1], "ticks": [3, 2, 2, 6, 9, 8],
+  "launch": {"anim": "special_rise", "frames": [0, 1, 4, 5, 6], "ticks": [5, 8, 5, 6, 6],
    "hits": [{"active": [7, 10], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
              "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
