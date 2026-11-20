@@ -3130,3 +3130,203 @@ def test_every_sound_name_is_known():
             written |= set().union(*(said(leaf.value) for leaf in ast.walk(node) if isinstance(leaf, ast.Return)))
     assert {"throw", "counter", "shot", "special", "down", "block", "crash", "bell", "hit_light", "hit_heavy"} <= written
     assert written <= set(sfx.NAMES) and HEARD <= set(sfx.NAMES)
+
+
+# ── 콤보 수·피해 보정·뜬 상대(콤보 설계 4.3~4.5절, 2026-11-20) ──
+
+def test_combo_damage_table():
+    assert [match_module.combo_damage(20, nth) for nth in range(1, 9)] == [20, 20, 17, 15, 13, 11, 10, 10]
+    assert match_module.combo_damage(1, 7) == 1
+
+
+def _launcher(game, side=0):
+    """side 쪽이 →↘→ + 강을 넣는다(5틱)."""
+    for frame in (hold(6), hold(6), hold(3), hold(3), tap(6, "main_heavy")):
+        game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
+
+
+def _launched(game, gap=14, side=0):
+    """side 쪽이 올려치기를 맞혀 상대가 막 뜬 판."""
+    place(game, gap)
+    _launcher(game, side)
+    until(game, lambda: game.fighters[1 - side].state == "launched")
+
+
+def _reachable(game, side=0):
+    """뜬 상대가 내려와, 지금 누른 서서 약이 닿을 높이인가(공격자는 움직일 수 있다)."""
+    me, other = game.fighters[side], game.fighters[1 - side]
+    return me.actionable() and other.state == "launched" and other._vy < 0 and other.y < 28 * SUB
+
+
+def test_chained_hits_count_as_one_combo(game):
+    place(game, 20)
+    left, right = game.fighters
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: right.state == "hit_high")
+    assert game.combos == [1, 0] and game.combo_marks[0][0] == 1
+    until(game, lambda: left.move is not None and left.move.name == "stand_main_heavy", left=tap(5, "main_heavy"))
+    until(game, lambda: game.combos[0] == 2)
+    assert game.combo_marks[0] == (2, game.tick)
+    assert right.health == FULL - 4 - 14          # 둘째까지는 100%
+
+
+def test_third_move_of_a_combo_is_scaled(game):
+    place(game, 15)                                # 서서 몸 약(낮은 발차기)은 짧다
+    left, right = game.fighters
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: game.combos[0] == 1)
+    until(game, lambda: left.move.name == "stand_sub_light", left=tap(5, "sub_light"))
+    until(game, lambda: game.combos[0] == 2)
+    until(game, lambda: left.move.name == "stand_main_heavy", left=tap(5, "main_heavy"))
+    until(game, lambda: game.combos[0] == 3)
+    assert right.health == FULL - 4 - 3 - match_module.combo_damage(14, 3)
+
+
+def test_combo_ends_when_the_rival_can_move_again(game):
+    place(game, 20)
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: game.combos[0] == 1)
+    until(game, lambda: game.fighters[1].actionable())
+    assert game.combos[0] == 0
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: game.combos[0] == 1)       # 다시 1부터
+    assert game.fighters[1].health == FULL - 4 - 4
+
+
+def test_blocked_hit_breaks_the_count(game):
+    place(game, 20)
+    game.step(tap(5, "main_light"), hold(4))
+    run(game, 12, right=hold(4))
+    assert game.fighters[1].health == FULL
+    assert game.combos[0] == 0 and game.combo_marks[0] is None
+
+
+def test_launcher_then_juggle_counts_and_scales(game):
+    _launched(game)
+    left, right = game.fighters
+    assert game.combos[0] == 1 and right.health == FULL - 8
+    until(game, lambda: _reachable(game))
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: game.combos[0] == 2)
+    assert right.state == "launched" and right.juggles == 1 and right._vy > 0
+    until(game, lambda: right.state == "down")
+    assert right.health == FULL - 8 - 4
+
+
+def test_meter_comes_from_the_scaled_damage(game):
+    place(game, 15)
+    left, right = game.fighters
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: game.combos[0] == 1)
+    until(game, lambda: left.move.name == "stand_sub_light", left=tap(5, "sub_light"))
+    until(game, lambda: game.combos[0] == 2)
+    until(game, lambda: left.move.name == "stand_main_heavy", left=tap(5, "main_heavy"))
+    until(game, lambda: game.combos[0] == 3)
+    dealt = 4 + 3 + match_module.combo_damage(14, 3)
+    assert right.meter == dealt * 100 // FULL and left.meter == dealt * 150 // FULL
+
+
+def test_launched_body_is_not_solid_and_cannot_be_thrown(game):
+    _launched(game)
+    left, right = game.fighters
+    until(game, lambda: abs(right.x - left.x) < 8 * SUB, left=hold(6), limit=45)
+    assert right.state == "launched"                 # 뜬 몸 밑으로 들어갔다
+    assert not game._throwable(left, right)
+    spot = left.x
+    while right.state == "launched":                 # 낮게 내려온 뜬 몸도 나를 밀어내지 않는다
+        game.step(NEUTRAL, NEUTRAL)
+        assert left.x == spot or right.state != "launched"
+
+
+def test_ko_while_launched_falls_then_sits(game):
+    left, right = game.fighters
+    right.health = 5
+    _launched(game)
+    assert game.phase == "over" and (game.result, game.reason) == ("left", "ko")
+    until(game, lambda: right.state == "exhausted", limit=200)
+    assert right.y == 0
+
+
+def test_time_runs_out_while_launched(climate):
+    game = Match(climate, climate, intro=False, round_ticks=30)
+    _launched(game)
+    right = game.fighters[1]
+    until(game, lambda: game.phase == "over", limit=60)
+    assert right.state == "launched" and game.result == "left"
+    until(game, lambda: right.state == "exhausted", limit=200)
+    assert right.y == 0
+
+
+def test_juggle_at_the_wall_ends_and_bodies_settle(game):
+    left, right = game.fighters
+    wall = (STAGE_W - match_module.WALL) * SUB
+    left.x, right.x = wall - 16 * SUB, wall
+    _launcher(game)
+    until(game, lambda: right.state == "launched")
+    moved = []
+    for _ in range(400):
+        before = (left.x, right.x)
+        game.step(tap(5, "sub_light") if game.tick % 2 else NEUTRAL, NEUTRAL)
+        moved.append(max(abs(left.x - before[0]), abs(right.x - before[1])))
+        if right.state == "getup":
+            break
+    assert right.state == "getup"                      # 무한이 아니다
+    assert game.combo_marks[0][0] >= 2                 # 벽에서 받아치기가 들어갔다
+    assert max(moved) <= 8 * SUB                       # 누운 뒤 두 몸이 한 번에 튕기지 않는다
+
+
+def test_both_launched_on_the_same_tick(game):
+    place(game, 18)
+    for frame in (hold(6), hold(6), hold(3), hold(3), tap(6, "main_heavy")):
+        game.step(frame, frame)
+    until(game, lambda: all(fighter.state == "launched" for fighter in game.fighters))
+    assert game.combos == [1, 1]
+    until(game, lambda: all(fighter.state == "down" for fighter in game.fighters), limit=200)
+    assert [fighter.health for fighter in game.fighters] == [FULL - 8, FULL - 8]
+
+
+def test_multi_hit_shot_is_one_juggle(game, climate):
+    _launched(game)
+    left, right = game.fighters
+    spec = replace(climate.moves["special_breeze_heavy"].projectile, hits=3, gap=2, speed=1, knockdown=False)
+    game.projectiles.append(match_module.Shot(0, spec, right.x, right.y + 16 * SUB, 1, spec.hits, serial=7))
+    until(game, lambda: not game.projectiles, limit=60)
+    assert right.juggles == 1 and game.combos[0] == 4      # 올려치기 + 탄 세 번
+    assert right.state == "launched"
+    assert right.health == FULL - 8 - 3 * spec.damage      # 한 탄의 세 타격은 콤보의 같은(둘째) 동작이다: 보정 없음
+
+
+def test_full_juggle_lets_no_new_move_in(game):
+    _launched(game)
+    left, right = game.fighters
+    right.juggles = 5                                      # 상한을 채우고 그 동작의 남은 타격만 기다리는 중
+    right._juggle_source = ("move", 0, -1)
+    until(game, lambda: _reachable(game))
+    health = right.health
+    game.step(tap(5, "main_light"), NEUTRAL)
+    until(game, lambda: right.state == "down")
+    assert right.health == health
+
+
+def test_combo_mirrors_when_sides_swap(climate):
+    def play(side):
+        game = Match(climate, climate, intro=False)
+        _launched(game, side=side)
+        until(game, lambda: _reachable(game, side))
+        frame = tap(5, "main_light")
+        game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
+        run(game, 150)
+        me, other = game.fighters[side], game.fighters[1 - side]
+        return other.health, game.combo_marks[side][0], abs(other.x - me.x), other.state
+    assert play(0) == play(1)
+    assert play(0)[1] == 2
+
+
+def test_throw_starts_a_combo_at_one(game):
+    place(game, 14)
+    game.step(tap(6, "main_heavy"), NEUTRAL)
+    until(game, lambda: game.fighters[1].state == "held")
+    assert game.combos[0] == 1 and game.combo_marks[0][0] == 1
+    until(game, lambda: game.fighters[1].state == "fall")
+    run(game, 1)
+    assert game.combos[0] == 0

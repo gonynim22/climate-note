@@ -11,6 +11,10 @@
 - 받아넘기기(표시 설계 2026-11-19): 받은 순간의 틱·받은 사람·자리(caught)를 적는다. 그리기(hud '회수!')만 쓴다.
 - 효과음(효과음 설계 4.4절, 2026-11-20): 틱마다 sounds를 비우고 그 틱의 사건(맞음·막음·잡기·받아넘기기·탄·멈춤 기술·
   넘어져 눕기·KO·시간 끝)을 소리 이름(sfx.NAMES)으로 적는다. 흐름(flow.Game)이 모아 창·체험판에 넘긴다. 규칙·snapshot에는 쓰지 않는다.
+- 콤보(콤보 설계 4.3~4.5절, 2026-11-20): 공격자마다 이어 맞힌 수(combos)를 센다. 맞는 쪽이 직전 타격 뒤로 한 번도
+  움직일 수 없었으면(맞은 경직·뜬 상태·붙들림) 이어진 것이고, 그렇지 않으면 1부터다. 콤보의 몇 번째 동작(탄)인지로
+  피해를 줄인다(combo_damage, 기력도 줄인 피해로 번다. 한 동작의 여러 타격은 같은 번째라 초필살기 혼자는 줄지 않는다). combo_marks는 (수, 마지막으로 맞힌 틱)이고 그리기(hud 'N HIT')만 쓴다.
+  뜬 상대(launched)는 몸이 부딪히지 않고, 받아치기 상한을 채우면 새 동작·새 탄에 맞지 않는다(Fighter.accepts).
 - 연습 판(practice)은 끝나지 않는다: 시간이 없고 체력은 1 밑으로 내려가지 않으며, 두 사람이 움직일 수 있는 자세로
   마지막으로 체력이 깎인 뒤 PRACTICE_REFILL틱이 지나면 두 사람 체력과 왼쪽(나) 기력이 가득 찬다.
 """
@@ -37,6 +41,16 @@ ROUND_TICKS = 2700       # 한 판의 시간(틱, 45초). 60초에서 줄였다(
 PRACTICE_REFILL = 60    # 연습 판: 마지막으로 체력이 깎인 뒤 이만큼(틱) 지나면 가득 찬다
 _STUNNED =("block_stand", "block_crouch", "hit_high", "hit_low")
 _NEUTRAL = InputFrame()
+COMBO_SCALE = (100, 100, 85, 75, 65, 55)    # 콤보의 1·2·…번째 동작(탄)의 피해(%). 그 뒤는 COMBO_FLOOR
+COMBO_FLOOR = 50
+_COMBO_STATES = ("hit_high", "hit_low", "launched", "held")     # 맞는 쪽이 움직일 수 없어 콤보가 이어지는 상태
+_AIRBORNE = ("fall", "launched")            # 몸이 부딪히지 않고, 땅에 닿으면 먼지·쿵이 나는 상태
+
+
+def combo_damage(damage: int, nth: int) -> int:
+    """콤보의 nth번째(1부터) 동작·탄의 타격이 주는 피해(정수 내림, 최소 1). 한 동작의 여러 타격은 같은 번째다."""
+    share = COMBO_SCALE[nth - 1] if nth <= len(COMBO_SCALE) else COMBO_FLOOR
+    return max(1, damage * share // 100)
 
 
 @dataclass
@@ -52,6 +66,7 @@ class Shot:
     age: int = 0
     vy: int = 0                          # 올라가는 속도(포물선 탄, 1/16 도트/틱)
     strong: bool = False                 # 초필살기가 낸 탄(맞히면 큰 별, 마지막 타격이 마무리)
+    serial: int = 0                      # 탄마다 다른 번호(뜬 상대가 '같은 탄의 다음 타격'을 알아본다)
 
     def box(self) -> tuple:
         x1, y1, x2, y2 = (value * SUB for value in self.spec.box)
@@ -141,6 +156,11 @@ class Match:
         self._calm = 0                   # 연습 판: 마지막으로 체력이 깎인 뒤 지난 틱
         self._seen_health = tuple(fighter.health for fighter in self.fighters)
         self.sounds: list[str] = []      # 이번 틱의 효과음 이름(step 맨 앞에서 비운다, 소리용)
+        self.combos = [0, 0]             # 공격자 자리마다 지금 이어지는 콤보 수(피해 보정에 쓴다: 규칙 상태)
+        self.combo_marks: list = [None, None]    # 공격자 자리마다 (콤보 수, 마지막으로 맞힌 틱)(그리기용)
+        self._combo_moves = [0, 0]       # 그 콤보에 든 동작·탄의 수(피해 보정은 동작 단위로 센다)
+        self._combo_source: list = [None, None]  # 그 콤보에서 마지막으로 맞힌 동작·탄의 표
+        self._shot_serial = 0
 
     # ── 틱 ──
     def step(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
@@ -185,9 +205,10 @@ class Match:
         for index, fighter in enumerate(self.fighters):
             shot = fighter.take_projectile()
             if shot is not None:
+                self._shot_serial += 1
                 self.projectiles.append(Shot(index, shot, fighter.x + fighter.facing * shot.x * SUB,
                                              shot.y * SUB, fighter.facing, shot.hits, vy=shot.rise,
-                                             strong=_is_super(fighter)))
+                                             strong=_is_super(fighter), serial=self._shot_serial))
                 self.sounds.append("shot")
             spark = fighter.take_spark()
             if spark is not None:
@@ -198,9 +219,12 @@ class Match:
                 self.sounds.append("special")
                 if _is_super(fighter):
                     self.super_from = (index, self.tick, pause)
-            if before[index] in ("air", "fall") and fighter.state in ("land", "down", "exhausted"):
+            if before[index] in ("air", *_AIRBORNE) and fighter.state in ("land", "down", "exhausted"):
                 self.effects.append(Effect("dust", fighter.x // SUB, 0))
             self._note_landing(before[index], fighter)
+        for side in (0, 1):                      # 맞는 쪽이 움직일 수 있게 됐으면(또는 무적으로 갔으면) 그 콤보는 끝났다
+            if self.fighters[1 - side].state not in _COMBO_STATES:
+                self.combos[side] = 0
         self._keep_apart(places)
         self._resolve_hits()
         self._move_shots()
@@ -208,8 +232,8 @@ class Match:
         self._judge()
 
     def _note_landing(self, was: str, fighter: Fighter) -> None:
-        """넘어지던(fall) 사람이 땅에 누웠다(down, KO면 exhausted): 쿵."""
-        if was == "fall" and fighter.state in ("down", "exhausted"):
+        """넘어지던(fall)·떠 있던(launched) 사람이 땅에 누웠다(down, KO면 exhausted): 쿵."""
+        if was in _AIRBORNE and fighter.state in ("down", "exhausted"):
             self.sounds.append("down")
 
     @property
@@ -245,9 +269,9 @@ class Match:
         a, b = self.fighters
         low, high = WALL * SUB, (STAGE_W - WALL) * SUB
         a.x, b.x = min(max(a.x, low), high), min(max(b.x, low), high)
-        falling = any(fighter.state == "fall" for fighter in self.fighters)
+        falling = any(fighter.state in _AIRBORNE for fighter in self.fighters)
         solid = (abs(a.y - b.y) < JUMP_OVER * SUB
-                 and all(fighter.state not in ("fall", "held") for fighter in self.fighters))
+                 and all(fighter.state not in ("held", *_AIRBORNE) for fighter in self.fighters))
         need = (a.stats.width + b.stats.width) * SUB // 2
         overlapping = solid and abs(b.x - a.x) < need
         # 넘어지는 동안은 몸이 부딪히지 않아 겹칠 수 있다: 땅에 닿은 뒤에는 한 번에 튕기지 않고 SETTLE_STEP씩 뗀다(4묶음 사소 ①)
@@ -300,6 +324,8 @@ class Match:
                     break
                 if grab and not (defender.grounded() and defender.state not in _STUNNED and not defender.grab_safe()):
                     continue
+                if not defender.accepts(self._move_source(attacker)):    # 받아치기 상한을 채운 뜬 상대: 새 동작은 지나간다
+                    continue
                 landed.append((attacker, defender, index, box, body, hit, grab))
                 break
         for attacker, defender, index, box, body in caught:     # 받음은 그 틱의 다른 판정보다 먼저다
@@ -321,21 +347,49 @@ class Match:
                 landed, blocks, standing, kinds):
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
+            side = self.fighters.index(attacker)
+            dealt = hit.damage
             if grab:
+                self._count(side, self._move_source(attacker), start=True)    # 잡기는 콤보의 첫 타격이다(보정 없음)
                 defender.take_throw(hit.damage, toward=attacker.facing, hold=attacker.move.hold or HELD_TICKS)
                 attacker.begin_toss()
             else:
-                defender.take_hit(hit, blocked=blocked, toward=toward)
-                if self._at_wall(defender, toward) and grounded:
+                if blocked:
+                    self.combos[side] = 0
+                else:
+                    dealt = combo_damage(hit.damage, self._count(side, self._move_source(attacker)))
+                defender.take_hit(hit, blocked=blocked, toward=toward, damage=dealt,
+                                  source=self._move_source(attacker), final=last)
+                # 뜬 상대는 벽에서 공격자를 밀어내지 않는다(구석 받아치기가 타격마다 멀어지지 않게)
+                if self._at_wall(defender, toward) and grounded and defender.state != "launched":
                     rebounds.append((attacker, hit.push * SUB, -toward))
             last = last or (strong and not blocked and defender.health <= 0)    # 마지막 타격 전에 KO여도 마무리
-            self._reward(attacker, defender, hit.damage, blocked)
+            self._reward(attacker, defender, dealt, blocked)
             x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
             y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             self._impact(x, y, blocked, strong=strong, last=last)
             self.sounds.append(_hit_sound(hit, blocked=blocked, strong=strong, grab=grab))
         for attacker, distance, toward in rebounds:
             attacker.add_shove(distance, toward)
+
+    def _move_source(self, attacker: Fighter) -> tuple:
+        """attacker가 지금 하는 동작의 표(뜬 상대가 같은 동작의 다음 타격을 알아본다)."""
+        return "move", self.fighters.index(attacker), attacker.serial
+
+    def _count(self, side: int, source: tuple, *, start: bool = False) -> int:
+        """side 쪽이 source(동작·탄의 표)로 막히지 않은 타격을 하나 맞혔다: 콤보 수를 올리고(start면 1부터) 표시를 남긴다.
+
+        이 콤보의 몇 번째 동작인지 돌려준다(피해 보정용). 한 동작·한 탄의 여러 타격은 같은 번째다: 여러 번 치는
+        초필살기가 혼자서 제 타격끼리 보정되지 않는다.
+        """
+        if start or self.combos[side] == 0:
+            self.combos[side], self._combo_moves[side], self._combo_source[side] = 0, 0, None
+        self.combos[side] += 1
+        if source != self._combo_source[side]:
+            self._combo_moves[side] += 1
+            self._combo_source[side] = source
+        self.combo_marks[side] = (self.combos[side], self.tick)
+        return self._combo_moves[side]
 
     def _catch(self, attacker: Fighter, defender: Fighter, index: int, box: tuple, body: tuple) -> None:
         """defender가 받는 창에서 attacker의 타격을 받았다: 공격자를 잡기처럼 붙들고 되받아친다(설계 4절).
@@ -350,6 +404,7 @@ class Match:
             defender.facing = -defender.facing
         self.caught = (self.tick, self.fighters.index(defender), defender.x // SUB)
         attacker.connected.add(index)
+        self._count(self.fighters.index(defender), self._move_source(defender), start=True)  # 받은 쪽 콤보의 첫 타격
         attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
         defender.begin_toss(counter.toss)
         self._reward(defender, attacker, counter.damage, False)
@@ -407,11 +462,19 @@ class Match:
                 continue
             if shot.spec.drop and shot.vy >= 0:                   # 포물선 탄은 내려오는 동안만 몸에 맞는다(바로 앞 상대는 넘는다)
                 continue
+            source = ("shot", shot.serial)
+            if not defender.accepts(source):                      # 받아치기 상한을 채운 뜬 상대: 새 탄은 지나간다
+                continue
             last = shot.hits_left == 1
             blow = shot.spec if last else replace(shot.spec, knockdown=False)
             blocked = _guarded(defender.blocking(), blow.guard)
-            defender.take_hit(blow, blocked=blocked, toward=shot.direction)
-            self._reward(self.fighters[shot.owner], defender, blow.damage, blocked)
+            dealt = blow.damage
+            if blocked:
+                self.combos[shot.owner] = 0
+            else:
+                dealt = combo_damage(blow.damage, self._count(shot.owner, source))
+            defender.take_hit(blow, blocked=blocked, toward=shot.direction, damage=dealt, source=source, final=last)
+            self._reward(self.fighters[shot.owner], defender, dealt, blocked)
             self._impact(shot.x // SUB, shot.y // SUB, blocked, strong=shot.strong, last=last or defender.health <= 0)
             self.sounds.append(_hit_sound(blow, blocked=blocked, strong=shot.strong))
             shot.hits_left -= 1
