@@ -65,6 +65,13 @@ def torso_rule(character: str, idle: np.ndarray | None) -> Callable[[np.ndarray]
     return torso.torso_rule(character, idle)
 
 
+def fine_torso_rule(character: str, idle: np.ndarray | None) -> Callable[[np.ndarray], float | None]:
+    """새 그림 시트 칸의 몸통 x를 재는 함수(torso.fine_torso_rule: 대기를 다시 그린 캐릭터는 얼려 둔 몸통 색)."""
+    if character not in TORSO and character not in torso.FINE_COLORS and idle is None:
+        raise ValueError(f"{character}: 몸통 색을 뽑을 대기 자세가 없습니다(idle 장을 준다)")
+    return torso.fine_torso_rule(character, idle)
+
+
 def torso_x(cell: np.ndarray, character: str, idle: np.ndarray | None = None) -> float | None:
     """칸 안 몸통 화소 열의 중앙값(칸 x). 규칙은 torso_rule."""
     return torso_rule(character, idle)(cell)
@@ -92,7 +99,7 @@ def shifts(old: QImage, old_manifest: dict, new: QImage, new_manifest: dict, cha
     old_px, new_px = rgba(old), rgba(new)
     old_x, new_x = old_manifest["origin"][0], new_manifest["origin"][0]
     old_rule = torso_rule(character, _idle_cell(old_px, old_manifest))
-    new_rule = torso_rule(character, _idle_cell(new_px, new_manifest))
+    new_rule = fine_torso_rule(character, _idle_cell(new_px, new_manifest))
     moves = {}
     for anim, cells in old_manifest["animations"].items():
         fine = new_manifest["animations"][anim]
@@ -340,7 +347,8 @@ def unknown_rows(character) -> list[dict]:
     dot, fine = character.sheet, character.sheet_hd
     dot_px, fine_px = _sheet_pixels(dot), _sheet_pixels(fine)
     manifests = [{"cell": sheet.cell, "columns": sheet.columns, "animations": sheet.animations} for sheet in (dot, fine)]
-    rules = [torso_rule(character.id, _idle_cell(px, manifest)) for px, manifest in zip((dot_px, fine_px), manifests)]
+    rules = [torso_rule(character.id, _idle_cell(dot_px, manifests[0])),
+             fine_torso_rule(character.id, _idle_cell(fine_px, manifests[1]))]
     rows = []
     for anim in dot.animations:
         for frame in range(len(dot.animations[anim])):

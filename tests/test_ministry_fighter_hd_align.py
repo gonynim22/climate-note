@@ -517,3 +517,57 @@ def test_climate_idle_has_the_build_of_the_walk():
     walk_face = float(np.median([face for face, _ in walk]))
     assert idle_face / walk_face <= 1.08, (idle_face, walk_face)
     assert min(legs for _, legs in walk) <= idle_legs <= max(legs for _, legs in walk), (idle_legs, walk)
+
+
+def _generic_build(px: np.ndarray, character: str) -> tuple[int | None, float]:
+    """(얼굴 폭, 다리 합 굵기): 얼굴은 캐릭터 얼굴 규칙, 다리는 키의 62~90% 줄에서 행마다 불투명 화소 수의 중앙값."""
+    solid = px[:, :, 3] >= torso.OPAQUE
+    ys = np.nonzero(solid)[0]
+    height = ys.max() - ys.min() + 1
+    rows = solid[ys.min() + int(height * 0.62): ys.min() + int(height * 0.90)]
+    face = torso.FACE_RULES.get(character, torso.face_box)(px)
+    return (face[2] - face[0]) if face else None, float(np.median([r.sum() for r in rows if r.any()]))
+
+
+# 대기를 걷기 몸으로 다시 그린 캐릭터(2026-11-20 '다른 캐릭터도', idle-redo-20261120 묶음마다 더한다)
+REDRAWN_IDLE = ("science", "justice", "defense", "sme", "veterans", "finance", "agriculture")
+
+
+@pytest.mark.parametrize("character", REDRAWN_IDLE)
+def test_redrawn_idle_has_the_build_of_the_walk(character):
+    """같은 키에서 대기 얼굴 폭이 걷기 중앙값의 1.13배를 넘지 않고(옆얼굴 얼굴 재기가 1~2화소 흔들린다),
+    다리 합 굵기가 걷기 중앙값의 0.85~1.15배 안이다. 옛 대기는 과기 1.24·법무 1.21·국방 1.20배였다."""
+    sheet, manifest = _sheet_image(DATA / "sprites_hd", character)
+    px = _rgba(sheet)
+    idle_face, idle_legs = _generic_build(hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0]), character)
+    walk = [_generic_build(hd_align.cell_pixels(px, manifest, i), character) for i in manifest["animations"]["walk_f"]]
+    walk_face = float(np.median([face for face, _ in walk if face]))
+    walk_legs = float(np.median([legs for _, legs in walk]))
+    assert idle_face / walk_face <= 1.13, (idle_face, walk_face)
+    assert 0.85 <= idle_legs / walk_legs <= 1.15, (idle_legs, walk_legs)
+
+
+def test_fine_rule_uses_the_torso_colors_frozen_from_the_old_idle(monkeypatch):
+    """대기를 다시 그린 캐릭터(2026-11-20)는 새 그림 시트의 몸통 색을 옛 대기에서 뽑아 둔 색으로 잰다.
+    새 대기에서 다시 뽑으면 가슴 색이 바뀌어 모든 자세의 자리가 최대 8칸 움직였다(과기·국방·중기·보훈·재경·농식품)."""
+    frozen, sampled = (200, 40, 40, 255), (60, 120, 230, 255)                 # 둘 다 테두리로 볼 만큼 어둡지 않다
+    monkeypatch.setattr(torso, "FINE_COLORS", {"defense": [[200, 40, 40]]})
+    idle = _cell(40, 40, (sampled, 5, 5, 35, 35))                   # 새 대기: 뽑으면 파랑
+    cell = _cell(40, 40, (frozen, 20, 10, 24, 30), (sampled, 2, 10, 6, 30))
+    assert hd_align.fine_torso_rule("defense", idle)(cell) == 21.5            # 얼려 둔 빨강 몸통
+    assert hd_align.torso_rule("defense", idle)(cell) == 3.5                  # 옛 규칙은 새 대기에서 뽑은 파랑
+
+
+def test_fine_rule_without_frozen_colors_is_the_old_rule(monkeypatch):
+    monkeypatch.setattr(torso, "FINE_COLORS", {})
+    idle = _cell(40, 40, (JACKET, 5, 5, 35, 35))
+    cell = _cell(40, 40, (JACKET, 20, 10, 24, 30))
+    assert hd_align.fine_torso_rule("defense", idle)(cell) == hd_align.torso_rule("defense", idle)(cell)
+
+
+def test_frozen_torso_colors_are_rgb_triples_for_characters_without_a_hand_rule():
+    assert torso.FINE_COLORS, "몸통 색을 얼려 둔 캐릭터가 없다"
+    for character, colors in torso.FINE_COLORS.items():
+        assert character not in torso.COLOR_RULES, character
+        assert colors and all(len(c) == 3 and all(0 <= v <= 255 for v in c) for c in colors), character
+    assert set(REDRAWN_IDLE) <= set(torso.FINE_COLORS) | set(torso.COLOR_RULES)

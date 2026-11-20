@@ -9,6 +9,8 @@
 피부색 얼굴이 없으면(성평등부 정령) 불투명 범위 높이의 35~65% 줄, 가로 가운데 30% 열을 쓴다.
 """
 import colorsys
+import json
+from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
@@ -204,3 +206,18 @@ def torso_rule(character: str, idle: np.ndarray | None):
         return lambda px: rule_x(px, rule, face)
     colors = sample_colors(idle) if idle is not None else np.zeros((0, 3), np.uint8)
     return lambda px: torso_x(px, colors)
+
+
+# ── 대기를 다시 그린 캐릭터(2026-11-20 '다른 캐릭터도'): 새 그림 시트의 몸통 색을 옛 대기에서 뽑아 둔 그대로 쓴다 ──
+# 새 대기에서 다시 뽑으면 가슴 색이 바뀌어 굽기가 모든 자세를 최대 8칸 옮겼다. 옛 도트 시트에는 쓰지 않는다.
+FINE_COLORS_FILE = Path(__file__).with_name("torso_fine_colors.json")
+FINE_COLORS: dict[str, list[list[int]]] = (json.loads(FINE_COLORS_FILE.read_text(encoding="utf-8"))
+                                           if FINE_COLORS_FILE.is_file() else {})
+
+
+def fine_torso_rule(character: str, idle: np.ndarray | None):
+    """새 그림(128) 시트 칸의 몸통 x를 재는 함수. FINE_COLORS에 있으면 그 색, 없으면 torso_rule(손 규칙·idle 색)."""
+    if character not in COLOR_RULES and character in FINE_COLORS:
+        colors = np.array(FINE_COLORS[character], np.uint8)
+        return lambda px: torso_x(px, colors)
+    return torso_rule(character, idle)

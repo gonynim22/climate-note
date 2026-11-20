@@ -471,7 +471,7 @@ def build(folder: Path) -> Built:
         raise PilotError(f"poses.json: 게임에 없는 동작 {', '.join(extra)}")
     with Image.open(folder / "idle.png") as image:
         idle = np.asarray(image.convert("RGBA"))
-    palette, measure = _palette(idle), torso.torso_rule(data["character"], idle)   # 굽기와 같은 몸통 규칙
+    palette, measure = _palette(idle), torso.fine_torso_rule(data["character"], idle)   # 굽기와 같은 몸통 규칙
     canvas, anchor, known = _place(idle, data["cell"], data["origin"], measure, "idle.png")
     poses = {"idle": canvas}
     records = {"idle": {"id": "idle", "sheet": "idle.png", "torso_x": anchor, "torso_known": known,
