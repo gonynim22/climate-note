@@ -9,7 +9,6 @@ STRENGTHS = {"light": "약", "heavy": "강"}
 VERSIONS = {"light": "약", "heavy": "강", "ex": "강화"}
 POSTURES = {"stand": "서서", "crouch": "앉아", "jump": "점프"}
 KEY_NAMES = {"main_light": "Z", "main_heavy": "X", "sub_light": "A", "sub_heavy": "S"}
-MOTION_GLYPHS = {"qcf": "↓↘→", "qcb": "↓↙←", "charge_up": "↓ 모았다 ↑", "super": "↓↘→ ↓↘→"}
 KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
@@ -51,8 +50,13 @@ MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기" 
 MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르면 무대가 차례로 바뀐다(무대 설계 9절)
 MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 멈춤 메뉴의 음악 줄. 고르거나 M 키로 바꾼다(음악 설계 8절)
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
-MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
-COUNTER_HELP = "받아넘기기 — 몸이 빛날 때 닿은 타격을 되받아친다"   # 받아넘기기가 있는 캐릭터만(2026-11-19 표시 설계)
+MOVES_FACING = "오른쪽 볼 때"                # 기술표 왼쪽 판 제목 줄 오른쪽(방향은 오른쪽을 볼 때 기준)
+MOVES_BASICS, MOVES_PICK = "기본 조작", "고르기"     # 기술표 첫 줄·↑↓ 키 옆 안내
+BASIC_BLOCK, BASIC_RUN, BASIC_BACK, BASIC_THROW, BASIC_NEAR = "막기", "달리기", "빠지기", "잡기", "붙어서"
+BASIC_EX, BASIC_EX_TEXT = "강화판", "약·강 함께 · 기력 절반"
+BASIC_LINK, BASIC_LINK_TEXT = "이어 넣기", "기본기 닿을 때 커맨드"
+BASIC_POSTURES = "앉아서·점프해서 누르면 다른 기본기"
+BUTTON_STRENGTHS, BUTTON_ANY, TIMES_TWO = "약·강", "단추", "×2"   # 커맨드 키 뒤의 단추 칸, 초필살기는 ↓↘→ ×2
 
 # ── 기술표 C안(2026-11-20 설계): 종류 딱지·막는 법 딱지·설명. movelist가 자료로 고른다 ──
 KIND_NAMES = {"shot": "날리기", "rush": "돌진", "hit": "치기", "grab": "붙잡기", "counter": "받아넘기기"}
@@ -138,42 +142,3 @@ def display_name(character: Character, move_name: str) -> str:
                 name = character.command_names[motion]
                 return name if motion == "super" else f"{name}({VERSIONS[version]})"
     return move_name
-
-
-def _use(character: Character, motion: str) -> str:
-    """기술표 줄 끝의 쓰임 꼬리표: 받아넘기기·붙잡기(4단계 새 규칙)는 약 판의 자료로 가른다."""
-    move = character.moves[character.commands[motion]["light"]]
-    if move.counter is not None:
-        return " (받아넘기기)"
-    return " (붙잡기)" if move.throw else ""
-
-
-def _has_counter(character: Character) -> bool:
-    """특수기 셋·필살기 가운데 약 판이 받는 자세인 것이 있는가(_use와 같이 약 판 자료로 가른다)."""
-    return any(character.moves[versions["light"]].counter is not None for versions in character.commands.values())
-
-
-def move_list_lines(character: Character) -> list[str]:
-    """기술표의 줄. 방향은 오른쪽을 볼 때 기준이다."""
-    stance = character.stance
-
-    def key(button: str) -> str:
-        return f"{button_label(stance, button)} {KEY_NAMES[button]}"
-
-    lines = [
-        f"{key('main_light')}   {key('main_heavy')}",
-        f"{key('sub_light')}   {key('sub_heavy')}",
-        "앉아서·공중에서도 단추마다 다른 기본기",
-        "달리기 → →   뒤로 빠지기 ← ←",
-        f"잡기 붙어서 → + {button_label(stance, 'main_heavy')}   막기 ← 또는 ↙",
-    ]
-    lines += [f"{character.command_names[motion]} — {MOTION_GLYPHS[motion]} + 약·강{_use(character, motion)}"
-              for motion in ("qcf", "qcb", "charge_up") if motion in character.commands]
-    if _has_counter(character):
-        lines.append(COUNTER_HELP)
-    lines += ["강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)", "이어 넣기 — 기본기가 닿은 순간 커맨드"]
-    if "super" in character.commands:
-        use = _use(character, "super").strip(" ()")          # 받아넘기기·붙잡기 필살기(5묶음 계획 과제 3, 4묶음 사소 2)
-        lines.append(f"{character.command_names['super']} — {MOTION_GLYPHS['super']} + 단추 (기력 가득"
-                     f"{'·' + use if use else ''})")
-    return lines

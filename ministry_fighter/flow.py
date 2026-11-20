@@ -270,11 +270,6 @@ class Game:
         match = self.match
         return movelist.entries(match.fighters[0].character) if match is not None else ()
 
-    def move_list_lines(self) -> list:
-        """지금 화면에 나와 있는 내 사람의 기술표."""
-        match = self.match
-        return labels.move_list_lines(match.fighters[0].character) if match is not None else []
-
     # ── 창이 보이고 숨기 ──
     def show(self, motion: bool) -> None:
         """창이 보였다(오프닝 설계 7.1). 숨김 뒤 처음 보이면(맨 처음 포함) 오프닝(움직임 끔·자료 없음이면 제목)이다.

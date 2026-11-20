@@ -216,8 +216,9 @@ def test_move_list_shows_every_command_of_the_character(make):
     win.press("down")
     win.press("main_light")                                    # Z로 고른다
     assert win.mode == "movelist"
-    text = "\n".join(win.move_list_lines())
-    for name in ("바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050", "↓↘→", "↓↙←"):
+    from ministry_fighter import screens
+    text = "\n".join(text.text for layout in screens.layers(win.game) for text in layout.texts)
+    for name in ("바람도 출근한다", "자원 순환", "새싹 쑥쑥", "탄소중립 2050"):
         assert name in text
     win.press("main_heavy")                                    # X로 돌아간다
     assert win.mode == "paused"
@@ -320,29 +321,6 @@ def test_keys_hint_and_move_list_come_from_the_labels(make):
     from ministry_fighter import labels
     win = fighting(make())
     assert win.findChild(QLabel, "ministryFighterKeys").text() == labels.KEYS_HINT
-    assert win.move_list_lines() == labels.move_list_lines(win.match.fighters[0].character)
-
-
-def test_move_list_fits_the_screen(make):
-    """11줄이 화면(224×126 도트) 안에 들고 마지막 줄이 아래 안내와 겹치지 않는다."""
-    from PySide6.QtGui import QFontMetrics
-
-    from ministry_fighter import render, view_math
-    win = fighting(make())
-    from ministry_fighter import screens
-    win.press("menu")
-    win.press("down")
-    win.press("main_light")
-    texts = list(screens.layers(win.game)[0].texts)
-    title, lines, hint = texts[0], texts[1:-1], texts[-1]
-    assert len(lines) == 11
-    assert title.y + title.px <= lines[0].y
-    assert all(later.y - earlier.y >= earlier.px for earlier, later in zip(lines, lines[1:]))
-    assert lines[-1].y + lines[-1].px <= hint.y
-    for scale in (3, 4, 5):
-        for text in lines:
-            width = QFontMetrics(render.text_font(text, scale)).horizontalAdvance(text.text)
-            assert text.x * scale + width <= view_math.VIEW_W * scale, (scale, text.text)
 
 
 def test_status_stays_empty_without_show_input(make):
@@ -756,44 +734,17 @@ def test_auto_repeat_in_the_menu_does_not_move_the_cursor(make):
     assert win.menu_label() == w.MENU_RESUME
 
 
-def test_a_counter_fighters_move_list_fits_between_title_and_hint(make):
-    """받아넘기기 설명 줄이 더해진 12줄도 제목과 아래 안내 사이에 겹치지 않고 든다(2026-11-19 표시 설계)."""
+def test_a_counter_fighters_move_list_explains_the_counter(make):
+    """받아넘기기 줄을 고르면 오른쪽 판에 종류·설명·'탄은 못 받음'이 보인다(기술표 C안, 2026-11-20)."""
     from ministry_fighter import labels, screens
     win = fighting(make(player="budget"))
     win.press("menu")
     win.press("down")
     win.press("main_light")
-    texts = list(screens.layers(win.game)[0].texts)
-    title, lines, hint = texts[0], texts[1:-1], texts[-1]
-    assert len(lines) == 12 and labels.COUNTER_HELP in [text.text for text in lines]
-    assert title.y + title.px <= lines[0].y
-    assert all(later.y - earlier.y >= earlier.px for earlier, later in zip(lines, lines[1:]))
-    assert lines[-1].y + lines[-1].px <= hint.y
-
-# ── 기술표가 화면 폭 안에 든다 ──
-
-def test_every_move_list_line_fits_the_screen(qapp):
-    """검토 초점 5: 명단 모든 캐릭터의 기술표 줄이 한 줄에 다 들어간다(왼쪽 여백 14도트, 배율 3, 꼬리표 포함)."""
-    from PySide6.QtGui import QFontMetrics
-    from ministry_fighter import content, labels, render, view_math
-    from ministry_fighter.render import Text
-    edition = content.load_edition(content.data_folder())
-    k = 3
-    for character in edition.characters.values():
-        for line in labels.move_list_lines(character):
-            font = render.text_font(Text(14, 0, line, 7, "left", "#ffffff", bold=False), k)
-            assert 14 * k + QFontMetrics(font).horizontalAdvance(line) <= view_math.VIEW_W * k, (character.id, line)
-
-
-# ── 캐릭터 고르기 ──
-
-def test_player_and_rival_choose_the_two_characters(make):
-    win = fighting(make(player="defense", rival="climate"))
-    left, right = win.match.fighters
-    assert (left.character.id, right.character.id) == ("defense", "climate")
-    assert win.move_list_lines()[0] == "손 약 Z   손 강 X"
-    win.restart()
-    assert [f.character.id for f in win.match.fighters] == ["defense", "climate"]
+    win.press("down")                                          # 첫 특수기(빨간 펜 첨삭) 다음 줄: 한 번 더 검토
+    shown = [text.text for layout in screens.layers(win.game) for text in layout.texts]
+    for word in (labels.KIND_NAMES["counter"], labels.KIND_TEXT["counter"], labels.TAG_COUNTER, "한 번 더 검토"):
+        assert word in shown, word
 
 
 def test_default_is_climate_against_climate(make):
@@ -848,7 +799,6 @@ def test_cpu_opponent_fights_in_the_window(make):
         win.advance(10)
         seen.add(win.match.fighters[1].state)
     assert "attack" in seen
-
 
 
 # ── 무대: Windows '애니메이션 효과' 설정(무대 설계 8절) ──

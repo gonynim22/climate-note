@@ -40,45 +40,6 @@ def test_specials_show_their_version_and_the_super_only_its_name(climate):
     assert {name: labels.display_name(climate, name) for name in expected} == expected
 
 
-def test_move_list_has_eleven_lines_with_the_names_from_the_data(climate):
-    assert labels.move_list_lines(climate) == [
-        "장비 약 Z   장비 강 X",
-        "몸 약 A   몸 강 S",
-        "앉아서·공중에서도 단추마다 다른 기본기",
-        "달리기 → →   뒤로 빠지기 ← ←",
-        "잡기 붙어서 → + 장비 강   막기 ← 또는 ↙",
-        "바람도 출근한다 — ↓↘→ + 약·강",
-        "자원 순환 — ↓↙← + 약·강",
-        "새싹 쑥쑥 — ↓ 모았다 ↑ + 약·강",
-        "강화판 — 같은 커맨드 + 같은 줄 약·강 함께 (기력 절반)",
-        "이어 넣기 — 기본기가 닿은 순간 커맨드",
-        "탄소중립 2050 — ↓↘→ ↓↘→ + 단추 (기력 가득)",
-    ]
-
-
-def test_counter_and_grab_moves_are_marked_in_the_move_list():
-    """받아넘기기·붙잡기 기술은 기술표 줄 끝에 쓰임을 붙인다(4단계 새 규칙)."""
-    from dataclasses import replace
-    edition = content.load_edition(DATA)
-    lines = labels.move_list_lines(edition.characters["budget"])
-    assert "한 번 더 검토 — ↓↙← + 약·강 (받아넘기기)" in lines
-    assert "빨간 펜 첨삭 — ↓↘→ + 약·강" in lines
-    defense = edition.characters["defense"]
-    grabbing = replace(defense, moves={**defense.moves, "special_rush_light": replace(
-        defense.moves["special_rush_light"], throw=True)})
-    assert "5분 대기 — ↓↘→ + 약·강 (붙잡기)" in labels.move_list_lines(grabbing)
-
-
-def test_super_lines_show_their_use():
-    """5묶음 계획 과제 3(4묶음 사소 2): 필살기 줄에도 쓰임 꼬리표를 붙인다. 받아넘기기 필살기·붙잡기 필살기·그 밖."""
-    edition = content.load_edition(DATA)
-    last = {ident: labels.move_list_lines(edition.characters[ident])[-1] for ident in ("justice", "ocean", "climate")}
-    glyphs = labels.MOTION_GLYPHS["super"]
-    assert last["justice"] == f"법 앞에 평등 — {glyphs} + 단추 (기력 가득·받아넘기기)"
-    assert last["ocean"] == f"만선 귀항 — {glyphs} + 단추 (기력 가득·붙잡기)"
-    assert last["climate"] == f"탄소중립 2050 — {glyphs} + 단추 (기력 가득)"
-
-
 def test_keys_hint_names_the_one_layout():
     assert labels.KEYS_HINT == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
@@ -90,13 +51,8 @@ def test_labels_module_does_not_use_qt_or_random():
     assert "PySide6" not in names and "random" not in names
 
 
-def test_bare_handed_move_list_names_hands_and_feet():
+def test_bare_handed_versions_keep_their_names():
     defense = content.load_edition(DATA).characters["defense"]
-    lines = labels.move_list_lines(defense)
-    assert lines[:2] == ["손 약 Z   손 강 X", "발 약 A   발 강 S"]
-    assert lines[4] == "잡기 붙어서 → + 손 강   막기 ← 또는 ↙"
-    assert lines[5:8] == ["5분 대기 — ↓↘→ + 약·강", "철통 경계 — ↓↙← + 약·강", "기상 나팔 — ↓ 모았다 ↑ + 약·강"]
-    assert lines[-1] == "마지막 구호는 생략 — ↓↘→ ↓↘→ + 단추 (기력 가득)"
     assert labels.display_name(defense, "special_axe_ex") == "철통 경계(강화)"
 
 
@@ -135,12 +91,6 @@ def test_menu_words_moved_from_the_window_keep_their_text():
     assert list(labels.DUMMY_NAMES) == list(controllers.KINDS)
 
 
-def test_foreign_handshake_is_marked_as_a_grab_in_the_move_list():
-    lines = labels.move_list_lines(content.load_edition(DATA).characters["foreign"])
-    assert "반갑게 악수 — ↓↘→ + 약·강 (붙잡기)" in lines
-    assert "상호 존중 — ↓↙← + 약·강" in lines
-
-
 def test_fighter_name_carries_the_boss_tag(climate):
     """진화 보스 설계 6.1: 보스는 약칭 뒤에 딱지(`재경부 · 진화`), 딱지가 없으면 약칭 그대로."""
     from dataclasses import replace
@@ -169,15 +119,3 @@ def test_a_lone_boss_is_never_called_a_team():
 
 # ── 받아넘기기 설명 줄(2026-11-19 표시 설계 4절) ──
 
-@pytest.mark.parametrize("ident", ["budget", "justice", "veterans", "boss_budget"])
-def test_counter_fighters_explain_the_counter_once(ident):
-    """받아넘기기가 있는 캐릭터는 특수기 줄 바로 뒤(강화판 줄 앞)에 설명 한 줄을 한 번 둔다."""
-    lines = labels.move_list_lines(content.load_edition(DATA).fighters[ident])     # 보스는 fighters에만 있다
-    assert labels.COUNTER_HELP == "받아넘기기 — 몸이 빛날 때 닿은 타격을 되받아친다"
-    assert lines.count(labels.COUNTER_HELP) == 1
-    assert lines[lines.index(labels.COUNTER_HELP) + 1].startswith("강화판 — ")
-
-
-@pytest.mark.parametrize("ident", ["climate", "ocean", "foreign"])
-def test_other_fighters_have_no_counter_line(ident):
-    assert labels.COUNTER_HELP not in labels.move_list_lines(content.load_edition(DATA).characters[ident])

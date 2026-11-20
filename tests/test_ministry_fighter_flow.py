@@ -922,7 +922,7 @@ def test_move_list_follows_the_fighter_now_on_screen(edition):
     press(game, "menu")
     choose(game, labels.MENU_MOVES)
     assert (game.mode, game.animating) == ("movelist", True)     # 시범 칸이 돈다(기술표 C안, 판은 멈춘 채)
-    assert game.move_list_lines() == labels.move_list_lines(edition.characters["climate"])
+    assert game.move_list() == movelist.entries(edition.characters["climate"])
     press(game, "main_light")
     assert game.mode == "paused"
     press(game, "menu")
@@ -930,7 +930,7 @@ def test_move_list_follows_the_fighter_now_on_screen(edition):
     finish_round(game, 0)                                     # 내 첫 사람이 졌다: 둘째(국방부)가 나온다
     press(game, "menu")
     choose(game, labels.MENU_MOVES)
-    assert game.move_list_lines() == labels.move_list_lines(edition.characters["defense"])
+    assert game.move_list() == movelist.entries(edition.characters["defense"])
     press(game, "menu")
     assert game.mode == "paused"
 

@@ -12,10 +12,10 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 """
 import math
 
-from ministry_fighter import evolution, hud, labels
+from ministry_fighter import evolution, hud, inputs, labels, movelist
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT,
-                                  WHITE, Art, Box, Figure, Layout, Picture, Portrait, Text, frame_boxes)
+                                  WHITE, Art, Box, EffectCell, Figure, Layout, Picture, Portrait, Text, frame_boxes)
 from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, glyph_dots
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
@@ -25,7 +25,47 @@ TITLE_PAIR = ("climate", "defense")                                     # 제목
 LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
-MOVES_PX = 6                                      # 기술표 줄(가장 긴 줄이 배율 4·6에서도 화면 폭 안: 7이면 8도트로 커진다)
+
+# ── 기술표 값(2026-11-20 C안 설계 '자리'): 왼쪽 목록 판·오른쪽 시범 판 ──
+LIST_PANEL, DETAIL_PANEL = (4, 3, 90, 120), (96, 3, 124, 120)
+LIST_TOP, LIST_STEP = 32, 14                      # 목록 줄(기본 조작 + 특수기 셋 + 초필살기)
+DEMO_BOX = (99, 6, 118, 54)                       # 시범 칸(대전 그림·탄은 이 밖을 칠하지 않는다)
+DEMO_FEET_Y = 54                                  # 시범 발 줄(시범 칸 아래에서 6도트 위)
+DEMO_X, DEMO_RUSH_X = 135, 121                    # 시범 시작 발 자리(돌진은 앞으로 나갈 자리를 남긴다)
+DETAIL_X = 100
+CHIP_Y, NAME_Y, KEYS_Y, TEXT_Y, TEXT2_Y, TAGS_Y = 62, 73, 84, 97, 104, 111
+DEEP, FLOOR, MUTED = "#1f2850", "#18203f", "#aab4d8"        # 시범 칸·딱지 안, 시범 바닥, 흐린 안내 글
+KIND_COLORS = {"attack": ("#e2574c", WHITE), "grab": ("#9a6ad8", WHITE), "counter": (hud.GLOW, INK),
+               "super": (GOLD, INK)}             # 종류 딱지(바탕, 글·아이콘). 반격은 받아넘기기 빛과 같은 색
+TAG_COLORS = {labels.TAG_LOW: "#6fd3ff", labels.TAG_HIGH: "#ffa94d", labels.TAG_MIXED: "#ff8fd0",
+              labels.TAG_GRAB: "#c9a6ff", labels.TAG_COUNTER: hud.GLOW, labels.TAG_INVINCIBLE: WHITE,
+              labels.TAG_SUPER: GOLD}
+
+
+def _turned(rows: tuple) -> tuple:
+    """도트 그림을 시계 방향으로 90도."""
+    return tuple("".join(row[column] for row in reversed(rows)) for column in range(len(rows[0])))
+
+
+def _mirrored(rows: tuple) -> tuple:
+    return tuple(row[::-1] for row in rows)
+
+
+# 화살표 5×5(게임 글꼴에 화살표가 없다: render.FALLBACK_OK). 오른쪽·오른쪽 아래에서 돌리고 뒤집어 만든다
+_ARROWS = {"r": ("..#..", "...#.", "#####", "...#.", "..#.."), "dr": ("#....", ".#...", "..#.#", "...##", "..###")}
+_ARROWS.update(d=_turned(_ARROWS["r"]), l=_mirrored(_ARROWS["r"]), dl=_mirrored(_ARROWS["dr"]))
+_ARROWS["u"] = _turned(_ARROWS["l"])
+_MOTION_KEYS = {"qcf": ("d", "dr", "r"), "qcb": ("d", "dl", "l"), "charge_up": ("d", "u"), "super": ("d", "dr", "r")}
+# 종류 아이콘 7×7(시안 output/design/ministry-fighter-movelist-20261120의 BMP)
+_ICONS = {
+    "shot": (".......", "....##.", ".#.####", "#.#####", ".#.####", "....##.", "......."),
+    "rush": (".......", "#..#...", ".#..#..", "..#..#.", ".#..#..", "#..#...", "......."),
+    "hit": ("...#...", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "...#..."),
+    "grab": (".#.#.#.", ".#.#.#.", ".#####.", "######.", ".#####.", "..###..", "..###.."),
+    "counter": ("..#....", ".##....", "######.", ".##...#", "..#...#", "......#", ".#####."),
+    "bolt": ("...###.", "..###..", ".###...", "######.", "..###..", ".##....", "##....."),
+    "pad": (".......", ".#####.", "##.####", "#...#.#", "##.####", ".#####.", "......."),
+}
 
 # ── 선택 화면 값(선택 화면 설계 5·6절, 2026-11-15 다시 짜기): 왼쪽 열은 x 104 왼쪽, 오른쪽 판은 106부터 ──
 GRID_X, GRID_Y, CELL, GAP, GRID_CELLS = 3, 14, 18, 2, 20                # 얼굴 칸 5×4(PICK_COLUMNS열), 칸 18은 줄이지 않는다
@@ -91,6 +131,7 @@ def text_width(words: str, px: int) -> int:
 class _Layer:
     def __init__(self):
         self.boxes, self.portraits, self.texts, self.figures, self.arts, self.pictures = [], [], [], [], [], []
+        self.effects = []
 
     def box(self, x: int, y: int, w: int, h: int, color: str, alpha: int = 255) -> None:
         self.boxes.append(Box(x, y, w, h, color, alpha))
@@ -110,8 +151,23 @@ class _Layer:
              bold: bool = True, outline: str | None = INK) -> None:
         self.texts.append(Text(x, y, words, px, align, color, bold, outline))
 
-    def figure(self, x: int, y: int, ident: str, anim: str, frame: int, facing: int) -> None:
-        self.figures.append(Figure(x, y, ident, anim, frame, facing))
+    def figure(self, x: int, y: int, ident: str, anim: str, frame: int, facing: int, *, glow: bool = False,
+               clip: tuple | None = None, battle: bool = False) -> None:
+        self.figures.append(Figure(x, y, ident, anim, frame, facing, glow, clip, battle))
+
+    def effect(self, x: int, y: int, effect: str, frame: int, facing: int = 1, clip: tuple | None = None) -> None:
+        self.effects.append(EffectCell(x, y, effect, frame, facing, clip))
+
+    def bitmap(self, rows: tuple, x: int, y: int, color: str) -> None:
+        """도트 그림('#'이 칠할 칸): 줄마다 이어진 칸을 상자 하나로 합친다(앱·체험판이 상자로 칠한다)."""
+        for dy, row in enumerate(rows):
+            start = None
+            for dx, cell in enumerate(row + "."):
+                if cell == "#" and start is None:
+                    start = dx
+                elif cell != "#" and start is not None:
+                    self.box(x + start, y + dy, dx - start, 1, color)
+                    start = None
 
     def art(self, x: int, y: int, w: int, h: int, ident: str, clip: tuple | None = None) -> None:
         self.arts.append(Art(x, y, w, h, ident, clip))
@@ -144,7 +200,7 @@ class _Layer:
 
     def done(self) -> Layout:
         return Layout(tuple(self.boxes), tuple(self.portraits), tuple(self.texts), tuple(self.figures),
-                      tuple(self.arts), tuple(self.pictures))
+                      tuple(self.arts), tuple(self.pictures), tuple(self.effects))
 
 
 def _frames(game, ident: str, anim: str) -> int:
@@ -456,14 +512,158 @@ def _paused(game) -> tuple:
 
 
 def _movelist(game) -> tuple:
+    """기술표(2026-11-20 C안): 왼쪽 판은 목록(기본 조작·특수기·초필살기), 오른쪽 판은 고른 줄의 시범과 설명."""
     me = game.match.fighters[0].character
+    rows = game.move_list()
     layer = _Layer()
     layer.dim(PAUSE_ALPHA)
-    layer.text(MIDDLE, 4, f"{labels.MENU_MOVES} · {me.short_name} {labels.MOVES_FACING}", 9, color=GOLD, outline=None)
-    for index, line in enumerate(game.move_list_lines()):
-        layer.text(14, 17 + index * 8, line, MOVES_PX, "left", bold=False, outline=None)
-    layer.text(MIDDLE, 114, labels.MOVES_HINT, 6, bold=False, outline=None)
+    layer.panel(*LIST_PANEL)
+    layer.text(10, 6, labels.MENU_MOVES, 8, "left", GOLD, outline=None)
+    layer.text(90, 8, labels.MOVES_FACING, 5, "right", MUTED, bold=False, outline=None)
+    layer.box(10, 18, 2, 7, me.accent)
+    layer.text(15, 18, labels.fighter_name(me), 6, "left", outline=None)
+    layer.box(6, 28, 86, 1, PLATE_LIGHT)
+    for index in range(len(rows) + 1):
+        top, here = LIST_TOP + index * LIST_STEP, index == game.movelist_cursor
+        if here:
+            layer.box(6, top - 2, 86, 13, PLATE_LIGHT)
+            layer.box(6, top - 2, 1, 13, GOLD)
+        if index == 0:
+            color, ink, icon, title = FACE_BG_TOP, WHITE, "pad", labels.MOVES_BASICS
+        else:
+            entry = rows[index - 1]
+            color, ink = KIND_COLORS["super" if entry.is_super else entry.family]
+            icon, title = "bolt" if entry.is_super else entry.kind, entry.title
+        layer.box(9, top, 9, 9, INK)
+        layer.box(10, top + 1, 7, 7, color)
+        layer.bitmap(_ICONS[icon], 10, top + 1, ink)
+        layer.text(21, top + 1, title, 6, "left", GOLD if here else WHITE, outline=None)
+    _keycap(layer, 10, 103, "u")
+    _keycap(layer, 20, 103, "d")
+    layer.text(32, 105, labels.MOVES_PICK, 5, "left", MUTED, bold=False, outline=None)
+    layer.text(10, 114, labels.MOVES_HINT, 5, "left", MUTED, bold=False, outline=None)
+    layer.panel(*DETAIL_PANEL)
+    if game.movelist_cursor == 0 or not rows:
+        _movelist_basics(layer, me)
+    else:
+        _movelist_detail(layer, game, me, rows[game.movelist_cursor - 1])
     return (layer.done(),)
+
+
+def _movelist_detail(layer, game, me, entry) -> None:
+    """고른 기술: 시범 칸(대전 새 그림, 칸 밖은 자른다) → 딱지 → 이름 → 키 모양 커맨드 → 설명 두 줄 → 막는 법 딱지."""
+    left, top, width, height = DEMO_BOX
+    layer.box(left, top, width, height, DEEP)
+    layer.box(left, DEMO_FEET_Y, width, 1, me.accent, 200)
+    layer.box(left, DEMO_FEET_Y + 1, width, top + height - DEMO_FEET_Y - 1, FLOOR)
+    shown = movelist.demo(game.edition, me, entry, game.movelist_clock, game.motion)
+    start = DEMO_RUSH_X if entry.kind == "rush" else DEMO_X
+    layer.figure(start + shown.x, DEMO_FEET_Y, me.id, shown.anim, shown.frame, 1, glow=shown.glow, clip=DEMO_BOX,
+                 battle=True)
+    for shot in shown.shots:
+        layer.effect(start + shot.x, DEMO_FEET_Y - shot.y, shot.effect, shot.frame, 1, DEMO_BOX)
+    if shown.caught:
+        layer.text(start + shown.x + 20, top + 2, hud.TEXT_CAUGHT, hud.CAUGHT_PX, "center", GOLD, outline=INK)
+    if shown.note:
+        layer.text(left + width - 3, top + 3, shown.note, 5, "right", GOLD if shown.caught else hud.GLOW,
+                   bold=False, outline=None)
+    x = DETAIL_X
+    if entry.is_super:
+        x += _chip(layer, x, CHIP_Y, "super", "bolt", labels.SUPER_NAME) + 2
+    _chip(layer, x, CHIP_Y, entry.family, entry.kind, labels.KIND_NAMES[entry.kind])
+    layer.text(DETAIL_X, NAME_Y, entry.title, 8, "left", GOLD if entry.is_super else WHITE, outline=None)
+    _command(layer, DETAIL_X, KEYS_Y, entry.motion)
+    layer.text(DETAIL_X, TEXT_Y, entry.text, 5, "left", WHITE, bold=False, outline=None)
+    if entry.guard_text:
+        guard = next(tag for tag in entry.tags if tag in labels.GUARD_TEXT)
+        layer.text(DETAIL_X, TEXT2_Y, entry.guard_text, 5, "left", TAG_COLORS[guard], bold=False, outline=None)
+    elif entry.is_super:
+        layer.text(DETAIL_X, TEXT2_Y, labels.SUPER_TEXT, 5, "left", GOLD, bold=False, outline=None)
+    x = DETAIL_X
+    for tag in entry.tags:
+        x += _tag(layer, x, TAGS_Y, tag) + 3
+
+
+def _movelist_basics(layer, me) -> None:
+    """기본 조작: 공격 단추 넷(키·이름), 막기·달리기·빠지기·잡기, 강화판·이어 넣기·자세별 기본기."""
+    layer.text(DETAIL_X, 7, labels.MOVES_BASICS, 8, "left", GOLD, outline=None)
+    for index, button in enumerate(inputs.BUTTONS):
+        x, y = DETAIL_X + index % 2 * 58, 21 + index // 2 * 12
+        _keycap(layer, x, y, labels.KEY_NAMES[button])
+        layer.text(x + 11, y + 1, labels.button_label(me.stance, button), 6, "left", outline=None)
+    lines = ((labels.BASIC_BLOCK, ("l", "/", "dl")), (labels.BASIC_RUN, ("r", "r")), (labels.BASIC_BACK, ("l", "l")),
+             (labels.BASIC_THROW, (labels.BASIC_NEAR, "r", "+", labels.KEY_NAMES["main_heavy"])))
+    for index, (name, keys) in enumerate(lines):
+        y = 47 + index * 12
+        layer.text(DETAIL_X, y + 1, name, 6, "left", outline=None)
+        x = 132
+        for key in keys:
+            if key in ("/", "+"):
+                layer.text(x + 1, y + 2, key, 5, "left", MUTED, bold=False, outline=None)
+                x += 6
+            elif key == labels.BASIC_NEAR:
+                layer.text(x, y + 2, key, 5, "left", MUTED, bold=False, outline=None)
+                x += text_width(key, 5) + 3
+            else:
+                x += _keycap(layer, x, y, key) + 1
+    for y, (name, words) in zip((97, 104), ((labels.BASIC_EX, labels.BASIC_EX_TEXT),
+                                           (labels.BASIC_LINK, labels.BASIC_LINK_TEXT))):
+        layer.text(DETAIL_X, y, name, 5, "left", GOLD, bold=False, outline=None)
+        layer.text(132, y, words, 5, "left", MUTED, bold=False, outline=None)
+    layer.text(DETAIL_X, 111, labels.BASIC_POSTURES, 5, "left", MUTED, bold=False, outline=None)
+
+
+def _keycap(layer, x: int, y: int, glyph: str) -> int:
+    """9×9 키: 화살표(_ARROWS)는 5×5 도트 그림, 그 밖에는 5도트 글자(Z·X·A·S). 폭을 돌려준다."""
+    layer.box(x, y, 9, 9, INK)
+    layer.box(x + 1, y + 1, 7, 7, PLATE_LIGHT)
+    layer.box(x + 1, y + 7, 7, 1, FACE_BG)
+    if glyph in _ARROWS:
+        layer.bitmap(_ARROWS[glyph], x + 2, y + 2, WHITE)
+    else:
+        layer.text(x + 5, y + 2, glyph, 5, "center", WHITE, outline=None)
+    return 9
+
+
+def _command(layer, x: int, y: int, motion: str) -> None:
+    """키 모양 커맨드: 키 사이 1도트. 모으기는 ↓ 키 아래 금색 막대, 초필살기는 ↓↘→ ×2. 뒤에 + 와 단추 칸."""
+    for glyph in _MOTION_KEYS[motion]:
+        _keycap(layer, x, y, glyph)
+        if motion == "charge_up" and glyph == "d":
+            layer.box(x, y + 10, 9, 2, INK)
+            layer.box(x + 1, y + 10, 6, 1, GOLD)
+        x += 10
+    if motion == "super":
+        layer.text(x, y + 1, labels.TIMES_TWO, 6, "left", GOLD, outline=None)
+        x += text_width(labels.TIMES_TWO, 6) + 2
+    layer.text(x + 1, y + 2, "+", 5, "left", MUTED, bold=False, outline=None)
+    x += 6
+    words = labels.BUTTON_ANY if motion == "super" else labels.BUTTON_STRENGTHS
+    width = text_width(words, 5) + 4
+    layer.box(x, y, width, 9, INK)
+    layer.box(x + 1, y + 1, width - 2, 7, FACE_BG_TOP)
+    layer.text(x + 2, y + 2, words, 5, "left", WHITE, bold=False, outline=None)
+
+
+def _chip(layer, x: int, y: int, family: str, icon: str, words: str) -> int:
+    """종류 딱지(높이 9): 종류 색 바탕에 7×7 아이콘과 5도트 글. 폭을 돌려준다."""
+    color, ink = KIND_COLORS[family]
+    width = text_width(words, 5) + 13
+    layer.box(x, y, width, 9, INK)
+    layer.box(x + 1, y + 1, width - 2, 7, color)
+    layer.bitmap(_ICONS[icon], x + 1, y + 1, ink)
+    layer.text(x + 10, y + 2, words, 5, "left", ink, bold=False, outline=None)
+    return width
+
+
+def _tag(layer, x: int, y: int, words: str) -> int:
+    """막는 법 딱지(높이 9): 딱지 색 1도트 테·어두운 안·딱지 색 글. 폭을 돌려준다."""
+    color = TAG_COLORS[words]
+    width = text_width(words, 5) + 5
+    layer.box(x, y, width, 9, color)
+    layer.box(x + 1, y + 1, width - 2, 7, DEEP)
+    layer.text(x + 2, y + 2, words, 5, "left", color, bold=False, outline=None)
+    return width
 
 
 # ── 진화 장면 ──

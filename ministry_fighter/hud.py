@@ -93,13 +93,30 @@ class Portrait:
 
 @dataclass(frozen=True)
 class Figure:
-    """몸 그림 한 장: (x, y)는 발 자리(도트), anim·frame은 그림 시트의 동작과 장 번호."""
+    """몸 그림 한 장: (x, y)는 발 자리(도트), anim·frame은 그림 시트의 동작과 장 번호.
+
+    battle이면 대전 새 그림(sheet_hd)으로 그린다(기술표 시범: 메뉴 시트에는 기술 동작이 없다). glow면 받아넘기기 빛을
+    몸 밑에 깔고, clip(도트 x, y, w, h)이 있으면 그 밖에는 칠하지 않는다(기술표 C안, 2026-11-20)."""
     x: int
     y: int
     character_id: str
     anim: str
     frame: int
     facing: int
+    glow: bool = False
+    clip: tuple | None = None
+    battle: bool = False
+
+
+@dataclass(frozen=True)
+class EffectCell:
+    """효과 시트의 한 장(기술표 시범의 탄): (x, y)는 효과 기준점 자리(도트). clip 밖은 칠하지 않는다."""
+    x: int
+    y: int
+    effect: str
+    frame: int
+    facing: int = 1
+    clip: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +176,7 @@ class Layout:
     figures: tuple = ()
     arts: tuple = ()
     pictures: tuple = ()                         # Picture들. 일러스트 다음, 몸 그림 앞에 칠한다
+    effects: tuple = ()                          # EffectCell들. 몸 그림 다음에 칠한다(기술표 시범의 탄)
 
 
 @dataclass

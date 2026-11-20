@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter
 
-from ministry_fighter import content, flow, hud, labels, render, screens
+from ministry_fighter import content, flow, hud, labels, movelist, render, screens
 from ministry_fighter.flow import RESULT_DELAY, VERSUS_TICKS, Game
 from ministry_fighter.hud import Box, Figure, Layout, Portrait
 from ministry_fighter.inputs import InputFrame
@@ -431,9 +431,10 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     assert found[0] == labels.MENU_TITLE and found[-1] == labels.MENU_HINT
     assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", "음악 켬", labels.MENU_QUIT]
     assert words(screens.layers(states["practice_paused"]))[3] == "상대 가만히"
-    moves = words(screens.layers(states["movelist"]))
-    assert moves[0] == f"{labels.MENU_MOVES} · 기후부 {labels.MOVES_FACING}" and moves[-1] == labels.MOVES_HINT
-    assert moves[1:-1] == labels.move_list_lines(edition.characters["climate"])
+    moves = screens.layers(states["movelist"])
+    assert moves[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
+    found = words(moves)
+    assert found[0] == labels.MENU_MOVES and labels.MOVES_FACING in found and labels.MOVES_HINT in found
 
 
 def test_every_pause_menu_ends_above_its_hint(states):
@@ -1085,3 +1086,85 @@ def test_title_hint_mentions_music_and_fits():
     """제목 아래 안내 글에 M 음악(음악 설계 8절). 게임 화면 폭 안에 들어간다."""
     assert labels.HINT_TITLE == "↑↓ 고르기 · Z 확인 · M 음악"
     assert screens.text_width(labels.HINT_TITLE, 5) <= VIEW_W - 8
+
+
+# ── 기술표 C안(2026-11-20): 왼쪽 목록 + 고른 기술 시범 ──
+
+def _texts(layers) -> list:
+    return [text for layout in layers for text in layout.texts]
+
+
+def test_movelist_shows_the_list_and_the_picked_detail(more_states, edition):
+    game = more_states["movelist_climate"]
+    assert game.movelist_cursor == 1
+    found = _texts(screens.layers(game))
+    shown = [text.text for text in found]
+    climate = edition.characters["climate"]
+    for motion in ("qcf", "qcb", "charge_up", "super"):
+        assert climate.command_names[motion] in shown
+    for word in (labels.MENU_MOVES, labels.MOVES_BASICS, labels.MOVES_FACING, labels.KIND_NAMES["shot"],
+                 labels.KIND_TEXT["shot"], labels.MOVES_HINT, labels.MOVES_PICK):
+        assert word in shown, word
+    picked = [text for text in found if text.text == climate.command_names["qcf"]]
+    assert {text.color for text in picked} == {hud.GOLD, hud.WHITE}        # 목록의 고른 줄(금색)과 오른쪽 이름(흰색)
+
+
+def test_movelist_basics_page(edition):
+    game = _movelist_game(edition, "defense")
+    press(game, "up")
+    assert game.movelist_cursor == 0
+    layers = screens.layers(game)
+    found = _texts(layers)
+    title = [text for text in found if text.text == labels.MOVES_BASICS and text.px == 8]
+    assert len(title) == 1 and title[0].color == hud.GOLD
+    shown = [text.text for text in found]
+    for word in (labels.BASIC_EX_TEXT, labels.BASIC_LINK_TEXT, labels.BASIC_POSTURES, "손 약", "손 강", "발 약", "발 강"):
+        assert word in shown, word
+    assert not [figure for layout in layers for figure in layout.figures]
+
+
+def test_no_arrow_letters_are_drawn_in_the_movelist(edition):
+    game = _movelist_game(edition, "budget")
+    for _ in range(len(game.move_list()) + 1):
+        letters = {letter for text in _texts(screens.layers(game)) for letter in text.text}
+        assert not letters & set("←↑→↓↘↙↖↗"), game.movelist_cursor
+        press(game, "down")
+
+
+def test_demo_figure_is_a_clipped_battle_figure(more_states):
+    found = [figure for layout in screens.layers(more_states["movelist_budget"]) for figure in layout.figures]
+    assert len(found) == 1
+    figure = found[0]
+    assert (figure.character_id, figure.battle, figure.clip, figure.facing, figure.y) == (
+        "budget", True, screens.DEMO_BOX, 1, screens.DEMO_FEET_Y)
+
+
+def test_demo_items_are_clipped_to_the_demo_box(edition):
+    """검토 초점 4: 포물선 탄이 시범 칸을 벗어나도 칸 밖은 칠하지 않는다(층마다 자를 상자를 싣는다)."""
+    game = _movelist_game(edition, "finance")
+    entry = game.move_list()[0]
+    assert entry.kind == "shot"
+    seen = 0
+    for _ in range(movelist.demo_length(game.match.fighters[0].character, entry)):
+        effects = [cell for layout in screens.layers(game) for cell in layout.effects]
+        assert all(cell.clip == screens.DEMO_BOX for cell in effects)
+        seen += len(effects)
+        game.tick()
+    assert seen > 0
+
+
+@pytest.mark.parametrize("k", LAYOUT_SCALES)
+def test_every_movelist_row_fits_at_scales_3_to_6(qapp, edition, more_states, k):
+    """검토 초점 3: 22명의 모든 줄(기본 조작 포함)이 배율 3~6에서 판 안에 든다. 시범은 받은 뒤 동작('회수!') 틱."""
+    problems = []
+    for ident in edition.fighters:
+        game = more_states[f"movelist_{ident}"]
+        character = game.match.fighters[0].character
+        rows = game.move_list()
+        for cursor in range(len(rows) + 1):
+            game.movelist_cursor, game.movelist_clock = cursor, 0
+            if cursor:
+                game.movelist_clock = movelist.LEAD_TICKS + character.moves[rows[cursor - 1].move].total + 1
+            problems += _misfits(f"movelist_{ident}_{cursor}", _all_layers(game), k)
+        game.movelist_cursor, game.movelist_clock = 1, 0
+    assert not problems, "\n".join(map(str, problems))

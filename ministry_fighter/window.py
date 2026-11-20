@@ -376,9 +376,6 @@ class MinistryFighterWindow(QWidget):
         lines = self.menu_labels()
         return lines[self.game.menu_index] if lines else ""
 
-    def move_list_lines(self) -> list:
-        return self.game.move_list_lines()
-
     def restart(self) -> None:
         """1대1(개발 미리보기)을 등장 장면부터 다시."""
         if self._closed:
