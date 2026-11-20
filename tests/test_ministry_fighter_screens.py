@@ -460,26 +460,29 @@ def test_confirm_and_notice_screens(states):
     assert words(screens.layers(states["notice_content"])) == [labels.NOTICE_CONTENT]
 
 
-def test_hud_team_marks_follow_the_bout(edition):
+def test_hud_team_faces_follow_the_bout(edition):
+    """팀 얼굴 칸(2026-11-20): 내 첫 사람이 지면 그 칸이 나감(흑백+X), 다음 사람이 지금. 1대1은 팀 칸이 없다."""
     game = to_fight(game_at(edition, saved()))
     finish_round(game, 0)                                         # 내 첫 사람이 졌다
     marks = game.hud_marks()
-    assert marks == ((False, True, True), (True, True, True))
+    assert [state for _, state in marks[0]] == ["out", "now", "wait"]
+    assert [state for _, state in marks[1]] == ["now", "wait", "wait"]
 
-    def lamps(layout, left: bool) -> list:
-        return [box.color for box in layout.boxes if (box.y, box.w, box.h) == (17, 4, 4)
-                and (box.x < VIEW_W // 2) == left]
+    def team(layout, left: bool) -> list:
+        faces = [face for face in layout.portraits if face.w == hud.TEAM_SIZE - 2 and (face.x < VIEW_W // 2) == left]
+        return [face.out for face in sorted(faces, key=lambda face: face.x if left else -face.x)]
 
     marked = hud.Hud().layout(game.match, marks=marks)
-    assert lamps(marked, True) == [hud.TEAM_OFF, hud.TEAM_ON, hud.TEAM_ON] and lamps(marked, False) == [hud.TEAM_ON] * 3
+    assert team(marked, True) == [True, False, False] and team(marked, False) == [False, False, False]
     plain = hud.Hud().layout(game.match)
-    assert lamps(plain, True) == [hud.TEAM_ON, hud.TEAM_OFF, hud.TEAM_OFF]      # 1대1은 첫 칸만
+    assert team(plain, True) == [] and team(plain, False) == []
 
 
 def test_free_match_alone_says_press_z_again(states, edition):
     assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True, "outcome": None}
     tour = screens.scene_options(states["fight"])
-    assert tour == {"marks": ((True,) * 3, (True,) * 3), "again": False, "final": False, "outcome": None}
+    lineups = tuple(tuple(zip(team, ("now", "wait", "wait"))) for team in states["fight"].bout.teams)   # 팀 얼굴 칸
+    assert tour == {"marks": lineups, "again": False, "final": False, "outcome": None}
     assert screens.scene_options(states["practice"]) == {"marks": None, "again": False, "final": True, "outcome": None}
     climate = edition.characters["climate"]
     match = Match(climate, climate, intro=False)

@@ -7,7 +7,8 @@
 - 얼굴 칸·체력 줄·시간·기력은 바깥 어두운 줄 + 밝은(위·왼쪽)·어두운(아래·오른쪽) 테두리의 틀에 넣는다.
 - 체력 줄: 위 밝은 줄·가운데·아래 그림자 세 층, 10% 눈금, 깎인 자리는 붉게 남았다가 줄어든다(표시 전용).
 - 기력: 두 칸(절반 = 강화판, 가득 = 필살기). 가득이면 '필살기 준비!'.
-- 이름판(부처 약칭)과 팀 표 세 칸(3대3이면 자리마다 아직 나갈 수 있는 사람을 켠다. 1대1은 첫 칸만).
+- 이름판(부처 약칭)과 팀 얼굴 칸(2026-11-20 사용자 'KOF처럼 팀원 얼굴로' A안): 3대3이면 팀 순서대로 얼굴 셋(보스 쪽 하나).
+  지금 싸우는 사람은 금테, 진 사람은 Portrait.out(흑백 + 빨간 X는 render·체험판이 그린다). 1대1은 그리지 않는다.
 - 시작 글·결과 그림(손질 1묶음, 2026-11-17 사용자 C안): 등장하는 동안 READY, 겨루기 첫 1초 FIGHT!, 겨루기를 끝내는 판이면
   큰 글자(VICTORY·DEFEAT·DRAW) + 0.5초 뒤 쾅 찍히는 결재 도장 + 재치 글, 겨루기가 이어지는 판이면 K.O.만. 그림은
   'banner:<이름>'(tools/dev_ministry_fighter_banners.py가 구운 data/banners/<이름>.png)이고 보간 없이 키운다(crisp).
@@ -29,7 +30,6 @@ BAR_LOST, BAR_LIGHT, BAR_FILL, BAR_DARK = "#2b3050", "#fff3a8", "#f6c531", "#c98
 TRAIL_LIGHT, TRAIL, TRAIL_DARK = "#ff9a8a", "#e2483d", "#a3282a"
 GAUGE_BG, GAUGE, GAUGE_HALF, GAUGE_FULL = "#20253d", "#3aa0e8", "#5ad17a", "#ffd84a"   # 기력: 절반 아래·칸 가득·필살기
 GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
-TEAM_ON, TEAM_ON_LIGHT, TEAM_OFF = "#ffd84a", "#fff6c2", "#59607a"
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
@@ -40,7 +40,7 @@ BAR_X, BAR_Y, BAR_W, BAR_H = 30, 5, 73, 7        # 가운데 시간 판(103~120)
 CELL_X, CELL_W, CELL_H = 20, 23, 4
 CELL_Y = VIEW_H - 8
 TRAIL_DELAY, TRAIL_SPEED = 30, 1            # 붉은 꼬리: 맞은 뒤 이만큼(틱) 그대로 있다가 틱마다 최대 체력의 1%씩 준다
-TEAM_SLOTS = 3
+TEAM_X, TEAM_Y, TEAM_SIZE, TEAM_GAP = 66, 14, 11, 1   # 팀 얼굴 칸(테 1 + 얼굴 9×9): 이름판 오른쪽, 시계 틀(103~) 앞
 
 # 시작 글·결과 그림(손질 1묶음). 크기는 구운 그림의 (폭, 높이) 그대로다(시험이 그림 파일과 대조한다)
 BANNER = "banner:"
@@ -88,6 +88,7 @@ class Portrait:
     character_id: str
     facing: int
     shade: str | None = None
+    out: bool = False                            # 팀 얼굴 칸의 진 사람: 흑백으로 가라앉히고 빨간 X(render·체험판)
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,7 @@ class Hud:
 
     def layout(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
                outcome: str | None = None, motion: bool = True) -> Layout:
-        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 아직 나갈 수 있는가. again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다.
+        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 (캐릭터, 'now'·'wait'·'out')(team.lineup, 팀 얼굴 칸). again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다.
         final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), outcome은 겨루기 결과
         ("left"·"right"·"draw", 1대1은 None: 판 결과를 쓴다. 끝내는 판이 무승부여도 겨루기 결과를 보인다), motion이
         거짓이면(Windows '애니메이션 효과' 끔) 도장이 움직이지 않는다."""
@@ -191,8 +192,8 @@ class Hud:
         boxes, portraits, texts = list(under), [], []
         for side, fighter in enumerate(match.fighters):
             trail = self._trail(side, fighter.health, fighter.stats.health, match.tick)
-            lamps = marks[side] if marks is not None else tuple(slot == 0 for slot in range(TEAM_SLOTS))
-            self._side(side, fighter, trail, lamps, boxes, portraits, texts)
+            lineup = marks[side] if marks is not None else ()       # 1대1은 팀 칸 없음
+            self._side(side, fighter, trail, lineup, boxes, portraits, texts)
         self._clock(match, boxes, texts)
         boxes += over
         texts += _caught_texts(match, motion)
@@ -217,7 +218,7 @@ class Hud:
         return trail.shown
 
     # ── 한쪽 사람: 왼쪽 자리로 정하고 오른쪽은 거울 ──
-    def _side(self, side: int, fighter, trail: int, lamps: tuple, boxes: list, portraits: list, texts: list) -> None:
+    def _side(self, side: int, fighter, trail: int, lineup: tuple, boxes: list, portraits: list, texts: list) -> None:
         right = side == 1
 
         def put(x, y, w, h, color):
@@ -260,12 +261,13 @@ class Hud:
         # 이름판(34도트)에 `재경부 · 진화`가 들지 않아 진화 보스는 약칭을 금색으로 쓴다(보통 모습과 갈린다)
         texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center",
                           GOLD if fighter.character.tag else WHITE, outline=INK))
-        for slot, on in enumerate(lamps[:TEAM_SLOTS]):       # 3:1 보스 쪽은 한 칸(진화 보스 설계 5절)
-            x = 66 + slot * 7
-            put(x, 16, 6, 6, INK)
-            put(x + 1, 17, 4, 4, TEAM_ON if on else TEAM_OFF)
-            if on:
-                put(x + 1, 17, 4, 1, TEAM_ON_LIGHT)
+        for slot, (ident, state) in enumerate(lineup):         # 3:1 보스 쪽은 한 칸(진화 보스 설계 5절)
+            x = TEAM_X + slot * (TEAM_SIZE + TEAM_GAP)
+            put(x, TEAM_Y, TEAM_SIZE, TEAM_SIZE, GOLD if state == "now" else INK)
+            put(x + 1, TEAM_Y + 1, TEAM_SIZE - 2, TEAM_SIZE - 2, FACE_BG)
+            face_x = VIEW_W - x - TEAM_SIZE + 1 if right else x + 1
+            portraits.append(Portrait(face_x, TEAM_Y + 1, TEAM_SIZE - 2, TEAM_SIZE - 2, ident, -1 if right else 1,
+                                      out=state == "out"))
         # 기력: 이름표 + 두 칸
         frame(3, VIEW_H - 11, 68, 10)
         put(5, VIEW_H - 9, 14, 6, PLATE)

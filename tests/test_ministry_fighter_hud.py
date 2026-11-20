@@ -151,10 +151,47 @@ def test_full_meter_says_the_super_is_ready(game):
     assert len(ready) == 1 and ready[0].x > VIEW_W // 2 and ready[0].color == hud.GOLD
 
 
-def test_team_has_three_slots_a_side(game):
+# ── 팀 얼굴 칸(2026-11-20 설계 A안): 순서대로 셋, 지금 사람 금테, 진 사람 out(흑백+X는 render) ──
+LINEUP = ((("climate", "out"), ("science", "now"), ("budget", "wait")),
+          (("defense", "now"), ("justice", "wait"), ("finance", "wait")))
+
+
+def _team_faces(layout):
+    return [face for face in layout.portraits if face.w == hud.TEAM_SIZE - 2]
+
+
+def _team_frames(layout):
+    return [box for box in layout.boxes if box.w == box.h == hud.TEAM_SIZE]
+
+
+def test_team_faces_follow_the_lineup_on_both_sides(game):
+    faces = _team_faces(hud.Hud().layout(game, marks=LINEUP))
+    left = sorted((face for face in faces if face.x < VIEW_W // 2), key=lambda face: face.x)
+    right = sorted((face for face in faces if face.x > VIEW_W // 2), key=lambda face: -face.x)
+    assert [(f.x, f.y, f.w, f.h, f.character_id, f.facing, f.out) for f in left] == [
+        (67, 15, 9, 9, "climate", 1, True), (79, 15, 9, 9, "science", 1, False), (91, 15, 9, 9, "budget", 1, False)]
+    assert [(f.x, f.y, f.character_id, f.facing, f.out) for f in right] == [         # 거울: 1번이 이름판 옆
+        (VIEW_W - 67 - 9, 15, "defense", -1, False), (VIEW_W - 79 - 9, 15, "justice", -1, False),
+        (VIEW_W - 91 - 9, 15, "finance", -1, False)]
+
+
+def test_team_frames_are_gold_only_for_the_fighter_now(game):
+    frames = _team_frames(hud.Hud().layout(game, marks=LINEUP))
+    assert sorted((box.x, box.y, box.color) for box in frames) == sorted([
+        (66, 14, hud.INK), (78, 14, hud.GOLD), (90, 14, hud.INK),
+        (VIEW_W - 77, 14, hud.GOLD), (VIEW_W - 89, 14, hud.INK), (VIEW_W - 101, 14, hud.INK)])
+
+
+def test_team_faces_stay_clear_of_the_clock(game):
+    frames = _team_frames(hud.Hud().layout(game, marks=LINEUP))
+    middle = VIEW_W // 2
+    assert frames and all(box.x + box.w <= middle - 9 or box.x >= middle + 9 for box in frames)
+
+
+def test_a_single_bout_has_no_team_row(game):
+    """1대1(연습·자유 겨루기)은 팀이 없다: 팀 칸을 그리지 않는다(큰 얼굴 칸 둘만)."""
     layout = hud.Hud().layout(game)
-    slots = [box for box in layout.boxes if box.color in (hud.TEAM_ON, hud.TEAM_OFF) and box.w == 4]
-    assert len(slots) == 6
+    assert _team_faces(layout) == [] and _team_frames(layout) == [] and len(layout.portraits) == 2
 
 
 def test_texts_show_names_on_plates_and_the_seconds(game):
@@ -224,14 +261,13 @@ def test_a_boss_health_plate_shows_its_short_name_in_gold(edition):
     assert sorted(text.color for text in names) == sorted([hud.WHITE, hud.GOLD])
 
 
-def test_a_boss_side_shows_one_team_slot(edition):
-    """3:1 보스전(진화 보스 설계 5절): 보스 쪽 팀 표는 한 칸이다. 대회 화면은 겨루기의 자리 표(내 쪽 셋, 보스 쪽 하나)를
-    넘기므로 칸 수만큼 그린다(셋으로 그리면 보스 쪽 자리 표가 모자라 그리기가 멈췄다, 과제 10 녹화에서 찾음)."""
+def test_a_boss_side_shows_one_team_face(edition):
+    """3:1 보스전(진화 보스 설계 5절): 보스 쪽 팀은 한 명이라 얼굴 칸 하나다(셋으로 그리면 모자라 멈췄다, 과제 10)."""
     finance, boss = edition.characters["finance"], edition.bosses["boss_finance"]
-    layout = hud.Hud().layout(Match(finance, boss, intro=False), marks=((True, True, False), (True,)))
-    slots = [box for box in layout.boxes if box.color in (hud.TEAM_ON, hud.TEAM_OFF) and box.w == 4]
-    assert sorted((box.x < VIEW_W // 2, box.color) for box in slots) == sorted(
-        [(True, hud.TEAM_ON), (True, hud.TEAM_ON), (True, hud.TEAM_OFF), (False, hud.TEAM_ON)])
+    lineup = ((("finance", "now"), ("culture", "wait"), ("land", "out")), (("boss_finance", "now"),))
+    faces = _team_faces(hud.Hud().layout(Match(finance, boss, intro=False), marks=lineup))
+    assert sorted((face.x < VIEW_W // 2, face.character_id, face.out) for face in faces) == [
+        (False, "boss_finance", False), (True, "culture", False), (True, "finance", False), (True, "land", True)]
 
 
 # ── 시작 글·결과 그림(손질 1묶음 과제 3) ──
