@@ -949,3 +949,139 @@ def test_serial_counts_every_started_move(me):
     before = me.serial
     run(me, tap(5, "main_light"))
     assert me.serial == before + 1
+
+
+# ── 뜬 상태와 받아치기(콤보 설계 4.3·4.4절, 2026-11-20) ──
+LIFT = 53                                    # 올려치기의 올라가는 속도(1/16 도트/틱, 두 캐릭터 자료의 launch)
+
+
+def _hit(climate, **changes):
+    return replace(climate.moves["stand_main_light"].hits[0], **changes)
+
+
+def _launch(me, climate, toward=1):
+    me.take_hit(_hit(climate, launch=LIFT), blocked=False, toward=toward)
+
+
+def _pop(number: int) -> int:
+    return LIFT * fighter_module.JUGGLE_POP[number - 1] // 100
+
+
+def test_launching_hit_floats_the_body_and_keeps_it_hittable(me, climate):
+    _launch(me, climate)
+    assert me.state == "launched" and me.hurtbox() is not None and not me.grounded()
+    heights = []
+    for _ in range(80):
+        run(me, tap(5, "main_heavy"))        # 입력은 먹지 않는다
+        heights.append(me.y)
+        if me.state == "down":
+            break
+    assert me.state == "down" and me.y == 0 and me.move is None
+    assert 40 * SUB <= max(heights) <= 48 * SUB and 50 <= len(heights) <= 58
+    assert me.x > START                      # 맞은 반대쪽으로 조금 밀린다
+
+
+def test_launched_body_then_gets_up_like_a_knockdown(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 60)
+    assert me.state == "down" and me.hurtbox() is None
+    run(me, hold(), fighter_module.DOWN_TICKS + fighter_module.GETUP_TICKS)
+    assert me.state == "idle"
+
+
+def test_blocked_launcher_does_not_float(me, climate):
+    me.take_hit(_hit(climate, launch=LIFT), blocked=True, toward=1)
+    assert me.state == "block_stand"
+
+
+def test_launcher_floats_a_jumping_body_but_a_plain_hit_knocks_it_down(me, climate):
+    run(me, hold(8), 12)
+    assert me.state == "air"
+    _launch(me, climate)
+    assert me.state == "launched"
+    other = Fighter(climate, START, 1)
+    run(other, hold(8), 12)
+    other.take_hit(_hit(climate), blocked=False, toward=1)
+    assert other.state == "fall" and other.hurtbox() is None
+
+
+def test_each_juggle_pops_lower(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 30)
+    pops = []
+    for number in range(1, 5):
+        me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", number))
+        pops.append(me._vy)
+        assert me.state == "launched" and me.juggles == number
+    assert pops == [_pop(number) for number in range(1, 5)]
+    assert pops == sorted(pops, reverse=True) and len(set(pops)) == 4
+
+
+def test_fifth_juggle_closes_the_combo(me, climate):
+    _launch(me, climate)
+    for number in range(1, 6):
+        me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", number))
+    assert me.state == "fall" and me.hurtbox() is None
+
+
+def test_multi_hit_move_holds_then_pops_once(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 30)
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1), final=False)
+    assert me._vy == 0 and me.juggles == 1
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1), final=True)
+    assert me._vy == _pop(1) and me.juggles == 1
+
+
+def test_full_juggle_only_accepts_the_move_already_hitting(me, climate):
+    assert me.accepts(("move", 9))           # 뜨지 않았으면 무엇이든 맞는다
+    _launch(me, climate)
+    for number in range(1, 5):
+        assert me.accepts(("move", number))
+        me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", number))
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 5), final=False)
+    assert me.state == "launched"
+    assert me.accepts(("move", 5)) and not me.accepts(("move", 6))
+
+
+def test_knockdown_hit_finishes_the_juggle(me, climate):
+    _launch(me, climate)
+    me.take_hit(_hit(climate, knockdown=True), blocked=False, toward=1, source=("move", 1))
+    assert me.state == "fall" and me.hurtbox() is None
+
+
+def test_second_launcher_is_just_a_juggle(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 30)
+    me.take_hit(_hit(climate, launch=LIFT), blocked=False, toward=1, source=("move", 1))
+    assert me.state == "launched" and me._vy == _pop(1)
+
+
+def test_a_new_launch_starts_the_count_again(me, climate):
+    _launch(me, climate)
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1))
+    run(me, hold(), 200)
+    assert me.state == "idle"
+    _launch(me, climate)
+    assert me.juggles == 0
+
+
+def test_scaled_damage_is_what_the_body_loses(me, climate):
+    me.take_hit(_hit(climate, damage=14), blocked=False, toward=1, damage=11)
+    assert me.health == FULL - 11
+
+
+def test_exhausted_while_launched_falls_then_sits(me, climate):
+    _launch(me, climate)
+    me.health = 0
+    me.exhaust()
+    assert me.state == "launched"
+    run(me, hold(), 80)
+    assert me.state == "exhausted" and me.y == 0
+
+
+def test_launched_body_draws_the_fall_frames(me, climate):
+    _launch(me, climate)
+    assert (me.anim, me.anim_frame) == ("fall", 0)
+    run(me, hold(), 40)                      # 내려오는 중
+    assert me.state == "launched" and (me.anim, me.anim_frame) == ("fall", 1)

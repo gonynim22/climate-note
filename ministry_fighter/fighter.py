@@ -4,7 +4,8 @@
 좌표는 1/16 도트 정수다. x는 무대의 가로, y는 땅에서의 높이, facing은 보는 쪽(+1 오른쪽, -1 왼쪽).
 
 상태: intro, idle, walk_f, walk_b, crouch, prejump, air, land, attack, block_stand, block_crouch, hit_high, hit_low,
-held(잡힘), fall(넘어지는 중), down(앉아 있음), getup, exhausted(지쳐 주저앉음), win.
+held(잡힘), fall(넘어지는 중), launched(올려치기에 맞아 뜸: 다시 맞을 수 있다), down(앉아 있음), getup,
+exhausted(지쳐 주저앉음), win.
 
 사슬(콤보 설계 2026-11-20): 닿은 땅 약 기본기는 이어 넣기 창 동안 다른 약·강 기본기로도 넘어간다(커맨드 기술이 먼저).
 """
@@ -13,7 +14,7 @@ from ministry_fighter.inputs import BUTTON_BUFFER, BUTTONS, EX_GAP, PARTNER, STR
 from ministry_fighter.view_math import SUB
 
 NEUTRAL = ("idle", "walk_f", "walk_b", "crouch", "run")
-LOCKED = ("intro", "held", "exhausted", "win")                       # 입력을 받지 않는 상태
+LOCKED = ("intro", "held", "launched", "exhausted", "win")           # 입력을 받지 않는 상태
 UNTOUCHABLE = ("intro", "held", "fall", "down", "getup", "exhausted", "win")
 LAND_TICKS, ATTACK_LAND_TICKS = 3, 4
 PUSH_TICKS = 8          # 맞거나 막은 뒤 밀려나는 틱
@@ -25,6 +26,11 @@ DOWN_TICKS, GETUP_TICKS = 30, 20
 GRAB_GUARD_TICKS = 8    # 경직(맞음·막음)·일어서기가 끝난 뒤 잡히지 않는 틱(설계 4절 '직후', 4묶음 최종 검토 I1)
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력(최대 체력 100일 때. 최대 체력에 대한 비율로 번다)
 MAX_METER = 100
+# 뜬 상태(콤보 설계 4.3·4.4절): 올려치기에 맞으면 타격의 launch 속도로 뜨고, 받아칠 때마다 덜 뜬다. 숫자는 시작값이다
+LAUNCH_GRAVITY = 2      # 틱마다 줄어드는 올라가는 속도(1/16 도트/틱²)
+LAUNCH_DRIFT = 6        # 뜬 동안 맞은 반대쪽으로 흐르는 속도(1/16 도트/틱)
+JUGGLE_POP = (45, 40, 35, 30, 25)    # 받아치기 횟수(동작 단위)마다 다시 뜨는 속도: 올려치기 속도의 %
+JUGGLE_MAX = len(JUGGLE_POP)         # 이 횟수째 받아치기의 마지막 타격 뒤에는 fall(무적)로 떨어진다
 _DOWN, _UP = (1, 2, 3), (7, 8, 9)
 _ORDER = ("main_heavy", "sub_heavy", "main_light", "sub_light")      # 같은 틱에 여러 단추면 앞의 것부터 본다
 assert set(_ORDER) == set(BUTTONS)
@@ -66,6 +72,9 @@ class Fighter:
         self._held_left = 0
         self._grab_guard = 0                     # 경직·일어서기 직후 잡히지 않는 남은 틱(grab_safe)
         self._fall_tick = self._fall_from = self._fall_dir = 0
+        self._vy = self._launch_speed = self._float_dir = 0     # 뜬 상태: 위아래 속도, 띄운 속도, 흐르는 쪽
+        self.juggles = 0                         # 이번에 뜬 뒤 받아치기 수(동작 단위)
+        self._juggle_source = None               # 지금 맞고 있는 동작·탄의 표(같은 표의 다음 타격은 같은 받아치기다)
         self._projectile = None
         self._freeze = 0
         self._ko = False
@@ -257,6 +266,16 @@ class Fighter:
             self.y = 0
             self.state, self.state_tick = ("exhausted" if self._ko else "down"), 0
 
+    def _in_launched(self, frame, throwable, projectile_free) -> None:
+        """뜬 상태: 속도와 중력으로 오르내리고 맞은 반대쪽으로 조금 흐른다. 땅에 닿으면 눕는다(KO면 주저앉는다)."""
+        self.y += self._vy
+        self._vy -= LAUNCH_GRAVITY
+        self.x += self._float_dir * LAUNCH_DRIFT
+        self.state_tick += 1
+        if self.y <= 0:
+            self.y = 0
+            self.state, self.state_tick = ("exhausted" if self._ko else "down"), 0
+
     def _in_down(self, frame, throwable, projectile_free) -> None:
         self.state_tick += 1
         if self.state_tick >= DOWN_TICKS:
@@ -435,7 +454,13 @@ class Fighter:
         return self.state in NEUTRAL or self.state == "land"
 
     def grounded(self) -> bool:
-        return self.y == 0 and self.state not in ("air", "fall")
+        return self.y == 0 and self.state not in ("air", "fall", "launched")
+
+    def accepts(self, source) -> bool:
+        """이 표(동작·탄)의 타격을 지금 맞을 수 있는가. 뜬 채 받아치기 상한을 채웠으면 지금 맞고 있는 표의 남은 타격만 맞는다."""
+        if self.state != "launched" or self.juggles < JUGGLE_MAX:
+            return True
+        return source is not None and source == self._juggle_source
 
     def blocking(self) -> str | None:
         """지금 막고 있는가: 'stand'(서서)·'crouch'(앉아서)·None."""
@@ -463,7 +488,7 @@ class Fighter:
             first, last = self.move.invulnerable
             if first <= self.move_tick <= last:
                 return None
-        if self.state == "air":
+        if self.state in ("air", "launched"):
             return self._world(self.stats.hurt_air)
         return self._world(self.stats.hurt_crouch if self._crouching() else self.stats.hurt_stand)
 
@@ -516,10 +541,16 @@ class Fighter:
         self._push_ticks = PUSH_TICKS if total else 0
 
     # ── 맞기 ──
-    def take_hit(self, hit, *, blocked: bool, toward: int) -> None:
-        """hit는 Hit 또는 Projectile. toward는 밀려나는 쪽(+1 오른쪽)."""
+    def take_hit(self, hit, *, blocked: bool, toward: int, damage: int | None = None, source=None,
+                 final: bool = True) -> None:
+        """hit는 Hit 또는 Projectile. toward는 밀려나는 쪽(+1 오른쪽).
+
+        damage는 콤보 보정을 거친 피해(없으면 hit.damage), source는 때린 동작·탄의 표, final은 그 동작·탄의 마지막
+        타격인가(match가 넘긴다). 뜬 채 맞으면 받아치기다(_juggle).
+        """
         crouching = self._crouching()
         airborne = self.y > 0 or self.state == "air"
+        floating = self.state == "launched"
         self.move, self._projectile = None, None
         if blocked:
             if hit.chip:
@@ -528,7 +559,17 @@ class Fighter:
             self.state_tick, self._stun = 0, hit.blockstun
             self.shove(hit.push * SUB, toward)
             return
-        self.health = max(0, self.health - hit.damage)
+        self.health = max(0, self.health - (hit.damage if damage is None else damage))
+        if floating:
+            self._juggle(hit, toward, source, final)
+            return
+        lift = getattr(hit, "launch", 0)         # 탄에는 launch가 없다
+        if lift > 0:                             # 올려치기: 땅에서든 공중에서든 뜬다(다시 맞을 수 있다)
+            self.state, self.state_tick = "launched", 0
+            self._vy = self._launch_speed = lift
+            self.juggles, self._juggle_source, self._float_dir = 0, None, toward
+            self._push_ticks = 0
+            return
         if airborne or hit.knockdown:
             self._launch(toward)
             return
@@ -544,7 +585,28 @@ class Fighter:
         self._held_left, self._fall_dir = hold, toward
         self._push_ticks = 0
 
+    def _juggle(self, hit, toward: int, source, final: bool) -> None:
+        """뜬 채 맞았다(받아치기, 콤보 설계 4.4절). 넘어뜨리는 타격은 마무리라 fall로 날아간다.
+
+        받아치기는 동작(표) 단위로 센다. 한 동작의 마지막 타격에서만 횟수에 맞는 속도로 다시 뜨고, 그 앞 타격은 그
+        자리에 붙든다(속도 0). 상한째 받아치기의 마지막 타격 뒤에는 fall(무적)로 떨어진다.
+        """
+        if hit.knockdown:
+            self._launch(toward)
+            return
+        if source is None or source != self._juggle_source:
+            self.juggles += 1
+            self._juggle_source = source
+        self._float_dir = toward
+        if not final:
+            self._vy = 0
+        elif self.juggles >= JUGGLE_MAX:
+            self._launch(toward)
+        else:
+            self._vy = self._launch_speed * JUGGLE_POP[self.juggles - 1] // 100
+
     def _launch(self, toward: int) -> None:
+        """넘어지는 중(fall)으로 보낸다. 다시 맞지 않는다(뜬 상태 launched와 다르다)."""
         self.state, self.state_tick = "fall", 0
         self._fall_tick, self._fall_from, self._fall_dir = 0, self.y, toward
         self._push_ticks = 0
@@ -553,7 +615,7 @@ class Fighter:
         """체력이 다했다. 공중이면 떨어진 뒤에, 아니면 바로 지쳐 주저앉는다."""
         self._ko = True
         self.move, self._projectile = None, None
-        if self.state in ("fall", "held"):
+        if self.state in ("fall", "held", "launched"):
             return
         if self.y > 0 or self.state == "air":
             self._launch(-self.facing)
@@ -598,6 +660,8 @@ class Fighter:
             return state, min(STATE_FRAMES[state] - 1, tick // 5)
         if state == "held":
             return "hit_high", 1
+        if state == "launched":                  # 뜬 상태: 넘어지는 그림 두 장(오를 때·내려올 때)
+            return "fall", 0 if self._vy > 0 else 1
         if state == "fall":                      # 넘어지는 2장 뒤 앉아 있는 3장
             return "fall", 0 if self._fall_tick < 10 else 1
         if state == "down":
