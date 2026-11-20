@@ -1651,3 +1651,16 @@
   - 체험판: glue portraits에 out, template `outMark`(추적 안 함).
 - **시험**: team lineup 여섯·hud 다섯(자리·금테·시계와 안 겹침·1대1 없음·보스 한 칸)·screens 하나·render 둘(흑백+X, 일러스트 없는 도트 머리)이 RED→GREEN. flow·screens 기대값을 lineup 꼴로 바꿨다.
 - **체험판 확인**: 로컬 `#free=science,defense`에서 hud_marks를 lineup으로 바꿔 끼워 그렸다. 진 칸은 빨강 140화소·색 0, 지금·대기 칸은 색이 있다.
+- **검사**: quick `20261120-114243-5de2bbee74`(6cf762a, 880 통과)·고친 뒤 `20261120-115542-7c9cb2e6e0`(917b088, 882 통과·실패 0). 빌드는 하지 않았다.
+- **실제 대회 흐름 화면**: 본 폴더 `output/design/ministry-fighter-team-faces-20261120/real_first_round.png`·`real_left_out.png`·`team_faces_real.png`. 첫 판 과기부가 금테였고, 과기부가 진 순간 흑백+X, 다음은 기후부였다.
+- **최종 검토**(fable): 치명 0·중요 1·사소 9, 합쳐도 됨. 고침 917b088:
+  - 체험판: ctx.filter 대신 흑백 사본(greyCells·greyFace)으로 바꿨다. 브라우저에서 양쪽 진 칸이 색 0이고 테에 빨강이 없었다.
+  - 앱: 진 얼굴 칸을 크기마다 한 장으로 캐시한다(`_out_face`). 프레임 비용이 k=6에서 +43%였고, X가 테를 덮었다. 사소를 중요로 올렸고, 시험 둘이 RED→GREEN.
+- **미룬 사소**
+  - 도트 머리 대체 길은 9×9 칸에서 얼굴이 잘 안 보인다.
+  - 끝내는 판 결과 띠가 팀 칸 테 아랫줄을 2초 덮는다.
+  - `team.marks()`는 옛 코드다(lineup과 뒤집는 때가 다르다).
+  - `hud.TEAM_SIZE`와 `team.TEAM_SIZE`의 이름이 같다.
+  - 무승부·끝내는 판 2초·오른쪽 흑백 그리기 시험이 없다.
+  - `_faces` 주석이 옛 것이다.
+- **체험판은 아직 올리지 않았다**(로컬 artifact만 다시 묶음). 올리려면 rebuild_local.sh 뒤 페이지만 올리면 된다.
