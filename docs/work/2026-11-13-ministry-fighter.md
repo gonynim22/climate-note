@@ -1917,7 +1917,7 @@
 | `quick` `20261120-224656-3bee271b35`(`51837af`) | 실패 | 81%에서 `test_ministry_fighter_pack` 준비 단계 120초 초과. 코드 검토와 동시에 돌아 생긴 경합(재발 안 함) |
 | `quick` `20261120-232652-7581e92db7`(`da5c149`, 체험판 19판) | 실패 4 / 4,191 | 도구 시험 3(녹화 이름표가 강 판뿐인 커맨드에서 깨짐: 내 결함, 고침), 보스 승률 1(22/80, 기준 24~48: 컴퓨터 입력이 →↓→로 읽힌 탓, 고침) |
 | `quick` `20261121-002547-ec878f9ff2`(`b8f4485`, 체험판 20판) | 실패 1 / 4,215 | 녹화 대본이 옛 모으기 입력으로 강화판을 냄(도구, 고침) |
-| `quick` FINAL_RUN | FINAL_RESULT | 도구 수정 뒤 다시 |
+| `quick` `20261121-004525-57e479652e`(`8c850d3`) | **통과** 4,215 / 4,215 | 도구 수정 뒤 다시. `output/harness/20261121-004525-57e479652e/summary.md` |
 
 - 명령: `tools/verify.py quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(작업 폴더, Git Bash, 약 17분). 결과는 `output/harness/<run-id>/summary.md`.
 - `full`·`release`·EXE 빌드는 하지 않았다(main 합치기 전의 일).
