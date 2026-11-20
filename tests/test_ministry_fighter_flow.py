@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ministry_fighter import content, controllers, flow, labels, progress, savefile, team, tournament
+from ministry_fighter import content, controllers, flow, labels, movelist, progress, savefile, team, tournament
 from ministry_fighter.controllers import Dummy
 from ministry_fighter.cpu import Cpu
 from ministry_fighter.flow import RESULT_DELAY, SKIP_AFTER, VERSUS_TICKS, Game
@@ -921,7 +921,7 @@ def test_move_list_follows_the_fighter_now_on_screen(edition):
     to_fight(game)
     press(game, "menu")
     choose(game, labels.MENU_MOVES)
-    assert (game.mode, game.animating) == ("movelist", False)
+    assert (game.mode, game.animating) == ("movelist", True)     # 시범 칸이 돈다(기술표 C안, 판은 멈춘 채)
     assert game.move_list_lines() == labels.move_list_lines(edition.characters["climate"])
     press(game, "main_light")
     assert game.mode == "paused"
@@ -1918,3 +1918,81 @@ def test_skill_buttons_work_in_a_tournament_bout(edition):
     game.skill("special")
     game.tick()
     assert me.move is not None and me.move.name == me.character.commands["qcf"]["heavy"]
+
+
+# ── 기술표 C안(2026-11-20): 커서·시범 시계·애니메이션 효과 ──
+
+def _in_movelist(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    press(game, "menu")
+    choose(game, labels.MENU_MOVES)
+    assert game.mode == "movelist"
+    return game
+
+
+def test_movelist_opens_on_the_first_special(edition):
+    game = _in_movelist(edition)
+    assert (game.movelist_cursor, game.movelist_clock) == (1, 0)
+    assert game.move_list() == movelist.entries(edition.characters["climate"])
+
+
+def test_movelist_up_down_wraps_and_resets_the_demo(edition):
+    game = _in_movelist(edition)
+    seen = []
+    for _ in range(4):
+        run(game, 7)
+        press(game, "down")
+        seen.append((game.movelist_cursor, game.movelist_clock))
+    assert seen == [(2, 0), (3, 0), (4, 0), (0, 0)]
+    press(game, "up")
+    assert game.movelist_cursor == 4
+    run(game, 5)
+    for action in ("left", "right", "sub_light", "sub_heavy"):
+        press(game, action)
+    assert (game.mode, game.movelist_cursor, game.movelist_clock) == ("movelist", 4, 5)
+
+
+@pytest.mark.parametrize("action", ["main_light", "main_heavy", "menu"])
+def test_movelist_back_keys_return_to_pause(edition, action):
+    game = _in_movelist(edition)
+    press(game, action)
+    assert game.mode == "paused"
+
+
+def test_movelist_animates_at_fight_speed_when_motion_is_on(edition):
+    game = _in_movelist(edition)
+    game.show(True)
+    assert game.animating and game.tick_rate == flow.FIGHT_TICK_RATE
+    run(game, 10)
+    assert game.movelist_clock == 10
+
+
+def test_movelist_ticks_never_move_the_match(edition):
+    """검토 초점 2: 오래 멈췄다 와서 한꺼번에 돌아도 판·시계는 그대로이고 시범 시계만 돈다."""
+    game = _in_movelist(edition)
+    match = game.match
+    before = (match.tick, game.clock, [(f.health, f.x, f.y, f.meter) for f in match.fighters])
+    run(game, 300)
+    assert (match.tick, game.clock, [(f.health, f.x, f.y, f.meter) for f in match.fighters]) == before
+    assert game.movelist_clock == 300
+
+
+def test_movelist_stops_when_motion_turns_off(edition):
+    """검토 초점 1: 기술표에서 애니메이션 효과를 끄고 다시 보이면 멈춘 시범(창 타이머가 선다)."""
+    game = _in_movelist(edition)
+    run(game, 4)
+    game.show(False)
+    assert not game.animating and game.movelist_clock == 0
+    run(game, 10)
+    assert game.movelist_clock == 0
+
+
+def test_hiding_in_movelist_keeps_the_cursor_and_restarts_the_demo(edition):
+    game = _in_movelist(edition)
+    press(game, "down", "down")
+    run(game, 10)
+    game.lose_focus()
+    game.hidden()
+    game.show(True)
+    assert (game.mode, game.movelist_cursor, game.movelist_clock) == ("movelist", 3, 0)

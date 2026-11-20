@@ -18,7 +18,7 @@
 from dataclasses import dataclass, field, replace
 import logging
 
-from ministry_fighter import evolution, inputs, labels, progress as progress_store, tournament
+from ministry_fighter import evolution, inputs, labels, movelist, progress as progress_store, tournament
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
 from ministry_fighter.fighter import MAX_METER
@@ -133,6 +133,8 @@ class Game:
         self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
+        self.movelist_cursor = 0                 # 기술표 커서: 0 = 기본 조작, i ≥ 1 = move_list()[i − 1](기술표 C안)
+        self.movelist_clock = 0                  # 기술표 시범 시계(들어올 때·줄을 바꿀 때·다시 보일 때 0)
         self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
         self._title_guard = 0                    # 제목이 확인 키를 받기 시작하는 틱(처음 연 제목은 0)
 
@@ -171,13 +173,14 @@ class Game:
 
     @property
     def animating(self) -> bool:
-        return self.mode not in ("paused", "movelist", "notice")
+        """창 타이머가 돌 화면인가. 기술표는 애니메이션 효과가 켜져 있으면 시범 칸만 돈다(판은 멈춘 채)."""
+        return self.mode not in ("paused", "notice") and (self.mode != "movelist" or self._motion)
 
     @property
     def tick_rate(self) -> int:
         """창·체험판이 1초에 진행할 틱 수. 겨루는 화면(등장·겨루기·판 끝, 연습·자유 대전 포함)만 FIGHT_TICK_RATE이고
         나머지는 TICK_RATE다(오프닝·엔딩 시각표와 음악을 그대로 둔다). 판 시계는 게임 초로 센다(빠르기 설계 3.1)."""
-        return FIGHT_TICK_RATE if self.mode == "fight" else TICK_RATE
+        return FIGHT_TICK_RATE if self.mode in ("fight", "movelist") else TICK_RATE     # 기술표 시범은 대전 빠르기
 
     def menu_labels(self) -> list:
         if self.mode == "paused":
@@ -262,6 +265,11 @@ class Game:
         """마지막 show의 Windows '애니메이션 효과'(끄면 진화 장면은 멈춘 화면)."""
         return self._motion
 
+    def move_list(self) -> tuple:
+        """지금 화면에 나와 있는 내 사람의 기술표 줄(movelist.Entry, 기술표 C안)."""
+        match = self.match
+        return movelist.entries(match.fighters[0].character) if match is not None else ()
+
     def move_list_lines(self) -> list:
         """지금 화면에 나와 있는 내 사람의 기술표."""
         match = self.match
@@ -272,6 +280,8 @@ class Game:
         """창이 보였다(오프닝 설계 7.1). 숨김 뒤 처음 보이면(맨 처음 포함) 오프닝(움직임 끔·자료 없음이면 제목)이다.
         숨길 때 겨루던 창(hidden이 기억하지 않은 창)과 이미 보이는 창은 그대로 둔다."""
         self._motion = motion
+        if self.mode == "movelist":
+            self.movelist_clock = 0              # 숨겼다 보이면 시범을 처음부터(커서는 그대로)
         if not (self._play_opening and self._fresh_show):
             return
         self._fresh_show = False
@@ -460,6 +470,7 @@ class Game:
             self._resume()
         elif line == labels.MENU_MOVES:
             self.mode = "movelist"
+            self.movelist_cursor, self.movelist_clock = (1 if self.move_list() else 0), 0
         elif line.startswith(labels.MENU_LEVEL):
             self._next_level()
         elif line.startswith(labels.MENU_MUSIC):
@@ -475,8 +486,13 @@ class Game:
             self.restart()
 
     def _key_movelist(self, action: str) -> None:
+        """↑↓ 고르기(끝에서 반대쪽으로), Z·X·Esc 멈춤으로. 그 밖의 키는 버린다."""
         if action in _CONFIRM or action in _BACK:
             self.mode = "paused"
+        elif action in ("up", "down"):
+            rows = len(self.move_list()) + 1
+            self.movelist_cursor = (self.movelist_cursor + (1 if action == "down" else -1)) % rows
+            self.movelist_clock = 0
 
     def _resume(self) -> None:
         """멈춘 동안 계속 누르고 있던 방향키를 이어 간다(단추는 다시 눌러야 한다)."""
@@ -532,6 +548,9 @@ class Game:
     # ── 시간 ──
     def tick(self) -> None:
         if not self.animating:
+            return
+        if self.mode == "movelist":
+            self.movelist_clock += 1             # 시범 칸만 돈다(판 시계·화면 시계는 그대로)
             return
         self.clock += 1
         if self.mode == "opening":
