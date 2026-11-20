@@ -952,7 +952,7 @@ def test_serial_counts_every_started_move(me):
 
 
 # ── 뜬 상태와 받아치기(콤보 설계 4.3·4.4절, 2026-11-20) ──
-LIFT = 53                                    # 올려치기의 올라가는 속도(1/16 도트/틱, 두 캐릭터 자료의 launch)
+LIFT = 56                                    # 올려치기의 올라가는 속도(1/16 도트/틱, 두 캐릭터 자료의 launch)
 
 
 def _hit(climate, **changes):
@@ -977,7 +977,7 @@ def test_launching_hit_floats_the_body_and_keeps_it_hittable(me, climate):
         if me.state == "down":
             break
     assert me.state == "down" and me.y == 0 and me.move is None
-    assert 40 * SUB <= max(heights) <= 48 * SUB and 50 <= len(heights) <= 58
+    assert 30 * SUB <= max(heights) <= 38 * SUB and 34 <= len(heights) <= 42      # 꼭대기는 키만큼, 0.7초쯤
     assert me.x > START                      # 맞은 반대쪽으로 조금 밀린다
 
 
@@ -1033,6 +1033,28 @@ def test_multi_hit_move_holds_then_pops_once(me, climate):
     assert me._vy == _pop(1) and me.juggles == 1
 
 
+def test_multi_hit_move_holds_the_body_in_place_between_its_hits(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 30)
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1), final=False)
+    spot = (me.x, me.y)
+    for _ in range(fighter_module.JUGGLE_HOLD):
+        run(me, hold())
+        assert (me.x, me.y) == spot and me.state == "launched"      # 다음 타격이 올 때까지 그 자리에 붙들려 있다
+    run(me, hold(), 3)
+    assert me.y < spot[1]                    # 붙든 시간이 지나면 떨어진다
+
+
+def test_a_popping_hit_ends_the_hold(me, climate):
+    _launch(me, climate)
+    run(me, hold(), 30)
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1), final=False)
+    me.take_hit(_hit(climate), blocked=False, toward=1, source=("move", 1), final=True)
+    height = me.y
+    run(me, hold())
+    assert me.y > height                     # 마지막 타격에서는 바로 다시 뜬다
+
+
 def test_full_juggle_only_accepts_the_move_already_hitting(me, climate):
     assert me.accepts(("move", 9))           # 뜨지 않았으면 무엇이든 맞는다
     _launch(me, climate)
@@ -1083,5 +1105,5 @@ def test_exhausted_while_launched_falls_then_sits(me, climate):
 def test_launched_body_draws_the_fall_frames(me, climate):
     _launch(me, climate)
     assert (me.anim, me.anim_frame) == ("fall", 0)
-    run(me, hold(), 40)                      # 내려오는 중
+    run(me, hold(), 25)                      # 내려오는 중
     assert me.state == "launched" and (me.anim, me.anim_frame) == ("fall", 1)

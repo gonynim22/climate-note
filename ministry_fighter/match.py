@@ -45,6 +45,7 @@ COMBO_SCALE = (100, 100, 85, 75, 65, 55)    # 콤보의 1·2·…번째 동작(�
 COMBO_FLOOR = 50
 _COMBO_STATES = ("hit_high", "hit_low", "launched", "held")     # 맞는 쪽이 움직일 수 없어 콤보가 이어지는 상태
 _AIRBORNE = ("fall", "launched")            # 몸이 부딪히지 않고, 땅에 닿으면 먼지·쿵이 나는 상태
+CARRY_STEP = 6          # 붙든 뜬 상대를 공격자 앞으로 데려갈 때 한 틱에 옮기는 거리(도트)
 
 
 def combo_damage(damage: int, nth: int) -> int:
@@ -225,6 +226,7 @@ class Match:
         for side in (0, 1):                      # 맞는 쪽이 움직일 수 있게 됐으면(또는 무적으로 갔으면) 그 콤보는 끝났다
             if self.fighters[1 - side].state not in _COMBO_STATES:
                 self.combos[side] = 0
+        self._carry()
         self._keep_apart(places)
         self._resolve_hits()
         self._move_shots()
@@ -371,6 +373,20 @@ class Match:
             self.sounds.append(_hit_sound(hit, blocked=blocked, strong=strong, grab=grab))
         for attacker, distance, toward in rebounds:
             attacker.add_shove(distance, toward)
+
+    def _carry(self) -> None:
+        """여러 번 치는 동작이 뜬 상대를 붙든 동안, 상대를 공격자 앞(몸이 맞닿는 거리)으로 데리고 간다.
+
+        뜬 몸은 부딪히지 않아, 달려들며 치는 동작이 밑으로 지나쳐 남은 타격이 헛친다(땅에서는 몸이 막아 준다).
+        한 틱에 CARRY_STEP까지만 옮긴다(순간 이동처럼 보이지 않게). 탄이 붙든 경우는 옮기지 않는다.
+        """
+        for side, attacker in enumerate(self.fighters):
+            defender = self.fighters[1 - side]
+            if attacker.state != "attack" or defender.held_by() != self._move_source(attacker):
+                continue
+            target = attacker.x + attacker.facing * (attacker.stats.width + defender.stats.width) * SUB // 2
+            step = max(-CARRY_STEP * SUB, min(CARRY_STEP * SUB, target - defender.x))
+            defender.x += step
 
     def _move_source(self, attacker: Fighter) -> tuple:
         """attacker가 지금 하는 동작의 표(뜬 상대가 같은 동작의 다음 타격을 알아본다)."""

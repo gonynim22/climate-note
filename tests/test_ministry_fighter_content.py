@@ -1377,8 +1377,8 @@ def test_climate_and_defense_have_the_launcher(edition):
         assert character.commands[content.LAUNCH] == {"heavy": content.LAUNCH}
         assert character.command_names[content.LAUNCH] == "올려치기"
         assert move.total == 30 and move.cancel == 0 and move.invulnerable is None
-        assert [hit.launch for hit in move.hits] == [53]
-        assert move.hits[0].active[0] == 8 and move.hits[0].guard == "any" and not move.hits[0].knockdown
+        assert [hit.launch for hit in move.hits] == [56]
+        assert move.hits[0].active[0] == 7 and move.hits[0].guard == "any" and not move.hits[0].knockdown
         assert move.hits[0].blockstun == 10
 
 
@@ -1406,7 +1406,7 @@ def test_frames_must_match_the_ticks(copy):
 
 def test_launch_hit_belongs_to_the_launch_move_only(copy):
     _edit(copy, "characters/climate.json",
-          lambda data: data["moves"]["stand_main_light"]["hits"][0].update(launch=53))
+          lambda data: data["moves"]["stand_main_light"]["hits"][0].update(launch=56))
     assert "stand_main_light" in _problems(copy) and "launch" in _problems(copy)
 
 

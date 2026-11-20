@@ -1,0 +1,248 @@
+"""「정부대전」 콤보 재기(개발 도구, 콤보 설계 7절): 보기 콤보의 단계마다 '누를 수 있는 틱 수'를 실제 규칙으로 센다.
+
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_combo.py            # 기후부·국방부 표
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_combo.py --who climate
+
+- 따로 산수를 하지 않는다. `Match`를 그대로 돌려, 앞 단계가 맞은 틱부터 0~DELAYS틱 뒤에 다음 입력을 넣어 본 모든 경우
+  가운데 그 단계의 타격이 콤보로 이어진(콤보 수가 오른) 경우만 센다. 가운데 틱을 골라 다음 단계로 간다.
+- 표: 단계별 틱 수(4틱 이상이 목표), 보기 콤보의 타격 수·피해, 끝을 강화판·초필살기로 바꾼 가장 큰 피해, 뜬 상대에게
+  가장 빠른 약을 계속 눌렀을 때 눕기까지의 틱(무한 방지), 뜬 상대에게 초필살기를 넣었을 때 맞은 타격 수.
+- 띄우는 속도·다시 뜨는 표·올려치기 틱을 바꾸면 이 표를 다시 보고, 값은 설계 4절과 tests/test_ministry_fighter_combo.py에 맞춘다.
+- 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
+"""
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+for _path in (ROOT, ROOT / "src"):                   # `python tools/...` 직접 실행에서 게임과 app_paths를 찾게 한다
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from ministry_fighter import content, cpu  # noqa: E402
+from ministry_fighter.inputs import InputFrame, hold, tap  # noqa: E402
+from ministry_fighter.match import Match  # noqa: E402
+from ministry_fighter.view_math import SUB  # noqa: E402
+
+WHO = ("climate", "defense")
+SPECIAL = {"climate": "qcb", "defense": "qcf"}       # 보기 콤보를 끝내는 특수기 커맨드(강 판)
+GAP = 14                                             # 시작할 때 두 사람 사이(도트): 몸이 맞닿은 거리
+AT = 150                                             # 왼쪽 사람 자리(도트). 벽에서 멀다
+DELAYS = 60                                          # 앞 단계가 맞은 뒤 다음 입력까지 기다려 보는 틱(0~59)
+SETTLE = 70                                          # 입력을 넣은 뒤 그 단계가 맞는지 지켜보는 틱
+ROOM = 4                                             # 단계마다 누를 수 있어야 하는 틱 수(설계 7절)
+NEUTRAL = InputFrame()
+_edition = None
+
+# 단계: ("normal", 동작 이름) · ("launch",) · ("command", 커맨드, 단추들)
+LIGHTS = (("normal", "stand_main_light"), ("normal", "stand_sub_light"))
+
+
+def example(who: str) -> tuple:
+    """보기 콤보(설계 2절): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기."""
+    return (*LIGHTS, ("launch",), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+            ("command", SPECIAL[who], ("main_heavy",)))
+
+
+def _characters() -> dict:
+    global _edition
+    if _edition is None:
+        _edition = content.load_edition(ROOT / "ministry_fighter" / "data")
+    return _edition.characters
+
+
+def start(character, meter: int = 0) -> Match:
+    """같은 캐릭터 둘이 맞닿아 선 판(왼쪽이 친다, 오른쪽은 가만히 있다)."""
+    game = Match(character, character, intro=False, meter=(meter, 0))
+    game.fighters[0].x, game.fighters[1].x = AT * SUB, (AT + GAP) * SUB
+    return game
+
+
+def _frames(step: tuple) -> list:
+    """한 단계의 입력(틱마다 한 장). 마지막 장이 단추를 누르는 장이다."""
+    kind = step[0]
+    if kind == "normal":
+        posture, button = step[1].split("_", 1)
+        return [tap(2 if posture == "crouch" else 5, button)]
+    if kind == "launch":                             # →는 앞 단계 동안 미리 쥐고 있다(play가 넣는다): ↘ 두 틱 뒤 → + 강
+        return [hold(3), hold(3), tap(6, "main_heavy")]
+    return cpu.motion_frames(step[1], step[2])
+
+
+def _target(character, step: tuple) -> str:
+    """그 단계에서 나가야 하는 동작 이름."""
+    if step[0] == "normal":
+        return step[1]
+    if step[0] == "launch":
+        return content.LAUNCH
+    versions = character.commands[step[1]]
+    return versions["ex" if len(step[2]) == 2 else "heavy"]
+
+
+@dataclass
+class Run:
+    """콤보 한 번을 돌린 결과."""
+    frames: list                 # 왼쪽 사람의 입력(틱마다 한 장)
+    landed: int                  # 콤보로 맞은 단계 수(앞에서부터)
+    hits: int                    # 콤보 수(마지막 표시)
+    damage: int                  # 상대가 잃은 체력
+    game: Match
+
+
+def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0) -> Run:
+    """steps를 delays대로 넣는다. delays[i]는 앞 단계가 맞은 틱 뒤(첫 단계는 시작 뒤) i번째 단계 입력까지 기다리는 틱.
+    어느 단계가 콤보로 맞지 않으면 거기서 멈춘다. tail은 끝난 뒤 더 돌리는 틱(남은 타격을 다 맞힌다)."""
+    game = start(character, meter)
+    left, right = game.fighters
+    fed, landed = [], 0
+
+    def step(frame):
+        fed.append(frame)
+        game.step(frame, NEUTRAL)
+
+    for index, (move, delay) in enumerate(zip(steps, delays)):
+        # 올려치기 앞에서는 →를 미리 쥔다(사람도 그렇게 넣는다. 공격 중에는 방향이 몸을 움직이지 않는다)
+        ahead = steps[index + 1][0] == "launch" if index + 1 < len(steps) else False
+        wait = hold(6) if move[0] == "launch" else NEUTRAL
+        idle = hold(6) if ahead else NEUTRAL
+        for _ in range(delay):
+            step(wait)
+        before = game.combos[0]
+        for frame in _frames(move):
+            step(frame)
+        target, came_out, hit = _target(character, move), False, False
+        for _ in range(SETTLE):
+            came_out = came_out or (left.move is not None and left.move.name == target)
+            if game.combos[0] > before and came_out and (index == 0 or before > 0):
+                hit = True
+                break
+            if came_out and left.move is None and game.freeze == 0:      # 동작이 끝났는데 맞지 않았다
+                break
+            step(idle)
+        if not hit:
+            break
+        landed += 1
+    for _ in range(tail):
+        step(NEUTRAL)
+    mark = game.combo_marks[0]
+    return Run(fed, landed, mark[0] if mark else 0, right.stats.health - right.health, game)
+
+
+def _search(character, steps: tuple, meter: int = 0) -> tuple:
+    """단계마다 콤보로 이어지는 지연(틱)을 모두 찾고 가운데 값을 골라 나아간다. (단계별 틱 수, 고른 지연들)을 돌려준다.
+    첫 단계는 지연 0으로 둔다(재지 않는다). 어느 단계에 길이 없으면 거기서 멈춘다(그 단계 틱 수 0)."""
+    chosen, room = [0], []
+    for index in range(1, len(steps)):
+        good = [delay for delay in range(DELAYS)
+                if play(character, steps[:index + 1], (*chosen, delay), meter).landed == index + 1]
+        room.append(len(good))
+        if not good:
+            break
+        chosen.append(good[len(good) // 2])
+    return room, tuple(chosen)
+
+
+def windows(who: str) -> list:
+    """보기 콤보의 단계마다(첫 단계 빼고 다섯) 누를 수 있는 틱 수."""
+    return _search(_characters()[who], example(who))[0]
+
+
+def script(who: str) -> list:
+    """단계마다 가운데 틱에 누른 보기 콤보의 입력 대본(왼쪽 사람, 끝까지 맞도록 뒤에 가만히 있는 틱을 붙였다)."""
+    character = _characters()[who]
+    steps = example(who)
+    room, delays = _search(character, steps)
+    if len(delays) != len(steps):
+        raise ValueError(f"{who}: 보기 콤보가 {len(delays)}단계에서 끊긴다(틱 수 {room})")
+    return play(character, steps, delays, tail=90).frames
+
+
+def launched(character, meter: int = 0) -> Match:
+    """올려치기가 막 맞아 상대가 뜬 판."""
+    game = start(character, meter)
+    for frame in (hold(6), hold(6), *_frames(("launch",))):
+        game.step(frame, NEUTRAL)
+    for _ in range(40):
+        if game.fighters[1].state == "launched":
+            return game
+        game.step(NEUTRAL, NEUTRAL)
+    raise ValueError(f"{character.id}: 올려치기가 맞지 않았다")
+
+
+def juggle_with(character, step: tuple, meter: int = 100) -> int:
+    """뜬 상대에게 step을 넣었을 때 그 동작이 맞힌 타격 수의 최댓값(지연 0~DELAYS-1 가운데)."""
+    best = 0
+    for delay in range(DELAYS * 2):
+        game = launched(character, meter)
+        for _ in range(delay):
+            game.step(NEUTRAL, NEUTRAL)
+        before = game.combos[0]
+        for frame in _frames(step):
+            game.step(frame, NEUTRAL)
+        for _ in range(120):
+            game.step(NEUTRAL, NEUTRAL)
+        mark = game.combo_marks[0]
+        if before > 0 and mark is not None and mark[0] > before and game.combos[0] == 0:
+            best = max(best, mark[0] - before)
+    return best
+
+
+def best_damage(character) -> int:
+    """기력 가득에서 보기 콤보의 끝을 특수기 강·강화판·초필살기로 바꾼 것 가운데 가장 큰 피해(끊기면 끊긴 데까지)."""
+    who = character.id
+    head = example(who)[:-1]
+    enders = [("command", SPECIAL[who], ("main_heavy",)), ("command", "super", ("main_heavy",))]
+    enders += [("command", motion, ("main_light", "main_heavy")) for motion, versions in character.commands.items()
+               if "ex" in versions]
+    best = 0
+    for ender in enders:
+        steps = (*head, ender)
+        _room, delays = _search(character, steps, meter=100)
+        best = max(best, play(character, steps[:len(delays)], delays, meter=100, tail=150).damage)
+    return best
+
+
+def mash_ticks(character) -> int | None:
+    """뜬 상대에게 가장 빠른 약(몸 약)을 한 틱 걸러 계속 눌렀을 때 눕기까지의 틱. 300틱 안에 안 누우면 None."""
+    game = launched(character)
+    for tick in range(300):
+        game.step(tap(5, "sub_light") if tick % 2 else NEUTRAL, NEUTRAL)
+        if game.fighters[1].state in ("down", "getup"):
+            return tick + 1
+    return None
+
+
+def report(who: str) -> str:
+    character = _characters()[who]
+    steps = example(who)
+    room, delays = _search(character, steps)
+    names = [_target(character, step) for step in steps]
+    lines = [f"[{who}] 보기 콤보: {' → '.join(names)}"]
+    for name, count, delay in zip(names[1:], room, list(delays[1:]) + [None] * len(room)):
+        mark = "" if count >= ROOM else "   ← 모자람"
+        lines.append(f"  {name:22s} 누를 수 있는 틱 {count:2d}  (고른 지연 {delay}){mark}")
+    if len(delays) == len(steps):
+        run = play(character, steps, delays, tail=90)
+        lines.append(f"  타격 수 {run.hits}, 피해 {run.damage} / 최대 체력 {character.stats.health}")
+    lines.append(f"  기력 가득에서 가장 큰 피해 {best_damage(character)} (한도 {character.stats.health // 2})")
+    lines.append(f"  약 연타로 눕기까지 {mash_ticks(character)}틱")
+    super_hits = len(character.moves['super'].hits)
+    if super_hits:
+        landed = juggle_with(character, ("command", "super", ("main_heavy",)))
+        lines.append(f"  뜬 상대에게 초필살기: {landed} / {super_hits}타")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="정부대전 콤보 재기")
+    parser.add_argument("--who", choices=WHO, action="append", help="캐릭터(없으면 둘 다)")
+    arguments = parser.parse_args()
+    for who in arguments.who or WHO:
+        print(report(who))
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    main()
