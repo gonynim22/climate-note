@@ -1640,3 +1640,14 @@
   - 올린 뒤 파일 목록의 크기가 저장소와 같았다(기후 281,277·과기 256,656·교육 256,033·얼굴 모음 112,117 등).
   - 올라간 페이지의 메뉴 칸 폭 다섯도 새 값이었다.
 - 체험판에는 근무시간 잠금이 없다(설계대로 기후노트 안 게임만 막는다).
+
+## 팀 표를 얼굴로 (2026-11-20)
+
+- **요청**: 사용자 "체력바 아래 네모 3개가 남은 캐릭터잖아? 다 똑같으니까 의미 없어 보여. KOF처럼 팀원 얼굴로". 시안 `output/design/ministry-fighter-team-faces-20261120/team_faces_compare.png`에서 **A안 세 명 모두**를 골랐다. 설계 4ee0185(승인), 계획 08be217, Native로 구현했다.
+- **구현**
+  - `team.TeamBout.lineup`(자리마다 now·wait·out, 진 사람은 판이 끝나는 순간부터 out). `flow.hud_marks`가 이것을 넘긴다(92a600f).
+  - `hud`: 11×11 칸·금테·`Portrait.out`, 1대1 없음, 보스 한 칸(8fdf402).
+  - `render`: `greyed`·`paint_out_mark`. 일러스트·도트 머리 모두 흑백·가라앉힘(검정 70)·빨간 X(4abcd53).
+  - 체험판: glue portraits에 out, template `outMark`(추적 안 함).
+- **시험**: team lineup 여섯·hud 다섯(자리·금테·시계와 안 겹침·1대1 없음·보스 한 칸)·screens 하나·render 둘(흑백+X, 일러스트 없는 도트 머리)이 RED→GREEN. flow·screens 기대값을 lineup 꼴로 바꿨다.
+- **체험판 확인**: 로컬 `#free=science,defense`에서 hud_marks를 lineup으로 바꿔 끼워 그렸다. 진 칸은 빨강 140화소·색 0, 지금·대기 칸은 색이 있다.
