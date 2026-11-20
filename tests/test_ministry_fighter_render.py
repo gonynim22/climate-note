@@ -1889,3 +1889,55 @@ def test_glow_is_not_drawn_under_the_water(edition, monkeypatch):
     changed = np.any(lit != plain, axis=2)
     surface = (GROUND_Y - edition.arenas["river"].wade.depth) * 3
     assert changed[:surface].sum() > 50 and changed[surface:].sum() == 0
+
+
+# ── 팀 얼굴 칸(2026-11-20 설계 A안): 진 사람은 흑백으로 가라앉히고 빨간 X ──
+TEAM_LINEUP = ((("climate", "out"), ("climate", "now"), ("climate", "wait")),
+               (("climate", "now"), ("climate", "wait"), ("climate", "wait")))
+
+
+def _team_painted(scene, match, k: int = 3) -> np.ndarray:
+    image = render.upscale(scene.paint(match, marks=TEAM_LINEUP), k)
+    canvas = QPainter(image)
+    try:
+        scene.overlay(canvas, match, k, marks=TEAM_LINEUP)
+    finally:
+        canvas.end()
+    return rgb(image)
+
+
+def _team_cell(pixels: np.ndarray, slot: int, k: int = 3) -> np.ndarray:
+    """왼쪽 팀 얼굴 칸(테 안 9×9 도트)의 화면 화소."""
+    x, y, size = hud.TEAM_X + slot * (hud.TEAM_SIZE + hud.TEAM_GAP) + 1, hud.TEAM_Y + 1, hud.TEAM_SIZE - 2
+    return pixels[y * k:(y + size) * k, x * k:(x + size) * k].astype(int)
+
+
+def _red(cell: np.ndarray) -> np.ndarray:
+    return np.abs(cell - np.array(color(render.OUT_CROSS))).sum(axis=2) < 40
+
+
+def test_an_out_team_face_is_grey_with_a_red_cross(edition):
+    climate = edition.characters["climate"]
+    pixels = _team_painted(render.ScenePainter(edition), Match(climate, climate, intro=False))
+    out, waiting = _team_cell(pixels, 0), _team_cell(pixels, 2)
+    red = _red(out)
+    size = out.shape[0]
+    assert red[size // 2, size // 2]                                                  # X가 가운데에서 만난다
+    assert red[2:size // 3, 2:size // 3].any() and red[-size // 3:-2, -size // 3:-2].any()   # 대각선 양 끝
+    grey = out[~red]
+    assert np.abs(grey[:, 0] - grey[:, 1]).max() <= 2 and np.abs(grey[:, 1] - grey[:, 2]).max() <= 2   # 흑백
+    assert np.abs(waiting[:, :, 0] - waiting[:, :, 2]).mean() > 10 and not _red(waiting)[size // 2, size // 2]
+
+
+def test_an_out_team_face_without_an_illustration_still_gets_the_cross(edition, monkeypatch, tmp_path):
+    """일러스트 얼굴이 없으면 도트 머리를 그리는 길에서도 진 사람은 흑백 + X다."""
+    monkeypatch.setattr(render.content, "data_folder", lambda: tmp_path)
+    scene = render.ScenePainter(edition)
+    assert scene.face("climate") is None
+    climate = edition.characters["climate"]
+    pixels = _team_painted(scene, Match(climate, climate, intro=False))
+    out = _team_cell(pixels, 0)
+    red = _red(out)
+    assert red.sum() > out.shape[0]
+    grey = out[~red]
+    assert np.abs(grey[:, 0] - grey[:, 2]).max() <= 2

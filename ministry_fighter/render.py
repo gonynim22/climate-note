@@ -180,6 +180,39 @@ def paint_backdrop(painter: QPainter, camera: int) -> None:
         painter.fillRect(left - 6, GROUND_Y + 13, 9, 1, QColor(FLOOR_MARK))
 
 
+OUT_SHADE_ALPHA = 70                     # 팀 얼굴 칸의 진 사람: 흑백 얼굴 위 검정 가라앉힘(0~255)
+OUT_CROSS = hud.TRAIL                    # 그 위 빨간 X(체력 줄 붉은 꼬리 색)
+
+
+def greyed(image: QImage) -> QImage:
+    """밝기만 남긴 그림(투명도는 그대로). 팀 얼굴 칸의 진 사람."""
+    source = image.convertToFormat(QImage.Format_ARGB32)
+    out = source.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_ARGB32)
+    painter = QPainter(out)
+    try:
+        painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)   # 원래 투명도를 씌운다
+        painter.drawImage(0, 0, source)
+    finally:
+        painter.end()
+    return out
+
+
+def _grey_of(name: str) -> QColor:
+    value = QColor(name)
+    level = round(0.299 * value.red() + 0.587 * value.green() + 0.114 * value.blue())
+    return QColor(level, level, level)
+
+
+def paint_out_mark(painter: QPainter, x: float, y: float, w: float, h: float, line: int) -> None:
+    """진 사람 칸(화면 화소 x, y, w, h)에 가라앉힘과 빨간 X. line은 X 굵기(화소). 맞춘 정수 화소에 그린다(흐리지 않게)."""
+    painter.fillRect(QRectF(x, y, w, h), QColor(0, 0, 0, OUT_SHADE_ALPHA))
+    steps = int(min(w, h))
+    for i in range(steps):
+        for dx in range(line):
+            painter.fillRect(int(x + i + dx - line // 2), int(y + i), 1, 1, QColor(OUT_CROSS))
+            painter.fillRect(int(x + w - 1 - i - dx + line // 2), int(y + i), 1, 1, QColor(OUT_CROSS))
+
+
 def silhouette(frame: QImage, color: str) -> QImage:
     """그림의 칠한 자리만 한 색으로(빈 자리 그림자)."""
     out = QImage(frame.size(), QImage.Format_ARGB32_Premultiplied)
@@ -795,7 +828,13 @@ class ScenePainter:
             x, y = _portrait_at(face, atlas)
             painter.save()
             painter.setClipRect(QRect(face.x, face.y, face.w, face.h))
-            painter.drawImage(x, y, atlas.frame("idle", 0, face.facing))
+            frame = atlas.frame("idle", 0, face.facing)
+            if face.out:                                             # 팀 얼굴 칸의 진 사람(도트 머리): 흑백 + X
+                painter.fillRect(face.x, face.y, face.w, face.h, _grey_of(hud.FACE_BG))
+                frame = greyed(frame)
+            painter.drawImage(x, y, frame)
+            if face.out:
+                paint_out_mark(painter, face.x, face.y, face.w, face.h, 1)
             painter.restore()
 
     def face(self, ident: str, flipped: bool = False) -> QImage | None:
@@ -820,12 +859,26 @@ class ScenePainter:
             image = self.face(face.character_id, flipped=face.facing < 0)
             if image is None:
                 continue
+            cell = QRectF(face.x * k, face.y * k, face.w * k, face.h * k)
             painter.save()
             try:
+                if face.out:                                         # 팀 얼굴 칸의 진 사람: 흑백 + 가라앉힘 + X
+                    painter.fillRect(cell, _grey_of(hud.FACE_BG))
+                    image = self._greyed_face(face.character_id, face.facing < 0)
                 painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-                painter.drawImage(QRectF(face.x * k, face.y * k, face.w * k, face.h * k), image)
+                painter.drawImage(cell, image)
+                if face.out:
+                    painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
+                    paint_out_mark(painter, face.x * k, face.y * k, face.w * k, face.h * k, max(2, k * 2 // 3))
             finally:
                 painter.restore()
+
+    def _greyed_face(self, ident: str, flipped: bool) -> QImage:
+        """일러스트 얼굴의 흑백(한 번 만들어 둔다). face()가 있을 때만 부른다."""
+        key = (ident, flipped, "grey")
+        if key not in self._faces:
+            self._faces[key] = greyed(self.face(ident, flipped))
+        return self._faces[key]
 
     # ── 글자 ──
     def texts(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,

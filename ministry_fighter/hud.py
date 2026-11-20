@@ -182,8 +182,8 @@ class Hud:
 
     def layout(self, match, *, marks: tuple | None = None, again: bool = True, final: bool = True,
                outcome: str | None = None, motion: bool = True) -> Layout:
-        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 (캐릭터, 'now'·'wait'·'out')(team.lineup, 팀 얼굴 칸). again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다.
-        final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), outcome은 겨루기 결과
+        """marks는 3대3의 (왼쪽, 오른쪽) 자리마다 (캐릭터, 'now'·'wait'·'out')(team.lineup, 팀 얼굴 칸).
+        again이 거짓이면 'Z: 다시 겨루기'를 내지 않는다. final은 이 판이 끝나면 겨루기가 끝나는가(1대1은 늘 참: 결과 그림, 거짓이면 K.O.만), outcome은 겨루기 결과
         ("left"·"right"·"draw", 1대1은 None: 판 결과를 쓴다. 끝내는 판이 무승부여도 겨루기 결과를 보인다), motion이
         거짓이면(Windows '애니메이션 효과' 끔) 도장이 움직이지 않는다."""
         if match is not self._match:
