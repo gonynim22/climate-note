@@ -18,7 +18,7 @@
 from dataclasses import dataclass, field, replace
 import logging
 
-from ministry_fighter import evolution, inputs, labels, movelist, progress as progress_store, tournament
+from ministry_fighter import evolution, inputs, labels, movelist, opening as opening_data, progress as progress_store, tournament
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
 from ministry_fighter.fighter import MAX_METER
@@ -178,7 +178,7 @@ class Game:
 
     @property
     def tick_rate(self) -> int:
-        """창·체험판이 1초에 진행할 틱 수. 겨루는 화면(등장·겨루기·판 끝, 연습·자유 대전 포함)만 FIGHT_TICK_RATE이고
+        """창·체험판이 1초에 진행할 틱 수. 겨루는 화면(등장·겨루기·판 끝, 연습·자유 대전 포함)과 기술표 시범만 FIGHT_TICK_RATE이고
         나머지는 TICK_RATE다(오프닝·엔딩 시각표와 음악을 그대로 둔다). 판 시계는 게임 초로 센다(빠르기 설계 3.1)."""
         return FIGHT_TICK_RATE if self.mode in ("fight", "movelist") else TICK_RATE     # 기술표 시범은 대전 빠르기
 
@@ -291,9 +291,9 @@ class Game:
             self._fresh_show = True
 
     def click(self) -> None:
-        """게임 화면을 눌렀다: 오프닝에서만 건너뛴다."""
-        if self.mode == "opening" and self.clock >= SKIP_GUARD:
-            self._end_opening()
+        """게임 화면을 눌렀다: 오프닝에서만 건너뛴다('아무 키나 누르세요'에서는 로고가 제목 자리로 간 뒤)."""
+        if self.mode == "opening":
+            self._key_opening("confirm")
 
     def _start_opening(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
@@ -367,7 +367,14 @@ class Game:
         return None
 
     def _key_opening(self, action: str) -> None:
-        if self.clock >= SKIP_GUARD:
+        """중간에 누르면 바로 건너뛰고, '아무 키나 누르세요'를 기다리는 동안 누르면 로고가 제목 자리로 간 뒤 끝난다."""
+        if self.clock < SKIP_GUARD:
+            return
+        waiting, _ = opening_data.prompt_loop(self.opening)
+        leave = opening_data.leave_start(self.opening)
+        if waiting <= self.clock < leave:
+            self.clock = leave
+        else:
             self._end_opening()                  # 누른 키는 다음 화면에 넘기지 않는다(_go가 잊는다)
 
     def _key_ending(self, action: str) -> None:
@@ -549,6 +556,14 @@ class Game:
             return
         self.clock += 1
         if self.mode == "opening":
+            waiting, again = opening_data.prompt_loop(self.opening)
+            if self.clock == again:              # '아무 키나 누르세요'에서 키를 기다린다(되감아 깜빡임을 이어 간다)
+                self.clock = waiting
+            if waiting <= self.clock < opening_data.leave_start(self.opening):
+                self._idle += 1                  # 기다리는 화면도 제목처럼 1분 동안 키가 없으면 처음부터
+                if self._idle >= IDLE_REPLAY:
+                    self._start_opening()
+                    return
             if self.clock >= self.opening.length:
                 self._end_opening()
         elif self.mode == "title":

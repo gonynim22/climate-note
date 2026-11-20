@@ -16,7 +16,7 @@ scene(오프닝 자료, 연도판, 틱)이 그 틱에 칠할 장면(무대·층�
 from dataclasses import dataclass
 import math
 
-from ministry_fighter import screens
+from ministry_fighter import opening as opening_data, screens
 from ministry_fighter.hud import GOLD, INK, WHITE, Box, Figure, Layout, Picture, Text, frame_boxes
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, VIEW_H, VIEW_W
 
@@ -263,7 +263,7 @@ def _bosses(opening, edition, local: int, length: int) -> Scene:
 
 # ── 장면 6: 제목 ──
 def _title(opening, edition, local: int, length: int) -> Scene:
-    leave = length - 60                                # 로고가 제목 자리로 옮겨 가기 시작하는 틱
+    leave = length - opening_data.LEAVE_TICKS          # 로고가 제목 자리로 옮겨 가기 시작하는 틱(키를 누른 뒤)
     move = _ease((local - leave) / (length - 1 - leave)) if local >= leave else 0.0
     dim = round(120 * (1 - (local - leave) / (length - 1 - leave))) if local >= leave else 120
     group, logo = _Layer(), _Layer()
@@ -295,7 +295,8 @@ def _title(opening, edition, local: int, length: int) -> Scene:
             for spot_x, spot_y, phase in ((30, 10, 0), (190, 16, 2), (150, 52, 4)):
                 size = 8 + 4 * math.sin((local + phase * 5) / 5)
                 logo.picture((spot_x - size / 2, spot_y - size / 2, size, size), "sparkle")
-    if 150 <= local < leave and (local - 150) // 30 % 2 == 0:
+    start, blink = opening_data.PROMPT_FROM, opening_data.PROMPT_BLINK
+    if start <= local < leave and (local - start) // blink % 2 == 0:     # 키를 기다리는 동안 flow가 되감는다
         logo.text(VIEW_W // 2, 117, opening.texts["press"], 7)
     return Scene(Stage(opening.arenas["menu"], MENU_CAMERA, dim), (group.done(), logo.done()))
 

@@ -19,6 +19,20 @@ TEXT_KEYS = ("dawn_1", "dawn_2", "festival", "boss", "press")
 ARENA_KEYS = ("clash", "boss", "menu")
 SCENE_COUNT = 6
 ROLL_SIZE = 20
+# 마지막 장면(제목)의 '아무 키나 누르세요'(2026-11-20 사용자 '너무 짧아, 안 눌렀는데 메뉴로 넘어간다'): 장면 시작에서
+# PROMPT_FROM틱부터 PROMPT_BLINK틱씩 켜고 끄며 키를 기다리고, 누르면 LEAVE_TICKS 동안 로고가 제목 자리로 간 뒤 끝난다
+PROMPT_FROM, PROMPT_BLINK, LEAVE_TICKS = 150, 30, 60
+
+
+def prompt_loop(opening) -> tuple:
+    """'아무 키나 누르세요'를 기다리며 되풀이하는 구간(전체 틱, 끝은 빼고): 켬·끔 한 번씩."""
+    start = opening.scenes[-1] + PROMPT_FROM
+    return start, start + 2 * PROMPT_BLINK
+
+
+def leave_start(opening) -> int:
+    """키를 누른 뒤 로고가 제목 자리로 가기 시작하는 틱(그 뒤 LEAVE_TICKS에 오프닝이 끝난다)."""
+    return opening.length - LEAVE_TICKS
 
 
 @dataclass(frozen=True)

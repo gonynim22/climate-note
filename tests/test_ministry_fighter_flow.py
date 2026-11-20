@@ -1174,12 +1174,56 @@ def skip(game: Game) -> None:
     press(game, "confirm")
 
 
+def watch_opening(game: Game) -> None:
+    """오프닝을 끝까지 본다: '아무 키나 누르세요'에서 기다리다 키를 누르면 로고가 제목 자리로 간 뒤 다음 화면."""
+    run(game, game.opening.length)
+    press(game, "confirm")
+    run(game, opening_data.LEAVE_TICKS)
+
+
+def test_opening_waits_at_the_prompt_until_a_key(edition, shipped):
+    """사용자 2026-11-20 '아무 키나 누르세요가 너무 짧아, 아무것도 안 눌렀는데 메뉴로 넘어간다': 끝까지 봐도 키를 기다린다."""
+    game, _ = opened(edition, shipped)
+    start, end = opening_data.prompt_loop(shipped)
+    assert start == shipped.scenes[-1] + opening_data.PROMPT_FROM and end == start + 2 * opening_data.PROMPT_BLINK
+    run(game, shipped.length + 600)
+    assert game.mode == "opening" and start <= game.clock < end
+
+
+def test_a_key_at_the_prompt_lets_the_logo_glide_then_shows_the_title(edition, shipped):
+    game, saves = opened(edition, shipped)
+    run(game, shipped.length + 100)
+    press(game, "main_light")
+    assert game.mode == "opening" and game.clock == opening_data.leave_start(shipped)
+    run(game, opening_data.LEAVE_TICKS - 1)
+    assert game.mode == "opening"
+    run(game, 1)
+    assert game.mode == "title" and game.menu_index == 0 and not saves.calls
+
+
+def test_a_click_at_the_prompt_works_like_a_key(edition, shipped):
+    game, _ = opened(edition, shipped)
+    run(game, shipped.length)
+    game.click()
+    assert game.clock == opening_data.leave_start(shipped)
+    run(game, opening_data.LEAVE_TICKS)
+    assert game.mode == "title"
+
+
+def test_a_quiet_minute_at_the_prompt_replays_the_opening(edition, shipped):
+    """기다리는 화면도 제목처럼 1분 동안 키가 없으면 오프닝을 처음부터(오락실 기다림 화면 문법)."""
+    game, _ = opened(edition, shipped)
+    start, _ = opening_data.prompt_loop(shipped)
+    run(game, start - 1 + flow.IDLE_REPLAY - 1)                    # 시계가 start가 되는 틱부터 1분을 센다
+    assert game.mode == "opening" and game.clock >= start
+    run(game, 1)
+    assert game.mode == "opening" and game.clock == 0
+
+
 def test_first_show_plays_the_opening_then_the_title(edition, shipped):
     game, saves = opened(edition, shipped)
     assert game.mode == "opening" and game.animating and game.opening is shipped
-    run(game, shipped.length - 1)
-    assert game.mode == "opening"
-    run(game, 1)
+    watch_opening(game)
     assert game.mode == "title" and game.menu_index == 0 and not saves.calls
 
 
@@ -1248,7 +1292,7 @@ def test_hiding_outside_a_bout_replays_the_opening_on_the_next_show(edition, shi
     game.hidden()
     game.show(True)
     assert game.mode == "opening" and game.clock == 0
-    run(game, shipped.length)
+    watch_opening(game)
     assert game.mode == "title" and game.pick is None and game.kind is None
     assert game.progress.tournament is not None                    # 대회는 저장된 채로 남는다
 
@@ -1302,7 +1346,7 @@ def test_skipping_lands_on_a_pending_notice(edition, shipped):                # 
     assert game.mode == "notice" and game.notice == labels.NOTICE_NEWER
     game.hidden()
     game.show(True)
-    run(game, shipped.length)
+    watch_opening(game)
     assert game.mode == "notice"
 
 
@@ -1622,7 +1666,7 @@ def test_hiding_during_the_ending_brings_the_notice_after_the_opening(edition, s
     game.hidden()
     game.show(True)
     assert game.mode == "opening"
-    run(game, shipped.length)
+    watch_opening(game)
     assert game.mode == "unlocked"
     run(game, RESULT_DELAY)
     press(game, "main_light")
@@ -1633,7 +1677,7 @@ def test_the_notice_survives_a_restart(edition, shipped, shipped_ending):
     game, _ = opened(variants.with_bosses(edition), shipped, Progress(bosses_open=True, unlock_notice=True),
                      ending=shipped_ending)
     assert game.mode == "opening"
-    run(game, shipped.length)
+    watch_opening(game)
     assert game.mode == "unlocked"
 
 
