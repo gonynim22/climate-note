@@ -91,6 +91,19 @@ class TeamBout:
         lost_now = self.match.phase == "over" and self._losers()[side]
         return self.slots[side] + (1 if lost_now else 0)
 
+    def lineup(self, side: int) -> tuple:
+        """자리마다 (캐릭터, 상태): 'out' 나갔다(이 판에 지금 진 사람 포함, 판 사이 2초에도), 'now' 지금 싸운다,
+        'wait' 기다린다. 상태 표시의 팀 얼굴 칸(2026-11-20 설계)이 쓴다. 자리 번호로 정해 같은 캐릭터가 둘이어도 맞다."""
+        team, slot = self.teams[side], self.slots[side]
+        lost_now = self.match.phase == "over" and self._losers()[side]
+
+        def state(index: int) -> str:
+            if index < slot or (index == slot and lost_now):
+                return "out"
+            return "now" if index == slot else "wait"
+
+        return tuple((ident, state(index)) for index, ident in enumerate(team))
+
     def marks(self, side: int) -> tuple:
         """자리마다 아직 나갈 수 있는가(지금 싸우는 사람 포함). 겨루기가 끝났으면 진 쪽은 모두 거짓."""
         team, slot = self.teams[side], self.slots[side]

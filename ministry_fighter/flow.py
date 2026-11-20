@@ -227,9 +227,9 @@ class Game:
         return labels.stage_name(saved.stage)
 
     def hud_marks(self) -> tuple | None:
-        """겨루기 중이면 양쪽 자리마다 아직 나갈 수 있는가(상태 표시의 팀 표)."""
+        """겨루기 중이면 양쪽 자리마다 (캐릭터, 'now'·'wait'·'out')(상태 표시의 팀 얼굴 칸, 2026-11-20). 아니면 None."""
         if self.kind == "tour" and self.bout is not None and self.mode in _FIGHTING:
-            return self.bout.marks(0), self.bout.marks(1)
+            return self.bout.lineup(0), self.bout.lineup(1)
         return None
 
     def easier_level(self) -> str | None:

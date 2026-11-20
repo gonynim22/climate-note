@@ -522,7 +522,8 @@ def test_a_lost_bout_is_retried_from_the_rivals_left(edition):
     run(game, VERSUS_TICKS)
     assert game.bout.teams == (MINE, THEIRS[0]) and game.bout.slots == (0, 1)
     assert [f.character.id for f in game.match.fighters] == [MINE[0], THEIRS[0][1]]
-    assert game.hud_marks() == ((True, True, True), (False, True, True))
+    assert game.hud_marks() == (tuple(zip(MINE, ("now", "wait", "wait"))),       # 팀 얼굴 칸(2026-11-20)
+                                tuple(zip(THEIRS[0], ("out", "now", "wait"))))
 
 
 def test_rivals_beaten_add_up_across_retries(edition):
@@ -643,7 +644,8 @@ def test_hud_marks_follow_the_bout_only_while_fighting(edition):
     game, _ = make(edition, saved())
     assert game.hud_marks() is None
     to_fight(game)
-    assert game.hud_marks() == ((True, True, True), (True, True, True))
+    assert game.hud_marks() == (tuple(zip(MINE, ("now", "wait", "wait"))),
+                                tuple(zip(game.bout.teams[1], ("now", "wait", "wait"))))
     end_bout(game, loser=(0,))
     assert game.mode == "result" and game.hud_marks() is None
 

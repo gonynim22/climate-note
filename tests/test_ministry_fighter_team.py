@@ -248,3 +248,47 @@ def test_bout_carries_health_with_the_new_maximum(characters):
     finish_round(boss, left=True)
     assert [fighter.health for fighter in boss.match.fighters] == [144, 300]
 
+
+
+# ── 팀 표를 얼굴로(2026-11-20 설계): 자리마다 (캐릭터, 지금·기다림·나감) ──
+def test_lineup_starts_with_the_first_member_fighting(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    assert bout.lineup(0) == (("climate", "now"), ("defense", "wait"), ("climate", "wait"))
+    assert bout.lineup(1) == (("defense", "now"), ("climate", "wait"), ("defense", "wait"))
+
+
+def test_lineup_marks_the_loser_out_as_soon_as_the_round_ends(characters):
+    """판 사이 2초(다음 사람이 아직 안 나온 때)에도 진 사람은 바로 나감, 다음 사람은 아직 기다림."""
+    bout = fighting(TeamBout(characters, (MINE, THEIRS)))
+    bout.match.fighters[0].health = 0
+    tick(bout)
+    assert bout.match.phase == "over" and bout.slots == (0, 0)
+    assert [state for _, state in bout.lineup(0)] == ["out", "wait", "wait"]
+    assert [state for _, state in bout.lineup(1)] == ["now", "wait", "wait"]
+    tick(bout, ROUND_GAP)
+    assert [state for _, state in bout.lineup(0)] == ["out", "now", "wait"]
+
+
+def test_lineup_after_a_lost_bout_is_all_out(characters):
+    bout = TeamBout(characters, (MINE, THEIRS))
+    for _ in range(3):
+        finish_round(bout, left=True)
+    assert (bout.finished, bout.result) == (True, "right")
+    assert [state for _, state in bout.lineup(0)] == ["out", "out", "out"]
+    assert [state for _, state in bout.lineup(1)] == ["now", "wait", "wait"]
+
+
+def test_lineup_follows_slots_with_repeated_characters(characters):
+    bout = TeamBout(characters, (("climate", "climate", "defense"), THEIRS))
+    finish_round(bout, left=True)
+    assert bout.lineup(0) == (("climate", "out"), ("climate", "now"), ("defense", "wait"))
+
+
+def test_lineup_of_a_retried_bout_shows_the_skipped_rivals_out(characters):
+    bout = TeamBout(characters, (MINE, ("climate", "climate", "defense")), start=(0, 2))
+    assert bout.lineup(1) == (("climate", "out"), ("climate", "out"), ("defense", "now"))
+
+
+def test_lineup_of_a_boss_side_has_one_member(characters):
+    bout = TeamBout(characters, (MINE, ("defense",)), recover=(True, False))
+    assert bout.lineup(1) == (("defense", "now"),)
