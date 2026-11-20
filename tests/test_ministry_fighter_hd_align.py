@@ -447,10 +447,15 @@ def _hue(color) -> float:
 
 
 def test_torso_colours_are_the_chest_not_the_trousers():
-    """C1에서 바지 색을 뽑던 노동부(형광 조끼)·교육부(초록 겉옷)는 가슴 색을 뽑는다."""
+    """C1에서 바지 색을 뽑던 노동부(형광 조끼)·교육부(초록 겉옷)는 가슴 색을 뽑는다. 대기를 다시 그린 캐릭터
+    (2026-11-20)는 새 그림 시트가 옛 대기에서 뽑아 얼려 둔 색(torso.FINE_COLORS)을 쓰므로 그 색을 본다."""
     idles = dict(_idles(DATA / "sprites_hd"))
-    vest = torso.sample_colors(idles["labor"])[0]
-    jacket = torso.sample_colors(idles["education"])[0]
+
+    def chest(character):
+        frozen = torso.FINE_COLORS.get(character)
+        return np.array(frozen[0], np.uint8) if frozen else torso.sample_colors(idles[character])[0]
+
+    vest, jacket = chest("labor"), chest("education")
     assert 0.12 <= _hue(vest) <= 0.30                                                # 노랑~연두
     assert 0.25 <= _hue(jacket) <= 0.50                                              # 초록
 
@@ -530,21 +535,28 @@ def _generic_build(px: np.ndarray, character: str) -> tuple[int | None, float]:
 
 
 # 대기를 걷기 몸으로 다시 그린 캐릭터(2026-11-20 '다른 캐릭터도', idle-redo-20261120 묶음마다 더한다)
-REDRAWN_IDLE = ("science", "justice", "defense", "sme", "veterans", "finance", "agriculture")
+REDRAWN_IDLE = ("science", "justice", "defense", "sme", "veterans", "finance", "agriculture",           # 1묶음
+                "foreign", "welfare", "labor", "industry", "budget", "land", "ocean",                     # 2묶음
+                "culture", "education", "interior", "unification", "family", "boss_budget", "boss_finance")  # 3묶음
+# 다리 띠(키의 62~90%)에 소품·리본이 겹쳐 다리 굵기를 잴 수 없는 캐릭터: 국토 표지판, 해수 그물, 보스 예산 리본, 보스 재경 주판
+LEG_PROPS = {"land", "ocean", "boss_budget", "boss_finance"}
 
 
 @pytest.mark.parametrize("character", REDRAWN_IDLE)
 def test_redrawn_idle_has_the_build_of_the_walk(character):
     """같은 키에서 대기 얼굴 폭이 걷기 중앙값의 1.13배를 넘지 않고(옆얼굴 얼굴 재기가 1~2화소 흔들린다),
-    다리 합 굵기가 걷기 중앙값의 0.85~1.15배 안이다. 옛 대기는 과기 1.24·법무 1.21·국방 1.20배였다."""
+    다리 합 굵기가 걷기 중앙값의 0.85~1.15배 안이다. 옛 대기는 과기 1.24·법무 1.21·국방 1.20배였다.
+    얼굴(피부색)이 없는 성평등부 정령은 얼굴을, LEG_PROPS는 다리를 보지 않는다."""
     sheet, manifest = _sheet_image(DATA / "sprites_hd", character)
     px = _rgba(sheet)
     idle_face, idle_legs = _generic_build(hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0]), character)
     walk = [_generic_build(hd_align.cell_pixels(px, manifest, i), character) for i in manifest["animations"]["walk_f"]]
-    walk_face = float(np.median([face for face, _ in walk if face]))
-    walk_legs = float(np.median([legs for _, legs in walk]))
-    assert idle_face / walk_face <= 1.13, (idle_face, walk_face)
-    assert 0.85 <= idle_legs / walk_legs <= 1.15, (idle_legs, walk_legs)
+    walk_faces = [face for face, _ in walk if face]
+    if walk_faces:
+        assert idle_face is not None and idle_face / float(np.median(walk_faces)) <= 1.13, (idle_face, walk_faces)
+    if character not in LEG_PROPS:
+        walk_legs = float(np.median([legs for _, legs in walk]))
+        assert 0.85 <= idle_legs / walk_legs <= 1.15, (idle_legs, walk_legs)
 
 
 def test_fine_rule_uses_the_torso_colors_frozen_from_the_old_idle(monkeypatch):
