@@ -54,6 +54,16 @@ DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jum
 MOVES_FACING = "(오른쪽을 볼 때)"            # 기술표 제목 뒤
 COUNTER_HELP = "받아넘기기 — 몸이 빛날 때 닿은 타격을 되받아친다"   # 받아넘기기가 있는 캐릭터만(2026-11-19 표시 설계)
 
+# ── 기술표 C안(2026-11-20 설계): 종류 딱지·막는 법 딱지·설명. movelist가 자료로 고른다 ──
+KIND_NAMES = {"shot": "날리기", "rush": "돌진", "hit": "치기", "grab": "붙잡기", "counter": "받아넘기기"}
+KIND_TEXT = {"shot": "멀리 날려 맞힌다 · 화면에 하나만", "arc": "포물선으로 던져 멀리서 맞힌다",
+             "rush": "앞으로 달려들며 친다", "hit": "그 자리에서 크게 친다", "grab": "붙어서 잡아 던진다 · 막을 수 없다",
+             "counter": "빛나는 동안 닿은 타격을 되받아친다"}      # 오른쪽 판 글 폭(118도트)에 5도트 한 줄로 든다
+TAG_LOW, TAG_HIGH, TAG_MIXED = "앉아 막기", "서서 막기", "아래·위 섞임"
+TAG_GRAB, TAG_COUNTER, TAG_INVINCIBLE, TAG_SUPER = "못 막음", "탄은 못 받음", "무적", "기력 가득"
+GUARD_TEXT = {TAG_LOW: "앉아서만 막힌다", TAG_HIGH: "서서만 막힌다", TAG_MIXED: "아래·위를 섞어 친다"}
+SUPER_NAME, SUPER_TEXT = "초필살기", "기력이 가득일 때만"
+
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
 HINT_MENU = "↑↓ 고르기 · Z 확인"
