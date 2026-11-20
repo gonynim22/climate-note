@@ -1789,3 +1789,22 @@
   - 게임은 계속 ministry-fighter 브랜치에서 고치고 다시 main에 합친다(합치기 전 full).
   - v5.0 마무리(게임 수정이 끝나면): main에서 PowerShell `release`(근무시간 잠금 때문에 18시 이후·점심·주말) → v4.9 `exe_handoff_check` 교대 실행 → RELEASE_HISTORY 갱신. push(GitLab 먼저, 점검 여부 확인 → GitHub)는 요청 때. Release 게시는 사용자가 한다.
 - **미룬 사소**: 기술표 C안 최종 검토 사소(위 '기술표 C안' 절), 받아넘기기·팀 얼굴 칸·근무시간 잠금 절의 미룬 사소.
+
+## 2026-11-20 저녁 — 효과음·대전 음악 절반·설정
+
+- **요청**: "결투 중에는 배경음악 줄여주고, 실제 타격음 같은 게 들어가면 좋겠다" → 소리 결 A안(직접 합성) → "M 키 모르는 사람 있을 수도 있으니 설정에서 켜고 끄자, 구현해 줘, 아티팩트로 확인할게".
+- **설계·계획**: `docs/superpowers/specs/2026-11-20-ministry-fighter-sound-effects-design.md`(4b92f5e), `docs/superpowers/plans/2026-11-20-ministry-fighter-sound-effects.md`(6704149). 실행은 Native.
+- **구현**(브랜치 ministry-fighter, main에 안 합침, push 안 함)
+  - 6f5dec9: 저장 키 `sfx`(music과 같은 규칙), EXE 시나리오 조용한 저장에 `sfx: false`.
+  - e468c62: 제목 메뉴 끝·멈춤 메뉴(음악 줄 자리)에 `설정`. 열면 `음악`·`효과음`·`돌아가기`, X·Esc는 설정만 닫는다.
+  - 6911567: `sfx.py` 열 가지 합성, `Match.sounds` 사건, `flow.take_sounds`(최근 16개), 무대 곡 `sound.volume_for` 0.5배, `sound.Effects`(따로인 waveOut 장치, 우선 하나), 창 연결.
+  - 2fa227a·18fe211: 계약·지침 문서.
+  - 체험판(추적 안 함): `music_web.py`가 무대 곡을 0.5배로 다시 굽고 효과음 WAV 열 개(220KB), glue·template이 Web Audio로 겹쳐 튼다.
+- **결정(내 판단)**: 설정은 새 mode가 아니라 제목·멈춤 위 열린 상태. 받아넘기기 초필살기는 `counter`와 `crash`를 둘 다 적는다. KO 뒤 누우면 `down`도 낸다. 센 타격 기준 피해 9.
+- **검사**
+  - quick `20261120-183453-da116daf45`: pytest 4,065 통과였으나 도는 중 지침 문서를 고쳐 `inputs_changed`로 실패 처리.
+  - quick `20261120-185117-c68299c19c`: **통과**(4,065, `tests/test_ministry_fighter_*.py`·source_layout·security_scan_rules·packaging·release_smoke).
+  - 최종 검토(opus 새 맥락): Critical·Important 0, 검토 초점 다섯 확인.
+- **체험판**: 로컬에서 대전 소리(`hit_light`·`hit_heavy`·`special`·`crash`·`down`) 도착, 멈춤 설정 화면·효과음 끔 확인. 아티팩트 `HHk9hpZL8wfRM6jdG3y2CP` **18판**(버전 id `1795168219-819c`): 페이지 + 무대 곡 6 + WAV 10.
+- **수동 미확인**: 귀로 듣는 크기 균형(효과음 최고 크기가 무대 곡의 약 2배), 실제 waveOut 지연·끊을 때 딸깍, 휴대폰(iOS) 재생, 앱 실기. **빌드하지 않았다.**
+- **미룬 사소**: 창이 비활성이 되어도 울리던 효과음(최대 0.75초)은 끝까지 난다(`Effects.hush()`로 멈추는 안), sfx 시험 빈칸(numpy 없음 경로·Qt·random import 막는 AST 시험).
