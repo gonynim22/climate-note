@@ -1664,3 +1664,10 @@
   - 무승부·끝내는 판 2초·오른쪽 흑백 그리기 시험이 없다.
   - `_faces` 주석이 옛 것이다.
 - **체험판은 아직 올리지 않았다**(로컬 artifact만 다시 묶음). 올리려면 rebuild_local.sh 뒤 페이지만 올리면 된다.
+
+## 체험판 16판 — 팀 얼굴 칸 (2026-11-20 낮)
+
+- **올림**(사용자 "체험판 올려줘"): `rebuild_local.sh`(터치 판정 시험 통과, 파일 200개, copied 0)를 돌렸다. 페이지만 올렸다.
+  - 페이지에 든 것: team.lineup·hud 팀 얼굴 칸·glue out·template greyFace·outMark.
+  - 아티팩트 `HHk9hpZL8wfRM6jdG3y2CP` 같은 주소 **16판**(버전 id `1795151235-c5f1`).
+- **확인**: 올라간 페이지를 다시 읽었다. `greyFace`·`outMark`·`def lineup`이 있고, `ctx.filter = "grayscale"`는 없다. 로컬 브라우저에서 진 칸 흑백·X·테 고리 빨강 0을 확인한 것과 같은 묶음이다.
