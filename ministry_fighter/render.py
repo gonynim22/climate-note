@@ -859,25 +859,34 @@ class ScenePainter:
             image = self.face(face.character_id, flipped=face.facing < 0)
             if image is None:
                 continue
+            if face.out:                                             # 팀 얼굴 칸의 진 사람: 한 장으로 둔 흑백 + X
+                painter.drawImage(round(face.x * k), round(face.y * k),
+                                  self._out_face(face.character_id, face.facing < 0, round(face.w * k), round(face.h * k),
+                                                 max(2, k * 2 // 3)))
+                continue
             cell = QRectF(face.x * k, face.y * k, face.w * k, face.h * k)
             painter.save()
             try:
-                if face.out:                                         # 팀 얼굴 칸의 진 사람: 흑백 + 가라앉힘 + X
-                    painter.fillRect(cell, _grey_of(hud.FACE_BG))
-                    image = self._greyed_face(face.character_id, face.facing < 0)
                 painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
                 painter.drawImage(cell, image)
-                if face.out:
-                    painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
-                    paint_out_mark(painter, face.x * k, face.y * k, face.w * k, face.h * k, max(2, k * 2 // 3))
             finally:
                 painter.restore()
 
-    def _greyed_face(self, ident: str, flipped: bool) -> QImage:
-        """일러스트 얼굴의 흑백(한 번 만들어 둔다). face()가 있을 때만 부른다."""
-        key = (ident, flipped, "grey")
+    def _out_face(self, ident: str, flipped: bool, w: int, h: int, line: int) -> QImage:
+        """진 사람 얼굴 칸 한 장(w×h 화면 화소): 흑백 바탕·부드럽게 줄인 흑백 얼굴·가라앉힘·X. 크기마다 한 번 만든다
+        (최종 검토: 프레임마다 1×1 칠하기가 200% 배율에서 한 프레임을 43% 늘렸고, X가 칸 밖 테를 덮었다)."""
+        key = (ident, flipped, w, h, line, "out")
         if key not in self._faces:
-            self._faces[key] = greyed(self.face(ident, flipped))
+            image = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+            image.fill(_grey_of(hud.FACE_BG))
+            painter = QPainter(image)
+            try:
+                face = greyed(self.face(ident, flipped)).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+                painter.drawImage(0, 0, face)
+                paint_out_mark(painter, 0, 0, w, h, line)            # 제 그림 안이라 칸 밖으로 나가지 않는다
+            finally:
+                painter.end()
+            self._faces[key] = image
         return self._faces[key]
 
     # ── 글자 ──

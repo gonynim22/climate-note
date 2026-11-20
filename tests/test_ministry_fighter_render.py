@@ -1941,3 +1941,27 @@ def test_an_out_team_face_without_an_illustration_still_gets_the_cross(edition, 
     assert red.sum() > out.shape[0]
     grey = out[~red]
     assert np.abs(grey[:, 0] - grey[:, 2]).max() <= 2
+
+
+def test_an_out_team_face_cross_stays_inside_its_frame_at_any_scale(edition):
+    """최종 검토: X 굵기(k=6이면 4화소)의 절반이 칸 밖 테를 덮지 않는다."""
+    climate = edition.characters["climate"]
+    k = 6
+    pixels = _team_painted(render.ScenePainter(edition), Match(climate, climate, intro=False), k)
+    x, y, size = hud.TEAM_X, hud.TEAM_Y, hud.TEAM_SIZE
+    frame = pixels[y * k:(y + size) * k, x * k:(x + size) * k].astype(int)
+    ring = np.ones(frame.shape[:2], bool)
+    ring[k:-k, k:-k] = False                                                          # 테 1도트 고리만
+    assert not _red(frame)[ring].any()
+
+
+def test_an_out_team_face_is_drawn_once_and_reused(edition, monkeypatch):
+    """최종 검토: 진 얼굴 칸(흑백·가라앉힘·X)을 프레임마다 다시 그리지 않고 한 장으로 둔다(느린 PC의 200% 배율)."""
+    calls = []
+    real = render.paint_out_mark
+    monkeypatch.setattr(render, "paint_out_mark", lambda *args: calls.append(args) or real(*args))
+    climate = edition.characters["climate"]
+    scene, match = render.ScenePainter(edition), Match(climate, climate, intro=False)
+    _team_painted(scene, match)
+    _team_painted(scene, match)
+    assert len(calls) == 1
