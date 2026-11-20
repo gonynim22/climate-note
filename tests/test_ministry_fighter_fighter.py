@@ -1217,3 +1217,35 @@ def test_launcher_turns_into_the_enhanced_rising_special_when_the_light_arrives_
 def test_phone_skill_button_still_gives_the_heavy_rising_special(climate):
     """휴대폰 [기술] + ↓ 는 그대로다(콤보 설계 11.2절): 바로 기술 누름은 커맨드를 넣지 않고 솟구치는 기술 강 판을 낸다."""
     assert _family(Fighter(climate, START, 1), "main_heavy", shortcut="charge_up") == "special_rise_heavy"
+
+
+# ── 두 번째 검토(2026-11-21): →↓→ 묶음을 명단 전체에서, 그리고 초필살기와 겹치는 자리 ──
+
+@pytest.mark.parametrize("who", sorted(content.load_edition(DATA).characters))
+def test_rising_family_follows_the_table_for_every_fighter(who):
+    """설계 11.2절의 표가 명단 스무 명에서 그대로다."""
+    character = content.load_edition(DATA).characters[who]
+    rising = character.commands["charge_up"]
+    heavy = "launch" if "launch" in character.commands else rising["heavy"]
+    assert _family(Fighter(character, START, 1), "main_light") == rising["light"]
+    assert _family(Fighter(character, START, 1), "main_heavy") == heavy
+    if "ex" in rising:
+        assert _family(Fighter(character, START, 1), *BOTH_MAIN, meter=50) == rising["ex"]
+    old = Fighter(character, START, 1)
+    run(old, hold(2), 45)
+    run(old, tap(8, "main_light"))
+    assert old.move is None or old.move.name == "stand_main_light"          # ↓ 모았다 ↑ 는 없다
+
+
+def test_crouching_then_the_rising_input_with_a_full_meter_is_the_super(me):
+    """알려진 겹침(검토 I3, 사용자 확인 목록): ↓ 로 앉아 있다가 넣은 → ↓ → 는 ↓→↓→(초필살기의 넉넉한 판정)이기도 해서,
+    기력이 가득이면 초필살기가 먼저 나간다. 앉아 막기(↙)에서 넣으면 기력과 무관하게 솟구치는 기술이다."""
+    me.meter = 100
+    run(me, hold(2), 12)
+    motion(me, 6, 2, 2, 6, button="main_light")
+    assert me.move.name == "super"
+    guarding = Fighter(me.character, START, 1)
+    guarding.meter = 100
+    run(guarding, hold(1), 12)
+    motion(guarding, 6, 2, 2, 6, button="main_light")
+    assert guarding.move.name == "special_rise_light"

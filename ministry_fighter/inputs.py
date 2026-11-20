@@ -214,7 +214,8 @@ class History:
         forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=full)
         if forward is not None and _doubled(directions, forward, pressed_at):
             found.append("super")
-        if _forward_tap(directions, pressed_at) or _forward_down_forward(directions, pressed_at):
+        if _forward_tap(directions, pressed_at) or _forward_down_forward(
+                directions, pressed_at, [bool(frame.pressed) for frame in self._frames]):
             found += ["launch", "charge_up"]
         if forward is not None:
             found.append("qcf")
@@ -281,21 +282,28 @@ def _forward_tap(directions: list, pressed_at: int) -> bool:
     last_flat = _run_start(directions, end, (6,))                # 마지막 →가 시작된 자리
     if last_flat == start:                                       # ↘를 거치지 않았다
         return False
+    if pressed_at < last_flat and directions[pressed_at] != 6:   # 먼저 누른 단추(다시 읽기)는 → 위에서 누른 것만
+        return False
     diagonal = _run_start(directions, last_flat - 1, (3,))       # 마지막 ↘가 시작된 자리(레버가 떨려 여러 번이어도 된다)
     return pressed_at - end <= BUTTON_GAP and max(pressed_at, end) - diagonal <= LAUNCH_SPAN
 
 
-def _forward_down_forward(directions: list, pressed_at: int) -> bool:
+def _forward_down_forward(directions: list, pressed_at: int, pressed: list) -> bool:
     """올려치기 →↓→: → 톡, ↓(키가 겹쳐 ↘가 스쳐도 된다), → 차례이고 단추가 가까운가.
 
     뒤에서부터 읽는다: 마지막 → 구간, 그 앞의 아래 구간(↓·↘와 짧은 중립, ↓가 하나는 있어야 한다), 그 앞의 첫 → 구간.
     첫 →는 LAUNCH_TAP 틱 안이어야 하고(길면 걷던 것), ↓(↘)→ 굴리기의 끝이면 안 된다(↓↘→ ↓↘→가 초필살기·↓↘→로 남게).
     다만 그 ↓를 LAUNCH_TAP 틱 넘게 쥐고 있었으면(앉아서 기다리다 넣은 것) 받는다: 솟구치는 기술로 대공을 친다.
+    그때도 첫 →에서 단추를 눌렀으면 아니다(그 →는 앞의 ↓↘→ 기술을 끝낸 →다: 오래 앉았다 넣은 ↓↘→를 되풀이할 때).
+    달리기(→ 톡, → 톡)를 일으킨 →도 첫 →가 아니다(달려들어 넣는 ↓↘→가 그대로다). pressed는 장마다 단추를 눌렀는가.
+    두 번째 검토(2026-11-21)에서 넣은 두 조건이다.
     """
     last = _last(directions, len(directions) - 1, _FORWARD)
     if last is None or directions[last] != 6 or directions[pressed_at] in _DOWNS:
         return False
     flat = _run_start(directions, last, (6,))                    # 마지막 →가 시작된 자리
+    if pressed_at < flat and directions[pressed_at] != 6:        # 먼저 누른 단추(다시 읽기)는 → 위에서 누른 것만(설계 4.2절)
+        return False
     zone_start = _run_start(directions, flat, (2, 3, 5)) if flat > 0 and directions[flat - 1] in (2, 3, 5) else flat
     zone = directions[zone_start:flat]                           # 아래 구간
     if 2 not in zone or zone_start == 0 or directions[zone_start - 1] != 6:
@@ -307,13 +315,28 @@ def _forward_down_forward(directions: list, pressed_at: int) -> bool:
     if longest > LAUNCH_GAP:
         return False
     tap_end = zone_start - 1                                     # 첫 →의 끝
-    if tap_end - _run_start(directions, tap_end, (6,)) + 1 > LAUNCH_TAP:
+    tap_start = _run_start(directions, tap_end, (6,))
+    if tap_end - tap_start + 1 > LAUNCH_TAP or _dashed(directions, tap_start):
         return False
     rolled = _quarter(directions, tap_end, None, _FORWARD)       # 첫 →가 ↓(↘)→ 굴리기의 끝인가
-    if rolled is not None and rolled[0] - _run_start(directions, rolled[0], _DOWNS) + 1 <= LAUNCH_TAP:
-        return False                                             # 짧게 스친 ↓ 뒤다(↓→↓→ 초필살기 커맨드). 오래 앉았다 넣은 것은 받는다
+    if rolled is not None:
+        crouched = rolled[0] - _run_start(directions, rolled[0], _DOWNS) + 1
+        if crouched <= LAUNCH_TAP or any(pressed[tap_start:tap_end + 1]):
+            return False                                         # 짧게 스친 ↓ 뒤(↓→↓→ 초필살기 커맨드)거나 기술을 끝낸 →다
     first_down = zone_start + next(index for index, direction in enumerate(zone) if direction != 5)
     return pressed_at - last <= BUTTON_GAP and max(pressed_at, last) - first_down <= LAUNCH_SPAN
+
+
+def _dashed(directions: list, start: int) -> bool:
+    """start에서 시작한 → 가 달리기(→ 톡, → 톡)의 둘째 → 인가. History.dash와 같은 잣대: 바로 앞이 DASH_GAP 틱 안의 중립이고
+    그 앞의 → 를 DASH_TAP 틱 안으로 쥐었다(길게 걷다가 뗀 것은 달리기가 아니다)."""
+    idle = start - 1
+    while idle >= 0 and directions[idle] == 5:
+        idle -= 1
+    gap = start - 1 - idle
+    if gap == 0 or gap > DASH_GAP or idle < 0 or directions[idle] != 6:
+        return False
+    return idle - _run_start(directions, idle, (3, 6, 9)) + 1 <= DASH_TAP
 
 
 def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:

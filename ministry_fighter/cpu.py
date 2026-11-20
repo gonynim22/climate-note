@@ -787,7 +787,7 @@ class Cpu:
         return self._descending and seen.y // SUB + other.stats.hurt_air[1] <= top - ANTI_AIR_MARGIN
 
     def _rise(self, me) -> str | None:
-        """지금 낼 수 있는 솟구치기(무적으로 시작하는) 기술의 커맨드. 모으는 커맨드는 모아 두었을 때만."""
+        """지금 낼 수 있는 솟구치기(무적으로 시작하는) 기술의 커맨드. charge_up(→↓→ 묶음)은 앉아 RISE_WAIT 틱 기다렸을 때만."""
         for motion, role in self._kit_for(me.character).roles.items():
             if role == "rise" and (motion != "charge_up" or self._charged()):
                 return motion
@@ -844,7 +844,7 @@ class Cpu:
                 and max(hit.active[1] for hit in move.hits) < seen.move_tick < move.total)
 
     def _charges(self, me) -> bool:
-        """기다리며 모으는가: 모으는 커맨드(↓ 모았다 ↑)에 특수기가 있는 캐릭터이고 쉬움이 아니다. 솟구치기형은 맞받아치기에,
+        """앉아 기다리는가(옛 모으기의 습관): charge_up 커맨드(→↓→ 묶음)에 특수기가 있는 캐릭터이고 쉬움이 아니다. 솟구치기형은 맞받아치기에,
         기획예산처는 모으는 돌진인 재정 운용에 쓴다(최종 검토 C1: 솟구치기에만 열려 있어 재정 운용을 쓰지 못했다)."""
         kit = self._kit_for(me.character)
         return self._level.anti_air >= LEVELS["normal"].anti_air and "charge_up" in kit.roles

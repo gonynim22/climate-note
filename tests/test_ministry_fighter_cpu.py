@@ -1563,3 +1563,18 @@ def test_cpu_quarter_circle_after_a_short_walk_is_still_its_special(edition):
         player._plan, player._rest, player._guard = [frame], 0, None
         game.step(player.frame(game, 0), InputFrame())
     assert me.move is not None and me.move.name == defense.commands["qcf"]["light"]
+
+
+def test_cpu_has_no_rising_special_before_it_has_waited_crouched(climate):
+    """컴퓨터는 앉아 RISE_WAIT 틱 기다린 뒤에만 솟구치는 기술을 쓴다(옛 모으기의 습관, 콤보 설계 11.4절). 이제는 엔진이
+    막아 주지 않으므로(바로 기술 한 장은 언제든 나간다) 컴퓨터 쪽 규칙을 직접 고정한다."""
+    game = Match(climate, climate, intro=False)
+    player = Cpu("hard", SeededDice(1))
+    me = game.fighters[0]
+    assert "charge_up" in cpu.roles(climate)
+    for waited in (0, 1, cpu.RISE_WAIT - 1):
+        player._down = waited
+        assert player._rise(me) is None and not player._charged()
+        assert player._special(me, player._kit_for(climate), 20, False, roles_wanted=("rise",)) is None
+    player._down = cpu.RISE_WAIT
+    assert player._rise(me) == "charge_up" and player._charged()

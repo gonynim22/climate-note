@@ -516,3 +516,37 @@ def test_slow_or_broken_taps_are_not_launch():
 def test_button_on_the_down_of_the_taps_is_a_crouch_normal():
     assert run((6, 4), (2, 3, H)).commands(H) == ()
     assert "launch" not in run((6, 4), (2, 3, H), (6, 2)).commands(H, reuse=True)
+
+
+# ── 두 번째 검토(2026-11-21): →↓→ 묶음이 기존 ↓↘→ 입력을 바꾸지 않는다 ──
+L = "main_light"
+
+
+def test_repeating_a_quarter_circle_from_a_long_crouch_stays_a_quarter_circle():
+    """오래 앉았다 넣은 ↓↘→ + 단추를 되풀이해도 둘째가 솟구치는 기술이 되지 않는다. 첫 기술을 끝낸 →(단추를 누른 →)는
+    '톡 친 첫 →'가 아니다(검토 I1: 통일부·외교부·복지부·해수부처럼 ↓↘→ 기술이 짧은 캐릭터에서 둘째가 바뀌었다)."""
+    twice = run((2, 12), (3, 1), (6, 1, L), (2, 15), (3, 1), (6, 1, L))
+    assert "charge_up" not in twice.commands(L) and "qcf" in twice.commands(L)
+    held = run((2, 12), (3, 1), (6, 3, L), (2, 15), (6, 1, L))
+    assert "charge_up" not in held.commands(L) and "qcf" in held.commands(L)
+    # 단추 없이 오래 앉았다 넣은 → ↓ → 는 그대로 받는다(대공)
+    assert "charge_up" in run((2, 12), (6, 2), (2, 2), (6, 1, L)).commands(L)
+
+
+def test_quarter_circle_right_after_a_dash_is_still_a_quarter_circle():
+    """→ 톡, → 톡(달리기)에 이은 ↓↘→ 는 전과 같은 ↓↘→ 다: 달리기를 일으킨 → 는 →↓→ 의 첫 → 가 아니다(검토 I4)."""
+    assert run((6, 3), (5, 2), (6, 3), (2, 2), (3, 1), (6, 1, L)).commands(L) == ("qcf",)
+    assert run((6, 3), (5, 2), (6, 3), (5, 4), (2, 2), (3, 1), (6, 1, L)).commands(L) == ("qcf",)
+    assert run((6, 3), (5, 2), (6, 3), (2, 3), (6, 1, L)).commands(L) == ("qcf",)
+    # 길게 걷다가 떼고 다시 톡 친 →(달리기가 아니다)는 그대로 →↓→ 다
+    assert run((6, inputs.DASH_TAP + 1), (5, 1), (6, 3), (2, 2), (6, 1, L)).commands(L)[:2] == ("launch", "charge_up")
+    # 달리다가(둘째 → 를 길게 쥐다가) 넣은 ↓ → 도 전과 같다
+    assert run((6, 3), (5, 2), (6, 30), (2, 3), (6, 1, L)).commands(L) == ("qcf",)
+
+
+def test_a_button_pressed_before_the_motion_must_be_on_forward():
+    """단추를 먼저 누른 다시 읽기는 → 위에서 누른 것만 받는다(설계 4.2절). 중립에서 누른 강이 올려치기로 바뀌지 않는다."""
+    assert "launch" not in run((5, 3), (5, 1, H), (6, 1), (2, 2), (6, 1)).commands(H, reuse=True)
+    assert "launch" not in run((5, 3), (5, 1, H), (6, 2), (3, 2), (6, 1)).commands(H, reuse=True)
+    assert "launch" in run((5, 3), (6, 1, H), (2, 2), (6, 1)).commands(H, reuse=True)
+    assert "launch" in run((6, 4), (2, 2), (6, 2), (5, 3), (5, 1, H)).commands(H)      # 다 넣은 뒤 떼고 누른 것은 그대로
