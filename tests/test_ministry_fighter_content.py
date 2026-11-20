@@ -79,7 +79,7 @@ def test_defense_joins_the_roster_and_fights_bare_handed(edition):
     defense = edition.characters["defense"]
     assert (defense.name, defense.short_name, defense.lineage, defense.stance) == ("국방부", "국방부", (), "bare")
     assert defense.command_names == {"qcf": "5분 대기", "qcb": "철통 경계", "charge_up": "기상 나팔",
-                                     "super": "마지막 구호는 생략"}
+                                     "super": "마지막 구호는 생략", "launch": "올려치기"}
     assert defense.stats.health == edition.characters["climate"].stats.health
     assert set(content.REQUIRED_MOVES) <= set(defense.moves)
 
@@ -237,7 +237,11 @@ def test_command_without_a_name_is_reported(copy):
 def test_every_move_has_one_duration_per_sheet_frame(edition):
     climate = edition.characters["climate"]
     for name, move in climate.moves.items():
-        assert len(move.ticks) == len(climate.sheet.animations[move.anim]), name
+        cells = len(climate.sheet.animations[move.anim])
+        if move.frames is None:
+            assert len(move.ticks) == cells, name
+        else:                                # 장을 골라 쓰는 동작(올려치기): 틱마다 그림 안의 장 번호 하나
+            assert len(move.frames) == len(move.ticks) and max(move.frames) < cells, name
     assert set(content.REQUIRED_COMMON) | {"intro"} <= set(climate.sheet.animations)
     assert len(content.REQUIRED_COMMON) == 29 and not hasattr(content, "REQUIRED_UNIQUE")
     for name, frames in content.STATE_FRAMES.items():
