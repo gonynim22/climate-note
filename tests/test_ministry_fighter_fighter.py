@@ -1129,3 +1129,31 @@ def test_chained_normal_still_turns_into_a_special_when_the_roll_ends_on_the_dia
     assert me.move.name == "crouch_main_heavy"       # 그 틱에는 사슬 기본기
     run(me, hold(3))
     assert me.move.name == "special_breeze_heavy"    # ↘가 들어오면 기술로 바뀐다
+
+
+# ── 올려치기 →↓→(사용자 2026-11-20) ──
+
+def test_forward_down_forward_heavy_launches_with_either_heavy(climate):
+    for button in ("main_heavy", "sub_heavy"):
+        who = Fighter(climate, START, 1)
+        motion(who, 6, 6, 2, 2, 6, button=button)
+        assert who.move.name == "launch", button
+
+
+def test_forward_down_forward_with_a_light_button_is_the_old_quarter_circle(me):
+    motion(me, 6, 6, 2, 2, 6, button="main_light")
+    assert me.move.name == "special_breeze_light"         # ↓ → + 약은 전부터 넉넉한 ↓↘→다
+
+
+def test_connected_light_cancels_into_the_tapped_launcher(me):
+    _light_connected(me)
+    run(me, hold(6))
+    run(me, hold(2), 2)
+    run(me, tap(6, "main_heavy"))
+    assert me.move.name == "launch"
+
+
+def test_walking_then_down_forward_heavy_is_still_the_special(me):
+    run(me, hold(6), 30)
+    motion(me, 2, 2, 6, button="main_heavy")
+    assert me.move.name == "special_breeze_heavy"

@@ -381,12 +381,16 @@ def test_plain_quarter_circle_is_still_qcf():
 
 
 def test_walking_quarter_circle_is_still_qcf():
-    assert run((6, 10), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
-    assert run((6, 10), (5, 1), (2, 3), (6, 2, H)).commands(H) == ("qcf",)
+    """걷다가(→를 LAUNCH_TAP 틱 넘게 쥐다가) 넣은 ↓↘→는 전과 같다. →를 톡 친 뒤의 ↓ →는 올려치기(→↓→)다."""
+    walk = inputs.LAUNCH_TAP + 1
+    assert run((6, walk), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
+    assert run((6, walk), (5, 1), (2, 3), (6, 2, H)).commands(H) == ("qcf",)
+    assert run((6, 60), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
 
 
 def test_lever_swing_through_down_is_not_launch():
-    assert "launch" not in run((6, 5), (3, 2), (2, 3), (3, 2), (6, 2, H)).commands(H)
+    """걷다가 레버를 →에서 ↓로 돌려 넣은 ↓↘→는 올려치기가 아니다(→를 톡 친 것이면 →↓→ 올려치기다)."""
+    assert run((6, inputs.LAUNCH_TAP + 1), (3, 2), (2, 3), (3, 2), (6, 2, H)).commands(H) == ("qcf",)
 
 
 def test_ending_on_the_diagonal_is_not_launch():
@@ -451,3 +455,52 @@ def test_lenient_reread_accepts_a_roll_that_ends_on_the_diagonal():
 
 def test_back_side_motion_is_not_launch():
     assert "launch" not in run((4, 5), (1, 3), (4, 2, H)).commands(H)
+
+
+# ── 올려치기 →↓→(사용자 2026-11-20 "대각선이 어렵다"): → 톡, ↓, → + 강. → 쥔 채 ↓ 톡(→↘→)도 그대로 받는다 ──
+
+def test_forward_down_forward_is_launch():
+    assert run((6, 4), (2, 3), (6, 2, H)).commands(H) == ("launch", "qcf")       # ↓→는 넉넉한 ↓↘→이기도 하다: 올려치기가 먼저
+
+
+def test_separate_key_taps_with_short_gaps_are_launch():
+    assert run((6, 4), (5, 3), (2, 3), (5, 3), (6, 2, H)).commands(H)[0] == "launch"
+    assert run((6, 4), (5, inputs.LAUNCH_GAP), (2, 3), (5, inputs.LAUNCH_GAP), (6, 2, H)).commands(H)[0] == "launch"
+
+
+def test_keys_overlapping_through_the_diagonal_are_launch():
+    """키보드에서 →와 ↓가 겹쳐 눌리면 ↘가 스친다: → ↘ ↓ ↘ →."""
+    assert run((6, 4), (3, 1), (2, 3), (3, 1), (6, 2, H)).commands(H)[0] == "launch"
+    assert run((6, 4), (3, 2), (2, 3), (6, 2, H)).commands(H)[0] == "launch"
+
+
+def test_first_forward_of_the_taps_must_be_short():
+    """걷다가(길게 →) 넣은 ↓ →, ↓ ↘ →는 전과 같은 ↓↘→ 기술이다. →↓→의 첫 →는 톡 친 것이어야 한다."""
+    assert run((6, inputs.LAUNCH_TAP), (2, 3), (6, 2, H)).commands(H)[0] == "launch"
+    assert run((6, inputs.LAUNCH_TAP + 1), (2, 3), (6, 2, H)).commands(H) == ("qcf",)
+    assert run((6, 40), (5, 2), (2, 3), (3, 2), (6, 2, H)).commands(H) == ("qcf",)
+    assert run((6, 40), (3, 1), (2, 3), (3, 1), (6, 2, H)).commands(H) == ("qcf",)
+
+
+def test_double_quarter_circle_is_never_launch():
+    """↓↘→ ↓↘→(초필살기 커맨드): 가운데 →가 첫 굴리기의 끝이라 올려치기로 읽지 않는다(기력이 없으면 전처럼 ↓↘→ 기술)."""
+    assert run((2, 3), (3, 3), (6, 3), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("super", "qcf")
+    assert run((2, 3), (6, 3), (2, 3), (6, 2, H)).commands(H) == ("super", "qcf")
+
+
+def test_forward_down_forward_right_after_a_crouch_is_not_launch():
+    assert "launch" not in run((2, 10), (6, 3), (2, 3), (6, 2, H)).commands(H)
+    assert "launch" not in run((2, 10), (5, 3), (6, 3), (2, 3), (6, 2, H)).commands(H)
+
+
+def test_slow_or_broken_taps_are_not_launch():
+    assert "launch" not in run((6, 4), (2, inputs.LAUNCH_SPAN + 1), (6, 2, H)).commands(H)
+    assert "launch" not in run((6, 4), (5, inputs.LAUNCH_GAP + 1), (2, 3), (6, 2, H)).commands(H)
+    assert "launch" not in run((6, 4), (2, 3), (5, inputs.LAUNCH_GAP + 1), (6, 2, H)).commands(H)
+    assert "launch" not in run((6, 4), (2, 3), (4, 1), (6, 2, H)).commands(H)        # 사이에 뒤가 끼었다
+    assert "launch" not in run((4, 4), (2, 3), (4, 2, H)).commands(H)                # 뒤쪽은 아니다
+
+
+def test_button_on_the_down_of_the_taps_is_a_crouch_normal():
+    assert run((6, 4), (2, 3, H)).commands(H) == ()
+    assert "launch" not in run((6, 4), (2, 3, H), (6, 2)).commands(H, reuse=True)

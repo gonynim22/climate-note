@@ -36,13 +36,16 @@ ROOM = 4                                             # 단계마다 누를 수 �
 NEUTRAL = InputFrame()
 _edition = None
 
-# 단계: ("normal", 동작 이름) · ("launch",) · ("command", 커맨드, 단추들)
+# 단계: ("normal", 동작 이름) · ("launch",) · ("launch", "taps") · ("command", 커맨드, 단추들)
+# 올려치기 입력은 두 꼴이다. ("launch",)는 →를 쥔 채 ↓를 톡(→↘→): 콤보 중에 쉽다. ("launch", "taps")는 → 톡, ↓, → + 강
+# (→↓→, 사용자 2026-11-20 "대각선이 어렵다"): 키를 세 번 눌러 콤보 중에는 누를 수 있는 틱이 더 적다.
+HELD, TAPS = ("launch",), ("launch", "taps")
 LIGHTS = (("normal", "stand_main_light"), ("normal", "stand_sub_light"))
 
 
-def example(who: str) -> tuple:
-    """보기 콤보(설계 2절): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기."""
-    return (*LIGHTS, ("launch",), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+def example(who: str, launch: tuple = HELD) -> tuple:
+    """보기 콤보(설계 2절): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기. launch는 올려치기를 넣는 꼴이다."""
+    return (*LIGHTS, launch, ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
             ("command", SPECIAL[who], ("main_heavy",)))
 
 
@@ -83,6 +86,8 @@ def _frames(step: tuple) -> list:
     if kind == "normal":
         posture, button = step[1].split("_", 1)
         return [tap(2 if posture == "crouch" else 5, button)]
+    if step == TAPS:                                 # → 톡(두 틱), ↓ 두 틱, → + 강
+        return [hold(6), hold(6), hold(2), hold(2), tap(6, "main_heavy")]
     if kind == "launch":                             # →는 앞 단계 동안 미리 쥐고 있다(play가 넣는다): ↘ 두 틱 뒤 → + 강
         return [hold(3), hold(3), tap(6, "main_heavy")]
     return cpu.motion_frames(step[1], step[2])
@@ -122,8 +127,8 @@ def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0, 
 
     for index, (move, delay) in enumerate(zip(steps, delays)):
         # 올려치기 앞에서는 →를 미리 쥔다(사람도 그렇게 넣는다. 공격 중에는 방향이 몸을 움직이지 않는다)
-        ahead = steps[index + 1][0] == "launch" if index + 1 < len(steps) else False
-        wait = hold(6) if move[0] == "launch" else NEUTRAL
+        ahead = steps[index + 1] == HELD if index + 1 < len(steps) else False
+        wait = hold(6) if move == HELD else NEUTRAL
         idle = hold(6) if ahead else NEUTRAL
         for _ in range(delay):
             step(wait)
@@ -162,9 +167,9 @@ def _search(character, steps: tuple, meter: int = 0) -> tuple:
     return room, tuple(chosen)
 
 
-def windows(who: str) -> list:
-    """보기 콤보의 단계마다(첫 단계 빼고 다섯) 누를 수 있는 틱 수."""
-    return _search(_characters()[who], example(who))[0]
+def windows(who: str, launch: tuple = HELD) -> list:
+    """보기 콤보의 단계마다(첫 단계 빼고 다섯) 누를 수 있는 틱 수. launch는 올려치기를 넣는 꼴이다."""
+    return _search(_characters()[who], example(who, launch))[0]
 
 
 def script(who: str) -> list:
@@ -180,7 +185,7 @@ def script(who: str) -> list:
 def launched(character, meter: int = 0) -> Match:
     """올려치기가 막 맞아 상대가 뜬 판."""
     game = start(character, meter)
-    for frame in (hold(6), hold(6), *_frames(("launch",))):
+    for frame in _frames(TAPS):                          # 사람이 넣는 꼴 그대로: → 톡, ↓, → + 강
         game.step(frame, NEUTRAL)
     for _ in range(40):
         if game.fighters[1].state == "launched":
@@ -271,6 +276,7 @@ def report(who: str) -> str:
     for name, count, delay in zip(names[1:], room, list(delays[1:]) + [None] * len(room)):
         mark = "" if count >= ROOM else "   ← 모자람"
         lines.append(f"  {name:22s} 누를 수 있는 틱 {count:2d}  (고른 지연 {delay}){mark}")
+    lines.append(f"  올려치기를 →↓→(세 번 누름)로 넣을 때 단계별 틱 {windows(who, TAPS)}")
     if len(delays) == len(steps):
         run = play(character, steps, delays, tail=90)
         lines.append(f"  타격 수 {run.hits}, 피해 {run.damage} / 최대 체력 {character.stats.health}")

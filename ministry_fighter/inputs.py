@@ -10,8 +10,12 @@
 - 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
 - 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
-- 올려치기 →↘→(콤보 설계 4.2절, 2026-11-20)만은 넉넉히 읽지 않는다: 앞쪽(→·↘)만 이어진 구간이 →로 시작해 ↘를 한 번
-  거쳐 →로 끝나야 한다. ↓↘→(↘로 시작), 걷다가 넣은 ↓↘→(사이에 ↓·중립), ↘에서 끝난 것과 겹치지 않는다.
+- 올려치기(콤보 설계 4.2절, 2026-11-20)만은 넉넉히 읽지 않는다. 두 꼴을 받는다.
+  · →↓→(사용자 "대각선이 어렵다"): → 를 톡 치고(LAUNCH_TAP 틱 안) ↓, → + 단추. 키가 겹쳐 ↘가 스치거나 키 사이에
+    잠깐(LAUNCH_GAP 틱) 중립이 끼어도 된다. 길게 걷다가 넣은 ↓→·↓↘→, 굴리기 끝의 →에서 이어 넣은 것(↓↘→ ↓↘→)은
+    전과 같은 ↓↘→·초필살기다.
+  · →↘→(→를 쥔 채 ↓를 톡): 앞쪽(→·↘)만 이어진 구간이 →로 시작해 ↘를 거쳐 →로 끝난다. 첫 →는 길어도 된다.
+  어느 꼴이든 아래(↓·↘·↙) 위에서 누른 단추는 올려치기가 아니다(앉아 기본기).
 - 바로 기술(휴대폰 체험판 [기술]·[초필살] 단추, 2026-11-18): 장의 shortcut이 커맨드 이름이면 그 장에 누른 단추를 그
   커맨드로 돌린 것으로 본다(모으기도 다 한 것으로). 키보드·컴퓨터 상대는 쓰지 않는다.
 """
@@ -27,7 +31,9 @@ BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
 CHARGE_TICKS = 40       # 모으는 틱
 CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
-LAUNCH_SPAN = 14        # 올려치기 →↘→: ↘가 시작된 뒤 단추(단추가 먼저면 마지막 →)까지의 틱
+LAUNCH_SPAN = 20        # 올려치기: 아래(↓·↘)가 시작된 뒤 단추(단추가 먼저면 마지막 →)까지의 틱
+LAUNCH_TAP = 10         # 올려치기 →↓→: 첫 →를 누르고 있던 틱(이보다 길면 걷던 것이다: ↓→는 ↓↘→ 기술로 읽는다)
+LAUNCH_GAP = 6          # 올려치기 →↓→: 키와 키 사이에 낄 수 있는 중립 틱
 EX_GAP = 3             # 같은 줄의 약·강을 '함께' 눌렀다고 보는 틱 차이(키보드는 두 키가 조금 어긋난다)
 DASH_TAP = 15           # 두 번 누르기: 첫 누름의 길이(걷다가 다시 걷는 것, 막다가 다시 막는 것과 가른다)
 DASH_GAP = 12           # 두 번 누르기: 첫 누름을 뗀 뒤 다시 누를 때까지의 틱
@@ -207,7 +213,7 @@ class History:
             found.append("super")
         if _charged(directions, pressed_at):
             found.append("charge_up")
-        if _forward_tap(directions, pressed_at):
+        if _forward_tap(directions, pressed_at) or _forward_down_forward(directions, pressed_at):
             found.append("launch")
         if forward is not None:
             found.append("qcf")
@@ -276,6 +282,35 @@ def _forward_tap(directions: list, pressed_at: int) -> bool:
         return False
     diagonal = _run_start(directions, last_flat - 1, (3,))       # 마지막 ↘가 시작된 자리(레버가 떨려 여러 번이어도 된다)
     return pressed_at - end <= BUTTON_GAP and max(pressed_at, end) - diagonal <= LAUNCH_SPAN
+
+
+def _forward_down_forward(directions: list, pressed_at: int) -> bool:
+    """올려치기 →↓→: → 톡, ↓(키가 겹쳐 ↘가 스쳐도 된다), → 차례이고 단추가 가까운가.
+
+    뒤에서부터 읽는다: 마지막 → 구간, 그 앞의 아래 구간(↓·↘와 짧은 중립, ↓가 하나는 있어야 한다), 그 앞의 첫 → 구간.
+    첫 →는 LAUNCH_TAP 틱 안이어야 하고(길면 걷던 것), ↓(↘)→ 굴리기의 끝이면 안 된다(↓↘→ ↓↘→가 초필살기·↓↘→로 남게).
+    """
+    last = _last(directions, len(directions) - 1, _FORWARD)
+    if last is None or directions[last] != 6 or directions[pressed_at] in _DOWNS:
+        return False
+    flat = _run_start(directions, last, (6,))                    # 마지막 →가 시작된 자리
+    zone_start = _run_start(directions, flat, (2, 3, 5)) if flat > 0 and directions[flat - 1] in (2, 3, 5) else flat
+    zone = directions[zone_start:flat]                           # 아래 구간
+    if 2 not in zone or zone_start == 0 or directions[zone_start - 1] != 6:
+        return False
+    idle = longest = 0
+    for direction in zone:                                       # 키 사이의 중립은 짧아야 한다
+        idle = idle + 1 if direction == 5 else 0
+        longest = max(longest, idle)
+    if longest > LAUNCH_GAP:
+        return False
+    tap_end = zone_start - 1                                     # 첫 →의 끝
+    if tap_end - _run_start(directions, tap_end, (6,)) + 1 > LAUNCH_TAP:
+        return False
+    if _quarter(directions, tap_end, None, _FORWARD) is not None:
+        return False
+    first_down = zone_start + next(index for index, direction in enumerate(zone) if direction != 5)
+    return pressed_at - last <= BUTTON_GAP and max(pressed_at, last) - first_down <= LAUNCH_SPAN
 
 
 def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:
