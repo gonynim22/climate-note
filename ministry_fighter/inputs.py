@@ -10,6 +10,8 @@
 - 단추는 마지막 방향 뒤 BUTTON_GAP 틱 안이면 방향키를 뗀 뒤여도 된다. 세 키를 함께 누를 일이 없다.
 - 단추를 먼저 눌렀어도 BUTTON_BUFFER 틱 동안 기억한다.
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
+- 올려치기 →↘→(콤보 설계 4.2절, 2026-11-20)만은 넉넉히 읽지 않는다: 앞쪽(→·↘)만 이어진 구간이 →로 시작해 ↘를 한 번
+  거쳐 →로 끝나야 한다. ↓↘→(↘로 시작), 걷다가 넣은 ↓↘→(사이에 ↓·중립), ↘에서 끝난 것과 겹치지 않는다.
 - 바로 기술(휴대폰 체험판 [기술]·[초필살] 단추, 2026-11-18): 장의 shortcut이 커맨드 이름이면 그 장에 누른 단추를 그
   커맨드로 돌린 것으로 본다(모으기도 다 한 것으로). 키보드·컴퓨터 상대는 쓰지 않는다.
 """
@@ -25,7 +27,8 @@ BUTTON_BUFFER = 6       # 먼저 누른 단추를 기억하는 틱
 CHARGE_TICKS = 40       # 모으는 틱
 CHARGE_RELEASE = 10     # 모으기를 뗀 뒤 반대 방향이 들어와야 하는 틱
 SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
-EX_GAP = 3              # 같은 줄의 약·강을 '함께' 눌렀다고 보는 틱 차이(키보드는 두 키가 조금 어긋난다)
+LAUNCH_SPAN = 14        # 올려치기 →↘→: ↘가 시작된 뒤 단추(단추가 먼저면 마지막 →)까지의 틱
+EX_GAP = 3             # 같은 줄의 약·강을 '함께' 눌렀다고 보는 틱 차이(키보드는 두 키가 조금 어긋난다)
 DASH_TAP = 15           # 두 번 누르기: 첫 누름의 길이(걷다가 다시 걷는 것, 막다가 다시 막는 것과 가른다)
 DASH_GAP = 12           # 두 번 누르기: 첫 누름을 뗀 뒤 다시 누를 때까지의 틱
 HISTORY_TICKS = 90
@@ -186,7 +189,7 @@ class History:
         return found[0] if found else None
 
     def commands(self, button: str, *, reuse: bool = False) -> tuple:
-        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, qcf, qcb.
+        """단추에 붙은 커맨드를 급이 높은 순서로: super, charge_up, launch, qcf, qcb.
 
         reuse는 이미 기본기에 쓴 누름도 다시 본다(단추를 먼저 누르고 커맨드를 뒤에 마친 경우).
         """
@@ -201,6 +204,8 @@ class History:
             found.append("super")
         if _charged(directions, pressed_at):
             found.append("charge_up")
+        if _forward_tap(directions, pressed_at):
+            found.append("launch")
         if forward is not None:
             found.append("qcf")
         if _quarter(directions, len(directions) - 1, pressed_at, _BACK, full=reuse) is not None:
@@ -247,6 +252,24 @@ def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple, 
         if not reached and pressed_at - side_start > DIAGONAL_GAP:
             return None
     return down, side_start
+
+
+def _forward_tap(directions: list, pressed_at: int) -> bool:
+    """올려치기 →↘→: 가장 최근의 앞쪽(→·↘) 구간이 → … ↘ … → 꼴(↘ 구간은 하나)이고 단추가 가까운가.
+
+    단추는 마지막 → 뒤 BUTTON_GAP 틱 안, ↘가 시작된 뒤 LAUNCH_SPAN 틱 안이어야 한다. 단추를 먼저 눌렀으면(다시 읽기)
+    ↘의 시작부터 마지막 →까지를 LAUNCH_SPAN으로 잰다. 첫 →는 길어도 된다(걷던 중).
+    """
+    end = _last(directions, len(directions) - 1, _FORWARD)
+    if end is None or directions[end] != 6:
+        return False
+    last_flat = _run_start(directions, end, (6,))                # 마지막 →가 시작된 자리
+    if last_flat == 0 or directions[last_flat - 1] != 3:
+        return False
+    diagonal = _run_start(directions, last_flat - 1, (3,))       # ↘가 시작된 자리
+    if diagonal == 0 or directions[diagonal - 1] != 6:           # ↘ 바로 앞이 →여야 한다(↓·중립이 끼면 아니다)
+        return False
+    return pressed_at - end <= BUTTON_GAP and max(pressed_at, end) - diagonal <= LAUNCH_SPAN
 
 
 def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:

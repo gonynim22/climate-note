@@ -362,3 +362,62 @@ def test_key_state_sends_a_shortcut_on_the_next_frame_only():
     keys.shortcut("qcf", "main_heavy")
     keys.clear()
     assert keys.frame(1).shortcut is None
+
+
+# ── 올려치기 커맨드 →↘→(콤보 설계 4.2절, 2026-11-20): 넉넉히 읽지 않는다 ──
+H = "main_heavy"
+
+
+def test_forward_downforward_forward_is_launch():
+    assert run((6, 5), (3, 3), (6, 2, H)).commands(H) == ("launch",)
+
+
+def test_launch_works_after_a_long_walk():
+    assert run((6, 60), (3, 2), (6, 1, H)).commands(H) == ("launch",)
+
+
+def test_plain_quarter_circle_is_still_qcf():
+    assert run((2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
+
+
+def test_walking_quarter_circle_is_still_qcf():
+    assert run((6, 10), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
+    assert run((6, 10), (5, 1), (2, 3), (6, 2, H)).commands(H) == ("qcf",)
+
+
+def test_lever_swing_through_down_is_not_launch():
+    assert "launch" not in run((6, 5), (3, 2), (2, 3), (3, 2), (6, 2, H)).commands(H)
+
+
+def test_ending_on_the_diagonal_is_not_launch():
+    assert run((6, 5), (3, 2, H)).commands(H) == ()
+
+
+def test_neutral_inside_the_motion_breaks_it():
+    assert "launch" not in run((6, 5), (5, 1), (3, 3), (6, 2, H)).commands(H)
+    assert "launch" not in run((6, 5), (3, 3), (5, 1), (6, 2, H)).commands(H)
+
+
+def test_two_diagonal_dips_are_not_launch():
+    assert "launch" not in run((6, 5), (3, 2), (6, 2), (3, 2, H)).commands(H)
+
+
+def test_from_a_crouch_launch_ranks_above_qcf():
+    assert run((2, 5), (6, 2), (3, 2), (6, 2, H)).commands(H) == ("launch", "qcf")
+
+
+def test_slow_diagonal_is_not_launch():
+    assert "launch" not in run((6, 5), (3, inputs.LAUNCH_SPAN + 2), (6, 2, H)).commands(H)
+
+
+def test_late_button_is_not_launch():
+    assert "launch" not in run((6, 5), (3, 3), (6, 1), (5, inputs.BUTTON_GAP + 1), (5, 1, H)).commands(H)
+
+
+def test_button_first_then_motion_is_read_again():
+    history = run((6, 5), (3, 2, H), (6, 2))
+    assert "launch" in history.commands(H, reuse=True)
+
+
+def test_back_side_motion_is_not_launch():
+    assert "launch" not in run((4, 5), (1, 3), (4, 2, H)).commands(H)
