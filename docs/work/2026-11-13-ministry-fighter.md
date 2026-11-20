@@ -1806,5 +1806,6 @@
   - quick `20261120-185117-c68299c19c`: **통과**(4,065, `tests/test_ministry_fighter_*.py`·source_layout·security_scan_rules·packaging·release_smoke).
   - 최종 검토(opus 새 맥락): Critical·Important 0, 검토 초점 다섯 확인.
 - **체험판**: 로컬에서 대전 소리(`hit_light`·`hit_heavy`·`special`·`crash`·`down`) 도착, 멈춤 설정 화면·효과음 끔 확인. 아티팩트 `HHk9hpZL8wfRM6jdG3y2CP` **18판**(버전 id `1795168219-819c`): 페이지 + 무대 곡 6 + WAV 10.
-- **수동 미확인**: 귀로 듣는 크기 균형(효과음 최고 크기가 무대 곡의 약 2배), 실제 waveOut 지연·끊을 때 딸깍, 휴대폰(iOS) 재생, 앱 실기. **빌드하지 않았다.**
+- **사용자 확인**: 체험판 18판 소리 크기(효과음 최고 크기가 무대 곡의 약 2배) "괜찮아"(2026-11-20 저녁). 크기는 이대로 둔다.
+- **수동 미확인**: 실제 waveOut 지연·끊을 때 딸깍, 휴대폰(iOS) 재생, 앱 실기. **빌드하지 않았다.**
 - **미룬 사소**: 창이 비활성이 되어도 울리던 효과음(최대 0.75초)은 끝까지 난다(`Effects.hush()`로 멈추는 안), sfx 시험 빈칸(numpy 없음 경로·Qt·random import 막는 AST 시험).
