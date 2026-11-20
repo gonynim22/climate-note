@@ -10,6 +10,7 @@
   상대가 헛친 틈에 파고들고, 위협이 한동안 보이지 않을 때만 다가간다(3단계 진단).
 - 기다리는 동안 솟구치기 기술을 모으는 캐릭터는 아래·뒤(↙)로 앉아 막는다(막을지는 난이도의 막기 확률로). 모아 둔
   솟구치기가 닿는 곳에 떠 있는 상대는 내려올 때 맞받는다. 결승 팀의 컴퓨터는 boosted로 더 잘 싸운다.
+- 올려치기(→↘→ + 강, 콤보 설계 4.6절)는 고르지 않는다: roles가 빼고, 걷다가 우연히 나갈 판은 _no_stray_command가 막는다.
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
 from collections import deque
@@ -47,7 +48,7 @@ WARY_TICKS = 45         # 받는 자세를 본 뒤 이만큼(틱)은 치지 않�
 READ_TICKS = 60         # 받아넘기기형: 상대가 이만큼(틱) 안에 친 적이 있으면 손 닿는 거리에서 미리 받는 자세를 낸다
 READ_SHARE = 3          # 미리 받는 자세는 special 확률을 이만큼 나눈 확률로 낸다(그대로면 기획처가 다른 컴퓨터를 85% 이겼다)
 AIR_COUNTER_SHARE = 2   # 뛰어든 상대를 받아넘기기로 받는 확률: 맞받아치기(anti_air) 확률을 이만큼 나눈다
-_DOWNED = ("held", "fall", "down", "getup")                     # 잡히거나 넘어진 상대(잡을 수 없다)
+_DOWNED = ("held", "fall", "launched", "down", "getup")         # 잡히거나 넘어진·뜬 상대(잡을 수 없다)
 _PRESSABLE = NEUTRAL + ("air", "prejump")                       # 고르지 않은 단추를 눌러도 되는 내 상태(바로 나간다)
 _STUNNED_SEEN = ("hit_high", "hit_low", "block_stand", "block_crouch")
 

@@ -1470,3 +1470,23 @@ def test_a_full_meter_counter_super_waits_for_an_approaching_jump(edition):
 def test_roles_leave_the_launcher_out(climate, defense):
     assert content.LAUNCH in climate.commands and content.LAUNCH in defense.commands
     assert content.LAUNCH not in cpu.roles(climate) and content.LAUNCH not in cpu.roles(defense)
+
+
+@pytest.mark.parametrize("level", ["easy", "normal", "hard"])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_cpu_never_launches(climate, defense, level, seed):
+    game = Match(climate, defense, intro=False)
+    players = (Cpu(level, SeededDice(seed)), Cpu(level, SeededDice(seed + 100)))
+    for _ in range(match_module.ROUND_TICKS + 200):
+        step(game, *players)
+        for fighter in game.fighters:
+            assert fighter.state != "launched"
+            assert fighter.move is None or fighter.move.name != content.LAUNCH
+        if game.phase == "over":
+            break
+    assert game.phase == "over"
+
+
+def test_cpu_does_not_try_to_grab_a_launched_rival():
+    assert Cpu._grabbable(cpu._Seen(0, 0, "idle", None, 0, ()))
+    assert not Cpu._grabbable(cpu._Seen(0, 0, "launched", None, 0, ()))     # 막 맞아 아직 땅 높이인 틱도 잡지 못한다
