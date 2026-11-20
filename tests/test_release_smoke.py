@@ -418,17 +418,17 @@ def test_ministry_fighter_log_check_finds_game_errors(tmp_path):
 
 
 def test_ministry_fighter_scenario_writes_a_music_off_save(tmp_path):
-    """EXE 시나리오는 게임을 열기 전에 음악 끔 저장을 써서 소리 없이 검사한다(음악 설계 11절)."""
+    """EXE 시나리오는 게임을 열기 전에 음악·효과음 끔 저장을 써서 소리 없이 검사한다(음악 설계 11절, 효과음 설계 4.5절)."""
     from ministry_fighter import savefile
     folder = smoke.write_quiet_ministry_fighter_save(tmp_path)
     assert folder == tmp_path / "MyDesktopCalendar" / savefile.SUBFOLDER
     loaded = savefile.read(folder)
-    assert loaded.status == "ok" and loaded.data["music"] is False
+    assert loaded.status == "ok" and loaded.data["music"] is False and loaded.data["sfx"] is False
 
 
 def test_quiet_save_has_the_shape_the_game_writes(edition_year=2026):
     from ministry_fighter import progress
-    assert smoke.quiet_ministry_fighter_progress() == progress.to_dict(progress.Progress(music=False), edition_year)
+    assert smoke.quiet_ministry_fighter_progress() == progress.to_dict(progress.Progress(music=False, sfx=False), edition_year)
 
 
 def test_quiet_save_writer_needs_no_app_modules(tmp_path):

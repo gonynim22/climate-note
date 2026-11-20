@@ -871,6 +871,29 @@ def test_wrong_music_value_reads_on_and_keeps_progress(edition, value):
     assert after == Progress(level="easy", endings=("ocean",), music=True) and not dropped
 
 
+# ── 효과음 켬끔 저장(효과음 설계 4.1절: music과 같은 규칙) ──
+def test_progress_without_sfx_is_on(edition):
+    raw = progress.to_dict(Progress(level="hard"), edition.year)
+    del raw["sfx"]
+    after, _ = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after.sfx is True and after.level == "hard"
+
+
+def test_progress_round_trips_sfx_off(edition):
+    raw = progress.to_dict(Progress(sfx=False), edition.year)
+    assert raw["sfx"] is False and raw["music"] is True
+    after, _ = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after.sfx is False and after.music is True
+
+
+@pytest.mark.parametrize("value", ["x", 0, 1, None, [False]])
+def test_progress_wrong_sfx_value_is_on_and_keeps_progress(edition, value):
+    """효과음 값 하나 때문에 진행 전체를 '읽지 못한 저장'으로 돌리지 않는다(데이터 보존 우선)."""
+    raw = {**progress.to_dict(Progress(level="easy", endings=("ocean",), music=False), edition.year), "sfx": value}
+    after, dropped = progress.from_dict(raw, tuple(edition.characters), edition.year)
+    assert after == Progress(level="easy", endings=("ocean",), music=False, sfx=True) and not dropped
+
+
 def test_m_toggles_on_the_title_and_saves(edition):
     game, saves = make(edition)
     press(game, "music")
