@@ -86,19 +86,38 @@ def test_meter_full_best_combo_stays_under_half_health(edition, who):
     assert combo.best_damage(character) <= character.stats.health // 2
 
 
-# 2026-11-21 search_strongest가 찾은, 최대 체력 절반(72)을 넘는 길. 고치지 않고 사용자 결정을 기다린다(작업 기록 '둘째 묶음').
-# 복지부는 올려치기·사슬 없이 서서 강 → 특수기 다섯(이어 넣기·이음만), 성평등부는 올려치기 + 강화판 둘이다
+# 2026-11-21 search_strongest가 찾은, 최대 체력 절반(72)을 넘는 길. 사용자: "마지막 균형 때 한 번에"(작업 기록 '둘째 묶음').
+# 복지부는 올려치기·사슬 없이 서서 강 → 특수기 다섯(이어 넣기·이음만)인데, 셋째 단계가 솟구치는 기술 강 판이라 휴대폰
+# [기술] + ↓ 로만 낸다(키보드 →↓→ + 강은 올려치기). 성평등부는 올려치기 + 강화판 둘이다(키보드로 낸다)
 OVER_HALF = {"welfare": 84, "family": 76}
 
 
 @pytest.mark.parametrize("who", [pytest.param(who, marks=pytest.mark.xfail(
-    strict=True, reason=f"한 콤보 {OVER_HALF[who]} > 72: 사용자 결정 대기")) if who in OVER_HALF else who for who in WHO])
+    strict=True, raises=AssertionError, reason=f"한 콤보 {OVER_HALF[who]} > 72: 마지막 균형 때 고친다"))
+    if who in OVER_HALF else who for who in WHO])
 def test_strongest_known_combos_stay_under_half_health(edition, who):
     """찾아 둔 가장 센 콤보(기력 가득, 국방부는 뛰어들어 친 뒤)도 최대 체력의 절반을 넘지 않는다(설계 2절·7절).
     기후부·국방부는 검토(2026-11-20)의 빔 탐색, 나머지는 combo.search_strongest(2026-11-21)가 찾은 길이다.
     숫자를 바꿔 길이 끊기면 ValueError가 난다: 다시 찾아(--strongest) STRONGEST를 고친다."""
     worst = combo.strongest_damage(who)
     assert 40 <= worst <= edition.fighters[who].stats.health // 2, worst
+
+
+def test_known_overshoot_is_the_only_failure_the_xfail_accepts():
+    """알려진 초과(OVER_HALF)의 xfail은 한도 넘김(AssertionError)만 받는다. 고정한 길이 끊기는 ValueError는 실패로 드러나야
+    한다(검토 2026-11-21: raises가 없으면 끊긴 길도 '여전히 넘는다'처럼 xfailed로 남는다)."""
+    marks = {param.values[0]: param.marks for param in
+             test_strongest_known_combos_stay_under_half_health.pytestmark[0].args[1] if hasattr(param, "marks")}
+    assert set(marks) == set(OVER_HALF)
+    for who, found in marks.items():
+        (xfail,) = [mark for mark in found if mark.name == "xfail"]
+        assert xfail.kwargs.get("strict") is True and xfail.kwargs.get("raises") is AssertionError, who
+
+
+@pytest.mark.parametrize("who", sorted(OVER_HALF))
+def test_known_overshoot_stays_as_recorded(who):
+    """마지막 균형 전까지 알려진 초과가 더 커지거나 길이 끊기지 않는다(고치면 이 값과 OVER_HALF를 함께 지운다)."""
+    assert combo.strongest_damage(who) == OVER_HALF[who]
 
 
 def test_search_finds_at_least_the_example_combo(edition):
