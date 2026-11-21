@@ -11,13 +11,20 @@
 - 솟구치기 기술(→↓→ 묶음)을 가진 캐릭터는 기다리는 동안 아래·뒤(↙)로 앉아 막고(막을지는 난이도의 막기 확률로), 그렇게
   RISE_WAIT 틱 기다린 뒤에만 솟구치기를 쓴다(옛 모으기의 습관. 아래 '모은다'는 이 기다림이다). 누르는 것은 휴대폰
   [기술] 단추와 같은 '바로 기술' 한 장이다(rise_frames). 기다려 둔 솟구치기가 닿는 곳에 떠 있는 상대는 내려올 때 맞받는다. 결승 팀의 컴퓨터는 boosted로 더 잘 싸운다.
-- 올려치기(→↓→ + 강, 콤보 설계 4.6절)는 고르지 않는다: roles가 빼고, 걷다가 우연히 나갈 판은 _no_stray_command가 막는다.
+- 올려치기(→↓→ + 강, 콤보 설계 4.6절)는 특수기 고르기에 들지 않는다: roles가 빼고, 걷다가 우연히 나갈 판은
+  _no_stray_command가 막는다. 올려치기는 아래 콤보 순서로만 낸다.
+- 콤보(콤보 설계 14절, 2026-11-21): 맞닿아 땅 기본기로 칠 때 난이도의 확률(chain·route)로 '콤보로 치기'를 정한다.
+  보통은 약 → 강 → 끝 특수기(cpu_combo.chain), 어려움은 보기 콤보(cpu_combo.route, 올려치기로 띄워 받아친다)이고 쉬움은
+  쓰지 않는다. 단계마다 그 표의 틱만큼 기다렸다 사람과 같은 입력을 넣고, 자기 타격이 막히지 않고 맞았는지를 콤보 수
+  (match.combos)가 오른 것으로 바로 안다(상대를 보는 늦음을 걸지 않는다: 자기 타격의 결과다). 막히거나 빗나가거나
+  내가 맞으면 남은 단계를 버리고 평소 판단으로 돌아간다(_combo_frame).
 - 난수는 주입한 주사위(randbelow)만 쓴다. 게임은 SecretDice(secrets)를, 시험·개발 도구는 재현용 주사위를 넣는다.
 """
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import secrets
 
+from ministry_fighter import cpu_combo
 from ministry_fighter.content import LAUNCH, NORMALS
 from ministry_fighter.fighter import LOCKED, NEUTRAL, RISING
 from ministry_fighter.inputs import BUTTON_BUFFER, LAUNCH_GAP, LAUNCH_TAP, STEP_GAP, InputFrame, hold, tap
@@ -72,13 +79,17 @@ class Level:
     rest: tuple         # 결정 사이에 쉬는 틱(최소, 최대)
     combo: bool         # 닿은 기본기를 특수기로 잇는다
     meter: str          # 기력: none(안 씀)·super(필살기만)·all(강화판과 필살기)
+    chain: int = 0      # 맞닿아 땅 기본기로 칠 때 사슬 콤보(약 → 강 → 끝 특수기)로 칠 확률(%), 콤보 설계 14절
+    route: int = 0      # 같은 때 보기 콤보(올려치기 공중 콤보)로 칠 확률(%). 먼저 굴리고, 아니면 chain을 굴린다
 
 
+# 콤보 확률은 시작값이다(콤보 설계 14.4절: 보통은 '가끔', 어려움은 더 자주. 승률은 다음 묶음에서 한 번에 맞춘다)
 LEVELS = {
     "easy": Level(reaction=30, block=15, attack=30, special=10, anti_air=5, rest=(20, 50), combo=False, meter="none"),
     "normal": Level(reaction=16, block=50, attack=60, special=30, anti_air=40, rest=(8, 24), combo=False,
-                    meter="super"),
-    "hard": Level(reaction=4, block=85, attack=85, special=45, anti_air=80, rest=(2, 10), combo=True, meter="all"),
+                    meter="super", chain=25),
+    "hard": Level(reaction=4, block=85, attack=85, special=45, anti_air=80, rest=(2, 10), combo=True, meter="all",
+                  chain=25, route=50),
 }
 
 
@@ -94,8 +105,11 @@ def boosted(level: Level) -> Level:
     def more(percent: int) -> int:
         return min(95, percent + BOOST)
 
+    def more_if_used(percent: int) -> int:      # 쓰지 않는 콤보(쉬움)는 결승에서도 쓰지 않는다
+        return more(percent) if percent else 0
+
     return replace(level, block=more(level.block), attack=more(level.attack), special=more(level.special),
-                   anti_air=more(level.anti_air))
+                   anti_air=more(level.anti_air), chain=more_if_used(level.chain), route=more_if_used(level.route))
 
 
 class SecretDice:
@@ -207,6 +221,24 @@ class _Kit:
     counter_super: bool = False    # 필살기가 받는 자세다(법무부 법 앞에 평등): 받는 창에 닿을 타격을 읽었을 때만(5묶음)
 
 
+COMBO_SETTLE = 70       # 콤보 한 단계의 입력 뒤 그것이 맞는지 지켜보는 최대 틱(도구 combo.SETTLE과 같다)
+
+
+@dataclass
+class _Combo:
+    """진행 중인 콤보(콤보 설계 14.4절): 도구 play()와 같은 차례로 기다림 → 단계 입력 → 맞음 지켜보기를 되풀이한다."""
+    steps: tuple                # cpu_combo의 단계들
+    delays: tuple               # 단계마다 앞 단계가 맞은 뒤 기다리는 틱(첫 칸 0)
+    index: int = 0              # 지금 단계
+    phase: str = "wait"         # wait(기다림)·feed(입력)·settle(지켜봄)
+    wait: int = 0               # wait: 남은 틱
+    feed: list = field(default_factory=list)    # feed: 아직 내지 않은 입력 장
+    settle: int = 0             # settle: 남은 틱
+    before: int = 0             # 이 단계 입력을 시작할 때의 콤보 수
+    came_out: bool = False      # 이 단계 동작이 나왔다
+    early: int = 0              # 다음 단계가 올려치기: 이 단계 동작이 나온 뒤 낸 →·↓ 장 수
+
+
 def _grab_reach(move) -> int:
     """붙잡기 손이 닿는 거리: 판정 앞끝 + 앞으로 가는 전진 + 상대 몸 반 폭(3묶음 사소 2: 전진을 세지 않아 통일부가 강을
     거의 쓰지 않았다)."""
@@ -282,6 +314,9 @@ class Cpu:
         self._command_press = None           # (고른 커맨드의 마지막 누름 장, 커맨드 모양) — _mark가 남긴다(_no_stray_command)
         self._recent = (None, 0)             # (방금 낸 고른 커맨드 모양, 남은 틱) — 기억된 누름·다시 읽기로 늦게 나와도 고른 것
         self._direction = 5                  # 지난 장의 방향(초필살기 멈춤 동안 그대로 쥔다)
+        self._combo: _Combo | None = None    # 진행 중인 콤보(_combo_frame)
+        self._from_combo = False             # 이번 틱의 장이 콤보 장이다(frame이 거르개를 고른다)
+        self._side = 0                       # 지금 판에서 내 자리
 
     @property
     def busy(self) -> bool:
@@ -295,9 +330,15 @@ class Cpu:
             # 쥔 방향만 낸다. 끝쪽 SUPER_LIVE틱은 예전 멈춤처럼 보고 정한다(아예 멈추면 초필살기를 보고 막을 준비를 못 해
             # 보스 승률이 크게 흔들렸다, 2026-11-18)
             return InputFrame(self._direction)
-        chosen = self._not_forward_down(self._frame(match, side))
+        self._from_combo = False
+        chosen = self._frame(match, side)
         own_shot = any(shot.owner == side for shot in match.projectiles)
-        result = self._no_stray_command(match.fighters[side], chosen, own_shot)
+        if self._from_combo and not chosen.pressed:
+            result = chosen                              # 콤보의 기다림·→ ↓ 장은 고른 입력이다: 거르개를 거치지 않는다
+        else:
+            result = self._no_stray_command(match.fighters[side], self._not_forward_down(chosen), own_shot)
+            if self._from_combo and not result.pressed:
+                self._combo = None                       # 단계 누름이 다른 커맨드로 읽힐 판이라 떼었다: 콤보를 끝낸다
         self._direction = result.direction
         if result.direction == 6:                        # 앞(→)을 이어서 쥔 틱과, 그것을 뗀 뒤의 중립 틱을 센다
             self._ahead, self._ahead_idle = (self._ahead + 1 if self._ahead_idle == 0 else 1), 0
@@ -325,6 +366,94 @@ class Cpu:
         frames[-1] = replace(frames[-1])                 # 같은 값의 다른 장(계획마다 하나)
         self._command_press = (frames[-1], motion)
         return frames
+
+    # ── 콤보(콤보 설계 14절) ──
+    def _combo_start(self, me, reachable) -> bool:
+        """맞닿아 땅 기본기로 칠 때: 서서 주 약이 닿고 표에 있는 캐릭터면 난이도의 확률로 콤보로 치기를 정한다(_combo).
+        확률이 0인 난이도는 주사위를 굴리지 않는다(쉬움의 판이 이 묶음 전과 같게)."""
+        who = me.character.id
+        if who not in cpu_combo.ENDER or not any(normal.posture == "stand" and normal.button == "main_light"
+                                                 for normal in reachable):
+            return False
+        level = self._level
+        if level.chain and self._chance(level.chain):
+            self._combo = _Combo(cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS)
+            return True
+        return False
+
+    def _combo_frame(self, match, side: int) -> InputFrame | None:
+        """진행 중인 콤보의 이번 장. 콤보가 끝났으면(다 맞음·빗나감·막힘·내가 맞음) _combo를 지우고 None.
+
+        도구 play()와 같은 차례다: 단계마다 delays틱 기다리고(다음이 올려치기면 ↓ 를 쥔다), 입력 장을 한 틱에 하나씩 낸 뒤,
+        그 단계 동작이 나와 콤보 수가 오를 때까지 COMBO_SETTLE틱 지켜본다. 지켜보는 동안 다음 단계가 올려치기면 동작이
+        나온 뒤 EARLY_TAP틱 → 를, 그 뒤 ↓ 를 쥔다(이른 꼴). 첫 단계 뒤로는 콤보가 이어져 있어야 맞은 것이다."""
+        combo, me = self._combo, match.fighters[side]
+        if me.state not in NEUTRAL and me.state != "attack":
+            self._combo = None                        # 맞거나 막는 중이다: 남은 단계를 버린다
+            return None
+        while True:
+            step = combo.steps[combo.index]
+            if combo.phase == "wait":
+                if combo.wait > 0:
+                    combo.wait -= 1
+                    self._from_combo = True
+                    return hold(2) if step == cpu_combo.LAUNCH_STEP else InputFrame()
+                combo.before = match.combos[side]
+                combo.feed = self._mark(self._step_shape(step), self._step_frames(step))
+                combo.phase = "feed"
+            if combo.phase == "feed":
+                if combo.feed:
+                    self._from_combo = True
+                    return combo.feed.pop(0)
+                combo.phase, combo.settle, combo.came_out, combo.early = "settle", COMBO_SETTLE, False, 0
+            combo.came_out = combo.came_out or (me.move is not None and me.move.name == self._step_target(me, step))
+            ahead = combo.index + 1 < len(combo.steps) and combo.steps[combo.index + 1] == cpu_combo.LAUNCH_STEP
+            idle = InputFrame()
+            if ahead and combo.came_out:
+                idle = hold(6) if combo.early < cpu_combo.EARLY_TAP else hold(2)
+                combo.early += 1
+            if (match.combos[side] > combo.before and combo.came_out
+                    and (combo.index == 0 or combo.before > 0)):
+                combo.index += 1
+                if combo.index == len(combo.steps):
+                    self._combo = None                # 끝까지 맞았다
+                    return None
+                combo.phase, combo.wait = "wait", combo.delays[combo.index]
+                continue
+            if (combo.came_out and me.move is None and match.freeze == 0) or combo.settle == 0:
+                self._combo = None                    # 동작이 끝났는데 맞지 않았다(막힘·빗나감)
+                return None
+            combo.settle -= 1
+            self._from_combo = True
+            return idle
+
+    @staticmethod
+    def _step_frames(step: tuple) -> list:
+        """콤보 한 단계의 입력 장(도구 combo._frames의 이른 꼴과 같다). 마지막 장이 누르는 장이다."""
+        if step[0] == "normal":
+            posture, button = step[1].split("_", 1)
+            return [tap(2 if posture == "crouch" else 5, button)]
+        if step == cpu_combo.LAUNCH_STEP:             # → 톡과 ↓ 는 앞 단계 동안 넣었다: → + 강
+            return [tap(6, "main_heavy")]
+        return motion_frames(step[1], step[2])
+
+    @staticmethod
+    def _step_shape(step: tuple) -> str:
+        """콤보 한 단계의 누름이 나가야 하는 모양(_no_stray_command가 고른 것으로 알아본다)."""
+        if step[0] == "normal":
+            return "chain"
+        if step == cpu_combo.LAUNCH_STEP:
+            return LAUNCH
+        return step[1]
+
+    @staticmethod
+    def _step_target(me, step: tuple) -> str:
+        """그 단계에서 나가야 하는 동작 이름."""
+        if step[0] == "normal":
+            return step[1]
+        if step == cpu_combo.LAUNCH_STEP:
+            return LAUNCH
+        return me.character.commands[step[1]]["ex" if len(step[2]) == 2 else "heavy"]
 
     def _no_stray_command(self, me, frame: InputFrame, own_shot: bool = False) -> InputFrame:
         """고르지 않은 커맨드 기술(특수기·필살기·강화판)이 나가지 않게 이번 장을 고친다(5묶음 최종 검토 I2를 모든 캐릭터로,
@@ -376,17 +505,21 @@ class Cpu:
             if self._match is not None:               # 처음 보는 판은 만든 그대로라 잊을 것이 없다
                 self.reset()
             self._match = match
+        self._side = side
         me, other = match.fighters[side], match.fighters[1 - side]
         if match.phase != "fight" or me.state in LOCKED:
             self._plan.clear()
             self._threat, self._guard, self._anti_air, self._down = None, None, False, 0
             self._air_counter = False
+            self._combo = None
             return InputFrame()
         shots = tuple((shot.x, shot.direction, shot.spec.guard) for shot in match.projectiles if shot.owner != side)
         self._seen.append(_Seen(other.x, other.y, other.state, other.move, other.move_tick, shots))
         self._air_seen.append(self._seen[0].state in ("air", "prejump", "land"))
         own_shot = any(shot.owner == side for shot in match.projectiles)
-        result = self._next(me, other, self._seen[0], own_shot)
+        result = self._combo_frame(match, side) if self._combo is not None else None
+        if result is None:                            # 콤보가 없거나 방금 끝났다: 평소대로 본다
+            result = self._next(me, other, self._seen[0], own_shot)
         down = result.direction in (1, 2, 3)
         self._down = self._down + 1 if down else 0
         self._since_down = 0 if down else self._since_down + 1
@@ -472,6 +605,8 @@ class Cpu:
         self._wait_guard = None                       # 다음에 기다릴 때 막을지 새로 정한다
         self._plan = self._decide(me, other, seen, own_shot)
         self._rest = self._between(*level.rest)
+        if not self._plan and self._combo is not None:    # 콤보로 치기로 했다: 이번 틱부터 콤보 장
+            return self._combo_frame(self._match, self._side) or InputFrame()
         return self._plan.pop(0)
 
     # ── 보기 ──
@@ -543,6 +678,8 @@ class Cpu:
         if jumpy:
             reachable = [normal for normal in reachable if normal.total <= QUICK_TICKS]
         if reachable and self._chance(level.attack):
+            if not airborne and self._combo_start(me, reachable):
+                return []                             # _next가 이번 틱부터 콤보 장을 낸다
             special = self._special(me, kit, gap, own_shot, committal) if self._chance(level.special) else None
             if special is not None:
                 return special

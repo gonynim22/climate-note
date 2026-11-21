@@ -1023,9 +1023,10 @@ def test_cpu_fires_a_short_lived_shot_only_where_it_reaches(edition, climate):
         me, other = game.fighters
         for _ in range(900):
             was = me.move.name if me.move is not None else None
+            in_combo = player._combo is not None      # 콤보 끝 특수기(콤보 설계 14절)는 맞닿아 이어 넣는다: 고른 탄이 아니다
             step(game, player, dummy)
             name = me.move.name if me.move is not None else None
-            if name != was and name in ranges:
+            if name != was and name in ranges and not in_combo:
                 shots.append((name, abs(other.x - me.x) // SUB))
     assert shots and all(ranges[name][0] - 4 <= gap <= ranges[name][1] + 4 for name, gap in shots), (ranges, shots)
 
@@ -1483,7 +1484,7 @@ def test_roles_leave_the_launcher_out(climate, defense):
     assert content.LAUNCH not in cpu.roles(climate) and content.LAUNCH not in cpu.roles(defense)
 
 
-@pytest.mark.parametrize("level", ["easy", "normal", "hard"])
+@pytest.mark.parametrize("level", ["easy", "normal"])         # 어려움은 공중 콤보로 올려치기를 쓴다(콤보 설계 14절)
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_cpu_never_launches(climate, defense, level, seed):
     game = Match(climate, defense, intro=False)
@@ -1578,3 +1579,117 @@ def test_cpu_has_no_rising_special_before_it_has_waited_crouched(climate):
         assert player._special(me, player._kit_for(climate), 20, False, roles_wanted=("rise",)) is None
     player._down = cpu.RISE_WAIT
     assert player._rise(me) == "charge_up" and player._charged()
+
+
+# ── 컴퓨터 콤보(콤보 설계 14절, 셋째 묶음): 맞으면 잇고 막히면 멈춘다 ──
+
+from ministry_fighter import cpu_combo  # noqa: E402
+from tools import dev_ministry_fighter_combo as combo  # noqa: E402
+
+WHO = list(combo.WHO)                   # 명단 20명 + 진화 보스 둘
+
+
+def _combo_level(monkeypatch, name: str, **changes) -> None:
+    """콤보를 곧바로 보는 난이도: 늦음 0, 늘 치고 특수기·잡기는 고르지 않으며, 한 번 정한 뒤 오래 쉰다(콤보 하나만 본다)."""
+    monkeypatch.setitem(cpu.LEVELS, name, replace(cpu.LEVELS[name], reaction=0, attack=100, special=0,
+                                                  rest=(600, 600), **changes))
+    monkeypatch.setattr(cpu, "THROW_CHANCE", 0)
+
+
+def _touching(character, side: int = 0, meter: tuple = (0, 0)) -> Match:
+    """같은 캐릭터 둘이 맞닿아 선 판(도구 combo.start와 같은 자리). side=1이면 컴퓨터가 오른쪽에서 왼쪽을 친다."""
+    game = Match(character, character, intro=False, meter=meter)
+    attacker, defender = (150, 150 + combo.GAP) if side == 0 else (150 + combo.GAP, 150)
+    game.fighters[side].x, game.fighters[1 - side].x = attacker * SUB, defender * SUB
+    return game
+
+
+def _run_until_settled(game: Match, players, side: int = 0, ticks: int = 260) -> tuple:
+    """ticks틱 돌려 (컴퓨터 자리의 가장 큰 콤보 수, 맞은 쪽이 잃은 체력)."""
+    peak = 0
+    for _ in range(ticks):
+        step(game, *players)
+        mark = game.combo_marks[side]
+        peak = max(peak, mark[0] if mark else 0)
+        if game.phase == "over":
+            break
+    defender = game.fighters[1 - side]
+    return peak, defender.stats.health - defender.health
+
+
+def test_easy_cpu_never_combos_on_purpose():
+    assert cpu.LEVELS["easy"].chain == cpu.LEVELS["easy"].route == 0 and cpu.LEVELS["normal"].route == 0
+    assert cpu.boosted(cpu.LEVELS["easy"]).chain == cpu.boosted(cpu.LEVELS["easy"]).route == 0
+    assert cpu.boosted(cpu.LEVELS["normal"]).route == 0
+    assert cpu.boosted(cpu.LEVELS["normal"]).chain == cpu.LEVELS["normal"].chain + cpu.BOOST
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_normal_cpu_chains_light_heavy_ender(edition, who, monkeypatch):
+    """보통: 맞힌 약 → 강 → 끝 특수기가 도구로 같은 입력을 넣은 것과 같은 콤보 수·피해로 들어간다."""
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.fighters[who]
+    expected = combo.play(character, cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS, tail=90)
+    players = (Cpu("normal", SeededDice(0)), Dummy("stand"))
+    assert _run_until_settled(_touching(character), players) == (expected.hits, expected.damage)
+
+
+@pytest.mark.parametrize("who", ["climate", "defense"])
+def test_normal_cpu_chain_mirror_is_the_same(edition, who, monkeypatch):
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.fighters[who]
+    left = _run_until_settled(_touching(character), (Cpu("normal", SeededDice(0)), Dummy("stand")))
+    right = _run_until_settled(_touching(character, side=1), (Dummy("stand"), Cpu("normal", SeededDice(0))), side=1)
+    assert left == right and left[0] >= 3
+
+
+def test_blocked_first_light_does_not_chain(edition, monkeypatch):
+    """막힌 약 뒤로는 강·특수기를 누르지 않는다(맞았는지 보고 잇는다)."""
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.characters["climate"]
+    game, players = _touching(character), (Cpu("normal", SeededDice(0)), Dummy("block"))
+    moves = set()
+    for _ in range(200):
+        step(game, *players)
+        if game.fighters[0].move is not None:
+            moves.add(game.fighters[0].move.name)
+    assert "stand_main_light" in moves and moves == {"stand_main_light"}
+    assert players[0]._combo is None
+
+
+def test_combo_is_dropped_when_the_cpu_gets_hit(edition, monkeypatch):
+    """첫 약이 상대 약과 맞바뀌면(서로 맞음) 콤보를 버린다: 일어선 뒤 남은 단계를 누르지 않는다."""
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.characters["climate"]
+    game = _touching(character)
+    players = (Cpu("normal", SeededDice(0)), Script([tap(5, "main_light")]))
+    moves, hit = set(), False
+    for _ in range(120):
+        step(game, *players)
+        hit = hit or game.fighters[0].state == "hit_high"
+        if game.fighters[0].move is not None:
+            moves.add(game.fighters[0].move.name)
+    assert hit and moves == {"stand_main_light"} and players[0]._combo is None
+
+
+def test_combo_state_does_not_leak_into_the_next_match(edition, monkeypatch):
+    """콤보 도중 판이 끝나면(KO) 다음 판의 첫 틱은 평소 판단이다."""
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.characters["climate"]
+    game, computer = _touching(character), Cpu("normal", SeededDice(0))
+    players = (computer, Dummy("stand"))
+    for _ in range(40):
+        step(game, *players)
+        if computer._combo is not None and game.combos[0] >= 1:
+            break
+    assert computer._combo is not None
+    game.fighters[1].health = 1
+    for _ in range(60):
+        step(game, *players)
+        if game.phase == "over":
+            break
+    assert game.phase == "over"
+    computer.frame(game, 0)
+    assert computer._combo is None
+    computer.frame(_touching(character), 0)
+    assert computer._combo is None or computer._combo.index == 0
