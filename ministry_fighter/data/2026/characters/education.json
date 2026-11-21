@@ -44,18 +44,23 @@
   "special_promotion_heavy": {"anim": "special_promotion", "ticks": [4, 4, 4, 8, 8, 5, 5], "invulnerable": [0, 7], "hits": [{"active": [4, 11], "box": [0, 14, 16, 45], "damage": 13, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_promotion_ex": {"anim": "special_promotion", "ticks": [4, 4, 4, 8, 8, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [{"active": [4, 7], "box": [0, 14, 16, 45], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4}, {"active": [8, 13], "box": [0, 14, 16, 45], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [6, 3, 3, 3, 3, 3, 5, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "advance": [[4, 24, 29]], "hits": [{"active": [6, 8], "box": [6, 10, 25, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [9, 11], "box": [6, 10, 25, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [12, 14], "box": [6, 10, 25, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [15, 17], "box": [6, 10, 25, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [18, 20], "box": [6, 10, 25, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [26, 31], "box": [4, 4, 23, 29], "damage": 8, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 6, "knockdown": true}]},
+  "launch": {"anim": "special_promotion", "frames": [0, 1, 4, 5, 6], "ticks": [5, 8, 5, 6, 6],
+   "hits": [{"active": [7, 10], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "charge_up": {"light": "special_promotion_light", "heavy": "special_promotion_heavy", "ex": "special_promotion_ex"},
   "qcf": {"light": "special_point_light", "heavy": "special_point_heavy", "ex": "special_point_ex"},
-  "qcb": {"light": "special_homework_light", "heavy": "special_homework_heavy", "ex": "special_homework_ex"}
+  "qcb": {"light": "special_homework_light", "heavy": "special_homework_heavy", "ex": "special_homework_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "요점 정리",
   "qcb": "숙제 검사",
   "charge_up": "학년 진급",
-  "super": "백년지대계"
+  "super": "백년지대계",
+  "launch": "올려치기"
  }
 }

@@ -1,4 +1,5 @@
 """「정부대전」 기술표 자료(2026-11-20 기술표 C안 설계): 줄·종류·막는 법 딱지·설명과 시범 시간표."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -227,12 +228,19 @@ def test_launcher_gets_its_own_row_right_after_the_rising_special(edition):
     assert (launch.title, launch.move, launch.kind, launch.family) == ("올려치기", "launch", "hit", "attack")
     assert launch.tags == (labels.TAG_LAUNCH,) and launch.text == labels.LAUNCH_TEXT and not launch.is_super
     assert launch.buttons == labels.STRENGTHS["heavy"]
-    assert [entry.motion for entry in movelist.entries(edition.characters["finance"])] == ["qcf", "qcb", "charge_up", "super"]
+    assert [entry.motion for entry in movelist.entries(_without_launcher(edition))] == ["qcf", "qcb", "charge_up", "super"]
+
+
+def _without_launcher(edition):
+    """올려치기 커맨드를 뺀 재경부(22명 모두 올려치기가 있다: 콤보 둘째 묶음). 없는 캐릭터의 기술표 길을 본다."""
+    finance = edition.characters["finance"]
+    return replace(finance, commands={motion: versions for motion, versions in finance.commands.items()
+                                      if motion != "launch"})
 
 
 def test_rising_special_row_shows_the_buttons_and_version_a_player_can_use(edition):
     """올려치기가 있으면 →↓→ + 강은 올려치기라 솟구치는 기술 줄은 '약'과 약 판 시범이다. 없으면 '약·강'과 강 판 그대로."""
-    climate, finance = edition.characters["climate"], edition.characters["finance"]
+    climate, finance = edition.characters["climate"], _without_launcher(edition)
     with_launcher = next(entry for entry in movelist.entries(climate) if entry.motion == "charge_up")
     without = next(entry for entry in movelist.entries(finance) if entry.motion == "charge_up")
     assert (with_launcher.buttons, with_launcher.move) == (labels.STRENGTHS["light"], climate.commands["charge_up"]["light"])

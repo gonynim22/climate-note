@@ -35,11 +35,11 @@ STATE_FRAMES = {
     "idle": 16, "walk_f": 8, "walk_b": 8, "crouch": 8, "win": 8, "jump": 5, "fall": 5, "getup": 4, "exhausted": 8,
     "block_stand": 3, "block_crouch": 3, "hit_high": 3, "hit_low": 3,
 }
-REQUIRED_MOVES = NORMALS + ("throw", "throw_toss", "intro")
+LAUNCH = "launch"                        # 올려치기: 동작 이름이자 커맨드 이름(→↓→ + 강, 강 판만. 22명 필수, 콤보 설계 7절)
+REQUIRED_MOVES = NORMALS + ("throw", "throw_toss", "intro", LAUNCH)
 _PNG = b"\x89PNG\r\n\x1a\n"
 REQUIRED_EFFECTS = ("hit_star", "block_puff", "dust")
 MOTIONS = ("super", "charge_up", "qcf", "qcb")
-LAUNCH = "launch"                        # 올려치기: 동작 이름이자 커맨드 이름(→↓→ + 강, 강 판만, 있어도 없어도 된다)
 GUARDS = ("any", "low", "high", "none")
 STANCES = ("equipped", "bare")
 VERSIONS = ("light", "heavy", "ex")        # 커맨드에 붙는 판(약·강·강화판). 강화판은 기력을 쓴다
@@ -730,6 +730,8 @@ def _character(folder: Path, entry: dict, effects: Sheet | None, problems: list[
     commands = raw.get("commands") if isinstance(raw.get("commands"), dict) else {}
     if "super" not in commands or len([motion for motion in commands if motion != LAUNCH]) != 4:
         local.append("커맨드는 필살기 하나와 특수기 셋이어야 합니다")
+    if LAUNCH not in commands:
+        local.append(f"커맨드 {LAUNCH}(올려치기)가 없습니다")
     for motion, buttons in commands.items():
         if motion == LAUNCH:                             # 강 판 하나뿐이고 올려치기 동작을 가리킨다
             if buttons != {"heavy": LAUNCH} or LAUNCH not in raw_moves:

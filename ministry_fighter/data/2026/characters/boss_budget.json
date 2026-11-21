@@ -45,18 +45,23 @@
   "special_vision_heavy": {"anim": "special_vision", "ticks": [4, 4, 4, 8, 8, 5, 5], "invulnerable": [0, 7], "hits": [{"active": [4, 14], "box": [3, 20, 28, 59], "damage": 15, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_vision_ex": {"anim": "special_vision", "ticks": [4, 4, 4, 8, 8, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [{"active": [4, 7], "box": [3, 20, 28, 59], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4}, {"active": [8, 14], "box": [3, 20, 28, 59], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [6, 4, 4, 4, 4, 4, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "advance": [[4, 24, 38]], "hits": [{"active": [6, 7], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [8, 9], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [10, 11], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [12, 13], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [14, 15], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [16, 17], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [18, 20], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [21, 24], "box": [8, 13, 36, 33], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [26, 31], "box": [10, 5, 36, 33], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
+  "launch": {"anim": "special_vision", "frames": [0, 2, 3, 5, 6], "ticks": [5, 8, 5, 6, 6],
+   "hits": [{"active": [7, 10], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "qcf": {"light": "special_review_light", "heavy": "special_review_heavy", "ex": "special_review_ex"},
   "qcb": {"light": "special_motion_light", "heavy": "special_motion_heavy", "ex": "special_motion_ex"},
-  "charge_up": {"light": "special_vision_light", "heavy": "special_vision_heavy", "ex": "special_vision_ex"}
+  "charge_up": {"light": "special_vision_light", "heavy": "special_vision_heavy", "ex": "special_vision_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "꼼꼼한 검토",
   "qcb": "원안 가결",
   "charge_up": "큰 그림",
-  "super": "나라 살림"
+  "super": "나라 살림",
+  "launch": "올려치기"
  }
 }

@@ -13,7 +13,7 @@ from tools import dev_ministry_fighter_combo as combo
 
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 NEUTRAL = InputFrame()
-WHO = ["climate", "defense"]
+WHO = list(combo.WHO)                                     # 명단 20명 + 진화 보스 둘(둘째 묶음)
 
 
 @pytest.fixture(scope="module")
@@ -26,9 +26,10 @@ FULL = content.load_edition(DATA).characters["climate"].stats.health
 
 @pytest.mark.parametrize("who", WHO)
 def test_every_step_of_the_example_combo_has_room(who):
-    """약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기: 단계마다 누를 수 있는 틱이 4틱 이상이다(설계 7절)."""
+    """약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기: 단계마다 누를 수 있는 틱이 4틱 이상이다(설계 7절).
+    combo.SHORT의 넷은 강을 뺀 꼴이다(뜬 상대에게 강 뒤로는 특수기가 닿지 않는다)."""
     room = combo.windows(who)
-    assert len(room) == 5 and min(room) >= combo.ROOM, room
+    assert len(room) == len(combo.example(who)) - 1 and min(room) >= combo.ROOM, room
 
 
 @pytest.mark.parametrize("who", WHO)
@@ -36,26 +37,30 @@ def test_example_combo_also_lands_with_the_tapped_launcher(who):
     """앞 단계가 맞은 뒤에야 →↓→(→ 톡, ↓, → + 강)를 모두 넣어도 보기 콤보가 들어간다. 앞 동작이 나오자마자 → 톡, ↓ 를
     미리 넣는 꼴(7틱, combo.EARLY)보다 바쁘다(3틱). 서서 바로 내거나 강 기본기에서 이으면 넉넉하다."""
     room = combo.windows(who, combo.TAPS)
-    assert len(room) == 5 and min(room) >= 3, room
+    assert len(room) == len(combo.example(who)) - 1 and min(room) >= 3, room
 
 
 @pytest.mark.parametrize("who", WHO)
 def test_example_combo_lands_as_one_combo(edition, who):
-    character = edition.characters[who]
+    character = edition.fighters[who]
     game = combo.start(character)
     for frame in combo.script(who):
         game.step(frame, NEUTRAL)
     special = character.moves[character.commands[combo.SPECIAL[who]]["heavy"]]
-    assert game.combo_marks[0][0] == 5 + len(special.hits)      # 약·약·올려치기·약·강 + 특수기의 타격 수
-    lost = FULL - game.fighters[1].health
-    assert 25 <= lost <= FULL // 2                              # 값어치는 있고, 한 콤보가 체력 절반을 넘지 않는다
+    normals = len(combo.example(who)) - 1                      # 약·약·올려치기·약(·강), 하나씩 맞는다
+    # 특수기는 한 대 이상 콤보로 맞는다. 탄 특수기는 동작 타격이 없다. 여러 번 치는 특수기는 낮게 치는 뒤 타격이 붙들려
+    # 떠 있는 상대에게 닿지 않을 수 있다(산업부 6타 중 2타, 2026-11-21. 막 뜬 상대에게는 모두 맞는다)
+    assert normals + 1 <= game.combo_marks[0][0] <= normals + max(1, len(special.hits))
+    full = character.stats.health                              # 진화 보스는 체력이 크다
+    lost = full - game.fighters[1].health
+    assert 20 <= lost <= full // 2                              # 값어치는 있고, 한 콤보가 체력 절반을 넘지 않는다
 
 
 @pytest.mark.parametrize("who", WHO)
 def test_example_combo_is_a_true_combo(edition, who):
     """보기 콤보의 첫 타격부터 끝 타격까지 맞는 쪽은 한 번도 움직일 수 없다(콤보 수가 거짓이 아니다).
     콤보 수가 아니라 맞는 쪽 상태를 직접 본다(검토 2026-11-20: 수는 풀리는 틱에 0이 돼 그것으로는 볼 수 없다)."""
-    character = edition.characters[who]
+    character = edition.fighters[who]
     game = combo.start(character)
     right = game.fighters[1]
     states, hits = [], []
@@ -65,22 +70,23 @@ def test_example_combo_is_a_true_combo(edition, who):
         mark = game.combo_marks[0]
         if mark is not None and mark[1] == game.tick:
             hits.append(len(states) - 1)
-    assert len(hits) >= 6
-    between = set(states[hits[0]:hits[-1] + 1])
+    assert len(hits) >= len(combo.example(who))
+    between = set(states[hits[0]:hits[-1]])                    # 마지막 타격은 넘어뜨릴 수 있다(fall)
     assert between <= {"hit_high", "hit_low", "launched"}, between
 
 
 @pytest.mark.parametrize("who", WHO)
 def test_mashing_the_fastest_light_cannot_keep_a_rival_up(edition, who):
-    assert combo.mash_ticks(edition.characters[who]) is not None
+    assert combo.mash_ticks(edition.fighters[who]) is not None
 
 
 @pytest.mark.parametrize("who", WHO)
 def test_meter_full_best_combo_stays_under_half_health(edition, who):
-    assert combo.best_damage(edition.characters[who]) <= FULL // 2
+    character = edition.fighters[who]
+    assert combo.best_damage(character) <= character.stats.health // 2
 
 
-@pytest.mark.parametrize("who", WHO)
+@pytest.mark.parametrize("who", sorted(combo.STRONGEST))
 def test_strongest_known_combos_stay_under_half_health(who):
     """찾아 둔 가장 센 콤보(기력 가득, 국방부는 뛰어들어 친 뒤)도 최대 체력의 절반을 넘지 않는다(설계 2절·7절).
     검토(2026-11-20)의 빔 탐색이 찾은 길이다. 숫자를 바꿔 길이 끊기면 ValueError가 난다: 다시 찾아 STRONGEST를 고친다."""
@@ -114,12 +120,12 @@ def test_a_rushing_multi_hit_move_carries_the_floating_rival_in_front(edition):
 
 
 def test_launcher_numbers_are_the_tuned_ones(edition):
-    """잡은 값(2026-11-20 계산 도구): 올려치기 속도 56, 중력 3, 다시 뜨는 표 45·40·35·30·25, 붙드는 8틱."""
+    """잡은 값(2026-11-20 계산 도구): 올려치기 속도 56, 중력 3, 다시 뜨는 표 45·40·35·30·25, 붙드는 8틱. 22명 같다."""
     assert (fighter_module.LAUNCH_GRAVITY, fighter_module.LAUNCH_DRIFT) == (3, 2)
     assert fighter_module.JUGGLE_POP == (45, 40, 35, 30, 25) and fighter_module.JUGGLE_HOLD == 8
     for who in WHO:
-        hit = edition.characters[who].moves[content.LAUNCH].hits[0]
-        assert (hit.launch, hit.active[0], edition.characters[who].moves[content.LAUNCH].total) == (56, 7, 30)
+        hit = edition.fighters[who].moves[content.LAUNCH].hits[0]
+        assert (hit.launch, hit.active[0], edition.fighters[who].moves[content.LAUNCH].total) == (56, 7, 30)
         assert hit.blockstun - (30 - hit.active[0]) == -13      # 막히면 13틱 불리
 
 

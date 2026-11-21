@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ministry_fighter import content, controllers, hud, match as match_module
+from ministry_fighter import content, controllers, cpu as cpu_module, hud, match as match_module
 from ministry_fighter import inputs
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
@@ -1849,7 +1849,8 @@ def test_land_stop_pushes_far_and_frees_the_attacker_first_when_blocked(climate,
 
 
 def test_land_signal_hits_a_jumping_opponent(climate, land):
-    """교통 안전(→↓→ + 강): 표지판을 머리 위로 크게 휘둘러 올려 점프 정점 근처의 상대에게 닿는다(무적 없음, 넘어뜨림)."""
+    """교통 안전 강 판: 표지판을 머리 위로 크게 휘둘러 올려 점프 정점 근처의 상대에게 닿는다(무적 없음, 넘어뜨림).
+    키보드 →↓→ + 강은 올려치기라(콤보 둘째 묶음) 강 판은 '바로 기술'(휴대폰 [기술] + ↓, 컴퓨터)로 낸다."""
     signal = land.moves["special_signal_heavy"]
     assert len(signal.hits) == 1 and signal.invulnerable is None and signal.hits[0].knockdown
     assert not land.moves["special_signal_light"].hits[0].knockdown
@@ -1859,7 +1860,7 @@ def test_land_signal_hits_a_jumping_opponent(climate, land):
     place(game, 14)
     until(game, lambda: right.state == "air", limit=10, right=hold(8))                   # 제자리에서 뛴다
     until(game, lambda: right.y >= 10 * SUB, limit=30)                                   # 오르는 중
-    rise(game, "main_heavy", NEUTRAL)
+    game.step(cpu_module.rise_frames(("main_heavy",))[0], NEUTRAL)
     assert left.move.name == "special_signal_heavy"
     height = right.y
     for _ in range(40):
@@ -2121,7 +2122,8 @@ def test_interior_evacuate_at_the_wall_stays_inside(climate, interior):
 
 
 def test_interior_alert_hits_a_jumping_opponent(climate, interior):
-    """안전 점검(→↓→ + 강): 확성기를 위로 들어 짧게 외쳐 머리 위를 친다(무적 없음, 강은 넘어뜨림)."""
+    """안전 점검 강 판: 확성기를 위로 들어 짧게 외쳐 머리 위를 친다(무적 없음, 강은 넘어뜨림). 키보드 →↓→ + 강은
+    올려치기라(콤보 둘째 묶음) 강 판은 '바로 기술'(휴대폰 [기술] + ↓, 컴퓨터)로 낸다."""
     alert = interior.moves["special_alert_heavy"]
     assert len(alert.hits) == 1 and alert.invulnerable is None and alert.hits[0].knockdown
     assert not interior.moves["special_alert_light"].hits[0].knockdown and alert.projectile is None
@@ -2131,7 +2133,7 @@ def test_interior_alert_hits_a_jumping_opponent(climate, interior):
     place(game, 14)
     until(game, lambda: right.state == "air", limit=10, right=hold(8))                   # 제자리에서 뛴다
     until(game, lambda: right.y >= 10 * SUB, limit=30)                                   # 오르는 중
-    rise(game, "main_heavy", NEUTRAL)
+    game.step(cpu_module.rise_frames(("main_heavy",))[0], NEUTRAL)
     assert left.move.name == "special_alert_heavy"
     height = right.y
     for _ in range(40):

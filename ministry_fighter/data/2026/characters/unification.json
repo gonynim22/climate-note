@@ -45,18 +45,24 @@
   "special_shoulder_heavy": {"anim": "special_shoulder", "ticks": [4, 4, 4, 8, 8, 5, 5], "invulnerable": [0, 6], "hits": [{"active": [4, 14], "box": [2, 18, 19, 43], "damage": 13, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_shoulder_ex": {"anim": "special_shoulder", "ticks": [4, 4, 4, 8, 8, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [{"active": [4, 7], "box": [2, 18, 19, 43], "damage": 8, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4}, {"active": [8, 14], "box": [2, 18, 19, 43], "damage": 8, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [6, 4, 4, 4, 4, 4, 6, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "advance": [[4, 24, 29]], "hits": [{"active": [6, 8], "box": [6, 14, 19, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [10, 12], "box": [6, 14, 19, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [14, 16], "box": [6, 14, 19, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [18, 20], "box": [6, 14, 19, 25], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [22, 25], "box": [6, 6, 19, 19], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [32, 36], "box": [4, 0, 23, 23], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 10, "knockdown": true}]},
+  "launch": {"anim": "special_shoulder", "frames": [0, 2, 3, 5, 6], "ticks": [5, 8, 5, 6, 6],
+   "advance": [[1, 6, 24]],
+   "hits": [{"active": [7, 10], "box": [2, 8, 18, 36], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "qcf": {"light": "special_hold_light", "heavy": "special_hold_heavy", "ex": "special_hold_ex"},
   "qcb": {"light": "special_trip_light", "heavy": "special_trip_heavy", "ex": "special_trip_ex"},
-  "charge_up": {"light": "special_shoulder_light", "heavy": "special_shoulder_heavy", "ex": "special_shoulder_ex"}
+  "charge_up": {"light": "special_shoulder_light", "heavy": "special_shoulder_heavy", "ex": "special_shoulder_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "교류 협력",
   "qcb": "다리 놓기",
   "charge_up": "어깨동무",
-  "super": "남북 화합"
+  "super": "남북 화합",
+  "launch": "올려치기"
  }
 }

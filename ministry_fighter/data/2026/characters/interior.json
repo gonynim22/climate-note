@@ -44,18 +44,23 @@
   "special_alert_heavy": {"anim": "special_alert", "ticks": [4, 3, 4, 6, 5, 5, 5], "hits": [{"active": [6, 15], "box": [2, 23, 21, 45], "damage": 18, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 8, "knockdown": true}]},
   "special_alert_ex": {"anim": "special_alert", "ticks": [3, 3, 4, 6, 5, 5, 4], "cost": 50, "spark": "ex_spark", "hits": [{"active": [5, 8], "box": [2, 23, 21, 45], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 3}, {"active": [9, 14], "box": [2, 23, 21, 45], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 13, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [5, 5, 6, 6, 4, 4, 4], "cost": 100, "freeze": 36, "projectile": {"at": 10, "effect": "sound_ex", "x": 25, "y": 23, "speed": 36, "box": [-7, -12, 7, 12], "hits": 5, "gap": 6, "damage": 7, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 4, "knockdown": true, "life": 120}},
+  "launch": {"anim": "special_alert", "frames": [0, 2, 3, 4, 5], "ticks": [5, 8, 5, 6, 6],
+   "hits": [{"active": [7, 10], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "qcf": {"light": "special_announce_light", "heavy": "special_announce_heavy", "ex": "special_announce_ex"},
   "qcb": {"light": "special_evacuate_light", "heavy": "special_evacuate_heavy", "ex": "special_evacuate_ex"},
-  "charge_up": {"light": "special_alert_light", "heavy": "special_alert_heavy", "ex": "special_alert_ex"}
+  "charge_up": {"light": "special_alert_light", "heavy": "special_alert_heavy", "ex": "special_alert_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "안내 방송",
   "qcb": "질서 있는 대피",
   "charge_up": "안전 점검",
-  "super": "골든 타임"
+  "super": "골든 타임",
+  "launch": "올려치기"
  }
 }

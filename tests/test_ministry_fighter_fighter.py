@@ -1213,8 +1213,10 @@ def test_heavy_rising_special_is_not_reachable_when_the_fighter_has_the_launcher
 
 
 def test_rising_family_on_a_fighter_without_the_launcher():
-    finance = content.load_edition(DATA).characters["finance"]
-    assert "launch" not in finance.commands
+    # 22명 모두 올려치기가 있다(둘째 묶음). 엔진의 '올려치기가 없으면' 길은 커맨드를 뺀 캐릭터로 본다
+    full = content.load_edition(DATA).characters["finance"]
+    finance = replace(full, commands={motion: versions for motion, versions in full.commands.items()
+                                      if motion != "launch"})
     assert _family(Fighter(finance, START, 1), "main_light") == finance.commands["charge_up"]["light"]
     assert _family(Fighter(finance, START, 1), "main_heavy") == finance.commands["charge_up"]["heavy"]
     assert _family(Fighter(finance, START, 1), *BOTH_MAIN, meter=50) == finance.commands["charge_up"]["ex"]

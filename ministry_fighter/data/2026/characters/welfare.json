@@ -44,18 +44,24 @@
   "special_hundred_heavy": {"anim": "special_hundred", "ticks": [3, 3, 3, 4, 4, 4, 5, 5], "invulnerable": [0, 7], "hits": [{"active": [3, 5], "box": [4, 15, 18, 31], "damage": 5, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2}, {"active": [6, 8], "box": [2, 22, 17, 40], "damage": 5, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2}, {"active": [9, 13], "box": [0, 28, 15, 48], "damage": 5, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_hundred_ex": {"anim": "special_hundred", "ticks": [3, 3, 3, 4, 4, 4, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [{"active": [3, 5], "box": [4, 15, 18, 31], "damage": 5, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2}, {"active": [6, 8], "box": [2, 22, 17, 40], "damage": 5, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 2}, {"active": [9, 13], "box": [0, 28, 15, 48], "damage": 6, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [6, 3, 3, 3, 3, 3, 3, 3, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "advance": [[4, 26, 28]], "hits": [{"active": [6, 7], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [8, 9], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [10, 11], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [12, 13], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [14, 15], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [16, 17], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [18, 19], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [20, 21], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [22, 23], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [24, 25], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [26, 27], "box": [6, 9, 20, 24], "damage": 2, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [28, 33], "box": [6, 7, 22, 26], "damage": 4, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 6, "knockdown": true}]},
+  "launch": {"anim": "special_hundred", "frames": [0, 2, 3, 4, 7], "ticks": [5, 8, 5, 6, 6],
+   "advance": [[1, 6, 24], [11, 16, 12]],
+   "hits": [{"active": [7, 10], "box": [2, 8, 18, 36], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "qcf": {"light": "special_checkup_light", "heavy": "special_checkup_heavy", "ex": "special_checkup_ex"},
   "qcb": {"light": "special_visit_light", "heavy": "special_visit_heavy", "ex": "special_visit_ex"},
-  "charge_up": {"light": "special_hundred_light", "heavy": "special_hundred_heavy", "ex": "special_hundred_ex"}
+  "charge_up": {"light": "special_hundred_light", "heavy": "special_hundred_heavy", "ex": "special_hundred_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "건강 검진",
   "qcb": "찾아가는 복지",
   "charge_up": "백세 시대",
-  "super": "국민 건강"
+  "super": "국민 건강",
+  "launch": "올려치기"
  }
 }

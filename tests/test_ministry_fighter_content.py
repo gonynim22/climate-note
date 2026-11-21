@@ -572,9 +572,9 @@ def test_budget_and_finance_join_the_roster_with_their_moves(edition):
     assert (budget.name, budget.stance, budget.gear) == ("기획예산처", "equipped", "빨간 펜·계산기 방패")
     assert (finance.name, finance.stance, finance.gear) == ("재정경제부", "equipped", "주판·동전")
     assert budget.command_names == {"qcf": "빨간 펜 첨삭", "qcb": "한 번 더 검토", "charge_up": "재정 운용",
-                                    "super": "예산 편성"}
+                                    "super": "예산 편성", "launch": "올려치기"}
     assert finance.command_names == {"qcf": "티끌 모아 태산", "qcb": "물가 안정", "charge_up": "경기 반등",
-                                     "super": "민생 경제"}
+                                     "super": "민생 경제", "launch": "올려치기"}
     assert budget.moves["special_review_light"].counter.toss == "special_review_hit"
     assert all(finance.moves[f"special_coin_{version}"].projectile.drop for version in ("light", "heavy", "ex"))
     assert {character.stats.health for character in edition.characters.values()} == {144}   # 240 × 0.6(손질 2묶음)
@@ -585,9 +585,9 @@ def test_foreign_and_culture_join_the_roster_with_their_moves(edition):
     assert (foreign.name, foreign.short_name, foreign.stance, foreign.gear) == ("외교부", "외교부", "bare", "악수 메치기")
     assert (culture.name, culture.short_name, culture.stance, culture.gear) == ("문화체육관광부", "문체부", "bare", "태권도")
     assert foreign.command_names == {"qcf": "반갑게 악수", "qcb": "상호 존중", "charge_up": "의전은 완벽하게",
-                                     "super": "평화 외교"}
+                                     "super": "평화 외교", "launch": "올려치기"}
     assert culture.command_names == {"qcf": "흥 돋우기", "qcb": "국민 체육 진흥", "charge_up": "한류 상승세",
-                                     "super": "문화가 있는 날"}
+                                     "super": "문화가 있는 날", "launch": "올려치기"}
     assert foreign.moves["special_handshake_light"].toss == "special_handshake_toss"
     assert (len(foreign.moves["super"].hits), len(culture.moves["super"].hits)) == (6, 7)
 
@@ -619,9 +619,9 @@ def test_science_and_education_join_the_roster_with_their_moves(edition):
     assert (education.name, education.short_name, education.stance, education.gear) == (
         "교육부", "교육부", "equipped", "지시봉·큰 책")
     assert science.command_names == {"qcf": "신호 양호", "qcb": "전파 관리", "charge_up": "기술 혁신",
-                                     "super": "초고속 인터넷"}
+                                     "super": "초고속 인터넷", "launch": "올려치기"}
     assert education.command_names == {"qcf": "요점 정리", "qcb": "숙제 검사", "charge_up": "학년 진급",
-                                       "super": "백년지대계"}
+                                       "super": "백년지대계", "launch": "올려치기"}
     assert science.moves["special_drone_ex"].projectile.effect == "drone_ex"
     assert (len(science.moves["super"].hits), len(education.moves["super"].hits)) == (8, 6)
     assert {"science", "education"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
@@ -656,8 +656,8 @@ def test_veterans_and_labor_join_the_roster_with_their_moves(edition):
     assert (veterans.name, veterans.short_name, veterans.stance, veterans.gear) == ("국가보훈부", "보훈부", "bare", "정권·손바닥")
     assert (labor.name, labor.short_name, labor.stance, labor.gear) == ("고용노동부", "노동부", "bare", "어깨 들이받기")
     assert veterans.command_names == {"qcf": "국가유공자 예우", "qcb": "받들어 모십니다", "charge_up": "아직 현역",
-                                      "super": "호국 보훈"}
-    assert labor.command_names == {"qcf": "정시 퇴근", "qcb": "안전 제일", "charge_up": "출근 도장", "super": "노사 상생"}
+                                      "super": "호국 보훈", "launch": "올려치기"}
+    assert labor.command_names == {"qcf": "정시 퇴근", "qcb": "안전 제일", "charge_up": "출근 도장", "super": "노사 상생", "launch": "올려치기"}
     assert all(veterans.moves[f"special_courtesy_{version}"].counter.toss == "special_courtesy_toss"
                for version in ("light", "heavy", "ex"))
     assert (len(veterans.moves["super"].hits), len(labor.moves["super"].hits)) == (5, 6)
@@ -674,9 +674,9 @@ def test_land_and_industry_join_the_roster_with_their_moves(edition):
     assert (industry.name, industry.short_name, industry.stance, industry.gear) == (
         "산업통상부", "산업부", "equipped", "렌치")
     assert land.command_names == {"qcf": "반나절 생활권", "qcb": "일단 멈춤", "charge_up": "교통 안전",
-                                  "super": "국토 균형 발전"}
+                                  "super": "국토 균형 발전", "launch": "올려치기"}
     assert industry.command_names == {"qcf": "규제 풀기", "qcb": "공급망 안정", "charge_up": "선적 완료",
-                                      "super": "수출 강국"}
+                                      "super": "수출 강국", "launch": "올려치기"}
     assert (len(land.moves["super"].hits), len(industry.moves["super"].hits)) == (6, 9)
     assert land.moves["super"].invulnerable[0] == 0 and industry.moves["super"].invulnerable[0] == 0
     assert land.moves["super"].projectile is None and industry.moves["super"].projectile is None
@@ -694,9 +694,9 @@ def test_unification_and_interior_join_the_roster_with_their_moves(edition):
     assert (interior.name, interior.short_name, interior.stance, interior.gear) == (
         "행정안전부", "행안부", "equipped", "확성기")
     assert unification.command_names == {"qcf": "교류 협력", "qcb": "다리 놓기", "charge_up": "어깨동무",
-                                         "super": "남북 화합"}
+                                         "super": "남북 화합", "launch": "올려치기"}
     assert interior.command_names == {"qcf": "안내 방송", "qcb": "질서 있는 대피", "charge_up": "안전 점검",
-                                      "super": "골든 타임"}
+                                      "super": "골든 타임", "launch": "올려치기"}
     holds = [unification.moves[f"special_hold_{version}"] for version in ("light", "heavy", "ex")]
     assert all(move.throw and move.toss == "special_hold_toss" for move in holds)
     together = unification.moves["super"]                                          # 붙잡기가 아닌 타격 6타
@@ -716,8 +716,8 @@ def test_family_and_sme_join_the_roster_with_their_moves(edition):
     assert (sme.name, sme.short_name, sme.stance, sme.gear) == (
         "중소벤처기업부", "중기부", "equipped", "노트북·로켓 운동화")
     assert family.command_names == {"qcf": "따뜻한 안부", "qcb": "든든한 울타리", "charge_up": "일·가정 양립",
-                                    "super": "가족 친화"}
-    assert sme.command_names == {"qcf": "스타트업", "qcb": "판로 개척", "charge_up": "투자 유치", "super": "강소기업"}
+                                    "super": "가족 친화", "launch": "올려치기"}
+    assert sme.command_names == {"qcf": "스타트업", "qcb": "판로 개척", "charge_up": "투자 유치", "super": "강소기업", "launch": "올려치기"}
     assert (len(family.moves["super"].hits), len(sme.moves["super"].hits)) == (7, 6)
     assert family.moves["super"].invulnerable[0] == 0 and sme.moves["super"].invulnerable[0] == 0
     assert {"family", "sme"} <= set(edition.characters)   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
@@ -734,7 +734,7 @@ def test_ocean_joins_the_roster_with_its_moves(edition):
     ocean = edition.characters["ocean"]
     assert (ocean.name, ocean.short_name, ocean.stance, ocean.gear) == ("해양수산부", "해수부", "equipped", "노·그물")
     assert ocean.command_names == {"qcf": "그물 한가득", "qcb": "깨끗한 바다", "charge_up": "뱃길 안전",
-                                   "super": "만선 귀항"}
+                                   "super": "만선 귀항", "launch": "올려치기"}
     nets = [ocean.moves[f"special_net_{version}"] for version in ("light", "heavy", "ex")]
     assert all(move.throw and move.toss == "special_net_toss" for move in nets)
     assert ocean.moves["super"].throw and ocean.moves["super"].toss == "super_toss"
@@ -783,9 +783,9 @@ def test_agriculture_and_welfare_join_the_roster_with_their_moves(edition):
     assert (agriculture.name, agriculture.short_name, agriculture.stance, agriculture.gear) == (
         "농림축산식품부", "농식품부", "equipped", "삽·쌀 포대")
     assert (welfare.name, welfare.short_name, welfare.stance, welfare.gear) == ("보건복지부", "복지부", "bare", "지압 연타")
-    assert agriculture.command_names == {"qcf": "제철 수확", "qcb": "산지 직송", "charge_up": "농촌 활력", "super": "밥심"}
+    assert agriculture.command_names == {"qcf": "제철 수확", "qcb": "산지 직송", "charge_up": "농촌 활력", "super": "밥심", "launch": "올려치기"}
     assert welfare.command_names == {"qcf": "건강 검진", "qcb": "찾아가는 복지", "charge_up": "백세 시대",
-                                     "super": "국민 건강"}
+                                     "super": "국민 건강", "launch": "올려치기"}
     assert (len(agriculture.moves["super"].hits), len(welfare.moves["super"].hits)) == (6, 12)
     assert agriculture.moves["super"].invulnerable[0] == 0 and welfare.moves["super"].invulnerable[0] == 0
     assert agriculture.moves["super"].hits[-1].knockdown and welfare.moves["super"].hits[-1].knockdown
@@ -852,7 +852,7 @@ def test_justice_joins_the_roster_with_its_moves(edition):
     justice = edition.characters["justice"]
     assert (justice.name, justice.short_name, justice.stance, justice.gear) == ("법무부", "법무부", "equipped", "저울·법전")
     assert justice.command_names == {"qcf": "증거 제출", "qcb": "공정한 저울질", "charge_up": "바로 세우기",
-                                     "super": "법 앞에 평등"}
+                                     "super": "법 앞에 평등", "launch": "올려치기"}
     scales = [justice.moves[f"special_scales_{version}"] for version in ("light", "heavy", "ex")]
     assert all(move.counter is not None and move.counter.toss == "special_scales_toss" for move in scales)
     final = justice.moves["super"]
@@ -1172,8 +1172,8 @@ def test_bosses_join_the_edition_with_their_moves(edition):
     assert (last.name, last.short_name, last.tag, last.stance) == ("기획예산처", "기획처", "진화", "equipped")
     assert edition.boss_lines == {"boss_finance": "여기까지 오셨군요. 이제 제대로 셈해 봅시다.",
                                   "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
-    assert middle.command_names == {"qcf": "복리 효과", "qcb": "튼튼한 곳간", "charge_up": "경제 활력", "super": "안정 성장"}
-    assert last.command_names == {"qcf": "꼼꼼한 검토", "qcb": "원안 가결", "charge_up": "큰 그림", "super": "나라 살림"}
+    assert middle.command_names == {"qcf": "복리 효과", "qcb": "튼튼한 곳간", "charge_up": "경제 활력", "super": "안정 성장", "launch": "올려치기"}
+    assert last.command_names == {"qcf": "꼼꼼한 검토", "qcb": "원안 가결", "charge_up": "큰 그림", "super": "나라 살림", "launch": "올려치기"}
     assert (middle.stats.health, last.stats.health) == (372, 372)                      # 620 × 0.6(손질 2묶음 2026-11-17)
     rain = middle.moves["super"]
     assert rain.projectile.effect == "coin_rain" and rain.projectile.hits == 6 and not rain.hits
@@ -1382,8 +1382,22 @@ def test_climate_and_defense_have_the_launcher(edition):
         assert move.hits[0].blockstun == 10
 
 
-def test_other_fighters_have_no_launcher_yet(edition):
-    assert content.LAUNCH not in edition.characters["finance"].commands
+def test_every_fighter_has_the_launcher(edition):
+    """둘째 묶음(콤보 설계 7절): 명단 20명과 진화 보스 둘 모두 올려치기가 있다(강 판 하나, 이름 '올려치기')."""
+    for ident, character in edition.fighters.items():
+        assert character.commands[content.LAUNCH] == {"heavy": content.LAUNCH}, ident
+        assert character.command_names[content.LAUNCH] == "올려치기", ident
+
+
+def test_missing_launch_move_is_reported(copy):
+    _edit(copy, "characters/finance.json", lambda data: (data["moves"].pop("launch"), data["commands"].pop("launch"),
+                                                         data["names"].pop("launch")))
+    assert "필수 동작" in _problems(copy) and "launch" in _problems(copy)
+
+
+def test_launch_move_without_its_command_is_reported(copy):
+    _edit(copy, "characters/finance.json", lambda data: (data["commands"].pop("launch"), data["names"].pop("launch")))
+    assert "launch" in _problems(copy)
 
 
 def test_frames_pick_cells_of_the_animation(edition):

@@ -44,18 +44,24 @@
   "special_stamp_heavy": {"anim": "special_stamp", "ticks": [5, 5, 4, 4, 5, 6, 7], "advance": [[5, 16, 53]], "hits": [{"active": [14, 18], "box": [4, 4, 20, 33], "damage": 13, "chip": 1, "guard": "high", "hitstun": 18, "blockstun": 13, "push": 8, "knockdown": true}]},
   "special_stamp_ex": {"anim": "special_stamp", "ticks": [3, 4, 4, 4, 5, 6, 6], "cost": 50, "spark": "ex_spark", "advance": [[3, 14, 53]], "hits": [{"active": [11, 13], "box": [4, 4, 20, 33], "damage": 8, "guard": "high", "hitstun": 18, "blockstun": 13, "push": 2}, {"active": [14, 16], "box": [4, 4, 20, 33], "damage": 10, "chip": 1, "guard": "high", "hitstun": 20, "blockstun": 13, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [6, 3, 3, 3, 3, 3, 5, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "advance": [[4, 30, 38]], "hits": [{"active": [6, 8], "box": [7, 14, 18, 29], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [9, 11], "box": [7, 14, 18, 29], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [12, 14], "box": [7, 14, 18, 29], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [15, 17], "box": [7, 14, 18, 29], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [18, 20], "box": [7, 14, 18, 29], "damage": 3, "chip": 1, "guard": "any", "hitstun": 24, "blockstun": 16, "push": 1}, {"active": [26, 31], "box": [4, 7, 20, 33], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 6, "knockdown": true}]},
+  "launch": {"anim": "crouch_main_heavy", "frames": [0, 1, 2, 3, 4], "ticks": [4, 3, 7, 8, 8],
+   "advance": [[1, 6, 24]],
+   "hits": [{"active": [7, 10], "box": [2, 8, 18, 36], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
+             "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}
  },
  "commands": {
   "super": {"light": "super", "heavy": "super"},
   "charge_up": {"light": "special_stamp_light", "heavy": "special_stamp_heavy", "ex": "special_stamp_ex"},
   "qcf": {"light": "special_clockout_light", "heavy": "special_clockout_heavy", "ex": "special_clockout_ex"},
-  "qcb": {"light": "special_elbows_light", "heavy": "special_elbows_heavy", "ex": "special_elbows_ex"}
+  "qcb": {"light": "special_elbows_light", "heavy": "special_elbows_heavy", "ex": "special_elbows_ex"},
+  "launch": {"heavy": "launch"}
  },
  "names": {
   "qcf": "정시 퇴근",
   "qcb": "안전 제일",
   "charge_up": "출근 도장",
-  "super": "노사 상생"
+  "super": "노사 상생",
+  "launch": "올려치기"
  }
 }
