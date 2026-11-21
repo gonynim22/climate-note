@@ -33,8 +33,8 @@ def test_every_step_of_the_example_combo_has_room(who):
 
 @pytest.mark.parametrize("who", WHO)
 def test_example_combo_also_lands_with_the_tapped_launcher(who):
-    """올려치기를 →↓→(→ 톡, ↓, → + 강)로 넣어도 보기 콤보가 들어간다. 키를 세 번 눌러 콤보 중에는 →를 쥔 채 ↓를 톡
-    치는 꼴(5틱)보다 바쁘다(3틱). 서서 바로 내거나 강 기본기에서 이으면 넉넉하다."""
+    """앞 단계가 맞은 뒤에야 →↓→(→ 톡, ↓, → + 강)를 모두 넣어도 보기 콤보가 들어간다. 앞 동작이 나오자마자 → 톡, ↓ 를
+    미리 넣는 꼴(7틱, combo.EARLY)보다 바쁘다(3틱). 서서 바로 내거나 강 기본기에서 이으면 넉넉하다."""
     room = combo.windows(who, combo.TAPS)
     assert len(room) == 5 and min(room) >= 3, room
 

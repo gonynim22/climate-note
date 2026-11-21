@@ -201,19 +201,39 @@ def test_holding_down_then_up_is_no_longer_a_command():
 
 
 def test_forward_down_forward_is_the_rising_family():
-    """→↓→(또는 →를 쥔 채 ↓ 톡): 올려치기(강 판뿐)와 솟구치는 기술(charge_up, 이름은 옛 입력에서 왔다)을 차례로 낸다."""
+    """→↓→: 올려치기(강 판뿐)와 솟구치는 기술(charge_up, 이름은 옛 입력에서 왔다)을 차례로 낸다.
+    →를 쥔 채 ↓ 톡(→↘→)은 받지 않는다(사용자 2026-11-21 "빼기"): 서서 누른 단추다."""
     assert run((6, 4), (2, 3), (6, 2, "main_light")).commands("main_light") == ("launch", "charge_up", "qcf")
-    assert run((6, 5), (3, 3), (6, 2, "main_light")).commands("main_light") == ("launch", "charge_up")
+    assert run((6, 5), (3, 3), (6, 2, "main_light")).commands("main_light") == ()
 
 
 def test_a_long_crouch_then_forward_down_forward_is_the_rising_family():
     """앉아서 기다리다(↓를 LAUNCH_TAP 틱 넘게 쥐다가) 넣은 → ↓ → 는 받는다(대공). 짧게 스친 ↓ 뒤는 초필살기 커맨드라 아니다."""
     crouch = inputs.LAUNCH_TAP + 1
-    # ↓ → ↓ → 꼴이라 초필살기 커맨드로도 읽힌다(기력이 가득이면 초필살기가 먼저, 아니면 솟구치는 기술)
+    # 잠깐 앉은 ↓ 뒤라 ↓ → ↓ → 초필살기 커맨드로도 읽힌다(기력이 가득이면 초필살기가 먼저, 아니면 솟구치는 기술)
     assert run((2, crouch), (6, 2), (2, 2), (6, 2, "main_light")).commands("main_light") == (
         "super", "launch", "charge_up", "qcf")
     assert run((1, 40), (6, 2), (2, 2), (6, 2, "main_light")).commands("main_light")[:2] == ("launch", "charge_up")
     assert "charge_up" not in run((2, inputs.LAUNCH_TAP), (6, 2), (2, 2), (6, 2, "main_light")).commands("main_light")
+
+
+def test_sitting_then_forward_down_forward_is_never_the_super():
+    """사용자 2026-11-21 "솟구치는 기술로": SIT_TICKS 틱 넘게 앉아 있다가(↓·↙) 넣은 → ↓ → 는 기력이 가득이어도 초필살기가
+    아니다. 키가 겹쳐 ↘가 스쳐도 같다. 그보다 짧게 쥔 ↓ 는 천천히 넣은 ↓→↓→ 일 수 있어 초필살기로 둔다."""
+    sit = inputs.SIT_TICKS + 1
+    assert sit > inputs.LAUNCH_TAP + 1
+    L = "main_light"
+    assert run((2, sit), (6, 2), (2, 2), (6, 2, L)).commands(L) == ("launch", "charge_up", "qcf")
+    assert run((2, sit), (3, 1), (6, 2), (3, 1), (2, 2), (3, 1), (6, 2, L)).commands(L) == ("launch", "charge_up", "qcf")
+    assert run((2, sit), (3, 1), (6, 1), (2, 2), (3, 1), (6, 2, L)).commands(L) == ("launch", "charge_up", "qcf")
+    assert run((1, 40), (3, 1), (6, 2), (2, 2), (6, 2, L)).commands(L)[:2] == ("launch", "charge_up")
+    assert "super" not in run((1, 40), (3, 1), (6, 2), (2, 2), (6, 2, L)).commands(L)
+    # 경계: SIT_TICKS 틱까지는 초필살기가 먼저다
+    assert run((2, inputs.SIT_TICKS), (6, 2), (2, 2), (6, 2, L)).commands(L)[0] == "super"
+    # 서서(또는 잠깐 ↓ 를 스치고) 넣은 ↓↘→ ↓↘→ 는 그대로 초필살기다
+    assert run((5, 5), (2, 3), (3, 3), (6, 3), (2, 3), (3, 3), (6, 2, L)).commands(L)[0] == "super"
+    # 오래 앉았다가 넣은 ↓↘→ 하나는 그대로 ↓↘→ 기술이다
+    assert run((2, 40), (3, 2), (6, 2, L)).commands(L) == ("qcf",)
 
 
 # ── 두 번 누르기(달리기·뒤로 빠지기) ──
@@ -376,16 +396,17 @@ def test_key_state_sends_a_shortcut_on_the_next_frame_only():
     assert keys.frame(1).shortcut is None
 
 
-# ── 올려치기 커맨드 →↘→(콤보 설계 4.2절, 2026-11-20): 넉넉히 읽지 않는다 ──
+# ── →↘→(→를 쥔 채 ↓ 톡)는 커맨드가 아니다(사용자 2026-11-21 "빼기". 콤보 설계 4.2절의 처음 올려치기 입력) ──
 H = "main_heavy"
 
 
-def test_forward_downforward_forward_is_launch():
-    assert run((6, 5), (3, 3), (6, 2, H)).commands(H) == ("launch", "charge_up")
-
-
-def test_launch_works_after_a_long_walk():
-    assert run((6, 60), (3, 2), (6, 1, H)).commands(H) == ("launch", "charge_up")
+def test_holding_forward_and_tapping_down_is_not_a_command():
+    """→↘→ 꼴은 걷다가·서서 누른 단추다. 휴대폰 레버가 ↘/→ 경계에서 떨린 것, 다 넣은 뒤 떼고 누른 것도 같다."""
+    assert run((6, 5), (3, 3), (6, 2, H)).commands(H) == ()
+    assert run((6, 60), (3, 2), (6, 1, H)).commands(H) == ()
+    assert run((6, 5), (3, 2), (6, 2), (3, 2), (6, 2, H)).commands(H) == ()
+    assert run((6, 5), (3, 2), (6, 2), (5, 3), (5, 1, H)).commands(H) == ()
+    assert "launch" not in run((6, 5), (6, 1, H), (3, 2), (6, 2)).commands(H, reuse=True)
 
 
 def test_plain_quarter_circle_is_still_qcf():
@@ -409,42 +430,16 @@ def test_ending_on_the_diagonal_is_not_launch():
     assert run((6, 5), (3, 2, H)).commands(H) == ()
 
 
-def test_neutral_inside_the_motion_breaks_it():
-    assert "launch" not in run((6, 5), (5, 1), (3, 3), (6, 2, H)).commands(H)
-    assert "launch" not in run((6, 5), (3, 3), (5, 1), (6, 2, H)).commands(H)
-
-
-def test_two_dips_ending_on_the_diagonal_are_not_launch():
-    assert "launch" not in run((6, 5), (3, 2), (6, 2), (3, 2, H)).commands(H)
-
-
-def test_a_wobbling_lever_from_a_walk_is_still_launch():
-    """→에서 시작했으면 ↘/→ 경계에서 떨려 ↘를 두 번 스쳐도 올려치기다(휴대폰 레버)."""
-    assert run((6, 5), (3, 2), (6, 2), (3, 2), (6, 2, H)).commands(H) == ("launch", "charge_up")
-
-
 def test_quarter_circle_with_a_wobble_at_the_end_is_still_qcf():
-    """검토 지적(2026-11-20): ↓↘→ 끝에서 ↘를 한 번 더 스쳐도 올려치기로 바뀌지 않는다(앞쪽 구간이 ↘로 시작한다)."""
+    """검토 지적(2026-11-20): ↓↘→ 끝에서 ↘를 한 번 더 스쳐도 올려치기로 바뀌지 않는다."""
     assert run((2, 3), (3, 2), (6, 2), (3, 1), (6, 1, H)).commands(H) == ("qcf",)
     assert run((1, 3), (2, 2), (3, 2), (6, 2), (3, 1), (6, 1, H)).commands(H) == ("qcf",)
     assert run((2, 3), (3, 3), (6, 4), (3, 3), (6, 1, H)).commands(H) == ("qcf",)
 
 
-def test_from_a_crouch_launch_ranks_above_qcf():
-    assert run((2, 5), (6, 2), (3, 2), (6, 2, H)).commands(H) == ("launch", "charge_up", "qcf")
-
-
-def test_slow_diagonal_is_not_launch():
-    assert "launch" not in run((6, 5), (3, inputs.LAUNCH_SPAN + 2), (6, 2, H)).commands(H)
-
-
-def test_late_button_is_not_launch():
-    assert "launch" not in run((6, 5), (3, 3), (6, 1), (5, inputs.BUTTON_GAP + 1), (5, 1, H)).commands(H)
-
-
-def test_button_first_then_motion_is_read_again():
-    history = run((6, 5), (6, 1, H), (3, 2), (6, 2))      # → 위에서 단추를 먼저 누르고 ↘ → 를 마쳤다
-    assert "launch" in history.commands(H, reuse=True)
+def test_from_a_crouch_down_forward_then_a_dip_is_qcf():
+    """앉았다가 넣은 ↓ → ↘ → 는 ↓↘→ 기술이다(→↘→ 를 빼기 전에는 올려치기였다)."""
+    assert run((2, 5), (6, 2), (3, 2), (6, 2, H)).commands(H) == ("qcf",)
 
 
 def test_button_pressed_on_the_diagonal_never_becomes_launch():
@@ -452,10 +447,6 @@ def test_button_pressed_on_the_diagonal_never_becomes_launch():
     for held in (1, 3, 5):
         history = run((6, 8), (3, held, H), (6, 2))
         assert "launch" not in history.commands(H, reuse=True), held
-
-
-def test_button_just_after_letting_go_of_forward_is_still_launch():
-    assert run((6, 5), (3, 2), (6, 2), (5, 3), (5, 1, H)).commands(H) == ("launch", "charge_up")
 
 
 def test_lenient_reread_accepts_a_roll_that_ends_on_the_diagonal():
@@ -469,7 +460,7 @@ def test_back_side_motion_is_not_launch():
     assert "launch" not in run((4, 5), (1, 3), (4, 2, H)).commands(H)
 
 
-# ── 올려치기 →↓→(사용자 2026-11-20 "대각선이 어렵다"): → 톡, ↓, → + 강. → 쥔 채 ↓ 톡(→↘→)도 그대로 받는다 ──
+# ── 올려치기 →↓→(사용자 2026-11-20 "대각선이 어렵다"): → 톡, ↓, → + 강 ──
 
 def test_forward_down_forward_is_launch():
     assert run((6, 4), (2, 3), (6, 2, H)).commands(H) == ("launch", "charge_up", "qcf")       # ↓→는 넉넉한 ↓↘→이기도 하다: 올려치기가 먼저
@@ -498,6 +489,15 @@ def test_double_quarter_circle_is_never_launch():
     """↓↘→ ↓↘→(초필살기 커맨드): 가운데 →가 첫 굴리기의 끝이라 올려치기로 읽지 않는다(기력이 없으면 전처럼 ↓↘→ 기술)."""
     assert run((2, 3), (3, 3), (6, 3), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("super", "qcf")
     assert run((2, 3), (6, 3), (2, 3), (6, 2, H)).commands(H) == ("super", "qcf")
+
+
+def test_a_motion_that_already_fired_is_not_the_first_half_of_the_super():
+    """2026-11-21: 단추를 눌러 기술을 낸 돌리기(그 → 에서 단추를 눌렀다)는 초필살기의 앞 절반이 아니다. 올려치기 →↓→ + 강
+    끝의 ↓→ 뒤에 넣은 ↓↘→ 기술이 기력 가득일 때 초필살기로 바뀌지 않는다(→↘→ 를 빼며 드러났다). ↓↘→ 기술 두 번도 같다."""
+    assert run((6, 2), (2, 2), (6, 2, H), (5, 10), (2, 2), (3, 2), (6, 1, H)).commands(H) == ("qcf",)
+    assert run((2, 3), (3, 3), (6, 3, H), (2, 3), (3, 3), (6, 2, H)).commands(H) == ("qcf",)
+    # 단추 없이 넣은 돌리기는 그대로 앞 절반이다
+    assert run((6, 2), (2, 2), (6, 2), (5, 10), (2, 2), (3, 2), (6, 1, H)).commands(H)[0] == "super"
 
 
 def test_forward_down_forward_right_after_a_crouch_is_not_launch():

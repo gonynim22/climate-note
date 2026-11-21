@@ -858,18 +858,24 @@ def _light_connected(me, button="main_light", direction=5):
     me.landed(0)
 
 
-def test_forward_downforward_forward_heavy_launches(me):
-    motion(me, 6, 6, 3, 3, 6, button="main_heavy")
+def test_forward_down_forward_heavy_launches(me):
+    motion(me, 6, 6, 2, 2, 6, button="main_heavy")
     assert me.move.name == "launch"
 
 
+def test_holding_forward_and_tapping_down_heavy_is_a_standing_heavy(me):
+    """→를 쥔 채 ↓ 톡 + 강(→↘→)은 올려치기가 아니다(사용자 2026-11-21 "빼기"): 서서 강이다."""
+    motion(me, 6, 6, 3, 3, 6, button="main_heavy")
+    assert me.move.name == "stand_main_heavy"
+
+
 def test_launch_motion_with_a_light_button_is_the_rising_special(me):
-    motion(me, 6, 6, 3, 3, 6, button="main_light")      # →를 쥔 채 ↓ 톡 + 약: 솟구치는 기술(콤보 설계 11절)
+    motion(me, 6, 6, 2, 2, 6, button="main_light")      # →↓→ + 약: 솟구치는 기술(콤보 설계 11절)
     assert me.move.name == "special_rise_light"
 
 
 def test_launch_beats_the_throw_at_close_range(me):
-    motion(me, 6, 6, 3, 3, 6, button="main_heavy", throwable=True)
+    motion(me, 6, 6, 2, 2, 6, button="main_heavy", throwable=True)
     assert me.move.name == "launch"
 
 
@@ -877,7 +883,7 @@ def test_fighter_without_the_launcher_gets_the_heavy_rising_special(climate):
     plain = replace(climate, commands={motion: versions for motion, versions in climate.commands.items()
                                        if motion != "launch"})
     who = Fighter(plain, START, 1)
-    motion(who, 6, 6, 3, 3, 6, button="main_heavy")
+    motion(who, 6, 6, 2, 2, 6, button="main_heavy")
     assert who.move.name == "special_rise_heavy"         # 올려치기가 없으면 강 = 솟구치는 기술 강 판(콤보 설계 11절)
 
 
@@ -925,12 +931,23 @@ def test_chain_never_throws(me):
 
 
 def test_connected_light_cancels_into_the_launcher(me):
+    """→ 위에서 누른 약이 닿은 뒤 ↓, → + 강(→↓→)으로 올려치기를 잇는다."""
+    run(me, tap(6, "main_light"))
+    run(me, hold(6), 3)
+    me.landed(0)
+    run(me, hold(2), 2)
+    run(me, tap(6, "main_heavy"))
+    assert me.move.name == "launch"
+
+
+def test_connected_light_with_forward_held_and_down_tapped_is_not_the_launcher(me):
+    """→를 쥔 채 ↓ 톡(→↘→) + 강은 사슬의 서서 강이다(사용자 2026-11-21 "빼기")."""
     run(me, tap(6, "main_light"))
     run(me, hold(6), 3)
     me.landed(0)
     run(me, hold(3), 2)
     run(me, tap(6, "main_heavy"))
-    assert me.move.name == "launch"
+    assert me.move.name == "stand_main_heavy"
 
 
 def test_chain_starts_over_from_neutral(me):
@@ -1237,15 +1254,19 @@ def test_rising_family_follows_the_table_for_every_fighter(who):
     assert old.move is None or old.move.name == "stand_main_light"          # ↓ 모았다 ↑ 는 없다
 
 
-def test_crouching_then_the_rising_input_with_a_full_meter_is_the_super(me):
-    """알려진 겹침(검토 I3, 사용자 확인 목록): ↓ 로 앉아 있다가 넣은 → ↓ → 는 ↓→↓→(초필살기의 넉넉한 판정)이기도 해서,
-    기력이 가득이면 초필살기가 먼저 나간다. 앉아 막기(↙)에서 넣으면 기력과 무관하게 솟구치는 기술이다."""
+def test_sitting_then_the_rising_input_with_a_full_meter_is_still_the_rising_special(me):
+    """사용자 2026-11-21 "솟구치는 기술로": ↓ 로 앉아 있다가(SIT_TICKS 틱 넘게) 넣은 → ↓ → 는 기력이 가득이어도 솟구치는
+    기술이다(검토 I3의 겹침을 풀었다). 앉아 막기(↙)에서 키가 겹쳐 ↘ 를 스쳐도 같다. 앉자마자 넣은 ↓↘→ ↓↘→ 는 초필살기다."""
     me.meter = 100
-    run(me, hold(2), 12)
+    run(me, hold(2), inputs.SIT_TICKS + 1)
     motion(me, 6, 2, 2, 6, button="main_light")
-    assert me.move.name == "super"
+    assert me.move.name == "special_rise_light"
     guarding = Fighter(me.character, START, 1)
     guarding.meter = 100
-    run(guarding, hold(1), 12)
-    motion(guarding, 6, 2, 2, 6, button="main_light")
+    run(guarding, hold(1), 30)
+    motion(guarding, 3, 6, 2, 2, 6, button="main_light")
     assert guarding.move.name == "special_rise_light"
+    quick = Fighter(me.character, START, 1)
+    quick.meter = 100
+    motion(quick, 2, 2, 3, 6, 2, 3, 6, button="main_light")
+    assert quick.move.name == "super"

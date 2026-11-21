@@ -12,12 +12,12 @@
 - 좌우(상하)를 함께 누르면 나중에 누른 쪽을 따른다.
 - 모으기(↓ 모았다 ↑)는 없앴다(콤보 설계 11절, 2026-11-20 사용자 "잘 발동이 안 돼"). 솟구치는 기술(charge_up)은 올려치기와
   같은 →↓→ 묶음으로 낸다: 약 = 솟구치는 기술, 강 = 올려치기(없으면 솟구치는 기술 강 판), 약·강 = 강화판.
-- →↓→ 묶음(콤보 설계 4.2절)만은 넉넉히 읽지 않는다. 두 꼴을 받는다.
-  · →↓→(사용자 "대각선이 어렵다"): → 를 톡 치고(LAUNCH_TAP 틱 안) ↓, → + 단추. 키가 겹쳐 ↘가 스치거나 키 사이에
-    잠깐(LAUNCH_GAP 틱) 중립이 끼어도 된다. 길게 걷다가 넣은 ↓→·↓↘→, 굴리기 끝의 →에서 이어 넣은 것(↓↘→ ↓↘→)은
-    전과 같은 ↓↘→·초필살기다.
-  · →↘→(→를 쥔 채 ↓를 톡): 앞쪽(→·↘)만 이어진 구간이 →로 시작해 ↘를 거쳐 →로 끝난다. 첫 →는 길어도 된다.
-  어느 꼴이든 아래(↓·↘·↙) 위에서 누른 단추는 올려치기가 아니다(앉아 기본기).
+- →↓→ 묶음(콤보 설계 4.2절)만은 넉넉히 읽지 않는다(사용자 "대각선이 어렵다"): → 를 톡 치고(LAUNCH_TAP 틱 안) ↓,
+  → + 단추. 키가 겹쳐 ↘가 스치거나 키 사이에 잠깐(LAUNCH_GAP 틱) 중립이 끼어도 된다. 길게 걷다가 넣은 ↓→·↓↘→, 굴리기
+  끝의 →에서 이어 넣은 것(↓↘→ ↓↘→)은 전과 같은 ↓↘→·초필살기다. 아래(↓·↘·↙) 위에서 누른 단추는 올려치기가 아니다
+  (앉아 기본기). →를 쥔 채 ↓를 톡 친 →↘→는 받지 않는다(사용자 2026-11-21 "빼기": 걷다가 서서 친 단추다).
+- 앉아 있다가(↓·↙를 SIT_TICKS 틱 넘게 쥐다가) 넣은 →↓→는 ↓→↓→로도 읽히지만 초필살기가 아니다(사용자 2026-11-21
+  "솟구치는 기술로"). 그보다 짧게 쥔 ↓ 뒤는 천천히 넣은 초필살기 커맨드일 수 있어 초필살기가 먼저다.
 - 바로 기술(휴대폰 체험판 [기술]·[초필살] 단추, 2026-11-18): 장의 shortcut이 커맨드 이름이면 그 장에 누른 단추를 그
   커맨드로 돌린 것으로 본다. 키보드는 쓰지 않고, 컴퓨터 상대는 솟구치는 기술에만 쓴다(cpu.rise_frames).
 """
@@ -34,6 +34,7 @@ SUPER_SPAN = 40         # 두 번 돌리기 전체가 들어와야 하는 틱
 LAUNCH_SPAN = 20        # 올려치기: 아래(↓·↘)가 시작된 뒤 단추(단추가 먼저면 마지막 →)까지의 틱
 LAUNCH_TAP = 10         # 올려치기 →↓→: 첫 →를 누르고 있던 틱(이보다 길면 걷던 것이다: ↓→는 ↓↘→ 기술로 읽는다)
 LAUNCH_GAP = 6          # 올려치기 →↓→: 키와 키 사이에 낄 수 있는 중립 틱
+SIT_TICKS = 20          # →↓→ 앞에 이보다 길게 앉아 있었으면 ↓→↓→(초필살기)로 읽지 않는다(1/3초)
 EX_GAP = 3             # 같은 줄의 약·강을 '함께' 눌렀다고 보는 틱 차이(키보드는 두 키가 조금 어긋난다)
 DASH_TAP = 15           # 두 번 누르기: 첫 누름의 길이(걷다가 다시 걷는 것, 막다가 다시 막는 것과 가른다)
 DASH_GAP = 12           # 두 번 누르기: 첫 누름을 뗀 뒤 다시 누를 때까지의 틱
@@ -212,10 +213,11 @@ class History:
         found = [] if shortcut is None else [shortcut]             # 바로 기술이 먼저(돌린 커맨드는 그다음)
         full = reuse and not lenient
         forward = _quarter(directions, len(directions) - 1, pressed_at, _FORWARD, full=full)
-        if forward is not None and _doubled(directions, forward, pressed_at):
-            found.append("super")
-        if _forward_tap(directions, pressed_at) or _forward_down_forward(
-                directions, pressed_at, [bool(frame.pressed) for frame in self._frames]):
+        pressed = [bool(frame.pressed) for frame in self._frames]
+        sat = _forward_down_forward(directions, pressed_at, pressed)
+        if forward is not None and (sat is None or sat <= SIT_TICKS) and _doubled(directions, forward, pressed_at, pressed):
+            found.append("super")                                  # 오래 앉았다 넣은 →↓→는 초필살기가 아니다
+        if sat is not None:
             found += ["launch", "charge_up"]
         if forward is not None:
             found.append("qcf")
@@ -265,31 +267,9 @@ def _quarter(directions: list, until: int, pressed_at: int | None, side: tuple, 
     return down, side_start
 
 
-def _forward_tap(directions: list, pressed_at: int) -> bool:
-    """올려치기 →↘→: 가장 최근의 앞쪽(→·↘) 구간이 →로 시작해 ↘를 거쳐 →로 끝나고 단추가 가까운가.
-
-    단추는 마지막 → 뒤 BUTTON_GAP 틱 안, ↘가 시작된 뒤 LAUNCH_SPAN 틱 안이어야 한다. 단추를 먼저 눌렀으면(다시 읽기)
-    ↘의 시작부터 마지막 →까지를 LAUNCH_SPAN으로 잰다. 첫 →는 길어도 된다(걷던 중).
-    """
-    end = _last(directions, len(directions) - 1, _FORWARD)
-    if end is None or directions[end] != 6:
-        return False
-    if directions[pressed_at] in _DOWNS:                         # ↘(앉아) 위에서 누른 단추는 앉아 기본기다: 뒤에 →로
-        return False                                             # 돌아와도 올려치기로 다시 읽지 않는다(걷다가 앉아 강)
-    start = _run_start(directions, end, _FORWARD)                # 앞쪽(→·↘)만 이어진 구간의 시작
-    if directions[start] != 6:                                   # ↘로 시작했으면 ↓↘→(끝에서 ↘를 또 스친 것 포함)다
-        return False
-    last_flat = _run_start(directions, end, (6,))                # 마지막 →가 시작된 자리
-    if last_flat == start:                                       # ↘를 거치지 않았다
-        return False
-    if pressed_at < last_flat and directions[pressed_at] != 6:   # 먼저 누른 단추(다시 읽기)는 → 위에서 누른 것만
-        return False
-    diagonal = _run_start(directions, last_flat - 1, (3,))       # 마지막 ↘가 시작된 자리(레버가 떨려 여러 번이어도 된다)
-    return pressed_at - end <= BUTTON_GAP and max(pressed_at, end) - diagonal <= LAUNCH_SPAN
-
-
-def _forward_down_forward(directions: list, pressed_at: int, pressed: list) -> bool:
-    """올려치기 →↓→: → 톡, ↓(키가 겹쳐 ↘가 스쳐도 된다), → 차례이고 단추가 가까운가.
+def _forward_down_forward(directions: list, pressed_at: int, pressed: list) -> int | None:
+    """올려치기 →↓→: → 톡, ↓(키가 겹쳐 ↘가 스쳐도 된다), → 차례이고 단추가 가까운가. 아니면 None, 맞으면 첫 → 앞에
+    앉아 있던 틱(첫 →가 ↓(↘)→ 굴리기의 끝이 아니면 0)을 돌려준다. 앉아 있던 틱은 초필살기와 가르는 데 쓴다(SIT_TICKS).
 
     뒤에서부터 읽는다: 마지막 → 구간, 그 앞의 아래 구간(↓·↘와 짧은 중립, ↓가 하나는 있어야 한다), 그 앞의 첫 → 구간.
     첫 →는 LAUNCH_TAP 틱 안이어야 하고(길면 걷던 것), ↓(↘)→ 굴리기의 끝이면 안 된다(↓↘→ ↓↘→가 초필살기·↓↘→로 남게).
@@ -300,31 +280,34 @@ def _forward_down_forward(directions: list, pressed_at: int, pressed: list) -> b
     """
     last = _last(directions, len(directions) - 1, _FORWARD)
     if last is None or directions[last] != 6 or directions[pressed_at] in _DOWNS:
-        return False
+        return None
     flat = _run_start(directions, last, (6,))                    # 마지막 →가 시작된 자리
     if pressed_at < flat and directions[pressed_at] != 6:        # 먼저 누른 단추(다시 읽기)는 → 위에서 누른 것만(설계 4.2절)
-        return False
+        return None
     zone_start = _run_start(directions, flat, (2, 3, 5)) if flat > 0 and directions[flat - 1] in (2, 3, 5) else flat
     zone = directions[zone_start:flat]                           # 아래 구간
     if 2 not in zone or zone_start == 0 or directions[zone_start - 1] != 6:
-        return False
+        return None
     idle = longest = 0
     for direction in zone:                                       # 키 사이의 중립은 짧아야 한다
         idle = idle + 1 if direction == 5 else 0
         longest = max(longest, idle)
     if longest > LAUNCH_GAP:
-        return False
+        return None
     tap_end = zone_start - 1                                     # 첫 →의 끝
     tap_start = _run_start(directions, tap_end, (6,))
     if tap_end - tap_start + 1 > LAUNCH_TAP or _dashed(directions, tap_start):
-        return False
+        return None
+    crouched = 0
     rolled = _quarter(directions, tap_end, None, _FORWARD)       # 첫 →가 ↓(↘)→ 굴리기의 끝인가
     if rolled is not None:
         crouched = rolled[0] - _run_start(directions, rolled[0], _DOWNS) + 1
         if crouched <= LAUNCH_TAP or any(pressed[tap_start:tap_end + 1]):
-            return False                                         # 짧게 스친 ↓ 뒤(↓→↓→ 초필살기 커맨드)거나 기술을 끝낸 →다
+            return None                                          # 짧게 스친 ↓ 뒤(↓→↓→ 초필살기 커맨드)거나 기술을 끝낸 →다
     first_down = zone_start + next(index for index, direction in enumerate(zone) if direction != 5)
-    return pressed_at - last <= BUTTON_GAP and max(pressed_at, last) - first_down <= LAUNCH_SPAN
+    if pressed_at - last > BUTTON_GAP or max(pressed_at, last) - first_down > LAUNCH_SPAN:
+        return None
+    return crouched
 
 
 def _dashed(directions: list, start: int) -> bool:
@@ -339,8 +322,14 @@ def _dashed(directions: list, start: int) -> bool:
     return idle - _run_start(directions, idle, (3, 6, 9)) + 1 <= DASH_TAP
 
 
-def _doubled(directions: list, second: tuple, pressed_at: int) -> bool:
-    """앞 돌리기 바로 앞에 앞 돌리기가 하나 더 있고 전체가 SUPER_SPAN 안인가."""
+def _doubled(directions: list, second: tuple, pressed_at: int, pressed: list) -> bool:
+    """앞 돌리기 바로 앞에 앞 돌리기가 하나 더 있고 전체가 SUPER_SPAN 안인가.
+
+    앞 돌리기의 옆(→)부터 둘째 돌리기의 ↓ 사이에 단추를 눌렀으면 아니다: 그 돌리기는 이미 기술을 냈다(올려치기 →↓→ + 강
+    끝의 ↓→, ↓↘→ 기술. 2026-11-21). pressed는 장마다 단추를 눌렀는가이고, 이 단추의 누름(pressed_at)은 세지 않는다.
+    """
     second_down_start = _run_start(directions, second[0], (2,))
     first = _quarter(directions, second_down_start - 1, None, _FORWARD)
-    return first is not None and max(pressed_at, second[1]) - first[0] <= SUPER_SPAN
+    if first is None or max(pressed_at, second[1]) - first[0] > SUPER_SPAN:
+        return False
+    return not any(pressed[index] for index in range(first[1], second_down_start) if index != pressed_at)

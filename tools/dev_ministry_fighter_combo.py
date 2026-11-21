@@ -37,13 +37,15 @@ NEUTRAL = InputFrame()
 _edition = None
 
 # 단계: ("normal", 동작 이름) · ("launch",) · ("launch", "taps") · ("command", 커맨드, 단추들)
-# 올려치기 입력은 두 꼴이다. ("launch",)는 →를 쥔 채 ↓를 톡(→↘→): 콤보 중에 쉽다. ("launch", "taps")는 → 톡, ↓, → + 강
-# (→↓→, 사용자 2026-11-20 "대각선이 어렵다"): 키를 세 번 눌러 콤보 중에는 누를 수 있는 틱이 더 적다.
-HELD, TAPS = ("launch",), ("launch", "taps")
+# 올려치기 입력은 →↓→ + 강(사용자 2026-11-20 "대각선이 어렵다". →를 쥔 채 ↓ 톡 →↘→는 11-21에 뺐다)이고, 두 때로 잰다.
+# ("launch",)는 앞 단계 단추 바로 뒤에 → 톡, ↓를 미리 넣고 ↓를 쥔 채 기다렸다가 맞은 뒤 → + 강(EARLY, 사람이 콤보 중에
+# 넣는 꼴). ("launch", "taps")는 앞 단계가 맞은 뒤에야 → 톡, ↓, → + 강을 모두 넣는다(TAPS, 가장 빠듯한 꼴).
+EARLY, TAPS = ("launch",), ("launch", "taps")
+EARLY_TAP = 2                                        # EARLY: 앞 단계 단추 뒤 → 를 톡 치는 틱(그 뒤는 ↓ 를 쥔다)
 LIGHTS = (("normal", "stand_main_light"), ("normal", "stand_sub_light"))
 
 
-def example(who: str, launch: tuple = HELD) -> tuple:
+def example(who: str, launch: tuple = EARLY) -> tuple:
     """보기 콤보(설계 2절): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기. launch는 올려치기를 넣는 꼴이다."""
     return (*LIGHTS, launch, ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
             ("command", SPECIAL[who], ("main_heavy",)))
@@ -88,8 +90,8 @@ def _frames(step: tuple) -> list:
         return [tap(2 if posture == "crouch" else 5, button)]
     if step == TAPS:                                 # → 톡(두 틱), ↓ 두 틱, → + 강
         return [hold(6), hold(6), hold(2), hold(2), tap(6, "main_heavy")]
-    if kind == "launch":                             # →는 앞 단계 동안 미리 쥐고 있다(play가 넣는다): ↘ 두 틱 뒤 → + 강
-        return [hold(3), hold(3), tap(6, "main_heavy")]
+    if kind == "launch":                             # → 톡, ↓ 는 앞 단계 동안 미리 넣었다(play가 넣는다): → + 강
+        return [tap(6, "main_heavy")]
     return cpu.motion_frames(step[1], step[2])
 
 
@@ -126,18 +128,22 @@ def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0, 
         game.step(frame, NEUTRAL)
 
     for index, (move, delay) in enumerate(zip(steps, delays)):
-        # 올려치기 앞에서는 →를 미리 쥔다(사람도 그렇게 넣는다. 공격 중에는 방향이 몸을 움직이지 않는다)
-        ahead = steps[index + 1] == HELD if index + 1 < len(steps) else False
-        wait = hold(6) if move == HELD else NEUTRAL
-        idle = hold(6) if ahead else NEUTRAL
+        # 올려치기(EARLY) 앞에서는 앞 동작이 나오자마자 → 톡, ↓ 를 미리 넣고 ↓ 를 쥔다(사람도 그렇게 넣는다. 공격 중에는
+        # 방향이 몸을 움직이지 않는다). 동작이 나오기 전(착지 중에 누른 단추)에 넣으면 기억된 단추가 앉아 기본기로 나간다.
+        # 기다리는 동안에도 ↓ 를 쥔다
+        ahead = steps[index + 1] == EARLY if index + 1 < len(steps) else False
+        wait = hold(2) if move == EARLY else NEUTRAL
         for _ in range(delay):
             step(wait)
         before = game.combos[0]
         for frame in _frames(move):
             step(frame)
-        target, came_out, hit = _target(character, move), False, False
+        target, came_out, hit, early = _target(character, move), False, False, 0
         for _ in range(SETTLE):
             came_out = came_out or (left.move is not None and left.move.name == target)
+            idle = NEUTRAL
+            if ahead and came_out:
+                idle, early = (hold(6) if early < EARLY_TAP else hold(2)), early + 1
             if game.combos[0] > before and came_out and ((index == 0 and lead is None) or before > 0):
                 hit = True
                 break
@@ -167,7 +173,7 @@ def _search(character, steps: tuple, meter: int = 0) -> tuple:
     return room, tuple(chosen)
 
 
-def windows(who: str, launch: tuple = HELD) -> list:
+def windows(who: str, launch: tuple = EARLY) -> list:
     """보기 콤보의 단계마다(첫 단계 빼고 다섯) 누를 수 있는 틱 수. launch는 올려치기를 넣는 꼴이다."""
     return _search(_characters()[who], example(who, launch))[0]
 

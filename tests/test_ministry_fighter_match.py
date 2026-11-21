@@ -3135,8 +3135,8 @@ def test_combo_damage_table():
 
 
 def _launcher(game, side=0):
-    """side 쪽이 →↘→ + 강을 넣는다(5틱)."""
-    for frame in (hold(6), hold(6), hold(3), hold(3), tap(6, "main_heavy")):
+    """side 쪽이 →↓→ + 강을 넣는다(5틱)."""
+    for frame in (hold(6), hold(6), hold(2), hold(2), tap(6, "main_heavy")):
         game.step(*((frame, NEUTRAL) if side == 0 else (NEUTRAL, frame)))
 
 
@@ -3272,7 +3272,7 @@ def test_juggle_at_the_wall_ends_and_bodies_settle(game):
 
 def test_both_launched_on_the_same_tick(game):
     place(game, 18)
-    for frame in (hold(6), hold(6), hold(3), hold(3), tap(6, "main_heavy")):
+    for frame in (hold(6), hold(6), hold(2), hold(2), tap(6, "main_heavy")):      # 둘 다 →↓→ + 강
         game.step(frame, frame)
     until(game, lambda: all(fighter.state == "launched" for fighter in game.fighters))
     assert game.combos == [1, 1]
