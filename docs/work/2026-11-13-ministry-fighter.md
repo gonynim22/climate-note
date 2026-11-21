@@ -2090,3 +2090,9 @@
 - **검증**: `quick --tests tests/test_ministry_fighter_*.py tests/test_source_layout.py tests/test_security_scan_rules.py tests/test_packaging.py`(작업 폴더, Git Bash, 코드 끝 `ffd7e1e`) 통과 — `20261121-134036-2766a9eb71` / `output/harness/20261121-134036-2766a9eb71/summary.md`, 4,384 통과·2 xfail(알려진 초과 둘)·실패 0(18분 40초). `full`·`release`·EXE 빌드는 안 했다. `dist`의 `879EE4DA` EXE에는 효과음·설정·기술표 C안·콤보·둘째 묶음이 없다(게시 금지).
 - **끝 상태**: 브랜치 `ministry-fighter`에만(main `7cf45ee` 그대로, push 안 함). 체험판은 로컬만 다시 묶음(게시 안 함).
 - **남은 것**: 사용자 — 실기(휴대폰 체험판은 게시 요청 때 23판), 마지막 균형 때 복지부 84·성평등부 76. 다음 묶음 후보 — 컴퓨터가 콤보 쓰기, 승률 다시 맞추기(임시 한계 54·16 → 48·8), 올려치기 전용 그림.
+
+### main에 합침(2026-11-21 오후)
+
+- 사용자: 브랜치를 main에 합칠지 물음에 **"응"**.
+- `full`(작업 폴더, 코드 끝 `ffd7e1e`·커밋 `4e341b9`) 통과 — `20261121-140935-ccaea2bdc3` / `output/harness/20261121-140935-ccaea2bdc3/summary.md`, 8,712 통과·7 skip·2 xfail(알려진 초과 복지부·성평등부)·실패 0(29분 42초).
+- 본 폴더 main을 `git merge --ff-only ministry-fighter`로 이 절의 커밋까지 당겼다(main은 `7cf45ee`였고 다른 세션 커밋 없음). **push 안 함**, `release`·EXE 빌드 안 함(`dist`의 `879EE4DA`에는 효과음·설정·기술표 C안·콤보가 없다, 게시 금지). 체험판은 로컬만 다시 묶음(게시 안 함).
