@@ -21,7 +21,7 @@ for _path in (ROOT, ROOT / "src"):                   # `python tools/...` 직접
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from ministry_fighter import content, cpu  # noqa: E402
+from ministry_fighter import content, cpu, cpu_combo  # noqa: E402
 from ministry_fighter.inputs import InputFrame, hold, tap  # noqa: E402
 from ministry_fighter.match import Match  # noqa: E402
 from ministry_fighter.view_math import SUB  # noqa: E402
@@ -31,15 +31,9 @@ from ministry_fighter.view_math import SUB  # noqa: E402
 WHO = ("budget", "finance", "science", "education", "foreign", "unification", "justice", "defense", "interior",
        "veterans", "culture", "agriculture", "industry", "welfare", "climate", "labor", "family", "land", "ocean", "sme",
        "boss_finance", "boss_budget")
-# 보기 콤보를 끝내는 특수기 커맨드(강 판). 기후부·국방부는 첫 묶음 값, 나머지는 ender()가 뜬 상대 기준으로 찾은 값(2026-11-21)
-SPECIAL = {"climate": "qcb", "defense": "qcf",
-           "budget": "qcf", "finance": "qcb", "science": "qcf", "education": "qcf", "foreign": "qcb", "unification": "qcb",
-           "justice": "qcf", "interior": "qcf", "veterans": "qcf", "culture": "qcf", "agriculture": "qcb",
-           "industry": "qcf", "welfare": "qcf", "labor": "qcb", "family": "qcb", "land": "qcf", "ocean": "qcb",
-           "sme": "qcb", "boss_finance": "qcb", "boss_budget": "qcf"}
+SPECIAL = cpu_combo.ENDER                            # 보기 콤보를 끝내는 특수기 커맨드(강 판, 표는 게임 쪽 cpu_combo.py)
 ENDERS = ("qcf", "qcb", "charge_up")                 # ender()가 보는 차례
-# 뜬 상대에게 약 → 강 뒤로는 특수기가 닿지 않거나(재경·통일·보훈) 3틱뿐인(문체) 넷(강이 멀리 밀어낸다): 보기 콤보에서 강을 빼고 약 → 특수기로 끝낸다
-SHORT = frozenset({"finance", "unification", "veterans", "culture"})
+SHORT = cpu_combo.SHORT                              # 뜬 상대에게 강 뒤로 특수기가 안 닿는 넷: 보기 콤보에서 강을 뺀다
 GAP = 14                                             # 시작할 때 두 사람 사이(도트): 몸이 맞닿은 거리
 AT = 150                                             # 왼쪽 사람 자리(도트). 벽에서 멀다
 LEAD_AT = 120                                        # 뛰어들어 시작하는 판의 왼쪽 사람 자리(도트)
@@ -54,16 +48,15 @@ _edition = None
 # ("launch",)는 앞 동작이 나오자마자 → 톡, ↓를 미리 넣고 ↓를 쥔 채 기다렸다가 맞은 뒤 → + 강(EARLY, 사람이 콤보 중에
 # 넣는 꼴 가운데 가장 이른 것: → 를 늦게 시작할수록 틱이 준다, 설계 12.4절). ("launch", "taps")는 앞 단계가 맞은 뒤에야
 # → 톡, ↓, → + 강을 모두 넣는다(TAPS, 가장 빠듯한 꼴).
-EARLY, TAPS = ("launch",), ("launch", "taps")
-EARLY_TAP = 2                                        # EARLY: 앞 동작이 나온 뒤 → 를 톡 치는 틱(그 뒤는 ↓ 를 쥔다)
+EARLY, TAPS = cpu_combo.LAUNCH_STEP, ("launch", "taps")
+EARLY_TAP = cpu_combo.EARLY_TAP                      # EARLY: 앞 동작이 나온 뒤 → 를 톡 치는 틱(그 뒤는 ↓ 를 쥔다)
 LIGHTS = (("normal", "stand_main_light"), ("normal", "stand_sub_light"))
 
 
 def example(who: str, launch: tuple = EARLY) -> tuple:
-    """보기 콤보(설계 2절): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기. launch는 올려치기를 넣는 꼴이다.
+    """보기 콤보(설계 2절, 표는 cpu_combo.route): 약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기. launch는 올려치기를 넣는 꼴이다.
     SHORT의 넷은 강을 빼고 약 → 특수기로 끝낸다(다섯 단계)."""
-    middle = (("normal", "stand_main_light"),) + (() if who in SHORT else (("normal", "stand_main_heavy"),))
-    return (*LIGHTS, launch, *middle, ("command", SPECIAL[who], ("main_heavy",)))
+    return cpu_combo.route(who, launch)
 
 
 def _characters() -> dict:
@@ -201,6 +194,15 @@ def script(who: str) -> list:
     if len(delays) != len(steps):
         raise ValueError(f"{who}: 보기 콤보가 {len(delays)}단계에서 끊긴다(틱 수 {room})")
     return play(character, steps, delays, tail=90).frames
+
+
+def route_delays(who: str) -> tuple:
+    """컴퓨터 콤보 표(cpu_combo.ROUTE_DELAYS)에 넣을 값: 보기 콤보의 단계마다 누를 수 있는 구간의 가운데 틱. 끝까지 이어지지
+    않으면 ValueError."""
+    room, delays = _search(_characters()[who], example(who))
+    if len(delays) != len(example(who)):
+        raise ValueError(f"{who}: 보기 콤보가 {len(delays)}단계에서 끊긴다(틱 수 {room})")
+    return delays
 
 
 def launched(character, meter: int = 0) -> Match:
@@ -504,6 +506,8 @@ def main() -> None:
     parser.add_argument("--strongest", action="store_true",
                         help="캐릭터마다 search_strongest()로 가장 센 콤보를 찾아 STRONGEST에 넣을 꼴로 출력한다(느리다)")
     parser.add_argument("--width", type=int, default=6, help="--strongest: 빔 넓이")
+    parser.add_argument("--table", action="store_true",
+                        help="캐릭터마다 보기 콤보의 가운데 틱을 cpu_combo.ROUTE_DELAYS에 넣을 꼴로 출력한다(컴퓨터 콤보 표)")
     arguments = parser.parse_args()
     for who in arguments.who or WHO:
         if arguments.strongest:
@@ -511,6 +515,8 @@ def main() -> None:
             (lead, steps, delays), damage = search_strongest(_characters()[who], width=arguments.width)
             print(f"{who}: 피해 {damage} ({time.perf_counter() - began:.0f}초)", flush=True)
             print(f"    {(lead, steps, delays)!r},", flush=True)
+        elif arguments.table:
+            print(f'    "{who}": {route_delays(who)!r},', flush=True)
         elif arguments.enders:
             character = _characters()[who]
             print(f"{who}: 약 → 강 뒤 {ender(character)}, 약 뒤 {ender(character, heavy=False)}")

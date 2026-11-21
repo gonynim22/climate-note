@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ministry_fighter import content, fighter as fighter_module
+from ministry_fighter import content, cpu_combo, fighter as fighter_module
 from ministry_fighter.inputs import InputFrame, tap
 from ministry_fighter.view_math import SUB
 from tools import dev_ministry_fighter_combo as combo
@@ -178,3 +178,29 @@ def test_tool_start_puts_the_two_bodies_touching(edition):
     game = combo.start(edition.characters["climate"])
     assert (game.fighters[1].x - game.fighters[0].x) // SUB == combo.GAP
     assert tap(5, "main_light") in combo.script("climate")
+
+
+# ── 컴퓨터 콤보 순서표(콤보 설계 14절, 셋째 묶음) ──
+
+def test_cpu_tables_cover_every_fighter(edition):
+    """표(ministry_fighter/cpu_combo.py)가 도구와 같은 22명을 담고, 도구는 표를 읽는다(같은 값이 두 곳에 있지 않게)."""
+    assert set(cpu_combo.ENDER) == set(cpu_combo.ROUTE_DELAYS) == set(edition.fighters) == set(combo.WHO)
+    for who in combo.WHO:
+        assert len(cpu_combo.ROUTE_DELAYS[who]) == len(cpu_combo.route(who)) and cpu_combo.ROUTE_DELAYS[who][0] == 0
+    assert combo.SPECIAL is cpu_combo.ENDER and combo.SHORT is cpu_combo.SHORT
+    assert combo.example("climate") == cpu_combo.route("climate") and combo.EARLY_TAP == cpu_combo.EARLY_TAP
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_cpu_route_delays_land_the_whole_route(edition, who):
+    """어려움 컴퓨터가 쓰는 단계별 틱(도구 _search의 가운데 값)으로 보기 콤보가 끝까지 맞는다. 숫자를 바꿔 끊기면
+    도구 --table로 다시 찍어 ROUTE_DELAYS를 고친다."""
+    run = combo.play(edition.fighters[who], cpu_combo.route(who), cpu_combo.ROUTE_DELAYS[who])
+    assert run.landed == len(cpu_combo.route(who))
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_cpu_chain_lands_for_everyone(edition, who):
+    """보통 컴퓨터의 사슬: 약 → (맞은 뒤 2틱) 강 → (맞은 뒤 0틱) 끝 특수기가 22명 모두 맞는다(공통 틱 하나)."""
+    run = combo.play(edition.fighters[who], cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS)
+    assert run.landed == 3
