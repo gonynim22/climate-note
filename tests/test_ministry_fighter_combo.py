@@ -86,12 +86,31 @@ def test_meter_full_best_combo_stays_under_half_health(edition, who):
     assert combo.best_damage(character) <= character.stats.health // 2
 
 
-@pytest.mark.parametrize("who", sorted(combo.STRONGEST))
-def test_strongest_known_combos_stay_under_half_health(who):
+# 2026-11-21 search_strongest가 찾은, 최대 체력 절반(72)을 넘는 길. 고치지 않고 사용자 결정을 기다린다(작업 기록 '둘째 묶음').
+# 복지부는 올려치기·사슬 없이 서서 강 → 특수기 다섯(이어 넣기·이음만), 성평등부는 올려치기 + 강화판 둘이다
+OVER_HALF = {"welfare": 84, "family": 76}
+
+
+@pytest.mark.parametrize("who", [pytest.param(who, marks=pytest.mark.xfail(
+    strict=True, reason=f"한 콤보 {OVER_HALF[who]} > 72: 사용자 결정 대기")) if who in OVER_HALF else who for who in WHO])
+def test_strongest_known_combos_stay_under_half_health(edition, who):
     """찾아 둔 가장 센 콤보(기력 가득, 국방부는 뛰어들어 친 뒤)도 최대 체력의 절반을 넘지 않는다(설계 2절·7절).
-    검토(2026-11-20)의 빔 탐색이 찾은 길이다. 숫자를 바꿔 길이 끊기면 ValueError가 난다: 다시 찾아 STRONGEST를 고친다."""
+    기후부·국방부는 검토(2026-11-20)의 빔 탐색, 나머지는 combo.search_strongest(2026-11-21)가 찾은 길이다.
+    숫자를 바꿔 길이 끊기면 ValueError가 난다: 다시 찾아(--strongest) STRONGEST를 고친다."""
     worst = combo.strongest_damage(who)
-    assert 60 <= worst <= FULL // 2, worst
+    assert 40 <= worst <= edition.fighters[who].stats.health // 2, worst
+
+
+def test_search_finds_at_least_the_example_combo(edition):
+    """빔 탐색(좁게)이 찾은 콤보가 보기 콤보 앞 세 단계(약 → 약 → 올려치기)보다 약하지 않다."""
+    climate = edition.fighters["climate"]
+    steps = combo.example("climate")[:3]
+    _room, delays = combo._search(climate, steps, meter=100)
+    plain = combo.play(climate, steps, delays, meter=100, tail=150).damage
+    (lead, found, found_delays), damage = combo.search_strongest(climate, width=2, depth=3)
+    assert lead is None and len(found) == len(found_delays) <= 3
+    assert damage >= plain > 0
+    assert combo.play(climate, found, found_delays, meter=100, tail=150).damage == damage      # 같은 길을 다시 넣으면 같다
 
 
 def test_defense_super_lands_every_hit_on_a_launched_rival(edition):

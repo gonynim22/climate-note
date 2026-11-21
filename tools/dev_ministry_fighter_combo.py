@@ -11,6 +11,7 @@
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
+import time
 from dataclasses import dataclass
 from pathlib import Path
 import sys
@@ -233,7 +234,8 @@ def juggle_with(character, step: tuple, meter: int = 100) -> int:
 
 
 EX = ("main_light", "main_heavy")                    # 강화판(같은 줄 약·강 함께)
-# 찾아 둔 가장 센 콤보(2026-11-20 검토의 빔 탐색, 기력 가득): (뛰어들기, 단계들, 지연들). 전수 탐색은 아니다.
+# 찾아 둔 가장 센 콤보(기력 가득): (뛰어들기, 단계들, 지연들). 기후부·국방부는 2026-11-20 검토의 빔 탐색(새 탐색은
+# 62·59로 더 약해 그대로 둔다), 나머지는 2026-11-21 search_strongest(넓이 8)가 찾은 길이다. 전수 탐색은 아니다.
 # 띄우는 값·기본기 자료·피해 보정을 바꾸면 길이 끊기거나 더 센 길이 생긴다: 다시 찾아 고친다.
 STRONGEST = {
     "climate": ((None,
@@ -246,6 +248,101 @@ STRONGEST = {
                   ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
                   ("command", "qcb", EX)),
                  (0, 5, 23, 28, 14, 0, 0)),),
+    "budget": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 18, 0, 0)),),          # 피해 57
+    "finance": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 18, 0, 0)),),          # 피해 57
+    "science": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", EX), ("command", "qcf", EX), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", ("main_heavy",))),
+                 (0, 0, 22, 0, 12, 18, 0)),),          # 피해 66
+    "education": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", ("main_heavy",)), ("normal", "stand_sub_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 16, 30, 0, 0)),),          # 피해 56
+    "foreign": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "qcb", EX)),
+                 (0, 0, 22, 20, 14, 0, 0)),),          # 피해 68
+    "unification": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 20, 14, 0, 0)),),          # 피해 70
+    "justice": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_light"), ("normal", "stand_sub_heavy"), ("normal", "stand_sub_light"),
+                  ("command", "qcf", ("main_heavy",))),
+                 (0, 0, 22, 22, 0, 16, 0)),),          # 피해 56
+    "interior": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("command", "qcf", EX),
+                  ("normal", "crouch_main_light"), ("command", "qcf", EX), ("normal", "stand_main_heavy")),
+                 (0, 0, 18, 28, 0, 20)),),          # 피해 55
+    "veterans": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 18, 14, 0)),),          # 피해 65
+    "culture": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", EX)),
+                 (0, 0, 22, 20, 14, 0, 0)),),          # 피해 62
+    "agriculture": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 6)),),          # 피해 47
+    "industry": ((None,
+                 (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
+                  ("normal", "stand_main_light"), ("command", "qcf", ("main_heavy",)),
+                  ("normal", "stand_main_light"), ("command", "qcf", ("main_heavy",)),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 42, 0, 42, 0, 38)),),          # 피해 66
+    "welfare": ((None,
+                 (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
+                  ("command", "charge_up", ("main_heavy",)), ("command", "qcb", ("main_heavy",)),
+                  ("command", "qcf", ("main_heavy",)), ("command", "qcf", EX)),
+                 (0, 0, 4, 26, 8, 34)),),          # 피해 84
+    "labor": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 20, 14, 0, 0)),),          # 피해 71
+    "family": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", EX), ("normal", "stand_main_heavy"), ("command", "qcf", EX),
+                  ("normal", "crouch_main_heavy")),
+                 (0, 0, 22, 2, 18, 6, 26)),),          # 피해 76
+    "land": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcb", ("main_heavy",)), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 2, 12, 0)),),          # 피해 59
+    "ocean": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("normal", "stand_main_light"), ("normal", "stand_main_heavy"), ("command", "qcb", EX)),
+                 (0, 0, 22, 18, 0, 0)),),          # 피해 46
+    "sme": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 12)),),          # 피해 51
+    "boss_finance": ((None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "qcf", EX), ("normal", "stand_main_heavy"), ("command", "qcb", EX)),
+                 (0, 0, 22, 0, 8, 14)),),          # 피해 69
+    "boss_budget": ((None,
+                 (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 12)),),          # 피해 59
 }
 
 
@@ -269,6 +366,68 @@ def ender(character, heavy: bool = True) -> str | None:
             best, most = motion, count
         if count and content.LAUNCH not in character.commands:
             return motion
+    return best
+
+
+STEP_EVERY = 2                                       # search_strongest: 지연은 0~DELAYS-1을 두 틱마다 본다(시간 때문)
+
+
+def candidates(character) -> list:
+    """search_strongest가 단계마다 넣어 보는 것: 땅 기본기 8개, 올려치기(EARLY), 커맨드마다 강 판·강화판, 초필살기."""
+    found = [("normal", f"{posture}_{button}") for posture in ("stand", "crouch")
+             for button in ("main_light", "sub_light", "main_heavy", "sub_heavy")]
+    found.append(EARLY)
+    for motion, versions in character.commands.items():
+        if motion in (content.LAUNCH, "super"):
+            continue
+        found.append(("command", motion, ("main_heavy",)))
+        if "ex" in versions:
+            found.append(("command", motion, EX))
+    found.append(("command", "super", ("main_heavy",)))
+    return found
+
+
+def search_strongest(character, width: int = 6, depth: int = 7) -> tuple:
+    """기력 가득에서 서서 시작하는 가장 센 콤보를 빔 탐색으로 찾는다: ((None, 단계들, 지연들), 피해).
+
+    단계마다 candidates()를 이어 보고, 이어지는 지연 가운데 가장 이른 것과 가운데 것 둘만 남긴다. 피해(끝난 뒤 60틱을 더
+    돌린 값)가 큰 width개를 다음 깊이로 가져간다. 전수 탐색이 아니다(찾은 길은 STRONGEST에 고정해 시험한다).
+    뛰어들어 시작하는 길은 찾지 않는다(국방부의 찾아 둔 길은 그대로 둔다). 올려치기는 첫 단계로 넣지 않는다."""
+    options = candidates(character)
+    beam = [((), ())]
+    best = ((None, (), ()), 0)
+    seen = set()
+    for level in range(depth):
+        grown = []
+        for steps, delays in beam:
+            for step in options:
+                if level == 0 and step == EARLY:
+                    continue
+                tries = (0,) if level == 0 else range(0, DELAYS, STEP_EVERY)
+                good = [delay for delay in tries
+                        if play(character, (*steps, step), (*delays, delay), meter=100).landed == level + 1]
+                for delay in sorted({good[0], good[len(good) // 2]} if good else ()):
+                    path = ((*steps, step), (*delays, delay))
+                    if path in seen:
+                        continue
+                    seen.add(path)
+                    grown.append((play(character, *path, meter=100, tail=60).damage, path))
+        if not grown:
+            break
+        grown.sort(key=lambda item: -item[0])
+        for _damage, (steps, delays) in grown[:3]:
+            damage = play(character, steps, delays, meter=100, tail=150).damage
+            if damage > best[1]:
+                best = ((None, steps, delays), damage)
+        # 센 것만 남기면 초필살기·넘어뜨리는 기술로 끝난 막다른 길이 빔을 채운다(2026-11-21 첫 시도: 기후부 38).
+        # 마지막 단계 종류마다 가장 센 길 하나씩, 그리고 올려치기로 끝난 길은 피해가 작아도 둘까지 남긴다(받아치기의 시작)
+        picked, kinds = [], set()
+        for _damage, path in grown:
+            if path[0][-1] not in kinds:
+                kinds.add(path[0][-1])
+                picked.append(path)
+        beam = picked[:width]
+        beam += [path for _damage, path in grown if path[0][-1] == EARLY and path not in beam][:2]
     return best
 
 
@@ -342,9 +501,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="정부대전 콤보 재기")
     parser.add_argument("--who", choices=WHO, action="append", help="캐릭터(없으면 22명 모두)")
     parser.add_argument("--enders", action="store_true", help="캐릭터마다 ender()가 찾은 끝 특수기만 출력한다")
+    parser.add_argument("--strongest", action="store_true",
+                        help="캐릭터마다 search_strongest()로 가장 센 콤보를 찾아 STRONGEST에 넣을 꼴로 출력한다(느리다)")
+    parser.add_argument("--width", type=int, default=6, help="--strongest: 빔 넓이")
     arguments = parser.parse_args()
     for who in arguments.who or WHO:
-        if arguments.enders:
+        if arguments.strongest:
+            began = time.perf_counter()
+            (lead, steps, delays), damage = search_strongest(_characters()[who], width=arguments.width)
+            print(f"{who}: 피해 {damage} ({time.perf_counter() - began:.0f}초)", flush=True)
+            print(f"    {(lead, steps, delays)!r},", flush=True)
+        elif arguments.enders:
             character = _characters()[who]
             print(f"{who}: 약 → 강 뒤 {ender(character)}, 약 뒤 {ender(character, heavy=False)}")
         else:
