@@ -537,10 +537,10 @@ def test_the_final_is_a_little_stronger_not_a_wall():
     """설계 4절 '조금 더 세다'(사용자 결정 2026-11-14): 보통 컴퓨터가 대신 치면 3대3 결승을 보통 상대보다 덜 이기되 25% 이상
     이긴다(씨앗 40개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번).
 
-    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 대역도 사슬 콤보를 쓰자 40번에서 보통 23·결승 23으로
-    같아졌다. 승률 묶음까지 '결승이 더 이기지는 않는다'만 본다. 되돌릴 자리: final <= plain을 final < plain으로."""
+    2026-11-21 컴퓨터 콤보: 보통 대역도 사슬 콤보를 쓰자(25%) 보통 23·결승 23으로 같아져 한동안 '≤'로 넓혔다. 승률 묶음이
+    보통 사슬을 15%로 내려(사용자 결정) '<'로 되돌렸다: 보통 24·결승 15(40번)."""
     plain, final = balance.bout_wins("normal", 40), balance.bout_wins("normal", 40, final=True)
-    assert 10 <= final <= plain, (plain, final)               # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
+    assert 10 <= final < plain, (plain, final)               # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
 
 
 def test_a_final_computer_keeps_its_boost_when_the_level_changes():
@@ -562,17 +562,14 @@ def test_draws_stay_rare_at_normal():
     assert draws <= 2, draws
 
 
-ROUND_LOW = 18                          # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 20초. 아래 시험의 '임시' 설명
-
-
 def test_rounds_mostly_end_by_ko_at_normal():
     """기준 짝의 판 길이(손질 2묶음, 사용자 2026-11-17 '에너지가 너무 많다' → 체력 0.6배·강 1.5배): 12판 평균 20~32초,
     시간 끝 3판 이하. 체력 144에서 22.5초·0판을 쟀다(체력 240 때는 43.1초·5판).
 
-    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 컴퓨터가 사슬 콤보를 쓰자 18.3초·0판으로
-    줄었다(스무 명 40판은 26.4초·0판). 승률 묶음까지 아래 한계를 ROUND_LOW(18)초로 둔다. 되돌릴 자리: ROUND_LOW를 20으로."""
+    2026-11-21 컴퓨터 콤보: 보통 컴퓨터가 사슬 콤보를 쓰자(25%) 18.3초·0판으로 줄어 한동안 아래 한계를 18초로 넓혔다. 승률
+    묶음이 보통 사슬을 15%로 내려(사용자 결정) 20초로 되돌렸다: 20.2초·시간 끝 0판."""
     seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
-    assert ROUND_LOW <= seconds <= 32 and timeouts <= 3, (seconds, timeouts)
+    assert 20 <= seconds <= 32 and timeouts <= 3, (seconds, timeouts)
 
 
 def test_few_rounds_reach_the_time_limit():

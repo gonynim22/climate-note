@@ -83,11 +83,12 @@ class Level:
     route: int = 0      # 같은 때 보기 콤보(올려치기 공중 콤보)로 칠 확률(%). 먼저 굴리고, 아니면 chain을 굴린다
 
 
-# 콤보 확률은 시작값이다(콤보 설계 14.4절: 보통은 '가끔', 어려움은 더 자주. 승률은 다음 묶음에서 한 번에 맞춘다)
+# 콤보 확률(콤보 설계 14.4절: 보통은 '가끔', 어려움은 더 자주). 보통 15%는 승률 묶음이 정했다(2026-11-21 사용자 결정,
+# 25%면 판이 18초로 짧고 결승 팀이 더 세지 않았다. 승률 설계 docs/superpowers/specs/2026-11-21-ministry-fighter-balance-design.md)
 LEVELS = {
     "easy": Level(reaction=30, block=15, attack=30, special=10, anti_air=5, rest=(20, 50), combo=False, meter="none"),
     "normal": Level(reaction=16, block=50, attack=60, special=30, anti_air=40, rest=(8, 24), combo=False,
-                    meter="super", chain=25),
+                    meter="super", chain=15),
     "hard": Level(reaction=4, block=85, attack=85, special=45, anti_air=80, rest=(2, 10), combo=True, meter="all",
                   chain=25, route=50),
 }
