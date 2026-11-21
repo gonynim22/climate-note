@@ -66,14 +66,15 @@ def _characters() -> dict:
     return _edition.fighters                        # 명단 + 진화 보스
 
 
-def start(character, meter: int = 0, lead: tuple | None = None) -> Match:
+def start(character, meter: int = 0, lead: tuple | None = None, gap: int = GAP) -> Match:
     """같은 캐릭터 둘이 맞닿아 선 판(왼쪽이 친다, 오른쪽은 가만히 있다).
 
     lead (사이 도트, 누르는 틱, 단추)를 주면 그 거리에서 앞으로 뛰어들어 공중 기본기를 맞히고 내려선 판이다
-    (가장 센 콤보는 뛰어든 타격으로 시작한다). 뛰어든 타격이 맞지 않으면 ValueError."""
+    (가장 센 콤보는 뛰어든 타격으로 시작한다). 뛰어든 타격이 맞지 않으면 ValueError. gap은 뛰어들지 않는 판의 사이(도트,
+    컴퓨터 콤보의 시작 거리를 잴 때 넓힌다)."""
     game = Match(character, character, intro=False, meter=(meter, 0))
     if lead is None:
-        game.fighters[0].x, game.fighters[1].x = AT * SUB, (AT + GAP) * SUB
+        game.fighters[0].x, game.fighters[1].x = AT * SUB, (AT + gap) * SUB
         return game
     gap, press, button = lead
     game.fighters[0].x, game.fighters[1].x = LEAD_AT * SUB, (LEAD_AT + gap) * SUB
@@ -123,11 +124,12 @@ class Run:
     game: Match
 
 
-def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0, lead: tuple | None = None) -> Run:
+def play(character, steps: tuple, delays: tuple, meter: int = 0, tail: int = 0, lead: tuple | None = None,
+         gap: int = GAP) -> Run:
     """steps를 delays대로 넣는다. delays[i]는 앞 단계가 맞은 틱 뒤(첫 단계는 시작 뒤) i번째 단계 입력까지 기다리는 틱.
     어느 단계가 콤보로 맞지 않으면 거기서 멈춘다. tail은 끝난 뒤 더 돌리는 틱(남은 타격을 다 맞힌다).
-    lead는 start의 뛰어들기다(그때 frames에는 뛰어든 입력이 들지 않고, 첫 단계도 콤보로 이어져야 한다)."""
-    game = start(character, meter, lead)
+    lead는 start의 뛰어들기다(그때 frames에는 뛰어든 입력이 들지 않고, 첫 단계도 콤보로 이어져야 한다). gap은 start의 사이."""
+    game = start(character, meter, lead, gap)
     left, right = game.fighters
     fed, landed = [], 0
 
@@ -203,6 +205,17 @@ def route_delays(who: str) -> tuple:
     if len(delays) != len(example(who)):
         raise ValueError(f"{who}: 보기 콤보가 {len(delays)}단계에서 끊긴다(틱 수 {room})")
     return delays
+
+
+def start_limit(who: str, steps: tuple, delays: tuple) -> int:
+    """컴퓨터 콤보 표의 시작 거리(cpu_combo.ROUTE_GAP·CHAIN_GAP): 맞닿은 GAP부터 한 도트씩 넓혀 steps가 delays대로 끝까지
+    맞는 가장 먼 사이(도트). 맞닿아서도 끊기면 ValueError."""
+    character, gap = _characters()[who], GAP
+    while play(character, steps, delays, gap=gap + 1).landed == len(steps):
+        gap += 1
+    if play(character, steps, delays, gap=GAP).landed != len(steps):
+        raise ValueError(f"{who}: 맞닿아서도 끝까지 맞지 않는다")
+    return gap
 
 
 def launched(character, meter: int = 0) -> Match:
@@ -516,7 +529,9 @@ def main() -> None:
             print(f"{who}: 피해 {damage} ({time.perf_counter() - began:.0f}초)", flush=True)
             print(f"    {(lead, steps, delays)!r},", flush=True)
         elif arguments.table:
-            print(f'    "{who}": {route_delays(who)!r},', flush=True)
+            gaps = (start_limit(who, example(who), cpu_combo.ROUTE_DELAYS[who]),
+                    start_limit(who, cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS))
+            print(f'    "{who}": {route_delays(who)!r},  # ROUTE_GAP {gaps[0]}, CHAIN_GAP {gaps[1]}', flush=True)
         elif arguments.enders:
             character = _characters()[who]
             print(f"{who}: 약 → 강 뒤 {ender(character)}, 약 뒤 {ender(character, heavy=False)}")

@@ -1107,15 +1107,15 @@ def test_opening_paint_times_cover_every_tick(qapp):
 def test_tournament_estimate_runs_seven_rounds(monkeypatch):
     """진화 보스 설계 14절: 보스가 있는 연도판이면 대회 어림이 일곱 판(6·7회전은 보스와 3:1)을 끝낸다.
 
-    임시(2026-11-21 컴퓨터 콤보, 콤보 설계 14.4절 사용자 결정 '넘으면 임시로 넓히기'): 보스도 사슬 콤보를 써서 최종 보스가
-    벽이 됐다. 보통 대역이 최종 보스를 넘기까지 씨앗 0~5에서 55·78·83(이 씨앗, 겨루기 상한 100에 닿아 못 끝냄)·8·4·37번.
-    승률 묶음까지 일곱 판에 모두 닿는 것만 본다. 되돌릴 자리: 아래 단언에 run.finished를 다시 넣는다."""
+    2026-11-21 컴퓨터 콤보: 보스도 사슬 콤보를 써서 최종 보스가 보통에서 벽이 됐다. 보통 대역이 최종 보스를 넘기까지
+    씨앗 0~5에서 50(못 끝냄)·14·9(이 씨앗)·59·17·93(못 끝냄)번, 중간 보스는 42·14·7·25·11·1번(전 평균 3.8번). 이 씨앗은
+    끝나므로 단언은 그대로 둔다. 벽은 승률 묶음의 첫 과제다(작업 기록 '셋째 묶음')."""
     import ministry_fighter_variants as variants
     from tools import dev_ministry_fighter_balance as balance
     bossed = variants.with_bosses(balance.edition())
     monkeypatch.setattr(balance, "edition", lambda: bossed)
     run = balance.tournament_minutes(1, seed=2)[0]
-    assert len(run.by_stage) == 7 and all(run.by_stage)
+    assert run.finished and len(run.by_stage) == 7 and all(run.by_stage)
 
 
 # ── 진화 보스 일러스트(진화 보스 설계 11절) ──

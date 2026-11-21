@@ -368,18 +368,19 @@ class Cpu:
         return frames
 
     # ── 콤보(콤보 설계 14절) ──
-    def _combo_start(self, me, reachable) -> bool:
-        """맞닿아 땅 기본기로 칠 때: 서서 주 약이 닿고 표에 있는 캐릭터면 난이도의 확률로 콤보로 치기를 정한다(_combo).
-        확률이 0인 난이도는 주사위를 굴리지 않는다(쉬움의 판이 이 묶음 전과 같게)."""
+    def _combo_start(self, me, reachable, gap: int) -> bool:
+        """땅 기본기로 칠 때: 서서 주 약이 닿고 표에 있는 캐릭터면 난이도의 확률로 콤보로 치기를 정한다(_combo). 보기 콤보는
+        ROUTE_GAP, 사슬은 CHAIN_GAP 안에서만 고른다(그보다 멀면 표의 틱으로 끝까지 맞지 않는다). 확률이 0인 난이도와
+        거리가 맞지 않는 콤보는 주사위를 굴리지 않는다(쉬움의 판이 이 묶음 전과 같게)."""
         who = me.character.id
         if who not in cpu_combo.ENDER or not any(normal.posture == "stand" and normal.button == "main_light"
                                                  for normal in reachable):
             return False
         level = self._level
-        if level.route and self._chance(level.route):       # 어려움: 보기 콤보(올려치기로 띄워 받아친다)
+        if level.route and gap <= cpu_combo.ROUTE_GAP[who] and self._chance(level.route):   # 어려움: 보기 콤보
             self._combo = _Combo(cpu_combo.route(who), cpu_combo.ROUTE_DELAYS[who])
             return True
-        if level.chain and self._chance(level.chain):
+        if level.chain and gap <= cpu_combo.CHAIN_GAP[who] and self._chance(level.chain):
             self._combo = _Combo(cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS)
             return True
         return False
@@ -681,7 +682,7 @@ class Cpu:
         if jumpy:
             reachable = [normal for normal in reachable if normal.total <= QUICK_TICKS]
         if reachable and self._chance(level.attack):
-            if not airborne and self._combo_start(me, reachable):
+            if not airborne and self._combo_start(me, reachable, gap):
                 return []                             # _next가 이번 틱부터 콤보 장을 낸다
             special = self._special(me, kit, gap, own_shot, committal) if self._chance(level.special) else None
             if special is not None:

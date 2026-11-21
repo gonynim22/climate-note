@@ -41,6 +41,18 @@ ROUTE_DELAYS = {
     "culture": (0, 6, 3, 34, 8),
 }
 
+# 콤보를 시작하는 가장 먼 사이(도트, 두 사람 중심 사이): 맞닿은 14도트부터 이 거리까지는 표의 틱으로 끝까지 맞는다(도구
+# start_limit, 2026-11-21). 더 멀면 어려움도 사슬로, 사슬 거리보다 멀면 콤보로 치지 않는다(코드 검토: 약이 닿기만 하면 시작해
+# 실제 어려움 판의 60%가 둘째 단계 약에서 빗나갔다). 표의 틱이나 기본기 자료를 바꾸면 --table로 함께 다시 찍는다
+ROUTE_GAP = {"budget": 18, "finance": 17, "science": 18, "education": 18, "foreign": 15, "unification": 15,
+             "justice": 16, "defense": 14, "interior": 18, "veterans": 16, "culture": 16, "agriculture": 15,
+             "industry": 18, "welfare": 16, "climate": 18, "labor": 17, "family": 15, "land": 20, "ocean": 18,
+             "sme": 14, "boss_finance": 23, "boss_budget": 23}
+CHAIN_GAP = {"budget": 29, "finance": 22, "science": 21, "education": 28, "foreign": 19, "unification": 19,
+             "justice": 21, "defense": 18, "interior": 24, "veterans": 17, "culture": 20, "agriculture": 24,
+             "industry": 29, "welfare": 17, "climate": 29, "labor": 21, "family": 19, "land": 32, "ocean": 29,
+             "sme": 19, "boss_finance": 37, "boss_budget": 32}
+
 
 def ender_step(who: str) -> tuple:
     """끝 특수기 단계(강 판)."""

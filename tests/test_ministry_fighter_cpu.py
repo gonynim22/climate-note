@@ -391,7 +391,7 @@ def test_bosses_sit_in_the_normal_band():
 
 
 FINAL_BOSS_LOW = 20                     # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 24(30%). 위 시험의 '임시' 설명
-NORMAL_LOW, NORMAL_HIGH, HARD_LIMIT = 12, 48, 8     # 보통 아래 한계는 임시(사용자 기준 16). 위 한계 둘은 사용자 기준
+NORMAL_LOW, NORMAL_HIGH, HARD_LIMIT = 10, 48, 10    # 보통 아래·어려움 한계는 임시(사용자 기준 16·8). 보통 위는 사용자 기준
 
 
 @pytest.mark.timeout(400)        # 대역 고정물(난이도 넷 × 스무 명 × 80판)이 약 100초다
@@ -407,10 +407,10 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
     이득이다). 컴퓨터가 콤보를 배우는 묶음과 맨 마지막 승률 맞추기 전까지 보통 위 한계를 54판, 어려움 한계를 16판으로
     둔다. 사용자 기준(보통 48·어려움 8)을 되돌릴 자리다: NORMAL_HIGH·HARD_LIMIT를 48·8로 돌리면 된다.
 
-    2026-11-21 컴퓨터 콤보(콤보 설계 14절): 컴퓨터도 사슬·공중 콤보를 쓰자 1600판 중 이긴 판이 보통 699 → 504(31%,
-    캐릭터마다 12~39), 어려움 86 → 34(캐릭터마다 0~7)로 내려 사용자 기준 위 한계 48·8을 다시 지킨다(되돌렸다). 대신 보통
-    컴퓨터가 센 넷(과기 12·행안 12·기획처 14·산업 14)이 아래 한계 16 밑이라, 승률 묶음까지 아래 한계를 NORMAL_LOW(12)로 둔다
-    (사용자 결정 '넘으면 임시로 넓히기'). 되돌릴 자리: NORMAL_LOW를 16으로.
+    2026-11-21 컴퓨터 콤보(콤보 설계 14절): 컴퓨터도 사슬·공중 콤보를 쓰자(시작 거리 ROUTE_GAP·CHAIN_GAP 안에서만) 1600판 중
+    이긴 판이 보통 699 → 518(32%, 캐릭터마다 10~40), 어려움 86 → 62(0~10)로 내렸다. 보통 위 한계는 사용자 기준 48을 다시
+    지킨다(임시 54를 되돌렸다). 보통 컴퓨터가 센 산업 10·행안 15가 아래 한계 16 밑이고 어려움 한 캐릭터가 10판이라, 승률
+    묶음까지 NORMAL_LOW 10·HARD_LIMIT 10으로 둔다(사용자 결정 '넘으면 임시로 넓히기'). 되돌릴 자리: 16·8로.
     """
     for character in TUNED:
         assert masher_wins["easy"][character] >= 68, masher_wins
@@ -535,9 +535,12 @@ def test_boosted_blocks_and_attacks_a_little_more_often(name):
 
 def test_the_final_is_a_little_stronger_not_a_wall():
     """설계 4절 '조금 더 세다'(사용자 결정 2026-11-14): 보통 컴퓨터가 대신 치면 3대3 결승을 보통 상대보다 덜 이기되 25% 이상
-    이긴다(씨앗 40개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번)."""
+    이긴다(씨앗 40개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번).
+
+    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 대역도 사슬 콤보를 쓰자 40번에서 보통 23·결승 23으로
+    같아졌다. 승률 묶음까지 '결승이 더 이기지는 않는다'만 본다. 되돌릴 자리: final <= plain을 final < plain으로."""
     plain, final = balance.bout_wins("normal", 40), balance.bout_wins("normal", 40, final=True)
-    assert 10 <= final < plain, (plain, final)                # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
+    assert 10 <= final <= plain, (plain, final)               # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
 
 
 def test_a_final_computer_keeps_its_boost_when_the_level_changes():
@@ -559,15 +562,15 @@ def test_draws_stay_rare_at_normal():
     assert draws <= 2, draws
 
 
-ROUND_LOW = 19                          # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 20초. 아래 시험의 '임시' 설명
+ROUND_LOW = 18                          # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 20초. 아래 시험의 '임시' 설명
 
 
 def test_rounds_mostly_end_by_ko_at_normal():
     """기준 짝의 판 길이(손질 2묶음, 사용자 2026-11-17 '에너지가 너무 많다' → 체력 0.6배·강 1.5배): 12판 평균 20~32초,
     시간 끝 3판 이하. 체력 144에서 22.5초·0판을 쟀다(체력 240 때는 43.1초·5판).
 
-    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 컴퓨터가 사슬 콤보를 쓰자 19.1초·0판으로
-    줄었다(스무 명 40판은 25.7초·0판). 승률 묶음까지 아래 한계를 ROUND_LOW(19)초로 둔다. 되돌릴 자리: ROUND_LOW를 20으로."""
+    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 컴퓨터가 사슬 콤보를 쓰자 18.3초·0판으로
+    줄었다(스무 명 40판은 26.4초·0판). 승률 묶음까지 아래 한계를 ROUND_LOW(18)초로 둔다. 되돌릴 자리: ROUND_LOW를 20으로."""
     seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
     assert ROUND_LOW <= seconds <= 32 and timeouts <= 3, (seconds, timeouts)
 
@@ -1824,16 +1827,47 @@ def test_hard_route_against_other_bodies_never_strays(edition, monkeypatch):
     assert full >= FULL_ROUTES_VS_OTHERS, full
 
 
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_hard_cpu_does_launch_in_real_matches(climate, defense, seed):
-    """어려움 컴퓨터끼리 한 판(기본 확률): 올려치기가 나온다(쉬움·보통은 test_cpu_never_launches가 0번을 지킨다)."""
-    game = Match(climate, defense, intro=False)
-    players = (Cpu("hard", SeededDice(seed)), Cpu("hard", SeededDice(seed + 100)))
+def test_hard_cpu_does_launch_in_real_matches(climate, defense):
+    """어려움 컴퓨터끼리 세 판(기본 확률): 올려치기가 나온다(쉬움·보통은 test_cpu_never_launches가 0번을 지킨다). 맞닿은
+    거리(ROUTE_GAP)에서만 보기 콤보를 시작하므로 판마다 0~5번이다(씨앗 0~7 실측 3·0·3·5·1·0·3·2). 세 판을 모아 본다."""
     launches = 0
-    for _ in range(match_module.ROUND_TICKS + 200):
-        step(game, *players)
-        launches += sum(fighter.move is not None and fighter.move.name == content.LAUNCH and fighter.move_tick == 0
-                        for fighter in game.fighters)
-        if game.phase == "over":
-            break
-    assert launches >= 1
+    for seed in range(3):
+        game = Match(climate, defense, intro=False)
+        players = (Cpu("hard", SeededDice(seed)), Cpu("hard", SeededDice(seed + 100)))
+        for _ in range(match_module.ROUND_TICKS + 200):
+            step(game, *players)
+            launches += sum(fighter.move is not None and fighter.move.name == content.LAUNCH and fighter.move_tick == 0
+                            for fighter in game.fighters)
+            if game.phase == "over":
+                break
+    assert launches >= 3
+
+
+def test_far_first_light_starts_the_chain_not_the_route(edition, monkeypatch):
+    """보기 콤보가 끝까지 들어가는 거리(ROUTE_GAP)보다 멀면 어려움도 사슬로 친다: 올려치기를 누르지 않는다."""
+    _combo_level(monkeypatch, "hard", route=100, chain=100, combo=False)
+    character = edition.characters["climate"]
+    gap = cpu_combo.ROUTE_GAP["climate"] + 3
+    assert gap <= cpu_combo.CHAIN_GAP["climate"]
+    game = Match(character, character, intro=False)
+    game.fighters[0].x, game.fighters[1].x = 150 * SUB, (150 + gap) * SUB
+    computer, started = Cpu("hard", SeededDice(0)), []
+    for _ in range(260):
+        step(game, computer, Dummy("stand"))
+        if computer._combo is not None and not started:
+            started.append(computer._combo.steps)
+        assert game.fighters[0].move is None or game.fighters[0].move.name != content.LAUNCH
+    assert started == [cpu_combo.chain("climate")]
+
+
+def test_first_light_beyond_the_chain_limit_starts_no_combo(edition, monkeypatch):
+    """사슬도 끝까지 들어가지 않는 거리(CHAIN_GAP 밖)에서는 콤보로 치지 않는다(평소 기본기)."""
+    _combo_level(monkeypatch, "normal", chain=100)
+    character = edition.characters["climate"]
+    gap = cpu_combo.CHAIN_GAP["climate"] + 2
+    game = Match(character, character, intro=False)
+    game.fighters[0].x, game.fighters[1].x = 150 * SUB, (150 + gap) * SUB
+    computer = Cpu("normal", SeededDice(0))
+    for _ in range(120):
+        step(game, computer, Dummy("stand"))
+        assert computer._combo is None

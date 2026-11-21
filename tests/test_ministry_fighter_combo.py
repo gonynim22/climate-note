@@ -185,6 +185,7 @@ def test_tool_start_puts_the_two_bodies_touching(edition):
 def test_cpu_tables_cover_every_fighter(edition):
     """표(ministry_fighter/cpu_combo.py)가 도구와 같은 22명을 담고, 도구는 표를 읽는다(같은 값이 두 곳에 있지 않게)."""
     assert set(cpu_combo.ENDER) == set(cpu_combo.ROUTE_DELAYS) == set(edition.fighters) == set(combo.WHO)
+    assert set(cpu_combo.ROUTE_GAP) == set(cpu_combo.CHAIN_GAP) == set(combo.WHO)
     for who in combo.WHO:
         assert len(cpu_combo.ROUTE_DELAYS[who]) == len(cpu_combo.route(who)) and cpu_combo.ROUTE_DELAYS[who][0] == 0
     assert combo.SPECIAL is cpu_combo.ENDER and combo.SHORT is cpu_combo.SHORT
@@ -204,3 +205,22 @@ def test_cpu_chain_lands_for_everyone(edition, who):
     """보통 컴퓨터의 사슬: 약 → (맞은 뒤 2틱) 강 → (맞은 뒤 0틱) 끝 특수기가 22명 모두 맞는다(공통 틱 하나)."""
     run = combo.play(edition.fighters[who], cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS)
     assert run.landed == 3
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_cpu_route_lands_from_every_gap_up_to_its_limit(edition, who):
+    """어려움이 보기 콤보를 시작하는 가장 먼 거리(ROUTE_GAP): 맞닿은 14도트부터 그 거리까지 모두 끝까지 맞고, 한 도트 더
+    멀면 끊긴다(표가 그 캐릭터의 끝이다. 코드 검토 2026-11-21: 약이 닿기만 하면 시작해 실제 판의 60%가 둘째 단계에서 빗나갔다)."""
+    character, steps, delays = edition.fighters[who], cpu_combo.route(who), cpu_combo.ROUTE_DELAYS[who]
+    limit = cpu_combo.ROUTE_GAP[who]
+    assert all(combo.play(character, steps, delays, gap=gap).landed == len(steps) for gap in range(combo.GAP, limit + 1))
+    assert combo.play(character, steps, delays, gap=limit + 1).landed < len(steps)
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_cpu_chain_lands_from_every_gap_up_to_its_limit(edition, who):
+    character, steps = edition.fighters[who], cpu_combo.chain(who)
+    limit = cpu_combo.CHAIN_GAP[who]
+    assert all(combo.play(character, steps, cpu_combo.CHAIN_DELAYS, gap=gap).landed == 3
+               for gap in range(combo.GAP, limit + 1))
+    assert combo.play(character, steps, cpu_combo.CHAIN_DELAYS, gap=limit + 1).landed < 3
