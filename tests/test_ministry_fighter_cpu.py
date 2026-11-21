@@ -1583,16 +1583,18 @@ def test_cpu_has_no_rising_special_before_it_has_waited_crouched(climate):
 
 # ── 컴퓨터 콤보(콤보 설계 14절, 셋째 묶음): 맞으면 잇고 막히면 멈춘다 ──
 
-from ministry_fighter import cpu_combo  # noqa: E402
+from ministry_fighter import cpu_combo, view_math  # noqa: E402
 from tools import dev_ministry_fighter_combo as combo  # noqa: E402
 
 WHO = list(combo.WHO)                   # 명단 20명 + 진화 보스 둘
+FULL_ROUTES_VS_OTHERS = 44              # 다른 몸(기후부·국방부) 44짝 가운데 끝까지 간 짝(2026-11-21 실측 44/44)
 
 
 def _combo_level(monkeypatch, name: str, **changes) -> None:
     """콤보를 곧바로 보는 난이도: 늦음 0, 늘 치고 특수기·잡기는 고르지 않으며, 한 번 정한 뒤 오래 쉰다(콤보 하나만 본다)."""
-    monkeypatch.setitem(cpu.LEVELS, name, replace(cpu.LEVELS[name], reaction=0, attack=100, special=0,
-                                                  rest=(600, 600), **changes))
+    fields = dict(reaction=0, attack=100, special=0, rest=(600, 600))
+    fields.update(changes)
+    monkeypatch.setitem(cpu.LEVELS, name, replace(cpu.LEVELS[name], **fields))
     monkeypatch.setattr(cpu, "THROW_CHANCE", 0)
 
 
@@ -1693,3 +1695,118 @@ def test_combo_state_does_not_leak_into_the_next_match(edition, monkeypatch):
     assert computer._combo is None
     computer.frame(_touching(character), 0)
     assert computer._combo is None or computer._combo.index == 0
+
+
+# 어려움: 보기 콤보(올려치기 공중 콤보) 순서
+
+def _route_moves(character, who: str) -> set:
+    """보기 콤보 단계에서 나가야 하는 동작 이름들."""
+    names = set()
+    for step_ in cpu_combo.route(who):
+        if step_[0] == "normal":
+            names.add(step_[1])
+        elif step_ == cpu_combo.LAUNCH_STEP:
+            names.add(content.LAUNCH)
+        else:
+            names.add(character.commands[step_[1]]["heavy"])
+    return names
+
+
+@pytest.mark.parametrize("who", WHO)
+def test_hard_cpu_lands_the_whole_route(edition, who, monkeypatch):
+    """어려움: 맞닿은 같은 캐릭터에게 보기 콤보가 도구로 같은 입력을 넣은 것과 같은 콤보 수·피해로 끝까지 들어간다."""
+    _combo_level(monkeypatch, "hard", route=100, combo=False)
+    character = edition.fighters[who]
+    expected = combo.play(character, cpu_combo.route(who), cpu_combo.ROUTE_DELAYS[who], tail=90)
+    assert expected.landed == len(cpu_combo.route(who))
+    players = (Cpu("hard", SeededDice(0)), Dummy("stand"))
+    assert _run_until_settled(_touching(character), players) == (expected.hits, expected.damage)
+
+
+@pytest.mark.parametrize("who", ["climate", "defense", "welfare"])
+def test_hard_route_mirror_is_the_same(edition, who, monkeypatch):
+    _combo_level(monkeypatch, "hard", route=100, combo=False)
+    character = edition.fighters[who]
+    left = _run_until_settled(_touching(character), (Cpu("hard", SeededDice(0)), Dummy("stand")))
+    right = _run_until_settled(_touching(character, side=1), (Dummy("stand"), Cpu("hard", SeededDice(0))), side=1)
+    assert left == right and left[0] >= 6
+
+
+@pytest.mark.parametrize("who", ["climate", "defense", "foreign"])
+def test_hard_route_with_full_meter_is_the_same_route(edition, who, monkeypatch):
+    """기력 가득에서도 올려치기 →↓→ 뒤의 끝 특수기가 초필살기로 읽히지 않고 같은 콤보로 끝난다(설계 12.3)."""
+    _combo_level(monkeypatch, "hard", route=100, combo=False, meter="none")
+    character = edition.fighters[who]
+    empty = _run_until_settled(_touching(character), (Cpu("hard", SeededDice(0)), Dummy("stand")))
+    game, players = _touching(character, meter=(100, 0)), (Cpu("hard", SeededDice(0)), Dummy("stand"))
+    supers = set(character.commands["super"].values())
+    moves, peak = set(), 0
+    for _ in range(260):
+        step(game, *players)
+        if game.fighters[0].move is not None:
+            moves.add(game.fighters[0].move.name)
+        mark = game.combo_marks[0]
+        peak = max(peak, mark[0] if mark else 0)
+    defender = game.fighters[1]
+    assert not moves & supers and (peak, defender.stats.health - defender.health) == empty
+
+
+@pytest.mark.parametrize("who", ["climate", "defense", "welfare"])
+def test_hard_route_stops_cleanly_at_the_wall(edition, who, monkeypatch):
+    """구석에서 시작해도(되밀림이 달라 끊길 수 있다) 콤보 상태에 갇히지 않고 곧 다시 친다."""
+    _combo_level(monkeypatch, "hard", route=100, combo=False, rest=(20, 20))
+    character = edition.fighters[who]
+    game = Match(character, character, intro=False)
+    wall = view_math.STAGE_W - match_module.WALL
+    game.fighters[0].x, game.fighters[1].x = (wall - combo.GAP) * SUB, wall * SUB
+    computer = Cpu("hard", SeededDice(0))
+    players, ended = (computer, Dummy("stand")), None
+    for tick in range(400):
+        step(game, *players)
+        if ended is None and tick > 5 and computer._combo is None:
+            ended = tick
+        if ended is not None and tick > ended + 1 and game.fighters[0].move is not None:
+            break
+    else:
+        pytest.fail(f"콤보가 끝나지 않았거나 끝난 뒤 다시 치지 않았다: {ended}")
+    assert ended < 300
+
+
+def test_hard_route_against_other_bodies_never_strays(edition, monkeypatch):
+    """키·몸이 다른 상대(기후부 장비형·국방부 맨몸형): 콤보 중 컴퓨터 쪽 동작은 모두 그 순서의 단계 동작이다. 끝까지 간
+    짝 수는 실측으로 하한을 둔다(작업 기록 '셋째 묶음')."""
+    _combo_level(monkeypatch, "hard", route=100, combo=False)
+    full = 0
+    for who in WHO:
+        character = edition.fighters[who]
+        allowed = _route_moves(character, who)
+        ender = character.commands[cpu_combo.ENDER[who]]["heavy"]
+        for rival in ("climate", "defense"):
+            game = Match(character, edition.fighters[rival], intro=False)
+            game.fighters[0].x, game.fighters[1].x = 150 * SUB, (150 + combo.GAP) * SUB
+            computer = Cpu("hard", SeededDice(0))
+            players, finished = (computer, Dummy("stand")), False
+            for _ in range(260):
+                active = computer._combo is not None
+                step(game, *players)
+                move = game.fighters[0].move
+                if active and move is not None:
+                    assert move.name in allowed, (who, rival, move.name)
+                    finished = finished or (move.name == ender and game.combos[0] > 0)
+            full += finished
+    assert full >= FULL_ROUTES_VS_OTHERS, full
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_hard_cpu_does_launch_in_real_matches(climate, defense, seed):
+    """어려움 컴퓨터끼리 한 판(기본 확률): 올려치기가 나온다(쉬움·보통은 test_cpu_never_launches가 0번을 지킨다)."""
+    game = Match(climate, defense, intro=False)
+    players = (Cpu("hard", SeededDice(seed)), Cpu("hard", SeededDice(seed + 100)))
+    launches = 0
+    for _ in range(match_module.ROUND_TICKS + 200):
+        step(game, *players)
+        launches += sum(fighter.move is not None and fighter.move.name == content.LAUNCH and fighter.move_tick == 0
+                        for fighter in game.fighters)
+        if game.phase == "over":
+            break
+    assert launches >= 1

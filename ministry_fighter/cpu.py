@@ -376,6 +376,9 @@ class Cpu:
                                                  for normal in reachable):
             return False
         level = self._level
+        if level.route and self._chance(level.route):       # 어려움: 보기 콤보(올려치기로 띄워 받아친다)
+            self._combo = _Combo(cpu_combo.route(who), cpu_combo.ROUTE_DELAYS[who])
+            return True
         if level.chain and self._chance(level.chain):
             self._combo = _Combo(cpu_combo.chain(who), cpu_combo.CHAIN_DELAYS)
             return True
