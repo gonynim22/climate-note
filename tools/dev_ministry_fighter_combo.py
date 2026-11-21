@@ -1,6 +1,6 @@
 """「정부대전」 콤보 재기(개발 도구, 콤보 설계 7절): 보기 콤보의 단계마다 '누를 수 있는 틱 수'를 실제 규칙으로 센다.
 
-    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_combo.py            # 기후부·국방부 표
+    .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_combo.py            # 22명 표(몇 분)
     .\\.venv\\Scripts\\python.exe tools/dev_ministry_fighter_combo.py --who climate
 
 - 따로 산수를 하지 않는다. `Match`를 그대로 돌려, 앞 단계가 맞은 틱부터 0~DELAYS틱 뒤에 다음 입력을 넣어 본 모든 경우
@@ -25,8 +25,18 @@ from ministry_fighter.inputs import InputFrame, hold, tap  # noqa: E402
 from ministry_fighter.match import Match  # noqa: E402
 from ministry_fighter.view_math import SUB  # noqa: E402
 
-WHO = ("climate", "defense")
-SPECIAL = {"climate": "qcb", "defense": "qcf"}       # 보기 콤보를 끝내는 특수기 커맨드(강 판)
+# 명단 20명 + 진화 보스 둘(연도판 edition.json 차례). 보스도 연습에서 사람이 고른다(콤보 설계 7절 둘째 묶음).
+# 새 캐릭터가 오면 tests/test_ministry_fighter_combo.py가 이 튜플과 연도판이 다르다고 알린다
+WHO = ("budget", "finance", "science", "education", "foreign", "unification", "justice", "defense", "interior",
+       "veterans", "culture", "agriculture", "industry", "welfare", "climate", "labor", "family", "land", "ocean", "sme",
+       "boss_finance", "boss_budget")
+# 보기 콤보를 끝내는 특수기 커맨드(강 판). 기후부·국방부는 첫 묶음 값, 나머지는 ender()가 찾은 값을 고정했다(2026-11-21)
+SPECIAL = {"climate": "qcb", "defense": "qcf",
+           "budget": "qcf", "finance": "qcb", "science": "qcf", "education": "qcf", "foreign": "qcb", "unification": "qcb",
+           "justice": "qcf", "interior": "qcf", "veterans": "qcf", "culture": "qcf", "agriculture": "qcf",
+           "industry": "qcf", "welfare": "qcf", "labor": "qcf", "family": "qcf", "land": "qcf", "ocean": "qcb",
+           "sme": "qcf", "boss_finance": "qcb", "boss_budget": "qcf"}
+ENDERS = ("qcf", "qcb", "charge_up")                 # ender()가 보는 차례
 GAP = 14                                             # 시작할 때 두 사람 사이(도트): 몸이 맞닿은 거리
 AT = 150                                             # 왼쪽 사람 자리(도트). 벽에서 멀다
 LEAD_AT = 120                                        # 뛰어들어 시작하는 판의 왼쪽 사람 자리(도트)
@@ -56,7 +66,7 @@ def _characters() -> dict:
     global _edition
     if _edition is None:
         _edition = content.load_edition(ROOT / "ministry_fighter" / "data")
-    return _edition.characters
+    return _edition.fighters                        # 명단 + 진화 보스
 
 
 def start(character, meter: int = 0, lead: tuple | None = None) -> Match:
@@ -236,6 +246,18 @@ STRONGEST = {
 }
 
 
+def ender(character) -> str | None:
+    """맞닿아 서서 낸 stand_main_heavy가 맞은 뒤 콤보로 이어지는 특수기 커맨드(강 판)를 ENDERS 차례로 찾아 처음 것.
+    올려치기가 필요 없다(보기 콤보 끝의 강 → 특수기만 본다). 없으면 None."""
+    for motion in ENDERS:
+        if motion not in character.commands:
+            continue
+        room, _delays = _search(character, (("normal", "stand_main_heavy"), ("command", motion, ("main_heavy",))))
+        if room and room[0] > 0:
+            return motion
+    return None
+
+
 def strongest_damage(who: str) -> int:
     """STRONGEST의 길들이 주는 가장 큰 피해. 어느 길이 끝까지 이어지지 않으면 ValueError(숫자가 바뀌어 길이 끊겼다)."""
     character = _characters()[who]
@@ -276,6 +298,8 @@ def mash_ticks(character) -> int | None:
 
 def report(who: str) -> str:
     character = _characters()[who]
+    if content.LAUNCH not in character.commands:
+        return f"[{who}] 올려치기 없음"
     steps = example(who)
     room, delays = _search(character, steps)
     names = [_target(character, step) for step in steps]
@@ -299,10 +323,11 @@ def report(who: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="정부대전 콤보 재기")
-    parser.add_argument("--who", choices=WHO, action="append", help="캐릭터(없으면 둘 다)")
+    parser.add_argument("--who", choices=WHO, action="append", help="캐릭터(없으면 22명 모두)")
+    parser.add_argument("--enders", action="store_true", help="캐릭터마다 ender()가 찾은 끝 특수기만 출력한다")
     arguments = parser.parse_args()
     for who in arguments.who or WHO:
-        print(report(who))
+        print(f"{who}: {ender(_characters()[who])}" if arguments.enders else report(who))
 
 
 if __name__ == "__main__":

@@ -123,6 +123,13 @@ def test_launcher_numbers_are_the_tuned_ones(edition):
         assert hit.blockstun - (30 - hit.active[0]) == -13      # 막히면 13틱 불리
 
 
+def test_tool_covers_every_fighter(edition):
+    """둘째 묶음(콤보 설계 7절): 도구가 명단 20명과 진화 보스 둘을 모두 잰다. 보스도 연습에서 사람이 고른다."""
+    assert set(combo.WHO) == set(edition.fighters)
+    assert set(combo.SPECIAL) == set(combo.WHO)
+    assert combo.SPECIAL["climate"] == "qcb" and combo.SPECIAL["defense"] == "qcf"
+
+
 def test_tool_start_puts_the_two_bodies_touching(edition):
     game = combo.start(edition.characters["climate"])
     assert (game.fighters[1].x - game.fighters[0].x) // SUB == combo.GAP
