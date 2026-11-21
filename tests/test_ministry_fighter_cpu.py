@@ -379,7 +379,7 @@ def test_bosses_sit_in_the_normal_band():
     지면 난이도를 낮추라는 안내를 띄운다. 사용자 결정 2026-11-17 '안내 넣기').
 
     2026-11-21 컴퓨터 콤보: 보스도 보통 사슬 콤보를 써서(25%) 최종 보스 20/80으로 하한 밑이라 한동안 20으로 넓혔다. 승률
-    묶음(보통 사슬 15%·피해 손질)에서 24로 되돌렸다: 중간 38·최종 26, 아무 단추 6·1.
+    묶음(보통 사슬 15%·피해 손질)에서 24로 되돌렸다: 중간 45·최종 31, 아무 단추 0(씨앗 8~15는 43·24).
     """
     middle = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
     final = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
@@ -400,7 +400,7 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
 
     이력: 콤보 첫 묶음(2026-11-20, 기본기 사슬)에서 대역이 보통 699/1600·어려움 86/1600으로 올라 한계를 54·16으로, 컴퓨터
     콤보 묶음(2026-11-21)에서 보통 518·어려움 62(산업 10·행안 15)로 내려 아래 10·어려움 10으로 넓혔다. 승률 묶음(보통 사슬
-    15%·피해 손질)에서 사용자 기준 16~48·8로 되돌렸다: 보통 579/1600(캐릭터마다 20~45)·어려움 8 이하.
+    15%·피해 손질)에서 사용자 기준 16~48·8로 되돌렸다: 보통 570/1600(캐릭터마다 19~45)·어려움 8 이하.
     """
     for character in TUNED:
         assert masher_wins["easy"][character] >= 68, masher_wins
@@ -426,7 +426,7 @@ def test_every_character_is_even_at_normal():
     짝은 스무 명을 맞춘 뒤 25~75%에서 넓혔다(사용자 결정 2026-11-17: 190짝 가운데 상성 14개가 남았다).
 
     2026-11-21 컴퓨터 콤보: 보통 컴퓨터가 사슬 콤보를 쓰자(25%) 합계가 334~573으로 벌어져(손발이 짧은 캐릭터는 맞닿아야
-    콤보를 시작한다) 한동안 34~64%로 넓혔다. 승률 묶음(보통 사슬 15%·피해 손질)에서 40~60%로 되돌렸다: 376~538(외교 376·산업 538).
+    콤보를 시작한다) 한동안 34~64%로 넓혔다. 승률 묶음(보통 사슬 15%·피해 손질)에서 40~60%로 되돌렸다: 382~539(외교 382·산업 539).
     """
     table = balance.win_tables("normal", 6, tuple(SEEDS), ids=TUNED, jobs=JOBS)
     pair_games = 6 * len(SEEDS)
@@ -524,7 +524,7 @@ def test_the_final_is_a_little_stronger_not_a_wall():
     이긴다(씨앗 40개). 늦음 3/4·확률 +10%p·쉬는 틱 3/4이던 보정은 벽이었다(씨앗 40개에서 0번, 보통 상대 23번).
 
     2026-11-21 컴퓨터 콤보: 보통 대역도 사슬 콤보를 쓰자(25%) 보통 23·결승 23으로 같아져 한동안 '≤'로 넓혔다. 승률 묶음이
-    보통 사슬을 15%로 내려(사용자 결정) '<'로 되돌렸다: 보통 24·결승 15(40번)."""
+    보통 사슬을 15%로 내려(사용자 결정) '<'로 되돌렸다: 보통 20·결승 18(40번)."""
     plain, final = balance.bout_wins("normal", 40), balance.bout_wins("normal", 40, final=True)
     assert 10 <= final < plain, (plain, final)               # 40번(4단계 최종 검토 뒤 20번에서 늘림: 흔들림이 컸다)
 
@@ -553,7 +553,7 @@ def test_rounds_mostly_end_by_ko_at_normal():
     시간 끝 3판 이하. 체력 144에서 22.5초·0판을 쟀다(체력 240 때는 43.1초·5판).
 
     2026-11-21 컴퓨터 콤보: 보통 컴퓨터가 사슬 콤보를 쓰자(25%) 18.3초·0판으로 줄어 한동안 아래 한계를 18초로 넓혔다. 승률
-    묶음이 보통 사슬을 15%로 내려(사용자 결정) 20초로 되돌렸다: 20.2초·시간 끝 0판."""
+    묶음이 보통 사슬을 15%로 내려(사용자 결정) 20초로 되돌렸다: 20.1초·시간 끝 0판."""
     seconds, timeouts, _draws = balance.round_lengths("normal", 12, 0, ids=REFERENCE)
     assert 20 <= seconds <= 32 and timeouts <= 3, (seconds, timeouts)
 

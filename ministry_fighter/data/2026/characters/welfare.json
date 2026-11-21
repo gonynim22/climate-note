@@ -20,7 +20,7 @@
   "hurt_air": [-6, 4, 6, 31]
  },
  "moves": {
-  "stand_main_light": {"anim": "stand_main_light", "ticks": [1, 2, 3, 3, 3], "cancel": 10, "hits": [{"active": [3, 5], "box": [5, 16, 12, 21], "damage": 4, "guard": "any", "hitstun": 12, "blockstun": 9, "push": 6}]},
+  "stand_main_light": {"anim": "stand_main_light", "ticks": [1, 2, 3, 3, 3], "cancel": 10, "hits": [{"active": [3, 5], "box": [5, 16, 12, 21], "damage": 5, "guard": "any", "hitstun": 12, "blockstun": 9, "push": 6}]},
   "stand_main_heavy": {"anim": "stand_main_heavy", "ticks": [3, 5, 4, 4, 5, 5], "cancel": 8, "advance": [[3, 8, 26]], "hits": [{"active": [8, 11], "box": [6, 14, 14, 20], "damage": 14, "guard": "any", "hitstun": 18, "blockstun": 13, "push": 10}]},
   "stand_sub_light": {"anim": "stand_sub_light", "ticks": [1, 2, 3, 3, 3], "cancel": 10, "hits": [{"active": [3, 5], "box": [6, 6, 15, 11], "damage": 4, "guard": "any", "hitstun": 11, "blockstun": 8, "push": 5}]},
   "stand_sub_heavy": {"anim": "stand_sub_heavy", "ticks": [3, 4, 3, 3, 6, 6], "hits": [{"active": [7, 12], "box": [5, 9, 14, 17], "damage": 14, "guard": "any", "hitstun": 18, "blockstun": 14, "push": 12}]},

@@ -282,7 +282,7 @@ STRONGEST = {
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("command", "qcf", ("main_heavy",)), ("normal", "stand_sub_light"), ("normal", "stand_main_heavy"),
                   ("command", "super", ("main_heavy",))),
-                 (0, 0, 22, 16, 30, 0, 0)),),          # 피해 56
+                 (0, 0, 22, 16, 30, 0, 0)),),          # 피해 55
     "foreign": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
@@ -357,7 +357,7 @@ STRONGEST = {
     "boss_budget": ((None,
                  (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
                   ("command", "super", ("main_heavy",))),
-                 (0, 0, 12)),),          # 피해 58
+                 (0, 0, 12)),),          # 피해 56
 }
 
 
