@@ -326,7 +326,7 @@ STRONGEST = {
                  (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
                   ("command", "charge_up", ("main_heavy",)), ("command", "qcb", ("main_heavy",)),
                   ("command", "qcf", ("main_heavy",)), ("command", "qcf", EX)),
-                 (0, 0, 4, 26, 8, 34)),),          # 피해 84
+                 (0, 0, 4, 26, 8, 34)),),          # 피해 72(84에서 건강 검진 강 19 → 13, 2026-11-21 승률 묶음)
     "labor": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
@@ -334,9 +334,9 @@ STRONGEST = {
                  (0, 0, 22, 20, 14, 0, 0)),),          # 피해 71
     "family": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
-                  ("command", "qcf", EX), ("normal", "stand_main_heavy"), ("command", "qcf", EX),
-                  ("normal", "crouch_main_heavy")),
-                 (0, 0, 22, 2, 18, 6, 26)),),          # 피해 76
+                  ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 20, 14, 0, 0)),),          # 피해 72(따뜻한 안부 강화판 16 → 12 뒤 다시 찾은 길, 전 길 76 → 70)
     "land": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("command", "qcb", ("main_heavy",)), ("normal", "stand_main_heavy"),
