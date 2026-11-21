@@ -500,6 +500,28 @@ def test_a_motion_that_already_fired_is_not_the_first_half_of_the_super():
     assert run((6, 2), (2, 2), (6, 2), (5, 10), (2, 2), (3, 2), (6, 1, H)).commands(H)[0] == "super"
 
 
+def test_presses_that_do_not_spoil_the_first_half_of_the_super():
+    """앞 절반을 막는 누름은 앞 돌리기의 → 부터 둘째 ↓ 앞까지다(검토 2026-11-21). 앞 돌리기의 ↓ 에서 누른 앉아 약, 둘째 ↓ 에서
+    누른 약, 앞 돌리기의 → 에서 먼저 누른 이 단추(다시 읽기)는 막지 않는다."""
+    assert run((2, 1, L), (3, 1), (6, 1), (2, 1), (3, 1), (6, 1, H)).commands(H)[0] == "super"
+    assert run((2, 1), (3, 1), (6, 1), (2, 1, L), (3, 1), (6, 1, H)).commands(H)[0] == "super"
+    assert run((2, 1), (3, 1), (6, 1, H), (2, 1), (3, 1), (6, 1)).commands(H)[0] == "super"
+
+
+def test_rising_family_wins_when_the_super_reading_is_only_a_sit_or_a_wobble():
+    """검토 2026-11-21: →↓→ 로도 읽히는 ↓→↓→ 는 초필살기가 찾은 앞 돌리기를 직접 본다.
+    · ↙ 로 앉아 있다가 ← 를 거쳐(↓ 를 먼저 뗐다) → 를 누르고 키가 겹쳐 ↘ 가 낀 꼴도 앉아 있던 것이다(중요 1).
+    · 서서 넣은 →↓→ 의 아래 구간에서 레버가 ↓/↘ 사이를 떨린 꼴(→ ↓ ↘ ↓ →)은 앞 돌리기가 →↓→ 안에 있다(사소 6, 전부터)."""
+    sat = run((1, 30), (4, 1), (6, 2), (3, 1), (2, 2), (3, 1), (6, 1, L)).commands(L)
+    assert sat[:2] == ("launch", "charge_up") and "super" not in sat
+    sat = run((1, 30), (6, 2), (3, 1), (2, 2), (6, 1, L)).commands(L)
+    assert sat[:2] == ("launch", "charge_up") and "super" not in sat
+    wobble = run((6, 2), (2, 2), (3, 1), (2, 1), (6, 1, H)).commands(H)
+    assert wobble[:2] == ("launch", "charge_up") and "super" not in wobble
+    # 잠깐(SIT_TICKS 틱 안) 쥔 ↙ 뒤의 같은 꼴은 초필살기가 먼저다
+    assert run((1, 3), (4, 1), (6, 2), (3, 1), (2, 2), (3, 1), (6, 1, L)).commands(L)[0] == "super"
+
+
 def test_forward_down_forward_right_after_a_crouch_is_not_launch():
     assert "launch" not in run((2, 10), (6, 3), (2, 3), (6, 2, H)).commands(H)
     assert "launch" not in run((2, 10), (5, 3), (6, 3), (2, 3), (6, 2, H)).commands(H)
@@ -511,6 +533,9 @@ def test_slow_or_broken_taps_are_not_launch():
     assert "launch" not in run((6, 4), (2, 3), (5, inputs.LAUNCH_GAP + 1), (6, 2, H)).commands(H)
     assert "launch" not in run((6, 4), (2, 3), (4, 1), (6, 2, H)).commands(H)        # 사이에 뒤가 끼었다
     assert "launch" not in run((4, 4), (2, 3), (4, 2, H)).commands(H)                # 뒤쪽은 아니다
+    # 마지막 → 뒤 BUTTON_GAP 틱까지는 단추가 늦어도 되고, 그보다 늦으면 아니다(검토 2026-11-21)
+    assert run((6, 2), (2, 2), (6, 1), (5, inputs.BUTTON_GAP - 1), (5, 1, H)).commands(H)[0] == "launch"
+    assert "launch" not in run((6, 2), (2, 2), (6, 1), (5, inputs.BUTTON_GAP), (5, 1, H)).commands(H)
 
 
 def test_button_on_the_down_of_the_taps_is_a_crouch_normal():
