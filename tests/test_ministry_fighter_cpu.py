@@ -378,20 +378,17 @@ def test_bosses_sit_in_the_normal_band():
     아무 단추에 특히 강해 아래 한계는 두지 않는다: 체력 620에서 중간 8·최종 2/80. 처음 하는 사람은 쉬움으로 넘고, 보스에게
     지면 난이도를 낮추라는 안내를 띄운다. 사용자 결정 2026-11-17 '안내 넣기').
 
-    임시(2026-11-21 컴퓨터 콤보, 콤보 설계 14.4절 사용자 결정 '넘으면 임시로 넓히기'): 보스도 보통 사슬 콤보를 써서
-    보통 대역이 최종 보스를 이기는 판이 20/80으로 하한 24 밑이다(중간 보스 45, 아무 단추 2·0). 승률 묶음까지 최종 보스
-    하한을 FINAL_BOSS_LOW(20)로 둔다. 되돌릴 자리: FINAL_BOSS_LOW를 24로.
+    2026-11-21 컴퓨터 콤보: 보스도 보통 사슬 콤보를 써서(25%) 최종 보스 20/80으로 하한 밑이라 한동안 20으로 넓혔다. 승률
+    묶음(보통 사슬 15%·피해 손질)에서 24로 되돌렸다: 중간 38·최종 26, 아무 단추 6·1.
     """
     middle = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
     final = balance.boss_table("normal", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
     masher_middle = balance.boss_table("masher", 10, tuple(SEEDS), boss="boss_finance", jobs=JOBS)
     masher = balance.boss_table("masher", 10, tuple(SEEDS), boss="boss_budget", jobs=JOBS)
-    assert 32 <= middle <= 56 and FINAL_BOSS_LOW <= final <= 48 and masher_middle <= 28 and masher <= 28, (
+    assert 32 <= middle <= 56 and 24 <= final <= 48 and masher_middle <= 28 and masher <= 28, (
         middle, final, masher_middle, masher)
 
 
-FINAL_BOSS_LOW = 20                     # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 24(30%). 위 시험의 '임시' 설명
-NORMAL_LOW, NORMAL_HIGH, HARD_LIMIT = 10, 48, 10    # 보통 아래·어려움 한계는 임시(사용자 기준 16·8). 보통 위는 사용자 기준
 
 
 @pytest.mark.timeout(400)        # 대역 고정물(난이도 넷 × 스무 명 × 80판)이 약 100초다
@@ -401,22 +398,15 @@ def test_a_button_masher_beats_easy_and_loses_to_hard(masher_wins):
     아무 단추나 누르는 사람(처음 하는 사람의 대역)이 이기는 판: 쉬움 85% 이상, 쉬움 결승 60% 이상, 보통 20~60%,
     어려움 10% 이하(80판 기준 68·48·16~48·8). 보통은 스무 명을 맞춘 뒤 25~55%에서 넓혔다(사용자 결정 2026-11-17).
 
-    임시(2026-11-20 콤보 첫 묶음): 기본기 사슬이 생겨 아무 단추 대역도 약 → 강이 이어진다. 1600판 중 이긴 판이
-    보통 566 → 699(35% → 44%, 법무부 한 명이 53판으로 48판을 넘음), 어려움 49 → 86(3% → 5%, 다섯 캐릭터가 8판을 넘음:
-    통일 11·국방 10·보훈 9·성평등 9·중기 15), 쉬움은 그대로다. 사슬 창을 2~4틱으로 좁혀도 같았다(진짜 콤보에서 오는
-    이득이다). 컴퓨터가 콤보를 배우는 묶음과 맨 마지막 승률 맞추기 전까지 보통 위 한계를 54판, 어려움 한계를 16판으로
-    둔다. 사용자 기준(보통 48·어려움 8)을 되돌릴 자리다: NORMAL_HIGH·HARD_LIMIT를 48·8로 돌리면 된다.
-
-    2026-11-21 컴퓨터 콤보(콤보 설계 14절): 컴퓨터도 사슬·공중 콤보를 쓰자(시작 거리 ROUTE_GAP·CHAIN_GAP 안에서만) 1600판 중
-    이긴 판이 보통 699 → 518(32%, 캐릭터마다 10~40), 어려움 86 → 62(0~10)로 내렸다. 보통 위 한계는 사용자 기준 48을 다시
-    지킨다(임시 54를 되돌렸다). 보통 컴퓨터가 센 산업 10·행안 15가 아래 한계 16 밑이고 어려움 한 캐릭터가 10판이라, 승률
-    묶음까지 NORMAL_LOW 10·HARD_LIMIT 10으로 둔다(사용자 결정 '넘으면 임시로 넓히기'). 되돌릴 자리: 16·8로.
+    이력: 콤보 첫 묶음(2026-11-20, 기본기 사슬)에서 대역이 보통 699/1600·어려움 86/1600으로 올라 한계를 54·16으로, 컴퓨터
+    콤보 묶음(2026-11-21)에서 보통 518·어려움 62(산업 10·행안 15)로 내려 아래 10·어려움 10으로 넓혔다. 승률 묶음(보통 사슬
+    15%·피해 손질)에서 사용자 기준 16~48·8로 되돌렸다: 보통 579/1600(캐릭터마다 20~45)·어려움 8 이하.
     """
     for character in TUNED:
         assert masher_wins["easy"][character] >= 68, masher_wins
         assert masher_wins["easy_final"][character] >= 48, masher_wins
-        assert NORMAL_LOW <= masher_wins["normal"][character] <= NORMAL_HIGH, masher_wins
-        assert masher_wins["hard"][character] <= HARD_LIMIT, masher_wins
+        assert 16 <= masher_wins["normal"][character] <= 48, masher_wins
+        assert masher_wins["hard"][character] <= 8, masher_wins
 
 
 def test_masher_wins_fall_as_the_level_rises(masher_wins):
@@ -428,9 +418,6 @@ def test_masher_wins_fall_as_the_level_rises(masher_wins):
             assert masher_wins[easier][character] + 2 >= masher_wins[harder][character], (character, masher_wins)
 
 
-TOTAL_SHARE = (0.34, 0.64)              # 임시(2026-11-21 컴퓨터 콤보): 사용자 기준은 (0.4, 0.6). 아래 시험의 '임시' 설명
-
-
 @pytest.mark.timeout(400)        # 짝 190개 × 48판이 약 200초다
 def test_every_character_is_even_at_normal():
     """설계 12절: 한쪽으로 크게 기운 캐릭터가 없다(보통 컴퓨터끼리 짝마다 씨앗 8개 × 6판, 자리 반씩).
@@ -438,16 +425,15 @@ def test_every_character_is_even_at_normal():
     캐릭터마다 다른 모두에 대한 합계가 40~60%(스무 명이면 912판 중 365~547승), 어느 짝도 15~85%(48판 중 8~40승)다.
     짝은 스무 명을 맞춘 뒤 25~75%에서 넓혔다(사용자 결정 2026-11-17: 190짝 가운데 상성 14개가 남았다).
 
-    임시(2026-11-21 컴퓨터 콤보, 사용자 결정 '넘으면 임시로 넓히기'): 보통 컴퓨터가 사슬 콤보를 쓰자 합계가 319~577로
-    벌어졌다(센 쪽 산업 577·기획처 555, 약한 쪽 문체 319·외교 321·국방 350. 손발이 짧은 셋은 맞닿아야 콤보를 시작한다).
-    짝은 8~40으로 그대로다. 승률 묶음까지 합계를 TOTAL_SHARE(34~64%)로 둔다. 되돌릴 자리: TOTAL_SHARE를 (0.4, 0.6)으로.
+    2026-11-21 컴퓨터 콤보: 보통 컴퓨터가 사슬 콤보를 쓰자(25%) 합계가 334~573으로 벌어져(손발이 짧은 캐릭터는 맞닿아야
+    콤보를 시작한다) 한동안 34~64%로 넓혔다. 승률 묶음(보통 사슬 15%·피해 손질)에서 40~60%로 되돌렸다: 376~538(외교 376·산업 538).
     """
     table = balance.win_tables("normal", 6, tuple(SEEDS), ids=TUNED, jobs=JOBS)
     pair_games = 6 * len(SEEDS)
     games = pair_games * (len(TUNED) - 1)
     for character in TUNED:
         total = sum(table[(character, other)] for other in TUNED if other != character)
-        assert TOTAL_SHARE[0] * games <= total <= TOTAL_SHARE[1] * games, (character, total, table)
+        assert 0.4 * games <= total <= 0.6 * games, (character, total, table)
     for pair, wins in table.items():
         assert 0.15 * pair_games <= wins <= 0.85 * pair_games, (pair, wins, table)
 

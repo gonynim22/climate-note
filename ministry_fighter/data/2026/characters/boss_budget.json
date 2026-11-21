@@ -21,11 +21,11 @@
  },
  "moves": {
   "stand_main_light": {"anim": "stand_main_light", "ticks": [2, 2, 3, 4, 3], "cancel": 10, "hits": [{"active": [4, 6], "box": [10, 18, 33, 32], "damage": 4, "guard": "any", "hitstun": 12, "blockstun": 9, "push": 6}]},
-  "stand_main_heavy": {"anim": "stand_main_heavy", "ticks": [4, 5, 4, 5, 5, 5], "cancel": 8, "hits": [{"active": [9, 12], "box": [13, 18, 37, 32], "damage": 14, "guard": "any", "hitstun": 18, "blockstun": 13, "push": 10}]},
+  "stand_main_heavy": {"anim": "stand_main_heavy", "ticks": [4, 5, 4, 5, 5, 5], "cancel": 8, "hits": [{"active": [9, 12], "box": [13, 18, 37, 32], "damage": 13, "guard": "any", "hitstun": 18, "blockstun": 13, "push": 10}]},
   "stand_sub_light": {"anim": "stand_sub_light", "ticks": [1, 2, 3, 3, 3], "cancel": 10, "hits": [{"active": [3, 5], "box": [5, 8, 20, 18], "damage": 3, "guard": "any", "hitstun": 11, "blockstun": 8, "push": 5}]},
   "stand_sub_heavy": {"anim": "stand_sub_heavy", "ticks": [4, 4, 2, 2, 7, 7], "advance": [[6, 9, 41]], "hits": [{"active": [8, 11], "box": [3, 13, 18, 33], "damage": 12, "guard": "any", "hitstun": 17, "blockstun": 13, "push": 14}]},
   "crouch_main_light": {"anim": "crouch_main_light", "ticks": [2, 2, 3, 3, 3], "cancel": 10, "hits": [{"active": [4, 6], "box": [10, 10, 31, 22], "damage": 3, "guard": "any", "hitstun": 11, "blockstun": 8, "push": 5}]},
-  "crouch_main_heavy": {"anim": "crouch_main_heavy", "ticks": [3, 4, 4, 8, 8], "hits": [{"active": [7, 10], "box": [10, 0, 32, 15], "damage": 11, "guard": "low", "hitstun": 14, "blockstun": 12, "push": 8, "knockdown": true}]},
+  "crouch_main_heavy": {"anim": "crouch_main_heavy", "ticks": [3, 4, 4, 8, 8], "hits": [{"active": [7, 10], "box": [10, 0, 32, 15], "damage": 10, "guard": "low", "hitstun": 14, "blockstun": 12, "push": 8, "knockdown": true}]},
   "crouch_sub_light": {"anim": "crouch_sub_light", "ticks": [2, 2, 3, 3, 4], "cancel": 8, "hits": [{"active": [4, 6], "box": [6, 0, 20, 9], "damage": 3, "guard": "low", "hitstun": 11, "blockstun": 8, "push": 5}]},
   "crouch_sub_heavy": {"anim": "crouch_sub_heavy", "ticks": [3, 3, 3, 2, 8, 8], "hits": [{"active": [6, 10], "box": [1, 13, 19, 33], "damage": 12, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 8}]},
   "jump_main_light": {"anim": "jump_main_light", "ticks": [4, 8, 6], "hits": [{"active": [4, 11], "box": [8, 15, 31, 28], "damage": 4, "guard": "high", "hitstun": 12, "blockstun": 9, "push": 6}]},

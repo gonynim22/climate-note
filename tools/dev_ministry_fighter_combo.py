@@ -267,7 +267,7 @@ STRONGEST = {
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
                   ("command", "super", ("main_heavy",))),
-                 (0, 0, 22, 18, 0, 0)),),          # 피해 57
+                 (0, 0, 22, 18, 0, 0)),),          # 피해 55
     "finance": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "stand_main_light"), ("normal", "stand_main_heavy"),
@@ -297,11 +297,11 @@ STRONGEST = {
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "crouch_main_light"), ("normal", "stand_sub_heavy"), ("normal", "stand_sub_light"),
                   ("command", "qcf", ("main_heavy",))),
-                 (0, 0, 22, 22, 0, 16, 0)),),          # 피해 56
+                 (0, 0, 22, 22, 0, 16, 0)),),          # 피해 58
     "interior": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("command", "qcf", EX),
                   ("normal", "crouch_main_light"), ("command", "qcf", EX), ("normal", "stand_main_heavy")),
-                 (0, 0, 18, 28, 0, 20)),),          # 피해 55
+                 (0, 0, 18, 28, 0, 20)),),          # 피해 53
     "veterans": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "crouch_main_heavy"), ("normal", "stand_main_light"),
@@ -321,7 +321,7 @@ STRONGEST = {
                   ("normal", "stand_main_light"), ("command", "qcf", ("main_heavy",)),
                   ("normal", "stand_main_light"), ("command", "qcf", ("main_heavy",)),
                   ("command", "super", ("main_heavy",))),
-                 (0, 0, 42, 0, 42, 0, 38)),),          # 피해 66
+                 (0, 0, 42, 0, 42, 0, 38)),),          # 피해 61
     "welfare": ((None,
                  (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
                   ("command", "charge_up", ("main_heavy",)), ("command", "qcb", ("main_heavy",)),
@@ -357,7 +357,7 @@ STRONGEST = {
     "boss_budget": ((None,
                  (("normal", "stand_main_heavy"), ("command", "qcf", ("main_heavy",)),
                   ("command", "super", ("main_heavy",))),
-                 (0, 0, 12)),),          # 피해 59
+                 (0, 0, 12)),),          # 피해 58
 }
 
 
