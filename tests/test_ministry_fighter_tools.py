@@ -54,6 +54,14 @@ def test_reel_sheet_writes_a_labelled_overview_and_frames_without_ffmpeg(qapp, t
     assert not list(tmp_path.glob("*.mp4"))                   # ffmpeg를 주지 않으면 장만 남긴다
 
 
+def test_launch_reel_writes_frames_for_each_fighter(qapp, tmp_path):
+    """올려치기 모음 영상(콤보 둘째 묶음): 캐릭터마다 이름 띠 장 + 보기 콤보를 두 틱마다 한 장(실제 게임 그림)."""
+    from tools import dev_ministry_fighter_combo as combo
+    folder = reel.write_launch(("climate", "labor"), tmp_path, zoom=1)
+    expected = sum(reel.LAUNCH_BAND + len(combo.script(who)) // reel.MATCH_EVERY for who in ("climate", "labor"))
+    assert folder == tmp_path / "launch_frames" and len(list(folder.glob("*.png"))) == expected
+
+
 def test_reel_lineup_puts_new_looks_beside_the_references(qapp, tmp_path):
     """4단계 겉모습 승인 영상: 기준 둘 + 새 넷이 3칸씩 두 줄, 폭 1,600 이하, 동작 순서대로 장이 나온다."""
     from PySide6.QtGui import QImage

@@ -22,6 +22,8 @@
   `<out>/evolve_frames/`와 `evolve.mp4`(초당 30장)에 낸다. `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
 - `--ending <주장>`: 그 주장의 엔딩 85.5초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
   낸다. `--still`이면 움직임 끄기로, `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
+- `--launch [IDS]`: 올려치기 모음(콤보 둘째 묶음). 캐릭터마다 보기 콤보를 실제 게임 그림으로 `<out>/launch_frames/`와
+  `launch.mp4`(초당 24장, 실제 빠르기)에 낸다. IDS가 없으면 명단 20명과 진화 보스 둘.
 - `--screens`: 제목·팀 짜기·대진 소개·겨루기·이긴/진 결과·멈춤·기술표·우승 화면을 배율 3으로 `<out>/screens/`에
   한 장씩 쓴다(글꼴을 바꾸기 전·뒤 비교, 엔딩 계획 관문 0).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
@@ -98,6 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="무대마다 끝에서 끝까지 걷기 4초 + 보통 컴퓨터끼리 6초를 이어 녹화한다(쉼표로 구분).")
     parser.add_argument("--out", required=True, metavar="DIR", help="결과 폴더.")
     parser.add_argument("--ffmpeg", metavar="EXE", help="ffmpeg 실행 파일. 주면 MP4까지 만든다.")
+    parser.add_argument("--launch", nargs="?", const="", metavar="IDS",
+                        help="올려치기 모음 영상(launch_frames/, launch.mp4). 쉼표로 캐릭터, 없으면 22명 모두.")
     return parser
 
 
@@ -441,6 +445,61 @@ def write_match(out: Path, seconds: int | None = None, cpu: str | None = None, l
             step(ticks=3 * TICKS_PER_SECOND)                 # 이긴 쪽이 기뻐하고 진 쪽이 주저앉는 모습까지
     except Done:
         pass
+    return folder
+
+
+LAUNCH_BAND = FIGHT_FPS // 2                             # 올려치기 모음: 캐릭터마다 이름 띠만 보이는 장(0.5초)
+
+
+def write_launch(ids: tuple, out: Path, *, zoom: int = MATCH_ZOOM) -> Path:
+    """올려치기 모음(콤보 둘째 묶음): 캐릭터마다 이름 띠 0.5초 뒤 보기 콤보(약 → 약 → 올려치기 → 받아치기 → 특수기,
+    tools/dev_ministry_fighter_combo.script)를 실제 게임 그림(새 그림 시트)으로 두 틱마다 한 장씩 `<out>/launch_frames/`에
+    쓰고 그 폴더를 돌려준다. 맞는 쪽은 같은 캐릭터다. 고른 그림 장이 타격 틱에 위로 치는지 사용자가 영상으로 본다."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from PySide6.QtGui import QColor, QFont, QPainter
+
+    from ministry_fighter import content, render
+    from tools import dev_ministry_fighter_combo as combo
+
+    edition = content.load_edition(content.data_folder())
+    painter = render.ScenePainter(edition, hd=True)
+    folder = out / "launch_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    count = 0
+
+    def save(match, label: str) -> None:
+        nonlocal count
+        image = painter.paint_scaled(match, zoom)
+        brush = QPainter(image)
+        try:
+            painter.overlay(brush, match, zoom)
+            band = 12 * zoom                                  # 아래쪽 띠: 기관 이름 · 올려치기
+            brush.fillRect(0, image.height() - band, image.width(), band, QColor(0, 0, 0, 160))
+            font = QFont("Malgun Gothic")
+            font.setPixelSize(max(9, 8 * zoom))
+            font.setBold(True)
+            brush.setFont(font)
+            brush.setPen(QColor("#ffffff"))
+            brush.drawText(4 * zoom, image.height() - 3 * zoom, label)
+        finally:
+            brush.end()
+        image.save(str(folder / f"{count:04d}.png"))
+        count += 1
+
+    for ident in ids:
+        character = combo._characters()[ident]
+        frames = combo.script(ident)
+        match = combo.start(character)
+        label = f"{character.name} · 올려치기"
+        for _ in range(LAUNCH_BAND):
+            save(match, label)
+        for frame in frames:
+            match.step(frame, combo.NEUTRAL)
+            if match.tick % MATCH_EVERY == 0:
+                save(match, label)
     return folder
 
 
@@ -921,11 +980,22 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
     if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
-            or args.evolve or args.screens or args.ending):
+            or args.evolve or args.screens or args.ending or args.launch is not None):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
               " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화), --evolve(진화 장면)"
-              " 또는 --screens(메뉴 화면 사진)")
+              " 또는 --screens(메뉴 화면 사진), --launch(올려치기 모음)")
         return 2
+    if args.launch is not None:
+        from tools import dev_ministry_fighter_combo as combo
+        ids = tuple(name for name in args.launch.split(",") if name) or combo.WHO
+        unknown = [name for name in ids if name not in combo.WHO]
+        if unknown:
+            print(f"없는 캐릭터: {', '.join(unknown)}")
+            return 2
+        frames = write_launch(ids, out, zoom=args.zoom)
+        print(f"올려치기 모음: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "launch.mp4", FIGHT_FPS):
+            return 1
     if args.screens:
         folder = write_screens(out)
         print(f"메뉴 화면 사진: {len(list(folder.glob('*.png')))}장 → {folder}")
