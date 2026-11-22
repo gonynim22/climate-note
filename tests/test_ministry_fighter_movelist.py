@@ -35,9 +35,15 @@ def test_counters_and_grabs_are_named_from_the_data(edition):
              for entry in movelist.entries(character)}
     counters = {key for key, kind in kinds.items() if kind == "counter"}
     grabs = {key for key, kind in kinds.items() if kind == "grab"}
-    assert counters == {("budget", "qcb"), ("justice", "qcb"), ("veterans", "qcb"), ("boss_budget", "qcb"),
-                        ("justice", "super")}
+    assert counters == {("budget", "qcb"), ("justice", "qcb"), ("veterans", "qcb"), ("boss_budget", "qcb")}
     assert grabs == {("foreign", "qcf"), ("unification", "qcf"), ("ocean", "qcf"), ("ocean", "super")}
+
+
+def test_justice_super_is_listed_as_a_rush_that_catches(edition):
+    """법 앞에 평등(2026-11-22 치면서 받기)은 받기만 하는 자세가 아니라 돌진이고, 설명이 그 사이 받아친다고 알린다."""
+    entry = _entry(edition, "justice", "super")
+    assert (entry.kind, entry.family) == ("rush", "attack")
+    assert entry.text == labels.KIND_TEXT["rush_counter"] and entry.tags == (labels.TAG_SUPER,)
 
 
 def test_kind_follows_the_heavy_version_shown_in_the_demo(edition):
@@ -75,8 +81,23 @@ def test_invincible_special_gets_a_tag_but_super_gets_meter(edition):
         assert last.tags[0] == labels.TAG_SUPER and labels.TAG_INVINCIBLE not in last.tags
 
 
+def test_justice_super_demo_strikes_then_tosses_without_counter_words(edition):
+    """법 앞에 평등 시범(2026-11-22): 나가는 동안 받는 창 빛은 보이되 '받는 자세'·'닿으면 되받아침'·'회수!'는 받기만 하는
+    기술의 글이라 쓰지 않는다(앞으로 나간 그림이 오른쪽 위 글과 겹쳤다). 저울 뒤에는 넘기는 동작이 이어진다."""
+    character = edition.fighters["justice"]
+    entry = _entry(edition, "justice", "super")
+    move = character.moves[entry.move]
+    frames = [movelist.demo(edition, character, entry, movelist.LEAD_TICKS + t) for t in range(move.total)]
+    assert any(frame.glow for frame in frames) and all(frame.note == "" for frame in frames)
+    after = movelist.demo(edition, character, entry, movelist.LEAD_TICKS + move.total + 1)
+    assert after.anim == character.moves[move.counter.toss].anim and not after.caught and after.note == ""
+    still = movelist.demo(edition, character, entry, 0, motion=False)
+    assert still.note == ""
+
+
 def test_super_keeps_its_kind_tag_after_meter(edition):
-    assert _entry(edition, "justice", "super").tags == (labels.TAG_SUPER, labels.TAG_COUNTER)
+    assert _entry(edition, "justice", "super").tags == (labels.TAG_SUPER,)    # 2026-11-22 치면서 받는 돌진(막는 법 딱지 없음)
+    assert _entry(edition, "justice", "qcb").tags == (labels.TAG_COUNTER,)
     assert _entry(edition, "ocean", "super").tags == (labels.TAG_SUPER, labels.TAG_GRAB)
 
 

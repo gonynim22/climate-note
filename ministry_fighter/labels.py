@@ -66,7 +66,8 @@ BUTTON_STRENGTHS, BUTTON_ANY, TIMES_TWO = "약·강", "단추", "×2"   # 커맨
 KIND_NAMES = {"shot": "날리기", "rush": "돌진", "hit": "치기", "grab": "붙잡기", "counter": "받아넘기기"}
 KIND_TEXT = {"shot": "멀리 날려 맞힌다 · 화면에 하나만", "arc": "포물선으로 던져 멀리서 맞힌다",
              "rush": "앞으로 달려들며 친다", "hit": "그 자리에서 크게 친다", "grab": "붙어서 잡아 던진다 · 막을 수 없다",
-             "counter": "빛나는 동안 닿은 타격을 되받아친다"}      # 오른쪽 판 글 폭(118도트)에 5도트 한 줄로 든다
+             "counter": "빛나는 동안 닿은 타격을 되받아친다",      # 오른쪽 판 글 폭(118도트)에 5도트 한 줄로 든다
+             "rush_counter": "달려들며 치고 닿으면 받아친다"}       # 치면서 받는 돌진(법 앞에 평등, 2026-11-22)
 TAG_LOW, TAG_HIGH, TAG_MIXED = "앉아 막기", "서서 막기", "아래·위 섞임"
 TAG_GRAB, TAG_COUNTER, TAG_INVINCIBLE, TAG_SUPER = "못 막음", "탄은 못 받음", "무적", "기력 가득"
 GUARD_TEXT = {TAG_LOW: "앉아서만 막힌다", TAG_HIGH: "서서만 막힌다", TAG_MIXED: "아래·위를 섞어 친다"}

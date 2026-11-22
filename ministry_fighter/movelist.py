@@ -33,7 +33,7 @@ class Entry:
 
 
 def kind_of(move: Move) -> str:
-    if move.counter is not None:
+    if move.counter is not None and not move.hits:      # 치면서 받는 동작(법 앞에 평등, 2026-11-22)은 치기·돌진이다
         return "counter"
     if move.throw:
         return "grab"
@@ -77,9 +77,9 @@ def _entry(character: Character, motion: str) -> Entry:
     elif heavy.invulnerable is not None and kind not in ("grab", "counter"):
         tags.append(labels.TAG_INVINCIBLE)
     arc = kind == "shot" and heavy.projectile.drop > 0
+    text = "arc" if arc else "rush_counter" if kind == "rush" and heavy.counter is not None else kind
     return Entry(motion, character.command_names[motion], kind, FAMILIES[kind], tuple(tags),
-                 labels.KIND_TEXT["arc" if arc else kind], labels.GUARD_TEXT.get(guard, ""), shown,
-                 is_super, buttons)
+                 labels.KIND_TEXT[text], labels.GUARD_TEXT.get(guard, ""), shown, is_super, buttons)
 
 
 def entries(character: Character) -> tuple:
@@ -167,7 +167,10 @@ def _key_tick(move: Move) -> int:
 def demo(edition, character: Character, entry: Entry, clock: int, motion: bool = True) -> DemoFrame:
     move = character.moves[entry.move]
     counter = move.counter is not None
-    stance = labels.DEMO_STANCE if counter else ""
+    # 받기만 하는 기술만 '받는 자세'·'닿으면 되받아침'·'회수!'를 쓴다. 치면서 받는 돌진(법 앞에 평등)은 빛만 보이고
+    # 저울 뒤 넘기는 동작을 붙잡기처럼 잇는다(앞으로 나간 그림이 오른쪽 위 글과 겹쳤다, 2026-11-22)
+    stance_only = counter and not move.hits
+    stance = labels.DEMO_STANCE if stance_only else ""
     if not motion:
         key = _key_tick(move)
         return DemoFrame(move.anim, move.frame_at(key), _advance(move, key) // SUB, counter, False, stance,
@@ -186,8 +189,8 @@ def demo(edition, character: Character, entry: Entry, clock: int, motion: bool =
     after = _after(character, move)
     tick -= move.total
     if after is not None and tick < after.total:
-        return DemoFrame(after.anim, after.frame_at(tick), (moved + _advance(after, tick)) // SUB, False, counter,
-                         labels.DEMO_CAUGHT if counter else "", shots)
+        return DemoFrame(after.anim, after.frame_at(tick), (moved + _advance(after, tick)) // SUB, False, stance_only,
+                         labels.DEMO_CAUGHT if stance_only else "", shots)
     if after is not None:
         moved += _advance(after, after.total)
         tick -= after.total

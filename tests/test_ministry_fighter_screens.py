@@ -1232,7 +1232,7 @@ def test_caught_text_and_demo_note_do_not_touch(qapp, edition, more_states, k):
             assert not caught.adjusted(-k, -k, k, k).intersects(note), (ident, entry.motion)
             checked += 1
         game.movelist_cursor, game.movelist_clock = 1, 0
-    assert checked == 5
+    assert checked == 4          # 법 앞에 평등은 2026-11-22부터 돌진(시범에 두 글을 쓰지 않는다)
 
 
 # ── →↓→ 묶음의 기술표(콤보 설계 11.5절) ──
