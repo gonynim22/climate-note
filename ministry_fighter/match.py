@@ -9,6 +9,8 @@
 - 초필살기(컷인 설계 2026-11-18): 시작한 사람·틱·멈춤 길이(super_from)와 마지막 타격(그 전에 KO면 KO시킨 타격)이 맞은
   틱·자리(super_finish)를 적는다. 그리기(hud 컷인·마무리)만 쓰고 규칙에는 쓰지 않는다. 초필살기(그 탄 포함)가 맞힌 타격은 큰 별(super_star)이다.
 - 받아넘기기(표시 설계 2026-11-19): 받은 순간의 틱·받은 사람·자리(caught)를 적는다. 그리기(hud '회수!')만 쓴다.
+- 치면서 받는 동작(2026-11-22 법 앞에 평등): 받는 창이 있는 동작의 타격이 막히지 않고 맞으면 받아넘김과 같은 마무리(_toss)로
+  넘긴다(caught는 적지 않는다). 서로의 받는 창에 치면 둘 다 풀리고, 받는 창 전에 서로 때리면 둘 다 보통 타격이다.
 - 효과음(효과음 설계 4.4절, 2026-11-20): 틱마다 sounds를 비우고 그 틱의 사건(맞음·막음·잡기·받아넘기기·탄·멈춤 기술·
   넘어져 눕기·KO·시간 끝)을 소리 이름(sfx.NAMES)으로 적는다. 흐름(flow.Game)이 모아 창·체험판에 넘긴다. 규칙·snapshot에는 쓰지 않는다.
 - 콤보(콤보 설계 4.3~4.5절, 2026-11-20): 공격자마다 이어 맞힌 수(combos)를 센다. 맞는 쪽이 직전 타격 뒤로 한 번도
@@ -332,6 +334,11 @@ class Match:
                     continue
                 landed.append((attacker, defender, index, box, body, hit, grab))
                 break
+        if len(caught) == 2 and caught[0][0] is caught[1][1]:   # 서로의 받는 창에 치면 둘 다 풀린다(서로 잡기와 같다)
+            for attacker, _defender, index, _box, _body in caught:
+                attacker.connected.add(index)                    # 치면서 받는 동작은 닿았으니 받는 창도 닫힌다
+                attacker.shove(8 * SUB, -attacker.facing)
+            return
         for attacker, defender, index, box, body in caught:     # 받음은 그 틱의 다른 판정보다 먼저다
             self._catch(attacker, defender, index, box, body)
         if caught:                       # 받은·받힌 사람이 낀 같은 틱의 다른 타격은 없던 일이다(치면서 받는 동작이 두 번 넘기지 않게)
@@ -349,7 +356,9 @@ class Match:
         standing = [attacker.grounded() for attacker, *_rest in landed]      # 되밀림도 맞기 전의 자세로 정한다
         # 초필살기 타격인지·마지막 타격인지도 맞기 전에 본다(서로 때리면 먼저 맞은 쪽의 동작이 지워진다)
         kinds = [(_is_super(attacker), index == len(attacker.move.hits) - 1) for attacker, _d, index, *_rest in landed]
-        catches = [attacker.move.counter is not None for attacker, *_rest in landed]    # 치면서 받는 동작의 타격인가
+        # 치면서 받는 동작의 타격이고 이 틱에 저도 맞지 않는가(서로 때리면 좌우와 상관없이 둘 다 보통 타격으로 맞는다)
+        catches = [attacker.move.counter is not None and not any(item[1] is attacker for item in landed)
+                   for attacker, *_rest in landed]
         rebounds = []                    # 벽 앞 되밀림은 모두 맞은 뒤에 더한다(서로 때렸을 때 처리 순서와 무관하게)
         for (attacker, defender, index, box, body, hit, grab), blocked, grounded, (strong, last), catcher in zip(
                 landed, blocks, standing, kinds, catches):
@@ -363,7 +372,7 @@ class Match:
                 self._count(side, self._move_source(attacker), start=True)    # 잡기는 콤보의 첫 타격이다(보정 없음)
                 defender.take_throw(hit.damage, toward=attacker.facing, hold=attacker.move.hold or HELD_TICKS)
                 attacker.begin_toss()
-            elif catcher and not blocked and attacker.move is not None:   # 서로 때려 먼저 맞았으면 보통 타격으로 맞힌다
+            elif catcher and not blocked:
                 # 치면서 받는 동작(법 앞에 평등, 2026-11-22): 맞으면 받아넘김과 같은 마무리. 이어 넣었으면 콤보 보정을 받는다
                 dealt = combo_damage(hit.damage, self._count(side, self._move_source(attacker)))
                 self._toss(attacker, defender, dealt)

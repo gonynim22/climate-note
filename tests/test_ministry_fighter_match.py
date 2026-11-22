@@ -2774,19 +2774,26 @@ def test_justice_super_blocked_costs_only_chip(climate, justice):
 
 
 def test_justice_super_strike_is_scaled_in_a_combo(climate, justice):
-    """서서 강을 맞히고 이어 넣은 법 앞에 평등은 콤보 두 번째 동작이라 30이 보정으로 준다(받아넘긴 30은 줄지 않는다)."""
+    """서서 약 → 사슬 서서 강 → 이어 넣은 법 앞에 평등: 콤보 세 번째 동작이라 30이 보정(85%)으로 준다(검토 중요 4: 두 번째
+    동작은 보정이 100%라 가려내지 못했다). 받아넘긴 30은 콤보 첫 타격이라 줄지 않는다."""
+    assert match_module.combo_damage(30, 3) < 30
     game = Match(justice, climate, intro=False)
     me, target = game.fighters
-    place(game, 24)
+    place(game, 14)
     me.meter = 100
-    game.step(tap(5, "main_heavy"), NEUTRAL)
+    game.step(tap(5, "main_light"), NEUTRAL)
     until(game, lambda: bool(me.connected), limit=20)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
+    until(game, lambda: me.move.name == "stand_main_heavy" and bool(me.connected), limit=30)
     for frame in SUPER_INPUT:
         game.step(frame, NEUTRAL)
     assert me.move.name == "super"
     until(game, lambda: me.move is not None and me.move.name == "super_toss", limit=120)
+    light = justice.moves["stand_main_light"].hits[0].damage
     heavy = justice.moves["stand_main_heavy"].hits[0].damage
-    assert target.health == FULL - match_module.combo_damage(heavy, 1) - match_module.combo_damage(30, 2)
+    dealt = (match_module.combo_damage(light, 1) + match_module.combo_damage(heavy, 2)
+             + match_module.combo_damage(30, 3))
+    assert target.health == FULL - dealt
 
 
 def test_justice_super_strike_can_ko(climate, justice):
@@ -2809,6 +2816,42 @@ def test_justice_super_strike_on_a_jumper_lands_them(climate, justice):
     target = result["target_fighter"]
     assert result["airborne"] and result["target"] == FULL - 30
     assert target.grounded() and target.actionable()
+
+
+def _trade_before_the_window(justice, climate, justice_left: bool) -> tuple:
+    """저울이 켜진 첫 틱(받는 창 전, 무적 없음)에 상대 강과 서로 닿는다. (법무부 체력, 상대 체력, 법무부 상태, 상대 상태, 법무부 동작)."""
+    game = Match(justice, climate, intro=False) if justice_left else Match(climate, justice, intro=False)
+    me, target = (game.fighters[0], game.fighters[1]) if justice_left else (game.fighters[1], game.fighters[0])
+    place(game, 20)
+    final, heavy = justice.moves["super"], climate.moves["stand_main_heavy"]
+    me.state, me.move, me.move_tick, me.connected = "attack", final, final.hits[0].active[0], set()
+    target.state, target.move, target.move_tick, target.connected = "attack", heavy, heavy.hits[0].active[0], set()
+    assert not me.catching() and me.active_hits() and target.active_hits()
+    game._resolve_hits()
+    return me.health, target.health, me.state, target.state, me.move.name if me.move is not None else None
+
+
+def test_justice_super_trade_before_the_window_is_mirrored(climate, justice):
+    """검토 중요 1: 받는 창 전(10~12틱)에 서로 때리면 좌우와 상관없이 둘 다 보통 타격으로 맞는다(붙들어 넘기지 않는다)."""
+    left, right = _trade_before_the_window(justice, climate, True), _trade_before_the_window(justice, climate, False)
+    assert left == right
+    heavy = climate.moves["stand_main_heavy"].hits[0].damage
+    assert left[:2] == (FULL - heavy, FULL - 30) and "held" not in left[2:4] and left[4] != "super_toss"
+
+
+def test_justice_supers_catching_each_other_both_let_go(justice):
+    """검토 중요 2: 법무부끼리 같은 틱에 서로의 받는 창에 저울이 닿으면 서로 잡기처럼 둘 다 풀린다(오류로 멈추지 않는다)."""
+    game = Match(justice, justice, intro=False)
+    place(game, 20)
+    final = justice.moves["super"]
+    for fighter in game.fighters:
+        fighter.state, fighter.move, fighter.move_tick, fighter.connected = "attack", final, final.counter.window[0] + 2, set()
+    assert all(fighter.catching() and fighter.active_hits() for fighter in game.fighters)
+    game._resolve_hits()
+    assert game.caught is None
+    for fighter in game.fighters:
+        assert fighter.health == FULL and fighter.state != "held" and fighter.move.name == "super"
+        assert not fighter.catching()
 
 
 def test_justice_super_strike_and_a_caught_strike_on_one_tick_deal_once(climate, justice):

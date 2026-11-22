@@ -867,7 +867,7 @@ def test_justice_joins_the_roster_with_its_moves(edition):
     final = justice.moves["super"]
     assert final.counter is not None and final.counter.toss == "super_toss" and final.cost == 100
     # 2026-11-22 치면서 받기: 저울을 내밀며 나가고(한 번 친다), 13틱부터 타격 끝까지 받는다. 무적은 없다(무적 0~12를
-    # 두면 보통 컴퓨터끼리 법무부만 912판 중 583승으로 기준 547을 넘었다. 무적을 빼면 489승)
+    # 두면 보통 컴퓨터끼리 법무부만 912판 중 597승으로 기준 547을 넘었다. 무적을 빼면 476승. 상대 컴퓨터 _stance를 고친 뒤 값)
     assert len(final.hits) == 1 and final.hits[0].damage == 30 and final.hits[0].chip == 1
     assert final.invulnerable is None and final.advance
     assert final.counter.window == (13, final.hits[0].active[1]) and final.counter.damage == 30

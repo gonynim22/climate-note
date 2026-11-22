@@ -297,7 +297,11 @@ STRONGEST = {
                  (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
                   ("normal", "crouch_main_light"), ("normal", "stand_sub_heavy"), ("normal", "stand_sub_light"),
                   ("command", "qcf", ("main_heavy",))),
-                 (0, 0, 22, 22, 0, 16, 0)),),          # 피해 58
+                 (0, 0, 22, 22, 0, 16, 0)),            # 피해 58
+                (None,
+                 (("normal", "stand_main_heavy"), ("launch",), ("normal", "stand_main_heavy"),
+                  ("command", "super", ("main_heavy",))),
+                 (0, 0, 22, 0)),),                     # 피해 59(2026-11-22 법 앞에 평등 치면서 받기, 넓이 8)
     "interior": ((None,
                  (("normal", "stand_main_heavy"), ("launch",), ("command", "qcf", EX),
                   ("normal", "crouch_main_light"), ("command", "qcf", EX), ("normal", "stand_main_heavy")),

@@ -891,9 +891,10 @@ class Cpu:
 
     @staticmethod
     def _stance(seen: _Seen) -> bool:
-        """본 상대가 받는 자세의 창 안(또는 창이 열리기 전)인가."""
+        """본 상대가 받는 자세의 창 안(또는 창이 열리기 전)인가. 치면서 받는 돌진(법 앞에 평등)은 치기가 있어 받는 자세로
+        보지 않는다(걸어 들어가면 맞는다, 2026-11-22 검토)."""
         move = seen.move
-        return (seen.state == "attack" and move is not None and move.counter is not None
+        return (seen.state == "attack" and move is not None and move.counter is not None and not move.hits
                 and seen.move_tick <= move.counter.window[1])
 
     @staticmethod

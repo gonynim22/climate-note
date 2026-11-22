@@ -1310,6 +1310,15 @@ def test_a_full_meter_justice_computer_rushes_with_its_super(edition):
     assert tosses, "법 앞에 평등을 써도 한 번도 맞히지 못했다"
 
 
+def test_computers_do_not_take_the_justice_super_for_a_counter_stance(edition):
+    """검토 중요 3: 치면서 받는 법 앞에 평등은 '치기가 없는 받는 자세'가 아니다. 상대 컴퓨터가 조심(걸어 들어가기·치려던
+    계획 버리기)하지 않는다. 기획처 한 번 더 검토(받기만 하는 자세)는 그대로 받는 자세로 본다."""
+    final = edition.characters["justice"].moves["super"]
+    review = edition.characters["budget"].moves["special_review_heavy"]
+    assert not Cpu._stance(cpu._Seen(0, 0, "attack", final, final.counter.window[0], ()))
+    assert Cpu._stance(cpu._Seen(0, 0, "attack", review, review.counter.window[0], ()))
+
+
 def test_justice_kit_has_no_counter_super_path(edition):
     """받기만 하는 필살기가 없어져 컴퓨터의 받아넘기기 필살기 특례도 없다: 법무부도 거리로 고르는 필살기 길로 나간다."""
     kit = cpu._kit(edition.characters["justice"])
