@@ -334,6 +334,9 @@ class Match:
                 break
         for attacker, defender, index, box, body in caught:     # 받음은 그 틱의 다른 판정보다 먼저다
             self._catch(attacker, defender, index, box, body)
+        if caught:                       # 받은·받힌 사람이 낀 같은 틱의 다른 타격은 없던 일이다(치면서 받는 동작이 두 번 넘기지 않게)
+            involved = [fighter for item in caught for fighter in item[:2]]
+            landed = [item for item in landed if not any(item[0] is fighter or item[1] is fighter for fighter in involved)]
         if len(landed) == 2 and landed[0][6] != landed[1][6]:        # 같은 틱의 잡기 대 타격: 타격이 이긴다
             landed = [item for item in landed if not item[6]]
         if len(landed) == 2 and all(item[6] for item in landed):     # 서로 잡으면 둘 다 풀린다
@@ -346,17 +349,28 @@ class Match:
         standing = [attacker.grounded() for attacker, *_rest in landed]      # 되밀림도 맞기 전의 자세로 정한다
         # 초필살기 타격인지·마지막 타격인지도 맞기 전에 본다(서로 때리면 먼저 맞은 쪽의 동작이 지워진다)
         kinds = [(_is_super(attacker), index == len(attacker.move.hits) - 1) for attacker, _d, index, *_rest in landed]
+        catches = [attacker.move.counter is not None for attacker, *_rest in landed]    # 치면서 받는 동작의 타격인가
         rebounds = []                    # 벽 앞 되밀림은 모두 맞은 뒤에 더한다(서로 때렸을 때 처리 순서와 무관하게)
-        for (attacker, defender, index, box, body, hit, grab), blocked, grounded, (strong, last) in zip(
-                landed, blocks, standing, kinds):
+        for (attacker, defender, index, box, body, hit, grab), blocked, grounded, (strong, last), catcher in zip(
+                landed, blocks, standing, kinds, catches):
             attacker.landed(index)
             toward = attacker.facing if defender.x == attacker.x else (1 if defender.x > attacker.x else -1)
             side = self.fighters.index(attacker)
             dealt = hit.damage
+            x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
+            y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             if grab:
                 self._count(side, self._move_source(attacker), start=True)    # 잡기는 콤보의 첫 타격이다(보정 없음)
                 defender.take_throw(hit.damage, toward=attacker.facing, hold=attacker.move.hold or HELD_TICKS)
                 attacker.begin_toss()
+            elif catcher and not blocked and attacker.move is not None:   # 서로 때려 먼저 맞았으면 보통 타격으로 맞힌다
+                # 치면서 받는 동작(법 앞에 평등, 2026-11-22): 맞으면 받아넘김과 같은 마무리. 이어 넣었으면 콤보 보정을 받는다
+                dealt = combo_damage(hit.damage, self._count(side, self._move_source(attacker)))
+                self._toss(attacker, defender, dealt)
+                self._reward(attacker, defender, dealt, False)
+                self.sounds += ["counter", "crash"]
+                self._impact(x, y, False, strong=True, last=True)
+                continue
             else:
                 if blocked:
                     self.combos[side] = 0
@@ -369,8 +383,6 @@ class Match:
                     rebounds.append((attacker, hit.push * SUB, -toward))
             last = last or (strong and not blocked and defender.health <= 0)    # 마지막 타격 전에 KO여도 마무리
             self._reward(attacker, defender, dealt, blocked)
-            x = (max(box[0], body[0]) + min(box[2], body[2])) // (2 * SUB)
-            y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             self._impact(x, y, blocked, strong=strong, last=last)
             self.sounds.append(_hit_sound(hit, blocked=blocked, strong=strong, grab=grab))
         for attacker, distance, toward in rebounds:
@@ -423,8 +435,7 @@ class Match:
         self.caught = (self.tick, self.fighters.index(defender), defender.x // SUB)
         attacker.connected.add(index)
         self._count(self.fighters.index(defender), self._move_source(defender), start=True)  # 받은 쪽 콤보의 첫 타격
-        attacker.take_throw(counter.damage, toward=defender.facing, hold=counter.hold or HELD_TICKS)
-        defender.begin_toss(counter.toss)
+        self._toss(defender, attacker, counter.damage)
         self._reward(defender, attacker, counter.damage, False)
         self.sounds.append("counter")
         if strong:
@@ -436,6 +447,12 @@ class Match:
         else:
             self.effects.append(Effect("block_puff", x, y))
             self.freeze = max(self.freeze, HIT_PAUSE)
+
+    def _toss(self, catcher: Fighter, caught: Fighter, damage: int) -> None:
+        """catcher의 받는 동작(counter)대로 caught를 붙들어 넘긴다. 받아넘김과 치면서 받는 동작의 타격이 함께 쓴다."""
+        counter = catcher.move.counter
+        caught.take_throw(damage, toward=catcher.facing, hold=counter.hold or HELD_TICKS)
+        catcher.begin_toss(counter.toss)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
         """기력은 맞은 쪽 최대 체력에 대한 피해의 비율로 번다: 맞히면 ×1.5, 막히면 ×0.5, 맞은 쪽은 ×1(체력 100이면 피해 그대로)."""

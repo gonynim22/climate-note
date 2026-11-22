@@ -636,8 +636,8 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     counter = None
     if raw.get("counter") is not None:
         counter = _counter(raw["counter"], total, where, problems)
-        if raw_hits or raw.get("projectile") is not None or raw.get("throw"):
-            problems.append(f"{where}: 받는 동작은 치지 않습니다")
+        if raw.get("projectile") is not None or raw.get("throw"):     # 치는 것은 된다(법 앞에 평등 치면서 받기, 2026-11-22)
+            problems.append(f"{where}: 받는 동작은 탄을 쏘거나 잡지 않습니다")
         if (counter is not None and invulnerable is not None and _window(invulnerable, total)
                 and invulnerable[0] <= counter.window[1] and counter.window[0] <= invulnerable[1]):
             problems.append(f"{where}: 받는 창(window)에 무적 틱(invulnerable)이 겹칩니다")   # 무적이면 몸 상자가 없다

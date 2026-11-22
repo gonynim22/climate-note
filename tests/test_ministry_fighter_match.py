@@ -2722,96 +2722,163 @@ def justice():
     return content.load_edition(DATA).characters["justice"]
 
 
-def _justice_super_then(justice, other, frames, gap: int, *, mirrored: bool = False, ticks: int = 150) -> dict:
-    """기력 100의 법무부가 gap 도트에서 필살기를 넣고 화면 멈춤이 끝난 뒤 상대가 frames를 차례로 낸다. 결과 사전."""
+def _justice_super_then(justice, other, frames, gap: int, *, mirrored: bool = False, ticks: int = 150,
+                        at: int = 150, health: int | None = None, hold_frame=None, target_meter: int = 0) -> dict:
+    """기력 100의 법무부가 gap 도트에서 필살기를 넣고 화면 멈춤이 끝난 뒤 상대가 frames를 차례로 낸다. 결과 사전.
+
+    hold_frame은 frames 밖(필살기 입력·멈춤 동안과 frames가 끝난 뒤)에 상대가 누르고 있을 입력, health·target_meter는 상대
+    체력·기력을 미리 맞출 때. 결과의 caught는 받아넘김이 있었는지(match.caught), late_catch는 법무부 타격이 닿은
+    뒤에도 받는 창이 열려 있던 틱이 있었는지, airborne은 맞은 틱에 상대가 공중이었는지, xs_seen은 지난 모든 틱의 두 x.
+    """
     game = Match(other, justice, intro=False) if mirrored else Match(justice, other, intro=False)
     me, target = (game.fighters[1], game.fighters[0]) if mirrored else game.fighters
-    place(game, gap)
+    place(game, gap, at)
     me.meter = 100
+    if health is not None:
+        target.health = health
+    target.meter = target_meter
+    rest = hold_frame or NEUTRAL
     for frame in SUPER_INPUT:
-        game.step(*((NEUTRAL, frame) if mirrored else (frame, NEUTRAL)))
+        game.step(*((rest, frame) if mirrored else (frame, rest)))
     started = me.move is not None and me.move.name == "super"
     spent = me.meter
-    until(game, lambda: game.freeze == 0, limit=70)
-    queue, tossed = list(frames), False
+    until(game, lambda: game.freeze == 0, limit=70, **({"left": rest} if mirrored else {"right": rest}))
+    queue, tossed, late_catch, airborne, xs_seen = list(frames), False, False, False, []
     for _ in range(ticks):
-        mine = queue.pop(0) if queue else NEUTRAL
+        before = target.health
+        mine = queue.pop(0) if queue else rest
         game.step(*((mine, NEUTRAL) if mirrored else (NEUTRAL, mine)))
         tossed = tossed or (me.move is not None and me.move.name == "super_toss")
+        late_catch = late_catch or (me.move is not None and me.move.name == "super" and bool(me.connected)
+                                    and me.catching())
+        airborne = airborne or (target.health < before and target.y > 0)
+        xs_seen.append((game.fighters[0].x, game.fighters[1].x))
     return {"started": started, "spent": spent, "tossed": tossed, "me": me.health, "target": target.health,
-            "xs": (game.fighters[0].x, game.fighters[1].x)}
+            "xs": (game.fighters[0].x, game.fighters[1].x), "caught": game.caught, "late_catch": late_catch,
+            "airborne": airborne, "xs_seen": xs_seen, "game": game, "target_fighter": target}
 
 
-def _catch_after_freeze(justice, climate, mirrored: bool) -> tuple:
-    """상대가 강을 누른 다음 틱에 기력 100의 법무부가 필살기를 낸다. (필살기·기력 0·상대 공격 중이었나, 되받아쳤나, 법무부 체력,
-    상대 체력, 끝난 뒤 둘 사이)."""
-    game = Match(climate, justice, intro=False) if mirrored else Match(justice, climate, intro=False)
-    me, target = (game.fighters[1], game.fighters[0]) if mirrored else game.fighters
-    place(game, 26)
+# ── 2026-11-22 치면서 받기: 저울을 내밀며 나가 맞히면 받아넘김과 같은 마무리, 그 사이 닿는 타격은 받는다 ──
+
+def test_justice_super_strike_tosses_an_idle_opponent(climate, justice):
+    result = _justice_super_then(justice, climate, [], 40)
+    assert result["started"] and result["tossed"] and result["caught"] is None     # 받은 것이 아니라 친 것이다
+    assert (result["me"], result["target"]) == (FULL, FULL - 30)
+
+
+def test_justice_super_blocked_costs_only_chip(climate, justice):
+    """벽에 붙어 뒤로 막는 상대: 깎는 피해 1만 들고 넘기지 않는다. 막힌 뒤에는 받는 창이 닫힌다."""
+    wall = STAGE_W - match_module.WALL - 40
+    result = _justice_super_then(justice, climate, [], 40, at=wall, hold_frame=hold(4))
+    assert result["target"] == FULL - 1 and not result["tossed"] and not result["late_catch"]
+
+
+def test_justice_super_strike_is_scaled_in_a_combo(climate, justice):
+    """서서 강을 맞히고 이어 넣은 법 앞에 평등은 콤보 두 번째 동작이라 30이 보정으로 준다(받아넘긴 30은 줄지 않는다)."""
+    game = Match(justice, climate, intro=False)
+    me, target = game.fighters
+    place(game, 24)
     me.meter = 100
-    swing = [NEUTRAL] * (len(SUPER_INPUT) - 2) + [tap(5, "main_heavy")] + [NEUTRAL]
-    for mine, theirs in zip(SUPER_INPUT, swing):
-        game.step(*((theirs, mine) if mirrored else (mine, theirs)))
-    began = me.move.name == "super" and me.meter == 0 and target.state == "attack"
-    tossed = False
-    for _ in range(150):
-        game.step(NEUTRAL, NEUTRAL)
-        tossed = tossed or (me.move is not None and me.move.name == "super_toss")
-    return began, tossed, me.health, target.health, abs(game.fighters[0].x - game.fighters[1].x)
+    game.step(tap(5, "main_heavy"), NEUTRAL)
+    until(game, lambda: bool(me.connected), limit=20)
+    for frame in SUPER_INPUT:
+        game.step(frame, NEUTRAL)
+    assert me.move.name == "super"
+    until(game, lambda: me.move is not None and me.move.name == "super_toss", limit=120)
+    heavy = justice.moves["stand_main_heavy"].hits[0].damage
+    assert target.health == FULL - match_module.combo_damage(heavy, 1) - match_module.combo_damage(30, 2)
 
 
-def test_justice_super_catches_a_strike_after_the_freeze(climate, justice):
-    """검토 초점 2: 상대가 이미 휘두르기 시작한 강을 법 앞에 평등이 화면 멈춤 뒤에 받는다. 상대만 받은 피해만큼 줄고 법무부는
-    그대로이며, 필살기를 낸 순간 기력이 0이 된다. 좌우를 바꾸어도 결과(체력·둘 사이)가 같다."""
-    left, right = _catch_after_freeze(justice, climate, False), _catch_after_freeze(justice, climate, True)
-    damage = justice.moves["super"].counter.damage
+def test_justice_super_strike_can_ko(climate, justice):
+    result = _justice_super_then(justice, climate, [], 40, health=10, ticks=60)
+    assert result["target"] == 0
+    until(result["game"], lambda: result["game"].phase != "fight", limit=400)
+
+
+def test_justice_super_strike_at_the_wall_stays_on_stage(climate, justice):
+    wall = STAGE_W - match_module.WALL - 40
+    result = _justice_super_then(justice, climate, [], 40, at=wall, ticks=200)
+    assert result["tossed"] and result["target"] == FULL - 30
+    low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
+    assert all(low <= x <= high for pair in result["xs_seen"] for x in pair)
+
+
+def test_justice_super_strike_on_a_jumper_lands_them(climate, justice):
+    """앞으로 뛰어드는 상대를 저울이 공중에서 맞힌다: 붙들렸다 떨어져 땅에서 다시 움직인다."""
+    result = _justice_super_then(justice, climate, [NEUTRAL] * JUMPER_DELAY + [hold(9)] * 6, JUMPER_GAP, ticks=200)
+    target = result["target_fighter"]
+    assert result["airborne"] and result["target"] == FULL - 30
+    assert target.grounded() and target.actionable()
+
+
+def test_justice_super_strike_and_a_caught_strike_on_one_tick_deal_once(climate, justice):
+    """같은 틱에 법무부 저울과 상대 강이 서로 닿으면 받아넘김 하나만 일어난다(30이 두 번 들지 않는다, 받음이 먼저다)."""
+    game = Match(justice, climate, intro=False)
+    me, target = game.fighters
+    place(game, 20)
+    final, heavy = justice.moves["super"], climate.moves["stand_main_heavy"]
+    me.state, me.move, me.move_tick, me.connected = "attack", final, final.counter.window[0] + 2, set()
+    target.state, target.move, target.move_tick, target.connected = "attack", heavy, heavy.hits[0].active[0], set()
+    assert me.catching() and me.active_hits() and target.active_hits()
+    game._resolve_hits()
+    assert game.caught is not None and me.move.name == "super_toss"
+    assert (me.health, target.health) == (FULL, FULL - 30)
+
+
+# 받는 창에 상대 강이 닿게 하는 자리·때(법무부 저울보다 상대 강이 먼저 닿는다. 시험을 쓸 때 맞췄다)
+CATCH_GAP, CATCH_DELAY = 56, 2
+JUMPER_GAP, JUMPER_DELAY = 56, 2       # 멈춤 뒤 앞으로 뛰어드는 상대가 저울 타격 틱에 공중에 있게
+DEFENSE_GAP, DEFENSE_DELAY = 24, 0     # 국방부 필살기 첫 타가 받는 창에 닿게
+
+
+def _catch_in_window(justice, climate, mirrored: bool) -> tuple:
+    """멈춤이 끝나고 CATCH_DELAY틱 뒤 상대가 강을 누른다. (받았나, 법무부 체력, 상대 체력, 끝난 뒤 둘 사이)."""
+    result = _justice_super_then(justice, climate, [NEUTRAL] * CATCH_DELAY + [tap(5, "main_heavy")], CATCH_GAP,
+                                 mirrored=mirrored)
+    left, right = result["xs"]
+    return result["caught"] is not None, result["me"], result["target"], abs(left - right)
+
+
+def test_justice_super_catches_a_strike_in_the_window(climate, justice):
+    """나가는 동안 상대 강이 닿으면 받아넘긴다: 상대만 30 줄고 법무부는 그대로. 좌우를 바꾸어도 결과(체력·둘 사이)가 같다."""
+    left, right = _catch_in_window(justice, climate, False), _catch_in_window(justice, climate, True)
     assert left == right
-    assert left[:4] == (True, True, FULL, FULL - damage)
+    assert left[:3] == (True, FULL, FULL - justice.moves["super"].counter.damage)
 
 
 def test_justice_super_stops_the_rest_of_a_caught_super(justice):
     """검토 초점 2: 받는 창에 국방부 필살기 첫 타가 닿으면 받아 되받아치고, 국방부의 나머지 타는 나오지 않는다."""
     defense = content.load_edition(DATA).characters["defense"]
-    game = Match(justice, defense, intro=False)
-    left, right = game.fighters
-    place(game, 24)
-    left.meter, right.meter = 100, 100
-    _command(game, SUPER_INPUT)
-    until(game, lambda: game.freeze == 0, limit=70)
-    for frame in SUPER_INPUT:
-        game.step(NEUTRAL, frame)
-    tossed = False
-    for _ in range(200):
-        game.step(NEUTRAL, NEUTRAL)
-        tossed = tossed or (left.move is not None and left.move.name == "super_toss")
-    assert tossed and left.health == FULL
-    assert right.health == FULL - justice.moves["super"].counter.damage
+    result = _justice_super_then(justice, defense, [NEUTRAL] * DEFENSE_DELAY + SUPER_INPUT, DEFENSE_GAP, ticks=200,
+                                 target_meter=100)
+    assert result["caught"] is not None and result["me"] == FULL
+    assert result["target"] == FULL - justice.moves["super"].counter.damage
+
 
 
 @pytest.mark.parametrize("kind", ["throw", "ocean_super", "breeze"])
 def test_justice_super_does_not_catch_grabs_or_shots(climate, justice, kind):
-    """검토 초점 1: 기본 잡기·해수부 만선 귀항(붙잡기 필살기)·기후부 바람(탄)은 받지 못한다(설계 4절). 법무부가 잡히거나 맞고
-    기력은 이미 썼다."""
+    """검토 초점 1: 기본 잡기·해수부 만선 귀항(붙잡기 필살기)·기후부 바람(탄)은 받아넘기지 않는다(설계 4절). 탄은 법무부가
+    맞는다. 잡기는 저울이 닿는 거리라 같은 틱이면 타격이 이긴다(받아넘김은 아니다)."""
     edition = content.load_edition(DATA)
     if kind == "throw":
         result = _justice_super_then(justice, climate, [hold(6)] * 4 + [tap(6, "main_heavy")], 12)
     elif kind == "ocean_super":
-        ocean = edition.characters["ocean"]
-        result = _justice_super_then(justice, ocean, SUPER_INPUT, 20)
+        result = _justice_super_then(justice, edition.characters["ocean"], SUPER_INPUT, 20, target_meter=100)
     else:
-        result = _justice_super_then(justice, climate, list(QCF_LIGHT), 40)
-    assert result["started"] and result["spent"] == 0
-    assert not result["tossed"] and result["me"] < FULL and result["target"] == FULL
+        result = _justice_super_then(justice, climate, list(QCF_LIGHT), 90)
+    assert result["started"] and result["spent"] == 0 and result["caught"] is None
+    if kind == "breeze":
+        assert result["me"] < FULL
 
 
-def test_justice_super_whiffs_with_a_long_recovery(justice):
-    """아무도 치지 않으면 받는 창이 끝난 뒤 움직이기까지가 기획처 한 번 더 검토 강을 헛친 빈틈보다 길다."""
-    def recovery(move):
-        return sum(move.ticks) - move.counter.window[1]
-    edition = content.load_edition(DATA)
+def test_justice_super_whiffs_with_a_long_recovery(climate, justice):
+    """아무도 닿지 않으면 상대는 그대로이고, 받는 창은 무적 다음 틱에 열려 타격 끝에 닫히며 그 뒤 빈틈이 16틱 이상이다."""
     final = justice.moves["super"]
-    review = edition.characters["budget"].moves["special_review_heavy"]
-    assert final.counter.window[0] <= 1 and recovery(final) > recovery(review)
+    assert final.counter.window[0] == final.invulnerable[1] + 1
+    assert final.total - 1 - final.counter.window[1] >= 16
+    result = _justice_super_then(justice, climate, [], 120)
+    assert result["target"] == FULL and not result["tossed"] and result["caught"] is None
 
 
 @pytest.mark.parametrize("button, cornered", [("main_light", False), ("main_heavy", False), ("main_light", True),

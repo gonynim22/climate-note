@@ -468,8 +468,9 @@ class Fighter:
         return self._grab_guard > 0
 
     def catching(self) -> bool:
-        """받는 자세의 창 안인가(받아넘기기). 이때 닿는 상대 타격은 받는다(match가 판정한다)."""
-        if self.state != "attack" or self.move is None or self.move.counter is None:
+        """받는 자세의 창 안인가(받아넘기기). 이때 닿는 상대 타격은 받는다(match가 판정한다).
+        치면서 받는 동작은 제 타격이 한 번 닿으면(맞았든 막혔든) 창이 닫힌다."""
+        if self.state != "attack" or self.move is None or self.move.counter is None or self.connected:
             return False
         first, last = self.move.counter.window
         return first <= self.move_tick <= last

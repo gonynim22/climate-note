@@ -501,13 +501,22 @@ def test_counter_needs_a_window_damage_and_toss(copy, change, problem):
     assert f"동작 special_spin_light: {problem}" in _problems(copy)
 
 
-@pytest.mark.parametrize("extra", [
-    {"hits": [{"active": [3, 5], "box": [0, 0, 10, 10], "damage": 1, "guard": "any"}]},
-    {"throw": True},
-])
-def test_counter_stance_has_no_hits(copy, extra):
+BREEZE_SHOT = {"at": 12, "effect": "breeze", "x": 26, "y": 18, "speed": 32, "box": [-5, -5, 5, 5], "hits": 1, "gap": 0,
+               "damage": 8, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 8, "life": 150}
+
+
+@pytest.mark.parametrize("extra", [{"throw": True}, {"projectile": BREEZE_SHOT}])
+def test_counter_stance_does_not_shoot_or_grab(copy, extra):
     _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update(extra)))
-    assert "동작 special_spin_light: 받는 동작은 치지 않습니다" in _problems(copy)
+    assert "동작 special_spin_light: 받는 동작은 탄을 쏘거나 잡지 않습니다" in _problems(copy)
+
+
+def test_counter_stance_may_also_strike(copy):
+    """법 앞에 평등(2026-11-22 치면서 받기): 받는 창이 있는 동작도 칠 수 있다."""
+    strike = {"hits": [{"active": [3, 5], "box": [0, 0, 10, 10], "damage": 1, "guard": "any"}]}
+    _edit(copy, "characters/climate.json", _counter_stance(lambda move: move.update(strike)))
+    move = content.load_edition(copy).characters["climate"].moves["special_spin_light"]     # 문제 없이 읽힌다
+    assert move.hits and move.counter is not None
 
 
 # ── 4단계 최종 검토 M4: 컴퓨터·판정이 기대는 자료 모양(2묶음 전에 막는다) ──
@@ -857,7 +866,10 @@ def test_justice_joins_the_roster_with_its_moves(edition):
     assert all(move.counter is not None and move.counter.toss == "special_scales_toss" for move in scales)
     final = justice.moves["super"]
     assert final.counter is not None and final.counter.toss == "super_toss" and final.cost == 100
-    assert not final.hits and final.invulnerable is None
+    # 2026-11-22 치면서 받기: 저울을 내밀며 나가고(한 번 친다), 무적이 끝난 다음 틱부터 타격 끝까지 받는다
+    assert len(final.hits) == 1 and final.hits[0].damage == 30 and final.hits[0].chip == 1
+    assert final.invulnerable == (0, 12) and final.advance
+    assert final.counter.window == (13, final.hits[0].active[1]) and final.counter.damage == 30
     assert {"justice"} <= set(edition.characters) and len(edition.characters) == 20   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
     assert justice.accent == "#d4af37" and justice.stats.health == 144                # 오프닝 가안 그대로, 체력 240 × 0.6(손질 2묶음)
     with open(content.data_folder() / "2026" / "opening" / "opening.json", encoding="utf-8") as handle:
