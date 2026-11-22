@@ -2826,7 +2826,7 @@ def test_justice_super_strike_and_a_caught_strike_on_one_tick_deal_once(climate,
 
 
 # 받는 창에 상대 강이 닿게 하는 자리·때(법무부 저울보다 상대 강이 먼저 닿는다. 시험을 쓸 때 맞췄다)
-CATCH_GAP, CATCH_DELAY = 56, 2
+CATCH_GAP, CATCH_DELAY = 64, 4
 JUMPER_GAP, JUMPER_DELAY = 56, 2       # 멈춤 뒤 앞으로 뛰어드는 상대가 저울 타격 틱에 공중에 있게
 DEFENSE_GAP, DEFENSE_DELAY = 24, 0     # 국방부 필살기 첫 타가 받는 창에 닿게
 
@@ -2873,9 +2873,9 @@ def test_justice_super_does_not_catch_grabs_or_shots(climate, justice, kind):
 
 
 def test_justice_super_whiffs_with_a_long_recovery(climate, justice):
-    """아무도 닿지 않으면 상대는 그대로이고, 받는 창은 무적 다음 틱에 열려 타격 끝에 닫히며 그 뒤 빈틈이 16틱 이상이다."""
+    """아무도 닿지 않으면 상대는 그대로이고, 받는 창은 타격 끝에 닫히며 그 뒤 빈틈이 16틱 이상이다."""
     final = justice.moves["super"]
-    assert final.counter.window[0] == final.invulnerable[1] + 1
+    assert final.counter.window[1] == final.hits[-1].active[1]
     assert final.total - 1 - final.counter.window[1] >= 16
     result = _justice_super_then(justice, climate, [], 120)
     assert result["target"] == FULL and not result["tossed"] and result["caught"] is None

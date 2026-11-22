@@ -866,9 +866,10 @@ def test_justice_joins_the_roster_with_its_moves(edition):
     assert all(move.counter is not None and move.counter.toss == "special_scales_toss" for move in scales)
     final = justice.moves["super"]
     assert final.counter is not None and final.counter.toss == "super_toss" and final.cost == 100
-    # 2026-11-22 치면서 받기: 저울을 내밀며 나가고(한 번 친다), 무적이 끝난 다음 틱부터 타격 끝까지 받는다
+    # 2026-11-22 치면서 받기: 저울을 내밀며 나가고(한 번 친다), 13틱부터 타격 끝까지 받는다. 무적은 없다(무적 0~12를
+    # 두면 보통 컴퓨터끼리 법무부만 912판 중 583승으로 기준 547을 넘었다. 무적을 빼면 489승)
     assert len(final.hits) == 1 and final.hits[0].damage == 30 and final.hits[0].chip == 1
-    assert final.invulnerable == (0, 12) and final.advance
+    assert final.invulnerable is None and final.advance
     assert final.counter.window == (13, final.hits[0].active[1]) and final.counter.damage == 30
     assert {"justice"} <= set(edition.characters) and len(edition.characters) == 20   # 명단 순서는 정부조직법 순서(5단계 ① 과제 1)
     assert justice.accent == "#d4af37" and justice.stats.health == 144                # 오프닝 가안 그대로, 체력 240 × 0.6(손질 2묶음)
