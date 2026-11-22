@@ -219,7 +219,7 @@ class _Kit:
     roles: dict
     shot_super: bool    # 필살기가 탄이다(거리와 무관하게 쓸 수 있다)
     grab_super: bool = False   # 필살기가 붙잡기다(해수부 만선 귀항): 잡을 수 있는 상대가 닿을 때만 쓴다(4묶음)
-    counter_super: bool = False    # 필살기가 받는 자세다(법무부 법 앞에 평등): 받는 창에 닿을 타격을 읽었을 때만(5묶음)
+    # 받기만 하는 필살기(5묶음 법 앞에 평등)는 2026-11-22 치면서 받는 돌진이 되어, 그 특례(counter_super)를 지웠다
 
 
 COMBO_SETTLE = 70       # 콤보 한 단계의 입력 뒤 그것이 맞는지 지켜보는 최대 틱(도구 combo.SETTLE과 같다)
@@ -259,8 +259,7 @@ def _kit(character) -> _Kit:
             posture, button = name.split("_", 1)
             normals.append(_Normal(posture, button, max(hit.box[2] for hit in move.hits), move.total, move.cancel > 0))
     super_move = character.moves[character.commands["super"]["light"]]
-    return _Kit(tuple(normals), roles(character), super_move.projectile is not None, super_move.throw,
-                super_move.counter is not None)
+    return _Kit(tuple(normals), roles(character), super_move.projectile is not None, super_move.throw)
 
 
 class Cpu:
@@ -804,9 +803,7 @@ class Cpu:
     @staticmethod
     def _super_now(me, kit: _Kit, seen: _Seen, gap: int) -> bool:
         """기력이 가득할 때 필살기를 낼 자리인가. 탄 필살기는 어디서든, 붙잡기 필살기는 잡을 수 있는 상대가 잡는 상자에 닿을
-        때만(4묶음 검토 초점 2), 그 밖은 돌진 거리 안에서."""
-        if kit.counter_super:                 # 받아넘기기 필살기는 상대 타격을 읽은 _counter_input만 낸다
-            return False
+        때만(4묶음 검토 초점 2), 그 밖은 돌진 거리 안에서(법무부 법 앞에 평등도, 2026-11-22)."""
         if kit.grab_super:
             move = me.character.moves[me.character.commands["super"]["light"]]
             return Cpu._grabbable(seen) and gap <= max(hit.box[2] for hit in move.hits) + HALF_BODY
@@ -854,11 +851,6 @@ class Cpu:
         낸다. 이제 낼 때면 그 입력, 아직 이르면 None, 창이 그때를 덮지 못할 만큼 늦었으면 'late'."""
         motion = self._counter_motion(me)
         counter = me.character.moves[me.character.commands[motion]["heavy"]].counter
-        if (self._kit_for(me.character).counter_super and self._level.meter != "none" and me.meter >= 100
-                and self._approaching):
-            motion = "super"                      # 받아넘기기 필살기(5묶음): 기력이 가득하면 다가오는 상대를 필살기로 받는다
-            # 제자리 점프에는 쓰지 않는다(5단계 ① 과제 3: 빈 점프로 기력을 털 수 있었다)
-            counter = me.character.moves[me.character.commands["super"]["light"]].counter
         frames = len(motion_frames(motion, ("main_heavy",)))
         opens, closes = frames + counter.window[0], frames + counter.window[1]
         hit_at = other.stats.prejump + other.stats.air_ticks * 3 // 4
@@ -881,13 +873,6 @@ class Cpu:
         if motion is None or move is None or not move.hits or move.throw or not me.actionable():
             return None
         now = seen.move_tick + self._level.reaction
-        first = min(hit.active[0] for hit in move.hits)
-        if self._kit_for(me.character).counter_super and self._level.meter != "none" and me.meter >= 100:
-            frames = motion_frames("super", ("main_heavy",))     # 받아넘기기 필살기(5묶음): 강 판처럼 창을 잰다
-            counter = me.character.moves[me.character.commands["super"]["light"]].counter
-            opens = len(frames) + counter.window[0]
-            if opens <= first - now <= opens + counter.window[1] - counter.window[0]:
-                return self._mark("super", frames)
         for version, button in (("light", "main_light"), ("heavy", "main_heavy")):
             counter = me.character.moves[me.character.commands[motion][version]].counter
             if counter is None:

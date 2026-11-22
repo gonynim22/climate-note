@@ -1268,58 +1268,7 @@ def test_no_earlier_move_mixes_a_high_hit(edition):
     assert mixed == []
 
 
-# ── 5묶음 과제 3: 법무부 받아넘기기 필살기 ──
-
-def _counter_supers_chosen(edition, level: str, opponent, seed: int) -> list:
-    """기력을 늘 가득 채운 법무부 컴퓨터가 opponent와 600틱 동안 받아넘기기 필살기를 고른 때마다 (그때 본 상대 상태, 동작).
-    컴퓨터가 고른 것만 센다(땅의 타격 읽기 _counter_input, 뛰어든 상대 받기 _air_counter_input)."""
-    justice = edition.characters["justice"]
-    game = Match(justice, edition.characters["climate"], intro=False)
-    place(game, 40, 50)
-    player = Cpu(level, SeededDice(seed))
-    size = len(cpu.motion_frames("super", ("main_heavy",)))
-    chosen = []
-    ground, air = player._counter_input, player._air_counter_input
-
-    def on_ground(me, seen):
-        frames = ground(me, seen)
-        if isinstance(frames, list) and len(frames) == size:
-            chosen.append((seen.state, seen.move))
-        return frames
-
-    def in_air(me, other):
-        frames = air(me, other)
-        if isinstance(frames, list) and len(frames) == size:
-            chosen.append(("air", other.move))
-        return frames
-    player._counter_input, player._air_counter_input = on_ground, in_air
-    me = game.fighters[0]
-    for _ in range(600):
-        if me.move is None or me.move.name not in ("super", "super_toss"):
-            me.meter = 100
-        step(game, player, opponent)
-    return chosen
-
-
-@pytest.mark.parametrize("kind", ["stand", "crouch", "attack", "jump_in"])
-def test_cpu_saves_a_counter_super_for_an_incoming_strike(edition, kind):
-    """검토 초점 1: 기력이 가득한 보통 법무부 컴퓨터는 받아넘기기 필살기를 상대가 치는 것을 봤을 때만 고른다: 땅에서 휘두르는
-    타격(잡기·탄이 아닌 치기)을 받는 창에 맞출 수 있을 때와 뛰어든 상대가 내려올 때(다른 받아넘기기형과 같은 길). 가만히 서거나
-    앉아만 있는 상대에게는 고르지 않고, 뛰어들며 치는 상대에게는 한 번 이상 고른다. 쉬움은 고르지 않는다.
-    빠른 기본기는 보는 늦음(16틱)과 필살기 입력 6장 때문에 창에 맞출 수 없다. 컴퓨터가 고른 것만 센다: 앉았다 달려 다시 ↓↘→를
-    넣으면 입력 기록이 우연히 필살기 모양으로 읽히는 일은 모든 캐릭터에 있다(5단계 균형 목록, 4묶음 '우연한 ↓↙← 커맨드')."""
-    def opponent(seed):
-        return JumpIn(seed * 7) if kind == "jump_in" else Dummy(kind)
-    for level in ("normal", "easy"):
-        chosen = [entry for seed in range(6) for entry in _counter_supers_chosen(edition, level, opponent(seed), seed)]
-        for state, move in chosen:
-            assert state == "air" or (state == "attack" and move is not None and move.hits and not move.throw), chosen
-        if level == "easy" or kind in ("stand", "crouch"):
-            assert not chosen, (level, kind, chosen)
-        elif kind == "jump_in":
-            assert chosen, "뛰어들며 치는 상대에게 받아넘기기 필살기를 고르지 않았다"
-    assert not Cpu._super_now(None, cpu._kit(edition.characters["justice"]), None, 0)   # 거리로 고르는 필살기 길로는 안 나간다
-
+# ── 5묶음 과제 3: 법무부 받아넘기기(공정한 저울질). 법 앞에 평등은 2026-11-22부터 치면서 받는 돌진 ──
 
 def test_a_normal_justice_computer_counters_in_real_matches(edition):
     """5묶음 계획 과제 3: 보통 법무부 컴퓨터가 균형을 맞춘 캐릭터(TUNED)의 보통 컴퓨터와 겨룬 실제 20판에서 공정한 저울질로
@@ -1338,17 +1287,16 @@ def test_a_normal_justice_computer_counters_in_real_matches(edition):
     assert caught >= 1, caught
 
 
-@pytest.mark.parametrize("kind", ["stand", "crouch"])
-def test_a_full_meter_justice_computer_keeps_its_counter_super(edition, kind):
-    """5묶음 최종 검토 I2: 기력이 가득한 보통 법무부 컴퓨터가 앉았다 달려 다시 ↓↘→를 넣어도 입력 기록이 우연히 필살기로
-    읽혀 받아넘기기 필살기가 나가지 않는다(치지 않는 상대에게 실제로 나간 필살기 0번). 예전에는 5,400틱 동안 6번 헛쳤다.
-    고르지 않은 커맨드가 필살기로 읽힐 때만 단추를 뗀다: 공정한 저울질·증거 제출 같은 특수기는 그대로 나간다."""
+def test_a_full_meter_justice_computer_rushes_with_its_super(edition):
+    """2026-11-22 치면서 받기: 기력이 가득한 보통 법무부 컴퓨터는 서 있는 상대에게 법 앞에 평등을 다른 돌진형 초필살기처럼
+    쓰고(거리는 _super_now가 본 자리로 고른다, 보는 늦음이 있어 실제 거리는 더 멀 수 있다) 맞혀 넘기기도 한다.
+    예전에는 상대 타격을 읽었을 때만 받는 자세로 냈다."""
     justice = edition.characters["justice"]
-    starts, specials = 0, 0
+    starts = tosses = 0
     for seed in range(6):
         game = Match(justice, edition.characters["climate"], intro=False)
         place(game, 40, 50)
-        player, dummy = Cpu("normal", SeededDice(seed)), Dummy(kind)
+        player, dummy = Cpu("normal", SeededDice(seed)), Dummy("stand")
         me = game.fighters[0]
         for _ in range(900):
             if me.move is None or me.move.name not in ("super", "super_toss"):
@@ -1356,12 +1304,17 @@ def test_a_full_meter_justice_computer_keeps_its_counter_super(edition, kind):
             was = me.move.name if me.move is not None else None
             step(game, player, dummy)
             name = me.move.name if me.move is not None else None
-            if name != was and name == "super":
-                starts += 1
-            if name != was and name is not None and name.startswith("special_"):
-                specials += 1
-    assert starts == 0, starts
-    assert specials > 0                                  # 특수기는 여전히 쓴다
+            starts += name != was and name == "super"
+            tosses += name != was and name == "super_toss"
+    assert starts, "기력이 가득한데 법 앞에 평등을 쓰지 않았다"
+    assert tosses, "법 앞에 평등을 써도 한 번도 맞히지 못했다"
+
+
+def test_justice_kit_has_no_counter_super_path(edition):
+    """받기만 하는 필살기가 없어져 컴퓨터의 받아넘기기 필살기 특례도 없다: 법무부도 거리로 고르는 필살기 길로 나간다."""
+    kit = cpu._kit(edition.characters["justice"])
+    assert not hasattr(kit, "counter_super")
+    assert Cpu._super_now(None, kit, None, cpu.RUSH_GAP + 10)
 
 
 def test_the_stray_command_guard_keeps_chosen_commands_and_drops_others(edition):
@@ -1468,26 +1421,6 @@ def test_grab_reach_counts_the_grab_advance(edition):
     seen = cpu._Seen(me.x + far * SUB, 0, "idle", None, 0, ())
     plan = player._grab_input(me, player._kit_for(unification), seen, far)
     assert plan is not None and plan[-1].pressed == frozenset({"main_heavy"}), plan
-
-
-def test_a_full_meter_counter_super_waits_for_an_approaching_jump(edition):
-    """5묶음 사소 ③: 기력 가득한 법무부 보통 컴퓨터는 거리 70에서 제자리 점프만 되풀이하는 상대에게 900틱 × 씨앗 4개 동안
-    법 앞에 평등을 쓰지 않는다(빈 점프로 기력을 털 수 있었다). 뛰어드는 상대를 받는 시험은 그대로 통과한다."""
-    justice = edition.characters["justice"]
-    starts = 0
-    for seed in range(4):
-        game = Match(justice, edition.characters["climate"], intro=False)
-        place(game, 40, 70)
-        player, jumper = Cpu("normal", SeededDice(seed)), Dummy("jump")
-        me = game.fighters[0]
-        for _ in range(900):
-            if me.move is None or me.move.name not in ("super", "super_toss"):
-                me.meter = 100
-            was = me.move.name if me.move is not None else None
-            step(game, player, jumper)
-            name = me.move.name if me.move is not None else None
-            starts += name != was and name == "super"
-    assert starts == 0, starts
 
 
 # ── 올려치기(콤보 설계 4.6절): 컴퓨터는 고르지 않는다 ──
