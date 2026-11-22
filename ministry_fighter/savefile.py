@@ -1,6 +1,6 @@
 """게임 저장 파일(설계 9절). 일정 DB와 무관한 별도 JSON이다. Qt·DB·시계를 쓰지 않는다.
 
-「미르내의 전설」 저장 파일(river-game 브랜치 river_game/savefile.py)과 같은 규칙이다.
+「미르내의 전설」(2026-11-22 폐기)에서 정한 저장 규칙을 이어받았다. 이제 이 파일이 그 규칙의 정본이다.
 폴더는 <앱 데이터 폴더>/SUBFOLDER(창이 security.APP_DIR로 정한다). 초기화 성공 때 지우는 연결은 5단계(erase).
 
 파일 모양: {"version": 1, "sha256": <payload 확인값>, "payload": {...}}
