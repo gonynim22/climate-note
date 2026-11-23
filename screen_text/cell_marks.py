@@ -6,7 +6,7 @@
 """
 import numpy as np
 
-from screen_text.leading_symbols import SEARCH_LEFT, THIN_INK_FRACTION, ink_mask
+from screen_text.leading_symbols import MODEL_SURE, SEARCH_LEFT, THIN_INK_FRACTION, ink_mask
 from screen_text.triangles import _any_direction
 
 MIN_PX = 5                  # 이보다 작으면 모양을 말할 수 없다
@@ -40,6 +40,8 @@ RING = "○"
 MODEL_KEEPS = frozenset("VvXxYy×√✓✔")  # 모델이 잘 읽고 굵은 'V'는 모양이 ▽처럼 보인다
 BULLET_MARKS = frozenset("■●◆")
 SOLID_MARKS = frozenset("●■◆★▶◀▲▼")  # 모델이 영문자로 읽었어도 믿는 모양. 'A'는 속이 빈 별처럼 보인다
+UNSURE_MARKS = frozenset("★▶◀▲▼")    # 모델이 확신 없이(MODEL_SURE 미만) 읽은 한글 한 글자가 자리를 내주는 모양. ■ ● ◆ 는 줄 맨 앞 기호 규칙이
+                                       # 이미 봤고, 짙은 바탕 칸은 통째로 ■ 로 보인다(엣지 표 머리글 'pH'를 '후' 0.45로 읽은 칸이 ■ 가 됐다)
 ROUND_LETTERS = frozenset(("O", "o"))
 GAP_MARKS = frozenset("●■◆★▶▲▼")  # 글자 줄 사이에서는 속이 찬 모양만 믿는다. 속이 빈 모양은 글자 조각이 흉내 낸다
 
@@ -240,12 +242,17 @@ def read_marks(image, grids, boxes, results, added):
     """added번 이후의 새 상자와 칸에 혼자 든 짧은 상자를 모양으로 읽는다. [(글자, 점수, 확인 필요 앞글자 수)]를 돌려준다."""
     lone = _lone_boxes(grids, boxes, results)
     out = list(results)
-    for index, (text, _, _) in enumerate(results):
+    for index, (text, score, _) in enumerate(results):
         text = text.strip()
-        if index < added and (index not in lone or len(text) > 2 or text[:1] in MODEL_KEEPS or any("가" <= char <= "힣" or char.isdigit() for char in text)):
+        # 모델이 확신 없이 읽은 한글 한 글자는 표시를 잘못 읽은 것일 수 있다(★ 을 '곳' 0.42로). 뾰족한 속이 찬 모양에만 자리를 내준다
+        unsure = len(text) == 1 and "가" <= text <= "힣" and score < MODEL_SURE
+        if index < added and (index not in lone or len(text) > 2 or text[:1] in MODEL_KEEPS
+                              or (not unsure and any("가" <= char <= "힣" or char.isdigit() for char in text))):
             continue
         glyph = _glyph_at(image, lone.get(index, boxes[index]))
         kind = None if glyph is None else mark_of(glyph)
+        if unsure and kind not in UNSURE_MARKS:
+            continue
         letter = any(char.isascii() and char.isalpha() for char in text) and text not in ROUND_LETTERS
         if kind and (index >= added or kind in SOLID_MARKS or not letter):
             out[index] = (kind, 1.0, int(kind == RING))

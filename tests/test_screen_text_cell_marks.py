@@ -149,6 +149,46 @@ def test_lone_text_in_a_cell_is_never_replaced(text):
     assert read_marks(image, [grid], boxes, [result("구분"), result(text)], 2)[1][0] == text
 
 
+def star(n):
+    """꼭짓점 다섯인 속이 찬 별."""
+    angles = np.pi / 2 + np.arange(10) * np.pi / 5
+    radius = np.where(np.arange(10) % 2 == 0, n / 2, n / 5)
+    px, py = n / 2 + radius * np.cos(angles), n / 2 - radius * np.sin(angles)
+    yy, xx = np.mgrid[0:n, 0:n] + .5
+    inside = np.zeros((n, n), bool)
+    for k in range(10):
+        x0, y0, x1, y1 = px[k], py[k], px[(k + 1) % 10], py[(k + 1) % 10]
+        crosses = ((y0 > yy) != (y1 > yy)) & (xx < (x1 - x0) * (yy - y0) / (y1 - y0 + 1e-9) + x0)
+        inside ^= crosses
+    rows, columns = np.flatnonzero(inside.any(axis=1)), np.flatnonzero(inside.any(axis=0))
+    return inside[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
+
+
+def test_unsure_hangul_letter_over_a_solid_mark_gives_way_to_the_shape():
+    """모델은 칸의 ★ 을 '곳'(0.42)으로 읽는다. 확신 없이 읽은 한글 한 글자는 속이 찬 표시 모양에 자리를 내준다.
+
+    예전에는 줄 맨 앞 기호 규칙이 이 별을 ◆ 로 잘못 보고 글자를 바꿔 준 덕에 여기서 ★ 이 됐다(2026-11-23).
+    """
+    assert mark_of(star(16)) == "★"
+    image, grid = sheet({(0, 1): star(16)})
+    boxes = [BOX, (56, 22, 74, 40)]
+    assert read_marks(image, [grid], boxes, [result("구분"), result("곳", .42)], 2)[1] == ("★", 1.0, 0)
+
+
+@pytest.mark.parametrize("name, mask, text, score", [
+    ("모델이 확신한 한글", star(16), "곳", .9),
+    ("속이 빈 모양", ring(16), "곳", .42),
+    ("짙은 바탕 칸은 통째로 ■ 로 보인다(엣지 표 머리글 'pH'를 '후'로 읽은 칸)", np.ones((36, 36), bool), "후", .45),
+    ("줄 맨 앞 기호 규칙이 이미 본 둥근 모양", disc(16), "곳", .42),
+    ("두 글자", star(16), "곳곳", .42),
+    ("숫자", star(16), "5", .42),
+])
+def test_other_lone_text_over_a_mark_shape_is_kept(name, mask, text, score):
+    image, grid = sheet({(0, 1): mask})
+    boxes = [BOX, (56, 22, 74, 40)]
+    assert read_marks(image, [grid], boxes, [result("구분"), result(text, score)], 2)[1][0] == text
+
+
 def test_letter_a_is_not_a_hollow_star():
     """칸의 'A' 23건이 ☆로 바뀌었다. 모델이 읽은 영문자는 속이 찬 표시에만 자리를 내준다."""
     a = np.zeros((14, 14), bool)
