@@ -377,8 +377,10 @@ class Match:
                 dealt = combo_damage(hit.damage, self._count(side, self._move_source(attacker)))
                 self._toss(attacker, defender, dealt)
                 self._reward(attacker, defender, dealt, False)
-                self.sounds += ["counter", "crash"]
-                self._impact(x, y, False, strong=True, last=True)
+                self.sounds.append("counter")
+                if strong:                                           # 초필살기(법 앞에 평등)만 마무리 연출·소리
+                    self.sounds.append("crash")
+                self._impact(x, y, False, strong=strong, last=True)
                 continue
             else:
                 if blocked:

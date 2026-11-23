@@ -49,7 +49,7 @@ def _guards(move: Move) -> set:
 def _guard_tag(kind: str, moves: tuple) -> str | None:
     if kind == "grab":
         return labels.TAG_GRAB
-    if kind == "counter":
+    if kind == "counter" or any(move.counter is not None for move in moves):   # 치면서 받는 돌진도 잡기·탄은 못 받는다
         return labels.TAG_COUNTER
     heights = set().union(*(_guards(move) for move in moves)) - {"any", "none"}
     if {"low", "high"} <= heights:

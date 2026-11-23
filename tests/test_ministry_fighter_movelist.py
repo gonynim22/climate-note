@@ -43,7 +43,7 @@ def test_justice_super_is_listed_as_a_rush_that_catches(edition):
     """법 앞에 평등(2026-11-22 치면서 받기)은 받기만 하는 자세가 아니라 돌진이고, 설명이 그 사이 받아친다고 알린다."""
     entry = _entry(edition, "justice", "super")
     assert (entry.kind, entry.family) == ("rush", "attack")
-    assert entry.text == labels.KIND_TEXT["rush_counter"] and entry.tags == (labels.TAG_SUPER,)
+    assert entry.text == labels.KIND_TEXT["rush_counter"] and entry.tags == (labels.TAG_SUPER, labels.TAG_COUNTER)
 
 
 def test_kind_follows_the_heavy_version_shown_in_the_demo(edition):
@@ -96,7 +96,8 @@ def test_justice_super_demo_strikes_then_tosses_without_counter_words(edition):
 
 
 def test_super_keeps_its_kind_tag_after_meter(edition):
-    assert _entry(edition, "justice", "super").tags == (labels.TAG_SUPER,)    # 2026-11-22 치면서 받는 돌진(막는 법 딱지 없음)
+    # 치면서 받는 돌진(2026-11-22)도 잡기·탄을 받지 못한다는 딱지를 단다(검토 사소: 설명만으로는 알 수 없었다)
+    assert _entry(edition, "justice", "super").tags == (labels.TAG_SUPER, labels.TAG_COUNTER)
     assert _entry(edition, "justice", "qcb").tags == (labels.TAG_COUNTER,)
     assert _entry(edition, "ocean", "super").tags == (labels.TAG_SUPER, labels.TAG_GRAB)
 

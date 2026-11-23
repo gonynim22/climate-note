@@ -2799,6 +2799,7 @@ def test_justice_super_strike_is_scaled_in_a_combo(climate, justice):
 def test_justice_super_strike_can_ko(climate, justice):
     result = _justice_super_then(justice, climate, [], 40, health=10, ticks=60)
     assert result["target"] == 0
+    assert result["game"].super_finish is not None         # 초필살기 마무리 연출(검토 사소: 전에는 단언하지 않았다)
     until(result["game"], lambda: result["game"].phase != "fight", limit=400)
 
 
@@ -2808,6 +2809,9 @@ def test_justice_super_strike_at_the_wall_stays_on_stage(climate, justice):
     assert result["tossed"] and result["target"] == FULL - 30
     low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
     assert all(low <= x <= high for pair in result["xs_seen"] for x in pair)
+    # 무대 안은 _keep_apart가 늘 지키므로, 넘기는 쪽을 따로 본다(검토 사소): 상대는 벽 쪽(법무부가 보는 쪽)으로 넘어가
+    # 벽에 붙은 채이고, 법무부를 넘어 반대편으로 가지 않는다
+    assert all(left < right == high for left, right in result["xs_seen"])
 
 
 def test_justice_super_strike_on_a_jumper_lands_them(climate, justice):
@@ -2837,6 +2841,23 @@ def test_justice_super_trade_before_the_window_is_mirrored(climate, justice):
     assert left == right
     heavy = climate.moves["stand_main_heavy"].hits[0].damage
     assert left[:2] == (FULL - heavy, FULL - 30) and "held" not in left[2:4] and left[4] != "super_toss"
+
+
+def test_a_catching_special_strike_is_not_a_super_finish(climate):
+    """검토 사소(2026-11-23): 받는 창과 타격을 함께 가진 동작이 초필살기가 아니면, 맞혀 넘겨도 초필살기 마무리(큰 별·
+    super_finish·'crash' 소리)가 아니다. 지금은 법 앞에 평등뿐이지만 특수기에 같은 짜임을 두는 날을 위해 지킨다."""
+    heavy = climate.moves["stand_main_heavy"]
+    catching = replace(heavy, name="special_catching", counter=content.Counter((0, heavy.total - 1), 12, "throw_toss", 0))
+    variant = replace(climate, moves={**climate.moves, "special_catching": catching})
+    game = Match(variant, climate, intro=False)
+    me, target = game.fighters
+    place(game, 20)
+    me.state, me.move, me.move_tick, me.connected = "attack", catching, catching.hits[0].active[0], set()
+    assert me.active_hits() and target.hurtbox() is not None
+    game._resolve_hits()
+    assert target.state == "held" and me.move.name == "throw_toss"          # 맞혀 넘기기는 그대로
+    assert game.super_finish is None and "crash" not in game.sounds
+    assert [effect.name for effect in game.effects] == ["hit_star"]
 
 
 def test_justice_supers_catching_each_other_both_let_go(justice):
