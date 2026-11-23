@@ -44,7 +44,7 @@
   "special_vigor_heavy": {"anim": "special_vigor", "ticks": [4, 4, 4, 8, 8, 5, 5], "invulnerable": [0, 7], "hits": [{"active": [4, 7], "box": [2, 16, 26, 49], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4}, {"active": [8, 14], "box": [2, 16, 26, 49], "damage": 9, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "special_vigor_ex": {"anim": "special_vigor", "ticks": [4, 4, 4, 8, 8, 5, 5], "cost": 50, "spark": "ex_spark", "invulnerable": [0, 9], "hits": [{"active": [4, 7], "box": [2, 16, 26, 49], "damage": 10, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 4}, {"active": [8, 14], "box": [2, 16, 26, 49], "damage": 11, "chip": 1, "guard": "any", "hitstun": 20, "blockstun": 14, "push": 8, "knockdown": true}]},
   "super": {"anim": "super", "ticks": [8, 6, 5, 5, 5, 5, 8, 10], "cost": 100, "freeze": 36, "invulnerable": [0, 12], "projectile": {"at": 16, "effect": "coin_rain", "x": 37, "y": 78, "speed": 10, "rise": 0, "drop": 2, "box": [-15, -9, 15, 9], "hits": 6, "gap": 5, "damage": 5, "chip": 1, "guard": "any", "hitstun": 16, "blockstun": 12, "push": 2, "knockdown": true, "life": 160}},
-  "launch": {"anim": "special_vigor", "frames": [0, 2, 3, 4, 6], "ticks": [5, 8, 5, 6, 6],
+  "launch": {"anim": "launch", "ticks": [5, 8, 5, 6, 6],
    "hits": [{"active": [7, 10], "box": [4, 8, 24, 40], "damage": 8, "guard": "any", "blockstun": 10, "push": 4,
              "launch": 56}]},
   "intro": {"anim": "intro", "ticks": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]}

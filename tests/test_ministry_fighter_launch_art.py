@@ -222,11 +222,17 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
 # ── 넣은 그림(설계 '확인'): 묶음마다 DRAWN에 더한다 ──
 
 DRAWN = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education",
-         "veterans", "labor", "unification", "land", "industry", "interior", "family")  # 전용 올려치기 그림을 넣은 캐릭터
+         "veterans", "labor", "unification", "land", "industry", "interior", "family",
+         "sme", "ocean", "justice", "agriculture", "welfare", "boss_finance", "boss_budget")  # 전용 올려치기 그림을 넣은 캐릭터
 
 
 def test_drawn_list_is_the_sheet_list():
     assert set(sheet.LAUNCH_DRAWN) == set(DRAWN) and len(sheet.LAUNCH_DRAWN) == len(DRAWN)
+
+
+def test_every_fighter_has_its_own_launch_art():
+    """22명(명단 20 + 진화 보스 둘) 모두 전용 올려치기 그림을 넣었다: 빌린 장 표의 모두가 넣은 목록에 있다."""
+    assert set(sheet.LAUNCH_DRAWN) == set(sheet.LAUNCH_FROM) and len(sheet.LAUNCH_DRAWN) == 22
 
 
 @pytest.mark.parametrize("character", DRAWN)

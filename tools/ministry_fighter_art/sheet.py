@@ -96,7 +96,8 @@ LAUNCH_FROM = {                          # 캐릭터 → (빌린 동작, 고른 
     "boss_budget": ("special_vision", (0, 2, 3, 5, 6)),
 }
 LAUNCH_DRAWN: tuple = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education",
-                       "veterans", "labor", "unification", "land", "industry", "interior", "family")  # 전용 올려치기 그림을 넣은 캐릭터(묶음마다 더한다)
+                       "veterans", "labor", "unification", "land", "industry", "interior", "family",
+                       "sme", "ocean", "justice", "agriculture", "welfare", "boss_finance", "boss_budget")  # 전용 올려치기 그림을 넣은 캐릭터(묶음마다 더한다)
 
 
 @dataclass(frozen=True)
