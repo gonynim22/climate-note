@@ -9,7 +9,8 @@
 - `--board NAME IDS`: 후보마다 `<WORK>/<id>/<후보>/sheet/`에 넣어 보고 재서 `<WORK>/<NAME>_board.png`·
   `<NAME>_numbers.md`와 캐릭터마다 `<WORK>/<id>/board.png`를 쓴다. 넣지 못한 후보는 이유를 적고 넘어간다.
 - `--adopt id:후보 ...`: 저장소 `sprites_hd/<id>`에 넣고 `characters/<id>.json`의 launch를 바꾼다(이미 바꿨으면 둔다).
-  그 뒤 `sheet.LAUNCH_DRAWN`에 더하고 도트 시트를 다시 굽는다(`dev_ministry_fighter_bake.py`).
+  그 뒤 `sheet.LAUNCH_DRAWN`에 더하고 도트 시트를 다시 굽는다(`dev_ministry_fighter_bake.py`). 목록에 없는 캐릭터는
+  남은 단계를 출력한다(그 전에는 도트 시트에 launch가 없어 연도판이 읽히지 않는다).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
@@ -37,7 +38,7 @@ def _board(name: str, ids: list[str], work: Path, edition) -> None:
 
     rows, report = [], [f"# {name} 올려치기 후보", ""]
     for ident in ids:
-        columns = [("지금(빌린 장)", launch_art.FINE, None, "")]
+        columns = [(launch_art.current_label(ident), launch_art.FINE, None, "")]
         report += [f"## {ident}", ""]
         for cand in CANDIDATES:
             strip = work / ident / cand / "generated" / "launch.png"
@@ -85,13 +86,17 @@ def main(argv=None) -> int:
     if args.board:
         _board(args.board[0], args.board[1].split(","), work, content.load_edition(content.data_folder()))
     if args.adopt:
+        adopted = []
         for item in args.adopt:
             ident, cand = item.split(":")
             added = launch_art.add_launch(ident, work / ident / cand / "generated" / "launch.png")
             path = launch_art.CHARACTERS / f"{ident}.json"
             if not launch_art.uses_own_art(path):
                 launch_art.retarget_data(path)
+            adopted.append(ident)
             print(f"{ident}: 후보 {cand.upper()} 칸 {list(added.cells)}, 옮김 {list(added.moves)}")
+        for line in launch_art.steps_left(adopted):
+            print(line)
     return 0
 
 

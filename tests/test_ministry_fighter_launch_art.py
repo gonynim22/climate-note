@@ -64,12 +64,32 @@ def _strip(folder: Path, tall: int | None = None) -> Path:
 
 # ── 도트 시트: 빌린 장을 끝 칸에 베낀다 ──
 
-def test_launch_from_matches_the_borrowed_frames_in_the_data(edition):
+def test_launch_from_covers_every_fighter(edition):
+    """LAUNCH_FROM은 전용 그림 전 자료가 빌려 쓰던 장이다. 22명 모두 전용 그림을 넣은 지금은 도트 대체 그림(새 그림을 못
+    읽을 때)의 근원으로만 쓰인다. 아직 전용 그림을 넣지 않은 캐릭터가 있으면 그 자료와 같아야 한다."""
     assert set(sheet.LAUNCH_FROM) == set(edition.fighters)
     for ident, (anim, picks) in sheet.LAUNCH_FROM.items():
         if ident not in sheet.LAUNCH_DRAWN:
             move = edition.fighters[ident].moves[content.LAUNCH]
             assert (move.anim, move.frames) == (anim, picks), ident
+
+
+OLD_TICKS = dict.fromkeys(("budget", "defense", "family", "labor", "ocean", "veterans"), (4, 3, 7, 8, 8))  # 전용 그림 전 틱
+
+
+@pytest.mark.parametrize("character", sorted(sheet.LAUNCH_FROM))
+def test_dot_launch_shows_the_old_frame_while_it_hits(edition, character):
+    """도트 대체 그림의 올려치기는 판정 틱마다 전용 그림 전과 같은 장을 보인다. 틱을 [4, 3, 7, 8, 8]에서 바꾼 6명도
+    판정 7~10틱에 예전 판정 장(고른 장의 셋째)이 보인다(마지막 전체 검토 사소 1, 2026-11-23)."""
+    move = edition.fighters[character].moves[content.LAUNCH]
+    borrowed, picks = sheet.LAUNCH_FROM[character]
+    old = content.Move("old", borrowed, OLD_TICKS.get(character, launch_art.TICKS), frames=picks)
+    manifest, px = _listing(DATA / "sprites", character), _png(DATA / "sprites" / f"{character}.png")
+    cells = manifest["animations"]
+    for hit in move.hits:
+        for tick in range(hit.active[0], hit.active[1] + 1):
+            now = _cell(px, manifest, cells[sheet.LAUNCH_ANIM][move.frame_at(tick)])
+            assert np.array_equal(now, _cell(px, manifest, cells[borrowed][old.frame_at(tick)])), tick
 
 
 def test_dot_sheet_copies_the_borrowed_frames_for_drawn_characters(qapp, monkeypatch):
@@ -132,12 +152,15 @@ def test_add_launch_needs_the_generated_folder(qapp, tmp_path):
         launch_art.add_launch("climate", Path(moved), out=tmp_path / "out")
 
 
-def test_add_launch_replaces_an_existing_launch_in_place(qapp, tmp_path):
+def test_add_launch_replaces_an_existing_launch_in_place(qapp, tmp_path, monkeypatch):
+    """이미 넣은 시트에 다시 넣어도 같은 시트다: 옮김은 갓 붙인 장에만 한 번 준다(사소 4). 대기를 베낀 합성 재료는
+    옮김이 0이라 옮김 계산을 0이 아닌 값으로 고정한다."""
+    monkeypatch.setattr(launch_art.hd_align, "shifts", lambda *args, **kwargs: {launch_art.LAUNCH: [3, -3, 6, 0, 3]})
     strip = _strip(tmp_path / "cand")
     first = launch_art.add_launch("climate", strip, out=tmp_path / "one")
     again = launch_art.add_launch("climate", strip, source=tmp_path / "one", out=tmp_path / "two")
-    assert again.cells == first.cells
-    assert _png(tmp_path / "two" / "climate.png").shape == _png(tmp_path / "one" / "climate.png").shape
+    assert again.cells == first.cells and again.moves == first.moves and any(first.moves)   # 옮김이 있는 재료
+    assert np.array_equal(_png(tmp_path / "two" / "climate.png"), _png(tmp_path / "one" / "climate.png"))  # 두 번 옮기지 않는다
     assert _listing(tmp_path / "two", "climate") == _listing(tmp_path / "one", "climate")
 
 
@@ -207,6 +230,25 @@ def test_board_draws_one_row_per_character(qapp, tmp_path):
         assert one.width == two.width and two.height > one.height
 
 
+def test_board_names_the_current_column_by_what_the_data_uses(tmp_path):
+    """비교판 '지금' 칸: 자료가 빌린 장을 쓰면 '지금(빌린 장)', 전용 그림을 쓰면 '지금(전용 그림)'(사소 7)."""
+    assert launch_art.current_label("budget") == "지금(전용 그림)"
+    borrowed = _borrowed_data("budget", tmp_path / "budget.json")
+    assert launch_art.current_label("budget", data=tmp_path) == "지금(빌린 장)"
+    assert borrowed.is_file()
+
+
+def test_adopt_lists_the_steps_left_for_characters_not_yet_in_the_sheet_list(monkeypatch):
+    """--adopt는 새 그림 시트와 자료만 바꾼다. LAUNCH_DRAWN에 없는 캐릭터는 도트 시트를 굽기 전까지 연도판이 읽히지
+    않으므로 남은 단계를 알린다(사소 5)."""
+    assert launch_art.steps_left(["climate", "budget"]) == []
+    monkeypatch.setattr(sheet, "LAUNCH_DRAWN", ("climate",))
+    lines = launch_art.steps_left(["climate", "budget"])
+    assert lines and "budget" in lines[0] and "climate" not in lines[0]
+    assert any("dev_ministry_fighter_bake.py" in line for line in lines)
+    assert any("--menu --check" in line for line in lines)
+
+
 def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
     """`python tools/dev_ministry_fighter_launch_art.py`로 바로 돌려도 게임 자료(app_paths)를 찾는다."""
     import subprocess
@@ -250,13 +292,14 @@ def test_drawn_launch_uses_its_own_five_frames(edition, character):
 def test_launch_art_has_the_build_of_the_walk(edition, character):
     """그림 크기가 대기·걷기와 같다: 마지막 장(서기 직전)의 키가 대기 키의 0.93~1.07배이고, 장비를 들지 않은
     장(0·3·4번)의 얼굴 폭이 걷기 얼굴 폭 중앙값의 0.75~1.2배다. 얼굴 폭은 머리카락이 덮는 정도로 그림마다
-    흔들리고(1묶음 외교부 후보 0.79·1.13, 머리 크기는 같음), 장비를 머리 위로 든 장(1·2번)은 손을 얼굴로
-    잡아(재경부 0.36) 큰 어긋남만 본다."""
+    흔들리고(1묶음 외교부 후보 0.79·1.13, 머리 크기는 같음), 장비를 머리 위로 든 장(1·2번)은 손이 얼굴을 가려
+    작게 재지므로(재경부 0.36) 위 한계 1.2만 본다(머리만 커진 그림, 마지막 전체 검토 사소 3)."""
     measured = launch_art.measure(character, DATA / "sprites_hd", edition=edition)
     assert 0.93 <= measured.heights[4] <= 1.07, measured.heights
     found = [measured.faces[index] for index in (0, 3, 4) if measured.faces[index] is not None]
     if character != "family":                # 얼굴(피부색)이 없는 정령
         assert len(found) >= 2 and all(0.75 <= face <= 1.2 for face in found), measured.faces
+    assert all(face is None or face <= 1.2 for face in measured.faces), measured.faces
 
 
 @pytest.mark.parametrize("character", DRAWN)

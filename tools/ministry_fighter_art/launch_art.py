@@ -4,7 +4,8 @@
 - 넣기(add_launch): 게임에 올라간 sprites_hd/<id>.png 끝에 다섯 칸을 더한다(기존 칸은 화소 그대로). Codex 그림
   (3×2 칸, 첫 칸은 대기)을 hd_pilot._sheet_poses로 잘라 대기 키에 맞추고 그 시트의 색으로만 바꾼 뒤, 더한 장만
   옛 도트 몸통 자리로 옮긴다(hd_align.shifts·aligned에 idle·launch 두 동작만 준다). 기후부도 같은 길이다.
-- 도트 시트의 launch는 sheet.build가 빌린 장을 끝 칸에 베낀다(sheet.LAUNCH_FROM·LAUNCH_DRAWN).
+- 도트 시트의 launch는 sheet.build가 빌린 장을 끝 칸에 베낀다(sheet.LAUNCH_FROM·LAUNCH_DRAWN·dot_launch_picks: 틱을
+  바꾼 6명은 예전 틱에서 같은 때 보이던 장).
 - 자료(retarget_data): launch의 anim을 launch로, frames를 지우고, 틱 나눔을 TICKS로(전체 30틱·판정 7~10틱 그대로).
 """
 from dataclasses import dataclass, replace
@@ -321,8 +322,8 @@ def _two(manifest: dict, launch: list) -> dict:
 def _dot_launch(manifest: dict, character: str) -> list:
     if LAUNCH in manifest["animations"]:
         return list(manifest["animations"][LAUNCH])
-    borrowed, picks = sheet.LAUNCH_FROM[character]
-    return [manifest["animations"][borrowed][pick] for pick in picks]
+    borrowed = sheet.LAUNCH_FROM[character][0]
+    return [manifest["animations"][borrowed][pick] for pick in sheet.dot_launch_picks(character)]
 
 
 def add_launch(character: str, strip: Path, *, source: Path = FINE, out: Path = FINE,
@@ -385,9 +386,10 @@ def measure(character: str, fine: Path, *, edition=None) -> Measured:
         edition = content.load_edition(content.data_folder())
     fighter = edition.fighters[character]
     dot = fighter.sheet
-    if LAUNCH not in dot.animations:
-        borrowed, picks = sheet.LAUNCH_FROM[character]
-        dot = replace(dot, animations={**dot.animations, LAUNCH: tuple(dot.animations[borrowed][p] for p in picks)})
+    if LAUNCH not in dot.animations:            # 도트 시트를 아직 굽지 않았으면 구울 장(sheet.dot_launch_picks)과 견준다
+        borrowed = sheet.LAUNCH_FROM[character][0]
+        dot = replace(dot, animations={**dot.animations, LAUNCH: tuple(
+            dot.animations[borrowed][pick] for pick in sheet.dot_launch_picks(character))})
     move = replace(fighter.moves[content.LAUNCH], anim=LAUNCH, frames=None, ticks=TICKS)
     fine_sheet = hd_align.fine_sheet(Path(fine), character)
     probe = replace(fighter, sheet=dot, sheet_hd=fine_sheet, moves={**fighter.moves, content.LAUNCH: move})
@@ -422,6 +424,23 @@ def retarget_data(path: Path) -> None:
 
 def uses_own_art(path: Path) -> bool:
     return json.loads(Path(path).read_text(encoding="utf-8"))["moves"][content.LAUNCH]["anim"] == LAUNCH
+
+
+def current_label(character: str, data: Path = CHARACTERS) -> str:
+    """비교판 '지금' 칸의 이름: 자료가 전용 그림을 쓰면 '지금(전용 그림)', 빌린 장을 쓰면 '지금(빌린 장)'."""
+    return "지금(전용 그림)" if uses_own_art(Path(data) / f"{character}.json") else "지금(빌린 장)"
+
+
+def steps_left(characters: list[str]) -> list[str]:
+    """--adopt 뒤 손으로 남은 단계(sheet.LAUNCH_DRAWN에 없는 캐릭터만, 없으면 빈 목록). 그 단계 전에는 도트 시트에
+    launch가 없어 연도판을 읽으면 ContentError('동작·장 수가 도트 시트와 다릅니다')다."""
+    missing = ", ".join(character for character in characters if character not in sheet.LAUNCH_DRAWN)
+    if not missing:
+        return []
+    return [f"남은 단계({missing}): 끝낼 때까지 연도판을 읽을 수 없다(도트 시트에 launch 없음)",
+            f"  1. tools/ministry_fighter_art/sheet.py의 LAUNCH_DRAWN에 {missing} 더하기",
+            "  2. 도트 시트 다시 굽기: tools/dev_ministry_fighter_bake.py",
+            "  3. 메뉴 시트 검사: tools/dev_ministry_fighter_hd.py --menu --check"]
 
 
 # ── 준비물 ──

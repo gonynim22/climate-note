@@ -98,6 +98,17 @@ LAUNCH_FROM = {                          # 캐릭터 → (빌린 동작, 고른 
 LAUNCH_DRAWN: tuple = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education",
                        "veterans", "labor", "unification", "land", "industry", "interior", "family",
                        "sme", "ocean", "justice", "agriculture", "welfare", "boss_finance", "boss_budget")  # 전용 올려치기 그림을 넣은 캐릭터(묶음마다 더한다)
+# 전용 그림을 넣으며 launch 틱을 [4, 3, 7, 8, 8] → [5, 8, 5, 6, 6]으로 바꾼 캐릭터(전체 30틱·판정 7~10틱 그대로).
+LAUNCH_RETIMED = ("budget", "defense", "family", "labor", "ocean", "veterans")
+
+
+def dot_launch_picks(character_id: str) -> tuple:
+    """도트 시트 launch 다섯 칸에 베낄 빌린 동작의 장. 틱을 바꾼 6명은 예전 틱에서 같은 때 가장 오래 보이던 장
+    (0, 2, 3, 3, 4번째)을 골라 판정 7~10틱에 예전 판정 장이 보이게 한다(마지막 전체 검토 사소 1, 2026-11-23)."""
+    picks = LAUNCH_FROM[character_id][1]
+    if character_id in LAUNCH_RETIMED:
+        return picks[0], picks[2], picks[3], picks[3], picks[4]
+    return picks
 
 
 @dataclass(frozen=True)
@@ -155,8 +166,8 @@ def build(character_id: str) -> Sheet:
                      for skeleton in poses.skeletons(animation, source.dots)]
               for name, animation in animations(character_id).items()}
     if character_id in LAUNCH_DRAWN:
-        borrowed, picks = LAUNCH_FROM[character_id]
-        frames[LAUNCH_ANIM] = [frames[borrowed][pick] for pick in picks]        # 끝 칸에 베낀다
+        borrowed = LAUNCH_FROM[character_id][0]
+        frames[LAUNCH_ANIM] = [frames[borrowed][pick] for pick in dot_launch_picks(character_id)]   # 끝 칸에 베낀다
     first = next(iter(frames.values()))[0]
     built = _pack(frames, (first.origin_x, first.feet_y))
     stand = frames["idle"][0]
