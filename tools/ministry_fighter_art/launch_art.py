@@ -126,6 +126,77 @@ ACTIONS = {
               "Keep her brown-rimmed glasses.",
         effect="A small white chalk puff, outlined pixel cloud, at the pointer tip, like image 1.",
         woman=True),
+    # 2묶음(2026-11-23): 기준 그림·지금 새 그림을 보고 설계 표대로
+    "veterans": Action(
+        ready="knees bent in a low calm stance, his front hand open and lowered beside his hip with the palm up, "
+              "the other hand held upright in front of his chest",
+        strike="rising, he drives his open front palm straight up in a calm upward palm strike, the heel of the "
+               "palm leading, eyes still peacefully closed",
+        high="open palm stretched straight up above his head in front, the other hand still upright before his "
+             "chest, face calm with eyes closed",
+        hands="The striking hand is open with the fingers together pointing up and the thumb tucked beside them; "
+              "the other hand stays upright and open in front of the chest like image 1. Keep the white hair, "
+              "white beard, closed eyes, white uniform and black belt.",
+        effect="Two short white upward impact lines, outlined, beside the rising palm."),
+    "labor": Action(
+        ready="crouching low with knees bent, his front shoulder lowered and turned forward, both fists low near "
+              "his knees",
+        strike="rising, he drives his front shoulder and front forearm upward in a rising shoulder charge, the "
+               "front fist ending just above head height, the hard hat tilted up",
+        high="body upright, front forearm and fist raised above his head in front, the other fist at his chest",
+        hands="Both hands are tight fists, thumbs folded over the fingers; keep the wristwatch on the same wrist "
+              "as in image 2. Keep the yellow hard hat, the hi-vis vest with its reflective stripes and the "
+              "lanyard badge.",
+        effect="Two short white upward impact lines, outlined, beside the rising shoulder."),
+    "unification": Action(
+        ready="knees bent low with her back upright, both hands down in front at knee height, closed side by side "
+              "as if gripping a wrestling belt",
+        strike="rising from the knees, she heaves both arms together from low to high in front of her, as if "
+               "lifting a wrestler up by the belt",
+        high="both arms raised together above her head in front, hands still side by side, smiling",
+        hands="Both hands are gripping fists side by side, knuckles forward, thumbs wrapped over the fingers; "
+              "there is no belt or cloth in her hands. Keep the curly dark hair, the pink quilted vest and the "
+              "white sash knotted at her waist.",
+        effect="Two short white upward impact lines, outlined, above her fists.",
+        woman=True),
+    "land": Action(
+        ready="knees bent, the silver pole held low and diagonal so the round blue sign is near the ground in "
+              "front of his feet",
+        strike="rising, he scoops the round blue sign on its pole upward from low to high in front of him, the "
+               "sign leading",
+        high="round blue sign raised high above his head in front, pole held diagonal",
+        hands="Keep the hand that holds the pole as in image 2, a fist around the pole with the thumb wrapped "
+              "over it; the other hand joins lower on the pole. The round blue sign keeps its white arrow. Keep "
+              "the sunglasses.",
+        effect="Two short white upward motion streaks, outlined, just behind the round sign."),
+    "industry": Action(
+        ready="knees bent, the big silver wrench held low and diagonal behind his front knee, its jaw pointing "
+              "down",
+        strike="rising, he swings the big silver wrench in an arc from low behind to high in front of him, the "
+               "jaw leading",
+        high="big silver wrench raised high above his head in front, arm stretched up",
+        hands="Keep the hand that holds the wrench as in image 2, a fist around the wrench handle with the thumb "
+              "wrapped over it; the other hand is a loose fist near his chest.",
+        effect="Two small yellow sparkle stars, outlined, beside the wrench jaw, like image 1."),
+    "interior": Action(
+        ready="knees bent, the white and red megaphone held low by his side with its bell pointing down",
+        strike="rising, he swings the megaphone from low to high in front of him, the bell leading upward",
+        high="megaphone raised high above his head in front with its bell pointing up, the other hand open and "
+             "stretched forward at chest height",
+        hands="Keep the hand that holds the megaphone handle as in image 2, a fist around the handle; the other "
+              "hand is open, fingers together, thumb on the upper side, like image 1.",
+        effect="Two or three short curved sound arcs, outlined, spreading upward from the megaphone bell, like "
+               "image 1."),
+    "family": Action(
+        ready="its flame body sinks a little lower, both flame arms swept down and back beside the flame tail",
+        strike="rising, it whirls its front flame arm from low to high in front of it, the flame hand leading "
+               "upward",
+        high="front flame arm stretched straight up above its head in front, the other flame arm out to the side",
+        hands="Keep its flame hands, big friendly eyes, the blue and red striped scarf and the lanyard badge "
+              "exactly as in image 2; it is a cheerful flame spirit, not a person.",
+        effect="Two short blue and red flame streaks, outlined, trailing upward from the rising flame hand.",
+        feet="Its flame tail touches the same ground line in every pose, exactly like image 2 (no jump, no "
+             "floating higher)."),
 }
 
 
