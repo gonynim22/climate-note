@@ -5,6 +5,7 @@
 """
 import json
 from pathlib import Path
+import re
 import shutil
 
 import numpy as np
@@ -151,15 +152,27 @@ def test_measure_reads_the_launch_strike_frame(qapp, tmp_path, edition):
 
 # ── 자료·준비물·비교판 ──
 
+def _borrowed_data(character: str, path: Path) -> Path:
+    """저장소 캐릭터 자료의 launch 줄을 빌린 그림 꼴로 되돌린 사본(이미 전용 그림을 넣었어도 '줄 바꾸기'를 시험한다)."""
+    borrowed, picks = sheet.LAUNCH_FROM[character]
+    text = (DATA / "characters" / f"{character}.json").read_text(encoding="utf-8")
+    text = re.sub(r'("launch": \{)"anim": "launch", "ticks": \[[0-9, ]+\],',
+                  lambda match: f'{match.group(1)}"anim": "{borrowed}", "frames": [{", ".join(map(str, picks))}], '
+                                f'"ticks": [4, 3, 7, 8, 8],', text)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def test_retarget_data_rewrites_only_the_launch_line(tmp_path):
-    path = shutil.copyfile(DATA / "characters" / "budget.json", tmp_path / "budget.json")
-    before = Path(path).read_text(encoding="utf-8").splitlines()
+    path = _borrowed_data("budget", tmp_path / "budget.json")
+    before = path.read_text(encoding="utf-8").splitlines()
+    old = json.loads(path.read_text(encoding="utf-8"))
+    assert old["moves"]["launch"]["anim"] == "crouch_sub_heavy"                # 시험 재료가 빌린 그림 꼴이다
     launch_art.retarget_data(Path(path))
     after = Path(path).read_text(encoding="utf-8").splitlines()
     changed = [index for index, (a, b) in enumerate(zip(before, after)) if a != b]
     assert len(before) == len(after) and len(changed) == 1
-    old, new = (json.loads((DATA / "characters" / "budget.json").read_text(encoding="utf-8")),
-                json.loads(Path(path).read_text(encoding="utf-8")))
+    new = json.loads(Path(path).read_text(encoding="utf-8"))
     assert new["moves"]["launch"]["anim"] == "launch" and "frames" not in new["moves"]["launch"]
     assert new["moves"]["launch"]["ticks"] == [5, 8, 5, 6, 6]
     rest = {k: v for k, v in old["moves"]["launch"].items() if k not in ("anim", "frames", "ticks")}
@@ -208,7 +221,7 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
 
 # ── 넣은 그림(설계 '확인'): 묶음마다 DRAWN에 더한다 ──
 
-DRAWN = ("climate",)                     # 전용 올려치기 그림을 넣은 캐릭터
+DRAWN = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education")  # 전용 올려치기 그림을 넣은 캐릭터
 
 
 def test_drawn_list_is_the_sheet_list():
