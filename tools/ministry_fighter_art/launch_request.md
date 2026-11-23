@@ -10,7 +10,7 @@ A 1536 x 1024 landscape true-alpha PNG in exactly THREE COLUMNS by TWO ROWS, six
 POSES IN EXACT CELL ORDER, top left to top right, then bottom left to bottom right:
 1. idle_reference: exactly the idle of image 2.
 2. launch_ready: {READY}
-3. launch_strike: {STRIKE} The gear head or fist is at or just above head height, inside the upper part of the red rectangle of image 4, moving upward. {EFFECT}
+3. launch_strike: {STRIKE} The striking point (gear head, fist, palm or foot) is at or just above head height, inside the upper part of the red rectangle of image 4, moving upward. {EFFECT}
 4. launch_high: {HIGH}
 5. launch_recover: bringing the arms and gear back down, knees bending a little.
 6. launch_settle: almost back to the idle of image 2, one moment before standing still.

@@ -144,6 +144,7 @@ def test_measure_reads_the_launch_strike_frame(qapp, tmp_path, edition):
     launch_art.add_launch("climate", _strip(tmp_path / "cand"), out=tmp_path / "out")
     measured = launch_art.measure("climate", tmp_path / "out", edition=edition)
     assert len(measured.faces) == 5 and all(face is None or face > 0 for face in measured.faces)
+    assert len(measured.heights) == 5 and abs(measured.heights[4] - 1) <= 0.02     # 대기를 그대로 넣었다
     assert measured.reach["box"] == 24 and measured.reach["frame"] == 1 and measured.reach["move"] == "launch"
     assert isinstance(measured.worse, bool) and isinstance(measured.walls, int)
 
@@ -227,11 +228,15 @@ def test_drawn_launch_uses_its_own_five_frames(edition, character):
 
 @pytest.mark.parametrize("character", DRAWN)
 def test_launch_art_has_the_build_of_the_walk(edition, character):
-    """새 장의 얼굴 폭이 걷기 얼굴 폭 중앙값의 0.85~1.13배(대기 다시 그리기 시험과 같은 위 한도)."""
-    faces = launch_art.measure(character, DATA / "sprites_hd", edition=edition).faces
-    found = [face for face in faces if face is not None]
+    """그림 크기가 대기·걷기와 같다: 마지막 장(서기 직전)의 키가 대기 키의 0.93~1.07배이고, 장비를 들지 않은
+    장(0·3·4번)의 얼굴 폭이 걷기 얼굴 폭 중앙값의 0.75~1.2배다. 얼굴 폭은 머리카락이 덮는 정도로 그림마다
+    흔들리고(1묶음 외교부 후보 0.79·1.13, 머리 크기는 같음), 장비를 머리 위로 든 장(1·2번)은 손을 얼굴로
+    잡아(재경부 0.36) 큰 어긋남만 본다."""
+    measured = launch_art.measure(character, DATA / "sprites_hd", edition=edition)
+    assert 0.93 <= measured.heights[4] <= 1.07, measured.heights
+    found = [measured.faces[index] for index in (0, 3, 4) if measured.faces[index] is not None]
     if character != "family":                # 얼굴(피부색)이 없는 정령
-        assert len(found) >= 3 and all(0.85 <= face <= 1.13 for face in found), faces
+        assert len(found) >= 2 and all(0.75 <= face <= 1.2 for face in found), measured.faces
 
 
 @pytest.mark.parametrize("character", DRAWN)

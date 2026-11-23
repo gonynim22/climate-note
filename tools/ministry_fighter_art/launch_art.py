@@ -61,6 +61,71 @@ ACTIONS = {
                "white centre)."),
         effect="Two or three short upward wind streaks in the jacket's teal, outlined, just above the pinwheel.",
         woman=True),
+    # 1묶음(2026-11-23): 기준 그림·지금 새 그림을 보고 설계 표대로
+    "defense": Action(
+        ready="crouching low with knees bent, both fists tucked at her hips",
+        strike="rising up from the crouch, she drives her front fist straight up in a rising uppercut, the other "
+               "fist guarding at her chest",
+        high="front fist stretched straight up above her head, body upright, other fist at her chest",
+        hands="Both hands are tight fists with white wrist wraps; the punching fist shows its knuckles forward "
+              "and the thumb folded over the fingers.",
+        effect="Two short white upward impact lines, outlined, beside the rising fist.",
+        woman=True),
+    "budget": Action(
+        ready="knees bent, the giant red pen held low and diagonal by her side with its tip pointing down, the "
+              "calculator shield arm close to her chest",
+        strike="rising, she sweeps the giant red pen from low to high in front of her like a big upward stroke",
+        high="giant red pen held up high and diagonal above her head in front, calculator shield arm close to her "
+             "chest",
+        hands="Keep which hand holds the giant red pen and which forearm wears the calculator shield exactly as in "
+              "image 2; the pen hand is a fist wrapped around the pen barrel.",
+        effect="One short curved red ink stroke, outlined, trailing upward behind the pen tip.",
+        woman=True),
+    "finance": Action(
+        ready="knees bent, the wooden abacus held low in both hands near his knees",
+        strike="rising, he scoops the wooden abacus upward from low to high in front of him with both hands",
+        high="abacus held high above his head in front with both hands, arms stretched up",
+        hands="Both hands grip the two short ends of the abacus frame, fingers curled over the frame, thumbs on "
+              "the outside.",
+        effect="Two or three small gold coins, outlined, popping upward from the abacus."),
+    "foreign": Action(
+        ready="knees slightly bent, her open front hand lowered beside her hip with the palm up, the other hand "
+              "resting at her waist",
+        strike="rising, she sweeps her open palm upward in front of her in an elegant upward palm strike, as if "
+               "offering a handshake upward",
+        high="open palm stretched up above head height in front, fingers together, body upright and elegant",
+        hands="The striking hand is open with the palm facing up and forward, four fingers together and the thumb "
+              "apart on the upper side; the other hand rests at her waist.",
+        effect="Two small gold sparkle stars, outlined, beside the palm, like image 1.",
+        woman=True),
+    "culture": Action(
+        ready="weight on the rear leg, both fists up in a taekwondo guard, front knee chambering",
+        strike="a taekwondo rising front kick: the front leg swings straight up, the foot reaching head height, "
+               "fists in guard",
+        high="kicking leg at its highest just above head height, fists in guard",
+        hands="Both hands are fists in a guard, thumbs folded over the fingers.",
+        effect="One short blue arc streak, outlined, following the kicking foot, like image 1.",
+        feet="The standing foot stays flat on the ground in every pose (no jump); only poses 3 and 4 lift the "
+             "kicking leg."),
+    "science": Action(
+        ready="knees bent, the silver antenna staff held low and diagonal, its round tip pointing down in front",
+        strike="rising, she thrusts the silver antenna staff upward from low to high in front of her, the round "
+               "tip leading",
+        high="antenna staff thrust straight up above her head in front while her small white drone flies up just "
+             "above the tip",
+        hands="Keep the hand that holds the antenna staff as in image 2, a fist around the pole with the thumb "
+              "wrapped over it; the other hand may join lower on the pole. Goggles stay on her forehead.",
+        effect="Two short yellow signal arcs, outlined, above the antenna tip.",
+        woman=True),
+    "education": Action(
+        ready="knees slightly bent, the wooden pointer held low by her side pointing down, the big red book tucked "
+              "under her other arm",
+        strike="rising, she swings the wooden pointer from low to high in front of her, the chalk-white tip leading",
+        high="pointer raised high above her head in front, the book still tucked under her other arm",
+        hands="The pointer hand is a fist around the pointer; the big red book stays closed under the other arm. "
+              "Keep her brown-rimmed glasses.",
+        effect="A small white chalk puff, outlined pixel cloud, at the pointer tip, like image 1.",
+        woman=True),
 }
 
 
@@ -77,6 +142,7 @@ class Measured:
     reach: dict                          # hd_align.reach의 launch 줄(box·dot·fine 등)
     worse: bool                          # 판정 상자에서 옛 도트보다 더 벗어났나(hd_align.worse_hits)
     walls: int                           # 벽에서 옛 도트보다 더 나가는 launch 장 수
+    heights: tuple = ()                  # 장마다 그림 키 ÷ 대기 키(마지막 장은 서기 직전이라 1 가까이)
 
 
 # ── 넣기 ──
@@ -148,6 +214,11 @@ def _face_width(cell: np.ndarray, character: str) -> int | None:
     return None if face is None else face[2] - face[0]
 
 
+def _solid_height(cell: np.ndarray) -> int:
+    rows = np.flatnonzero((cell[:, :, 3] >= OPAQUE).any(axis=1))
+    return int(rows[-1] + 1 - rows[0]) if rows.size else 0
+
+
 def measure(character: str, fine: Path, *, edition=None) -> Measured:
     """fine/<id> 새 그림 시트의 launch 다섯 장을 잰다(자료가 아직 빌린 장을 가리켜도 전용 그림을 쓰는 것처럼)."""
     if edition is None:
@@ -165,11 +236,13 @@ def measure(character: str, fine: Path, *, edition=None) -> Measured:
     cells = hd_pilot.sheet_cells(fine_sheet)
     walk = [w for w in (_face_width(cells[c], character) for c in fine_sheet.animations["walk_f"]) if w]
     middle = float(np.median(walk)) if walk else None
-    faces = []
+    idle = _solid_height(cells[fine_sheet.animations["idle"][0]])
+    faces, heights = [], []
     for cell in fine_sheet.animations[LAUNCH]:
         width = _face_width(cells[cell], character)
         faces.append(None if width is None or middle is None else round(width / middle, 3))
-    return Measured(tuple(faces), rows[0], bool(hd_align.worse_hits(rows)), walls)
+        heights.append(round(_solid_height(cells[cell]) / idle, 3))
+    return Measured(tuple(faces), rows[0], bool(hd_align.worse_hits(rows)), walls, tuple(heights))
 
 
 # ── 자료 ──
@@ -275,6 +348,7 @@ def _numbers(measured: Measured | None, note: str) -> list[str]:
         dot = "?" if reach["dot"] is None else f"{reach['dot']:.1f}"
         fine = "없음" if reach["fine"] is None else f"{reach['fine']:.1f}"
         lines += [f"얼굴 {min(faces):.2f}~{max(faces):.2f}" if faces else "얼굴 못 찾음",
+                  f"끝 장 키 {measured.heights[-1]:.2f}" if measured.heights else "",
                   f"앞끝 {fine}칸(상자 {reach['box']}, 빌린 장 {dot})",
                   "헛침!" if measured.worse else "헛침 없음", f"벽 {measured.walls}"]
     return lines
