@@ -221,7 +221,8 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
 
 # ── 넣은 그림(설계 '확인'): 묶음마다 DRAWN에 더한다 ──
 
-DRAWN = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education")  # 전용 올려치기 그림을 넣은 캐릭터
+DRAWN = ("climate", "defense", "budget", "finance", "foreign", "culture", "science", "education",
+         "veterans", "labor", "unification", "land", "industry", "interior", "family")  # 전용 올려치기 그림을 넣은 캐릭터
 
 
 def test_drawn_list_is_the_sheet_list():
