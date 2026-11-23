@@ -197,6 +197,95 @@ ACTIONS = {
         effect="Two short blue and red flame streaks, outlined, trailing upward from the rising flame hand.",
         feet="Its flame tail touches the same ground line in every pose, exactly like image 2 (no jump, no "
              "floating higher)."),
+    # 3묶음(2026-11-23): 기준 그림·지금 새 그림을 보고 설계 표대로(긴 장비는 국토부 다시 그리기의 '상자 안' 문장을 미리 넣음)
+    "sme": Action(
+        ready="knees slightly bent, the open silver laptop held low in her front hand beside her front knee, the "
+              "other fist at her chest",
+        strike="rising, she scoops the open laptop upward from low to high in front of her in one quick upward "
+               "swing, the laptop leading, grinning with gritted teeth",
+        high="open laptop raised just above her head in front, front arm stretched up, the other fist at her chest",
+        hands="Keep the hand that holds the laptop as in image 2, gripping the edge of the laptop base with the "
+              "thumb on top; the other hand is a fist with the thumb folded over the fingers. Keep the pencil in "
+              "her high bun, the denim jacket, the black joggers and the red high-tops; no rocket flames at her "
+              "sneakers in this move.",
+        effect="Two short white upward motion streaks, outlined, beside the rising laptop.",
+        woman=True),
+    "ocean": Action(
+        ready="knees bent, the wooden oar taken down from his shoulders and held low and diagonal in both hands, "
+              "its blade near the ground in front of his feet",
+        strike="rising, he scoops the wooden oar upward from low to high in front of him with both hands, the "
+               "blade leading, laughing heartily",
+        high="oar held almost upright close in front of his chest, so the blade rises just above and slightly in "
+             "front of his head, inside the red rectangle of image 4",
+        hands="Both hands are fists around the oar shaft, thumbs wrapped over it, the upper hand nearer the blade; "
+              "the rope net with orange floats hangs from his lower hand like image 3. Keep the navy knit cap, the "
+              "cloth eyepatch on the same eye as image 2, the white beard, the cream fisherman sweater and the "
+              "green waterproof trousers.",
+        effect="Three or four small blue and white water drops, outlined, flying upward off the oar blade."),
+    "justice": Action(
+        ready="knees slightly bent, the golden scales lowered beside his knee in the hand that holds them in image "
+              "2, the red law book tucked against his side under the other arm",
+        strike="rising, he swings the golden scales from low to high in front of him in an upward arc, the scale "
+               "pans leading, his eyes sharp and piercing",
+        high="golden scales raised just above his head in front, arm stretched up, the red law book still tucked "
+             "at his side",
+        hands="Keep the hand that holds the golden scales as in image 2, a fist around the top ring of the scales "
+              "with the thumb over it; the red law book stays closed, tucked under the other arm. Keep the single "
+              "white streak in his slicked-back black hair, no glasses, the black suit, white shirt and gold tie.",
+        effect="Two small gold sparkle stars, outlined, beside the scale pans."),
+    "agriculture": Action(
+        ready="knees slightly bent, the shovel held low and diagonal in front of her with its blade near the "
+              "ground, the white rice sack still on her shoulder",
+        strike="rising, she scoops the shovel blade upward from low to high in front of her, as if tossing a "
+               "shovelful of earth up, laughing",
+        high="shovel raised just above her head in front with the blade up, the white rice sack still on her "
+             "shoulder",
+        hands="Keep the hand that holds the shovel as in image 2, a fist around the wooden handle with the thumb "
+              "wrapped over it; the white rice sack stays on her shoulder as in image 2. Keep the straw hat with "
+              "its pink ribbon, the brown braid, the cream blouse with arm covers, the purple flower-print work "
+              "trousers and the green boots.",
+        effect="Three or four small brown clods of earth, outlined, flying upward off the shovel blade.",
+        woman=True),
+    "welfare": Action(
+        ready="knees slightly bent, her front hand lowered beside her hip with two fingers pointing down, the "
+              "other hand raised before her chest like image 2, winking",
+        strike="rising, she jabs her two pressure-point fingers straight up from low to high in front of her in a "
+               "quick upward finger jab, winking playfully",
+        high="front arm stretched up with the two fingers pointing straight up just above her head in front, the "
+             "other hand still before her chest",
+        hands="The jabbing hand has the index and middle fingers extended together, the ring and little fingers "
+              "curled and the thumb folded over them; the other hand is like image 2. Keep the silver-white curly "
+              "perm, the lavender quilted vest, the white turtleneck and the grey trousers.",
+        effect="Two short white zigzag lightning streaks, outlined, beside the jabbing fingers.",
+        woman=True),
+    "boss_finance": Action(
+        ready="knees bent, the giant gold abacus tilted down and held low and diagonal in front of him in the hand "
+              "that holds it in image 2, its lower end near the ground in front",
+        strike="rising, he scoops the giant gold abacus upward from low to high in front of him, its upper end "
+               "leading, with a gentle narrow-eyed smile",
+        high="giant gold abacus held diagonal and tilted forward, his hands at waist height, so its upper end "
+             "reaches just above head height in front, inside the red rectangle of image 4",
+        hands="Keep the hand that holds the abacus frame as in image 2, a fist around the side bar with the thumb "
+              "over it; the other hand may join lower on the frame. Keep the bald head with the white side hair "
+              "sweeping up, the white moustache, the gold coin-scale armour vest, the abacus-frame shoulder guards "
+              "and the long navy sash.",
+        effect="Three or four small gold coins, outlined, popping upward from the abacus."),
+    "boss_budget": Action(
+        ready="knees slightly bent, the giant red pen spear lowered and held diagonal in the hand that holds it in "
+              "image 2, its tip pointing down near the ground in front, the calculator shield on her other forearm "
+              "close to her chest",
+        strike="rising, she sweeps the giant red pen spear upward from low to high in front of her like one big "
+               "upward check stroke, the tip leading, calm red eyes",
+        high="giant red pen spear held diagonal and tilted forward, her hand at shoulder height, so its tip reaches "
+             "just above head height in front, inside the red rectangle of image 4; the calculator shield stays on "
+             "her other forearm",
+        hands="Keep which hand holds the giant red pen spear and which forearm wears the calculator shield exactly "
+              "as in image 2; the pen hand is a fist wrapped around the pen barrel with the thumb over it. Keep the "
+              "curly bob, the red-trimmed charcoal long coat with its high collar, the silver shoulder and arm "
+              "armour and the red check-mark ribbons. Keep the aura exactly as the crisp pixel dots of images 2 "
+              "and 3, no glow.",
+        effect="One short curved red ink stroke, outlined, trailing upward behind the pen tip.",
+        woman=True),
 }
 
 
