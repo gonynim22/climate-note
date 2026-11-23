@@ -71,7 +71,8 @@ _PREVIEW_TOOL = "dev_holiday_theme_preview"
                                   "dev_ministry_fighter_arena",
                                   "dev_ministry_fighter_art_card", "dev_ministry_fighter_ending_art",
                                   "dev_ministry_fighter_icon", "dev_ministry_fighter_review",
-                                  "dev_ministry_fighter_hd", "dev_ministry_fighter_music"])
+                                  "dev_ministry_fighter_hd", "dev_ministry_fighter_music",
+                                  "dev_ministry_fighter_launch_art"])
 def test_preview_tools_stay_out_of_the_build(tool):
     """날짜·버전을 바꾸는 개발 도구가 EXE에 섞이면 사용자 화면이 우회로 바뀐다."""
     assert (ROOT / "tools" / f"{tool}.py").is_file()

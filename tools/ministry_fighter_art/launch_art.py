@@ -1,0 +1,328 @@
+"""올려치기 전용 그림(설계 docs/superpowers/specs/2026-11-23-ministry-fighter-launch-art-design.md): Codex 준비물,
+새 그림 시트에 다섯 장 넣기, 판정·몸 크기 재기, A·B 비교판, 동작 자료 바꾸기.
+
+- 넣기(add_launch): 게임에 올라간 sprites_hd/<id>.png 끝에 다섯 칸을 더한다(기존 칸은 화소 그대로). Codex 그림
+  (3×2 칸, 첫 칸은 대기)을 hd_pilot._sheet_poses로 잘라 대기 키에 맞추고 그 시트의 색으로만 바꾼 뒤, 더한 장만
+  옛 도트 몸통 자리로 옮긴다(hd_align.shifts·aligned에 idle·launch 두 동작만 준다). 기후부도 같은 길이다.
+- 도트 시트의 launch는 sheet.build가 빌린 장을 끝 칸에 베낀다(sheet.LAUNCH_FROM·LAUNCH_DRAWN).
+- 자료(retarget_data): launch의 anim을 launch로, frames를 지우고, 틱 나눔을 TICKS로(전체 30틱·판정 7~10틱 그대로).
+"""
+from dataclasses import dataclass, replace
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from ministry_fighter import content
+from tools.ministry_fighter_art import hd_align, hd_pilot, sheet, torso
+from tools.ministry_fighter_art.torso import OPAQUE
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "ministry_fighter" / "data" / "2026"
+FINE, SPRITES, CHARACTERS = DATA / "sprites_hd", DATA / "sprites", DATA / "characters"
+CANON = Path(__file__).resolve().parent / "reference"
+TEMPLATE = Path(__file__).with_name("launch_request.md")
+LAUNCH = sheet.LAUNCH_ANIM
+TICKS = (5, 8, 5, 6, 6)                  # 판정 7~10틱이 늘 1번 장(5~12틱)에 든다
+POSES = ("launch_0", "launch_1", "launch_2", "launch_3", "launch_4")
+CANVAS, GROUND, FIT = (1536, 1024), 984, 940     # 준비물 판, 발 줄, 그림 키 한도
+GUIDE_COLOR = (230, 30, 30)
+BACKDROP = (169, 176, 186, 255)
+FEET = "Both feet stay flat on the ground in every pose (no jump, no foot lifted)."
+WOMAN = ("She is a woman: modest compact stance, feet at most shoulder width apart, no kicks, "
+         "never bending forward at the waist.")
+MAN = "Keep a dignified, compact stance."
+
+
+@dataclass(frozen=True)
+class Action:
+    """요청서에 채울 캐릭터 문장(설계 '캐릭터별 모습' 표를 영어로, 손은 기준 그림을 보고)."""
+    ready: str
+    strike: str
+    high: str
+    hands: str
+    effect: str = ""
+    woman: bool = False
+    feet: str = FEET
+
+
+ACTIONS = {
+    "climate": Action(
+        ready="knees bent low, pinwheel staff swung down and back beside the rear knee, both hands on the staff",
+        strike="rising from the knees, she swings the pinwheel staff in a big arc from low behind to high in front",
+        high="pinwheel staff held high above her head in front, arms stretched up, body upright",
+        hands="Hold the pinwheel staff with the same hands and grip as image 2.",
+        effect="Two or three short upward wind streaks in the jacket's teal, outlined, just above the pinwheel.",
+        woman=True),
+}
+
+
+@dataclass(frozen=True)
+class Added:
+    cells: tuple                         # 새 그림 시트의 launch 칸 번호
+    scale: float                         # Codex 그림 → 게임 크기 배율
+    moves: tuple                         # 장마다 옛 도트 몸통 자리로 옮긴 화소(+ = 앞)
+
+
+@dataclass(frozen=True)
+class Measured:
+    faces: tuple                         # 장마다 얼굴 폭 ÷ 걷기 얼굴 폭 중앙값(못 찾으면 None)
+    reach: dict                          # hd_align.reach의 launch 줄(box·dot·fine 등)
+    worse: bool                          # 판정 상자에서 옛 도트보다 더 벗어났나(hd_align.worse_hits)
+    walls: int                           # 벽에서 옛 도트보다 더 나가는 launch 장 수
+
+
+# ── 넣기 ──
+def _write_listing(listing: dict, path: Path) -> None:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(listing, handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+
+
+def _two(manifest: dict, launch: list) -> dict:
+    """shifts에 줄 목록: idle(몸통 색 기준)과 launch만."""
+    return {"cell": manifest["cell"], "origin": manifest["origin"], "columns": manifest["columns"],
+            "animations": {"idle": list(manifest["animations"]["idle"]), LAUNCH: list(launch)}}
+
+
+def _dot_launch(manifest: dict, character: str) -> list:
+    if LAUNCH in manifest["animations"]:
+        return list(manifest["animations"][LAUNCH])
+    borrowed, picks = sheet.LAUNCH_FROM[character]
+    return [manifest["animations"][borrowed][pick] for pick in picks]
+
+
+def add_launch(character: str, strip: Path, *, source: Path = FINE, out: Path = FINE,
+               sprites: Path = SPRITES) -> Added:
+    """source/<id> 새 그림 시트에 strip(Codex 3×2 그림)의 다섯 장을 launch로 더해 out/<id>에 쓴다.
+    칸 밖·칸 경계는 hd_pilot.PilotError(덜 뻗게 다시 그린다)."""
+    strip = Path(strip)
+    if strip.parent.name != "generated":
+        raise ValueError(f"{strip}: Codex 그림은 <후보 폴더>/generated/ 안에 있어야 합니다")
+    image, manifest = hd_align._load(Path(source), character)
+    px = hd_align.rgba(image)
+    solid = px[:, :, 3] >= OPAQUE
+    if len(np.unique(px[solid][:, :3], axis=0)) > 256:
+        raise ValueError(f"{character}: 시트 색이 256개를 넘어 색 목록으로 맞출 수 없습니다")
+    idle = hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0])
+    box = hd_pilot._box(idle)
+    data = {"target_height": box[3] - box[1], "cell": manifest["cell"], "origin": manifest["origin"]}
+    spec = {"file": strip.name, "columns": 3, "rows": 2, "reference_cell": 0, "poses": [{"id": p} for p in POSES]}
+    poses = hd_pilot._sheet_poses(strip.parent.parent, spec, data, hd_pilot._palette(px),
+                                  hd_align.fine_torso_rule(character, idle))
+    animations = {name: list(cells) for name, cells in manifest["animations"].items()}
+    last = max(cell for cells in animations.values() for cell in cells)
+    cells = animations.get(LAUNCH) or list(range(last + 1, last + 1 + len(POSES)))
+    animations[LAUNCH] = cells
+    (width, height), columns = manifest["cell"], manifest["columns"]
+    rows = math.ceil((max(last, *cells) + 1) / columns)
+    atlas = np.zeros((max(rows * height, px.shape[0]), columns * width, 4), np.uint8)
+    atlas[:px.shape[0], :px.shape[1]] = px
+    for cell, pose in zip(cells, POSES):
+        x, y = (cell % columns) * width, (cell // columns) * height
+        atlas[y:y + height, x:x + width] = poses[pose][0]
+    listing = {"cell": list(manifest["cell"]), "origin": list(manifest["origin"]), "columns": columns,
+               "dot_scale": manifest.get("dot_scale", hd_pilot.DOT_SCALE), "animations": animations}
+    placed = hd_align._image(atlas)
+    dot_image, dot_manifest = hd_align._load(Path(sprites), character)
+    row = hd_align.shifts(dot_image, _two(dot_manifest, _dot_launch(dot_manifest, character)), placed,
+                          _two(listing, cells), character, listing["dot_scale"])[LAUNCH]
+    final = hd_align.aligned(placed, listing, {LAUNCH: row})
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    hd_align.save_sheet(hd_align.rgba(final), out / f"{character}.png")
+    _write_listing(listing, out / f"{character}.json")
+    return Added(tuple(cells), poses[POSES[0]][1]["scale"], tuple(row))
+
+
+# ── 재기 ──
+def _face_width(cell: np.ndarray, character: str) -> int | None:
+    face = torso.FACE_RULES.get(character, torso.face_box)(cell)
+    return None if face is None else face[2] - face[0]
+
+
+def measure(character: str, fine: Path, *, edition=None) -> Measured:
+    """fine/<id> 새 그림 시트의 launch 다섯 장을 잰다(자료가 아직 빌린 장을 가리켜도 전용 그림을 쓰는 것처럼)."""
+    if edition is None:
+        edition = content.load_edition(content.data_folder())
+    fighter = edition.fighters[character]
+    dot = fighter.sheet
+    if LAUNCH not in dot.animations:
+        borrowed, picks = sheet.LAUNCH_FROM[character]
+        dot = replace(dot, animations={**dot.animations, LAUNCH: tuple(dot.animations[borrowed][p] for p in picks)})
+    move = replace(fighter.moves[content.LAUNCH], anim=LAUNCH, frames=None, ticks=TICKS)
+    fine_sheet = hd_align.fine_sheet(Path(fine), character)
+    probe = replace(fighter, sheet=dot, sheet_hd=fine_sheet, moves={**fighter.moves, content.LAUNCH: move})
+    rows = [row for row in hd_align.reach(probe) if row["move"] == content.LAUNCH]
+    walls = sum(1 for row in hd_align.walls(probe) if row["anim"] == LAUNCH)
+    cells = hd_pilot.sheet_cells(fine_sheet)
+    walk = [w for w in (_face_width(cells[c], character) for c in fine_sheet.animations["walk_f"]) if w]
+    middle = float(np.median(walk)) if walk else None
+    faces = []
+    for cell in fine_sheet.animations[LAUNCH]:
+        width = _face_width(cells[cell], character)
+        faces.append(None if width is None or middle is None else round(width / middle, 3))
+    return Measured(tuple(faces), rows[0], bool(hd_align.worse_hits(rows)), walls)
+
+
+# ── 자료 ──
+_LAUNCH_LINE = re.compile(r'("launch": \{)"anim": "[a-z_]+", "frames": \[[0-9, ]+\], "ticks": \[[0-9, ]+\],')
+
+
+def retarget_data(path: Path) -> None:
+    """characters/<id>.json의 launch 한 줄만 전용 그림으로 바꾼다(다른 줄의 글자는 그대로)."""
+    with open(path, encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    new, count = _LAUNCH_LINE.subn(r'\1"anim": "launch", "ticks": [' + ", ".join(map(str, TICKS)) + "],", text)
+    if count != 1:
+        raise ValueError(f"{path}: 바꿀 launch 줄이 {count}개입니다(빌린 그림을 가리키는 줄이 하나여야 한다)")
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(new)
+
+
+def uses_own_art(path: Path) -> bool:
+    return json.loads(Path(path).read_text(encoding="utf-8"))["moves"][content.LAUNCH]["anim"] == LAUNCH
+
+
+# ── 준비물 ──
+def _crop(cell: np.ndarray) -> tuple[np.ndarray, int, int]:
+    ys, xs = np.nonzero(cell[:, :, 3])
+    return cell[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()), int(ys.min())
+
+
+def _board_image(cell: np.ndarray, k: int) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """칸을 그림 상자로 잘라 k배로 키워 준비물 판 가운데·발 줄에 놓는다. (판, (자른 x0, y0, 놓은 x, y))."""
+    art, x0, y0 = _crop(cell)
+    big = Image.fromarray(np.ascontiguousarray(art), "RGBA").resize((art.shape[1] * k, art.shape[0] * k),
+                                                                    Image.Resampling.NEAREST)
+    board = Image.new("RGBA", CANVAS, (0, 0, 0, 0))
+    left, top = (CANVAS[0] - big.width) // 2, GROUND - big.height
+    board.alpha_composite(big, (left, top))
+    return board, (x0, y0, left, top)
+
+
+def request(character: str, k: int) -> str:
+    action = ACTIONS[character]
+    values = {"K": str(k), "READY": action.ready, "STRIKE": action.strike.rstrip(".") + ".",
+              "EFFECT": action.effect, "HIGH": action.high, "FEET": action.feet, "HANDS": action.hands,
+              "DECORUM": WOMAN if action.woman else MAN}
+    text = TEMPLATE.read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", value)
+    return text.replace("  ", " ")
+
+
+def prepare(character: str, folder: Path, *, edition=None) -> Path:
+    """Codex 후보 폴더 하나: canon·idle·walk·guide 그림, codex_prompt.md, 빈 generated/."""
+    if edition is None:
+        edition = content.load_edition(content.data_folder())
+    folder = Path(folder)
+    (folder / "generated").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(CANON / f"{character}.png", folder / "canon.png")
+    image, manifest = hd_align._load(FINE, character)
+    px = hd_align.rgba(image)
+    idle = hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0])
+    walk = hd_align.cell_pixels(px, manifest, manifest["animations"]["walk_f"][0])
+    box = hd_pilot._box(idle)
+    k = min(6, FIT // (box[3] - box[1]))
+    idle_board, (x0, y0, left, top) = _board_image(idle, k)
+    idle_board.save(folder / "idle.png")
+    _board_image(walk, k)[0].save(folder / "walk.png")
+    hit = edition.fighters[character].moves[content.LAUNCH].hits[0].box
+    (ox, oy), scale = manifest["origin"], manifest.get("dot_scale", hd_pilot.DOT_SCALE)
+    hit_left, bottom, hit_right, hit_top = hit
+
+    def to_board(x: float, y: float) -> tuple[float, float]:
+        return left + (x - x0) * k, top + (y - y0) * k
+
+    a = to_board(ox + hit_left * scale, oy - hit_top * scale)
+    b = to_board(ox + hit_right * scale, oy - bottom * scale)
+    ImageDraw.Draw(idle_board).rectangle((*a, *b), outline=GUIDE_COLOR + (255,), width=k)
+    idle_board.save(folder / "guide.png")
+    (folder / "codex_prompt.md").write_text(request(character, k), encoding="utf-8", newline="\n")
+    return folder
+
+
+# ── 비교판 ──
+def _font(size: int, bold: bool = False):
+    try:
+        return ImageFont.truetype(f"C:/Windows/Fonts/{'malgunbd' if bold else 'malgun'}.ttf", size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def _launch_cells(folder: Path, character: str) -> tuple[list[np.ndarray], dict]:
+    with open(Path(folder) / f"{character}.json", encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    with Image.open(Path(folder) / f"{character}.png") as image:
+        px = np.asarray(image.convert("RGBA"))
+    cells = _dot_launch(manifest, character)
+    return [hd_align.cell_pixels(px, manifest, cell) for cell in cells], manifest
+
+
+def _numbers(measured: Measured | None, note: str) -> list[str]:
+    lines = [note] if note else []
+    if measured is not None:
+        faces = [f for f in measured.faces if f is not None]
+        reach = measured.reach
+        dot = "?" if reach["dot"] is None else f"{reach['dot']:.1f}"
+        fine = "없음" if reach["fine"] is None else f"{reach['fine']:.1f}"
+        lines += [f"얼굴 {min(faces):.2f}~{max(faces):.2f}" if faces else "얼굴 못 찾음",
+                  f"앞끝 {fine}칸(상자 {reach['box']}, 빌린 장 {dot})",
+                  "헛침!" if measured.worse else "헛침 없음", f"벽 {measured.walls}"]
+    return lines
+
+
+def board(rows: list, path: Path) -> None:
+    """캐릭터마다 한 덩어리: 칸(제목, 시트 폴더, 잰 값, 메모)마다 launch 다섯 장(없으면 빌린 장)을 한 줄로.
+    둘째 장(판정 장)에 판정 상자를 빨갛게 그린다."""
+    label_w, gap, text_h = 230, 6, 26
+    blocks = []
+    for character, columns in rows:
+        hit = json.loads((CHARACTERS / f"{character}.json").read_text(encoding="utf-8"))["moves"][content.LAUNCH]
+        lines = []
+        for title, folder, measured, note in columns:
+            frames, manifest = _launch_cells(folder, character) if folder is not None else ([], None)
+            lines.append((title, frames, manifest, _numbers(measured, note)))
+        cells = [f for _t, frames, _m, _n in lines for f in frames]
+        if cells:
+            union = np.zeros(cells[0].shape[:2], bool)
+            for cell in cells:
+                union |= cell[:, :, 3] > 0
+            xs, ys = np.flatnonzero(union.any(axis=0)), np.flatnonzero(union.any(axis=1))
+            crop = (max(0, xs[0] - 8), max(0, ys[0] - 8), xs[-1] + 9, ys[-1] + 9)
+        else:
+            crop = (0, 0, 120, 120)
+        blocks.append((character, lines, crop, hit["hits"][0]["box"]))
+    tile_w = max(c[2] - c[0] for _ch, _l, c, _b in blocks)
+    tile_h = max(c[3] - c[1] for _ch, _l, c, _b in blocks)
+    width = label_w + 5 * (tile_w + gap)
+    height = sum(text_h + len(lines) * (tile_h + gap) for _ch, lines, _c, _b in blocks)
+    image = Image.new("RGBA", (width, height), (236, 238, 242, 255))
+    draw = ImageDraw.Draw(image)
+    y = 0
+    for character, lines, (cx0, cy0, cx1, cy1), hit_box in blocks:
+        draw.text((6, y + 2), f"{sheet.CHARACTERS[character].label} ({character})", font=_font(18, True),
+                  fill=(32, 40, 59, 255))
+        y += text_h
+        for title, frames, manifest, numbers in lines:
+            draw.text((6, y + 4), title, font=_font(17, True), fill=(32, 40, 59, 255))
+            for row, line in enumerate(numbers):
+                draw.text((6, y + 28 + row * 20), line, font=_font(14),
+                          fill=(190, 30, 30, 255) if line in ("헛침!",) else (32, 40, 59, 255))
+            for index, frame in enumerate(frames):
+                x = label_w + index * (tile_w + gap)
+                draw.rectangle((x, y, x + tile_w - 1, y + tile_h - 1), fill=BACKDROP)
+                image.alpha_composite(Image.fromarray(np.ascontiguousarray(frame[cy0:cy1, cx0:cx1]), "RGBA"), (x, y))
+                if index == 1 and manifest is not None:
+                    (ox, oy), s = manifest["origin"], manifest.get("dot_scale", 1)
+                    left, bottom, right, top = hit_box
+                    draw.rectangle((x + ox + left * s - cx0, y + oy - top * s - cy0,
+                                    x + ox + right * s - cx0, y + oy - bottom * s - cy0), outline=GUIDE_COLOR + (255,))
+            y += tile_h + gap
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    image.save(path)

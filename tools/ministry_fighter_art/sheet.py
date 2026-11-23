@@ -67,6 +67,37 @@ CHARACTERS = {
 }
 
 
+# 올려치기(콤보 설계 5절)는 다른 동작의 장을 골라 빌려 썼다. 전용 그림을 넣은 캐릭터(LAUNCH_DRAWN, 올려치기 그림
+# 설계 2026-11-23)는 도트 시트에도 launch 동작이 있어야 한다(자료 검사가 새 그림 시트와 동작·장 수를 대 본다).
+# 도트 시트는 새 그림을 못 읽을 때만 쓰므로 빌린 장을 끝 칸에 베낀다(칸 번호가 겹치지 않고, 앞 칸 번호는 그대로).
+LAUNCH_ANIM = "launch"
+LAUNCH_FROM = {                          # 캐릭터 → (빌린 동작, 고른 장): 전용 그림 전 characters/<id>.json의 launch
+    "climate": ("special_rise", (0, 1, 4, 5, 6)),
+    "defense": ("special_knee", (0, 1, 2, 5, 6)),
+    "budget": ("crouch_sub_heavy", (0, 1, 2, 3, 4)),
+    "finance": ("special_rebound", (0, 2, 3, 5, 6)),
+    "foreign": ("special_twirl", (0, 1, 3, 5, 6)),
+    "culture": ("special_whirl", (0, 2, 3, 5, 6)),
+    "veterans": ("crouch_main_heavy", (0, 1, 2, 3, 4)),
+    "science": ("special_innovation", (0, 2, 3, 5, 6)),
+    "labor": ("crouch_main_heavy", (0, 1, 2, 3, 4)),
+    "education": ("special_promotion", (0, 1, 4, 5, 6)),
+    "unification": ("special_shoulder", (0, 2, 3, 5, 6)),
+    "land": ("special_signal", (0, 2, 3, 4, 6)),
+    "industry": ("special_lift", (0, 2, 3, 5, 6)),
+    "interior": ("special_alert", (0, 2, 3, 4, 5)),
+    "family": ("special_balance", (0, 1, 3, 5, 6)),
+    "sme": ("special_invest", (0, 2, 3, 5, 6)),
+    "ocean": ("crouch_sub_heavy", (0, 1, 2, 3, 4)),
+    "justice": ("special_upright", (0, 2, 3, 5, 6)),
+    "agriculture": ("special_vigor", (0, 3, 4, 5, 6)),
+    "welfare": ("special_hundred", (0, 2, 3, 4, 7)),
+    "boss_finance": ("special_vigor", (0, 2, 3, 4, 6)),
+    "boss_budget": ("special_vision", (0, 2, 3, 5, 6)),
+}
+LAUNCH_DRAWN: tuple = ()                 # 전용 올려치기 그림을 넣은 캐릭터(묶음마다 더한다)
+
+
 @dataclass(frozen=True)
 class Sheet:
     image: QImage
@@ -121,6 +152,9 @@ def build(character_id: str) -> Sheet:
     frames = {name: [raster.render(source.look, skeleton, source.dots, bounds(source.dots))
                      for skeleton in poses.skeletons(animation, source.dots)]
               for name, animation in animations(character_id).items()}
+    if character_id in LAUNCH_DRAWN:
+        borrowed, picks = LAUNCH_FROM[character_id]
+        frames[LAUNCH_ANIM] = [frames[borrowed][pick] for pick in picks]        # 끝 칸에 베낀다
     first = next(iter(frames.values()))[0]
     built = _pack(frames, (first.origin_x, first.feet_y))
     stand = frames["idle"][0]

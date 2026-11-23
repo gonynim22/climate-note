@@ -544,9 +544,12 @@ def test_sheet_lists_every_move_with_one_cell_per_frame(built):
     character, baked = built
     moves = sheet.animations(character)
     animations = baked.manifest["animations"]
-    assert set(animations) == set(moves)
+    drawn = character in sheet.LAUNCH_DRAWN           # 올려치기 전용 그림: 빌린 장을 끝 칸에 베낀 launch가 더 있다
+    assert set(animations) == set(moves) | ({sheet.LAUNCH_ANIM} if drawn else set())
     for name, animation in moves.items():
         assert len(animations[name]) == animation.frames, name
+    if drawn:
+        assert len(animations[sheet.LAUNCH_ANIM]) == 5
     cells = [cell for name in animations for cell in animations[name]]
     assert sorted(cells) == list(range(len(cells)))            # 칸 번호가 겹치거나 비지 않는다
     width, height = baked.manifest["cell"]
