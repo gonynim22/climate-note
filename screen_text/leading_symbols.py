@@ -38,7 +38,13 @@ SOLID_CENTER = 0.9         # 속이 찬 원·마름모의 가운데 채움
 ROUND_TIPS = 0.25          # 속이 찬 원·마름모의 꼭짓점 칸은 비어 있다
 CIRCLE_MIN_FILL = 0.66     # 원의 채움 하한(π/4). 마름모는 1/2 안팎이다
 DIAMOND_MIN_FILL = 0.4
+DIAMOND_MAX_SUM = 0.76     # 마름모는 채움과 네 모서리 칸 채움의 합이 이 미만이다(흐린 스캔의 ◆ 는 채움이 0.68까지 번져 채움만으로는 ● 0.70과 붙는다.
+                           # 합은 ◆ 744개 0.54~0.72, ● 92개 0.81~1.37)
+SOLID_DIAMOND_CORNERS = 0.15  # 속이 찬 마름모의 네 모서리 칸 채움 상한(◆ 0.08 이하, ● 0.11 이상, 띄어 쓴 굵은 '홈' 0.32~0.42)
 SOLID_HEIGHT = (0.5, 0.85) # 속이 찬 원·마름모 높이(줄 글자 높이 대비). 더 작으면 '•'나 '*'이고 더 크면 글자 하나다('응'이 ◆로 보였다)
+DIAMOND_MAX_HEIGHT = 0.93  # 모서리가 빈 마름모는 이 높이까지 받는다(받침·윗획 없는 글자만 있는 줄의 ◆ 는 0.87~0.92배다)
+MIRROR_SHIFT_WIDTH = 6     # 이 폭 이상인 덩어리의 좌우 대칭은 끝 열 하나를 뺀 것까지 본다(8화소 ◆ 가 반 화소 어긋나면 한쪽 끝 화소만
+                           # 글자 픽셀이 되어 0.78이었다). 더 작은 덩어리는 그대로 잰다(스캔의 4화소 조각이 ● 가 됐다)
 SOLID_MIDDLE = (0.3, 0.7)  # 줄 위(0)~아래(1)에서 가운데 자리. '*'은 위에 붙는다
 SOLID_MIRROR = 0.86        # 좌우 대칭의 하한
 DIAMOND_TOP = 0.4          # 마름모의 맨 윗줄은 좁다(작은 글씨의 고리는 위가 평평해 모서리만으로는 마름모처럼 보인다)
@@ -237,12 +243,23 @@ def _flat_top(shade):
     return float((shade >= .85 * peak).mean()) if peak > 0 else 0.0
 
 
-def _convex(shade):
-    """가장 진한 값의 반 이상인 화소가 행마다·열마다 한 토막인가. 별표(*)는 팔 사이가 비어 끊긴다(• 392개 모두 한 토막)."""
-    on = shade >= .5 * shade.max()
+def _one_piece(on):
+    """켜진 화소가 행마다·열마다 한 토막인가. 속이 찬 ● ◆ 는 한 토막이고, 옅은 테두리를 두른 ◈ 와 굵은 글자는 속에서 끊긴다."""
     starts_in_rows = on & ~np.pad(on, ((0, 0), (1, 0)))[:, :-1]
     starts_in_columns = on & ~np.pad(on, ((1, 0), (0, 0)))[:-1]
     return bool(starts_in_rows.sum(axis=1).max(initial=0) <= 1 and starts_in_columns.sum(axis=0).max(initial=0) <= 1)
+
+
+def _convex(shade):
+    """가장 진한 값의 반 이상인 화소가 행마다·열마다 한 토막인가. 별표(*)는 팔 사이가 비어 끊긴다(• 392개 모두 한 토막)."""
+    return _one_piece(shade >= .5 * shade.max())
+
+
+def _mirror_loose(blob, exact):
+    """끝 열 하나가 어긋난 것까지 본 좌우 대칭. 작은 기호는 화소 반 칸 어긋나 한쪽 끝 열만 글자 픽셀이 된다. exact는 그대로 잰 값이다."""
+    if blob.shape[1] < MIRROR_SHIFT_WIDTH:
+        return exact
+    return max(exact, float((blob[:, 1:] == blob[:, :0:-1]).mean()), float((blob[:, :-1] == blob[:, -2::-1]).mean()))
 
 
 def _shadow_ratio(level, top, bottom, left, right, gap):
@@ -277,9 +294,10 @@ def _shape_features(blob, outline, shade):
     one_sided = bool(blob[:th, :tw].any() and blob[-th:, :tw].any() and not blob[:th, -tw:].any() and not blob[-th:, -tw:].any())
     core = blob.sum() - int(blob[0, 0]) - int(blob[0, -1]) - int(blob[-1, 0]) - int(blob[-1, -1])   # 네 꼭짓점을 뺀 채움
     core_fill = float(core / max(1, blob.size - 4)) if blob_h >= 3 and blob_w >= 3 else float(blob.mean())
+    mirror = float((blob == blob[:, ::-1]).mean())
     return dict(fill=float(blob.mean()), center=center, corners=corners, tips=tips, one_sided=one_sided, closed=closed,
-                mirror=float((blob == blob[:, ::-1]).mean()), top_span=float(blob[0].mean()), core_fill=core_fill,
-                square=_square_corners(shade), flat=_flat_top(shade), convex=_convex(shade))
+                mirror=mirror, mirror_loose=_mirror_loose(blob, mirror), top_span=float(blob[0].mean()), core_fill=core_fill,
+                square=_square_corners(shade), flat=_flat_top(shade), convex=_convex(shade), solid=_one_piece(blob))
 
 
 def _is_rule(blob):
@@ -334,10 +352,15 @@ def _classify(blob, loose=False):
         return None
     aspect = blob["width"] / blob["height"]
     relative = blob["relative_height"]
-    if (blob["center"] >= SOLID_CENTER and blob["tips"] <= ROUND_TIPS and .8 <= aspect <= 1.25 and blob["mirror"] >= SOLID_MIRROR
-            and SOLID_HEIGHT[0] <= relative <= SOLID_HEIGHT[1] and SOLID_MIDDLE[0] <= blob["middle"] <= SOLID_MIDDLE[1]
-            and blob["fill"] >= DIAMOND_MIN_FILL):
-        return FILLED_CIRCLE if blob["fill"] >= CIRCLE_MIN_FILL else FILLED_DIAMOND
+    if (blob["center"] >= SOLID_CENTER and blob["tips"] <= ROUND_TIPS and .8 <= aspect <= 1.25 and blob["mirror_loose"] >= SOLID_MIRROR
+            and relative >= SOLID_HEIGHT[0] and SOLID_MIDDLE[0] <= blob["middle"] <= SOLID_MIDDLE[1]
+            and blob["fill"] >= DIAMOND_MIN_FILL and blob["solid"] and blob["convex"]):   # 속이 찬 모양은 한 토막이다
+        # 마름모는 네 모서리 칸이 빈다. 채움만으로는 번진 ◆(0.68)와 ●(0.70)가 붙어 있고, 모서리가 찬 굵은 글자 하나('홈')도 0.65였다
+        if blob["corners"] <= SOLID_DIAMOND_CORNERS and blob["fill"] + blob["corners"] < DIAMOND_MAX_SUM and relative <= DIAMOND_MAX_HEIGHT:
+            return FILLED_DIAMOND
+        if blob["fill"] >= CIRCLE_MIN_FILL and relative <= SOLID_HEIGHT[1]:
+            return FILLED_CIRCLE
+        return None
     if blob["closed"] and blob["center"] <= .1 and .75 <= aspect <= 1.3 and relative >= .15:  # 'C n u'는 가운데가 비어도 한쪽이 트였다
         if blob["tips"] >= SQUARE_TIPS:
             return HOLLOW_SQUARE
