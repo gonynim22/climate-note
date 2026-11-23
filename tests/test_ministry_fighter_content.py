@@ -1413,11 +1413,15 @@ def test_launch_move_without_its_command_is_reported(copy):
     assert "launch" in _problems(copy)
 
 
-def test_frames_pick_cells_of_the_animation(edition):
-    move = edition.characters["climate"].moves[content.LAUNCH]
-    assert move.frames is not None and len(move.frames) == len(move.ticks)
+def test_frames_pick_cells_of_the_animation(copy):
+    """장 고르기(frames): 올려치기가 빌린 장을 고르던 기능. 22명이 전용 그림을 쓴 뒤에도 자료 형식으로 남는다."""
+    _edit(copy, "characters/climate.json",
+          lambda data: data["moves"]["launch"].update(anim="special_rise", frames=[0, 1, 4, 5, 6]))
+    climate = content.load_edition(copy).characters["climate"]
+    move = climate.moves[content.LAUNCH]
+    assert move.frames == (0, 1, 4, 5, 6) and len(move.frames) == len(move.ticks)
     assert move.frame_at(0) == move.frames[0] and move.frame_at(move.total + 5) == move.frames[-1]
-    plain = edition.characters["climate"].moves["stand_main_light"]
+    plain = climate.moves["stand_main_light"]
     assert plain.frames is None and plain.frame_at(0) == 0
 
 

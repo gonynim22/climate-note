@@ -89,9 +89,20 @@ def test_dot_sheet_copies_the_borrowed_frames_for_drawn_characters(qapp, monkeyp
 
 # ── 새 그림 시트: 다섯 장을 덧붙인다 ──
 
+def _without_launch(folder: Path) -> Path:
+    """저장소 기후부 새 그림 시트에서 launch를 뺀 사본(이미 전용 그림을 넣었어도 '처음 넣기'를 시험한다)."""
+    folder.mkdir(parents=True)
+    shutil.copyfile(DATA / "sprites_hd" / "climate.png", folder / "climate.png")
+    listing = _listing(DATA / "sprites_hd", "climate")
+    listing["animations"].pop("launch", None)
+    (folder / "climate.json").write_text(json.dumps(listing, ensure_ascii=False), encoding="utf-8")
+    return folder
+
+
 def test_add_launch_appends_five_cells_and_keeps_every_old_cell(qapp, tmp_path):
-    added = launch_art.add_launch("climate", _strip(tmp_path / "cand"), out=tmp_path / "out")
-    old, new = _listing(DATA / "sprites_hd", "climate"), _listing(tmp_path / "out", "climate")
+    source = _without_launch(tmp_path / "source")
+    added = launch_art.add_launch("climate", _strip(tmp_path / "cand"), source=source, out=tmp_path / "out")
+    old, new = _listing(source, "climate"), _listing(tmp_path / "out", "climate")
     assert added.cells == tuple(range(192, 197)) and len(added.moves) == 5
     assert new["animations"]["launch"] == list(range(192, 197)) and new["dot_scale"] == 3
     assert {k: v for k, v in new["animations"].items() if k != "launch"} == old["animations"]
@@ -180,3 +191,51 @@ def test_board_draws_one_row_per_character(qapp, tmp_path):
     launch_art.board([("climate", columns), ("defense", columns)], tmp_path / "two.png")
     with Image.open(tmp_path / "one.png") as one, Image.open(tmp_path / "two.png") as two:
         assert one.width == two.width and two.height > one.height
+
+
+def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
+    """`python tools/dev_ministry_fighter_launch_art.py`로 바로 돌려도 게임 자료(app_paths)를 찾는다."""
+    import subprocess
+    import sys
+
+    done = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tools" / "dev_ministry_fighter_launch_art.py"),
+                           "--prepare", "climate", "--out", str(tmp_path)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=300, cwd=tmp_path)
+    assert done.returncode == 0, done.stderr[-800:]
+    assert all((tmp_path / "climate" / cand / "codex_prompt.md").is_file() for cand in ("a", "b"))
+
+
+# ── 넣은 그림(설계 '확인'): 묶음마다 DRAWN에 더한다 ──
+
+DRAWN = ("climate",)                     # 전용 올려치기 그림을 넣은 캐릭터
+
+
+def test_drawn_list_is_the_sheet_list():
+    assert set(sheet.LAUNCH_DRAWN) == set(DRAWN) and len(sheet.LAUNCH_DRAWN) == len(DRAWN)
+
+
+@pytest.mark.parametrize("character", DRAWN)
+def test_drawn_launch_uses_its_own_five_frames(edition, character):
+    """수치는 그대로(30틱, 판정 7~10틱, 띄우기 56)이고 판정 틱이 늘 둘째 장(5~12틱)에 든다."""
+    fighter = edition.fighters[character]
+    move = fighter.moves[content.LAUNCH]
+    assert (move.anim, move.frames, move.ticks) == ("launch", None, launch_art.TICKS)
+    assert move.total == 30 and move.hits[0].active == (7, 10) and move.hits[0].launch == 56
+    assert move.frame_at(7) == move.frame_at(10) == 1
+    assert len(fighter.sheet.animations["launch"]) == len(fighter.sheet_hd.animations["launch"]) == 5
+
+
+@pytest.mark.parametrize("character", DRAWN)
+def test_launch_art_has_the_build_of_the_walk(edition, character):
+    """새 장의 얼굴 폭이 걷기 얼굴 폭 중앙값의 0.85~1.13배(대기 다시 그리기 시험과 같은 위 한도)."""
+    faces = launch_art.measure(character, DATA / "sprites_hd", edition=edition).faces
+    found = [face for face in faces if face is not None]
+    if character != "family":                # 얼굴(피부색)이 없는 정령
+        assert len(found) >= 3 and all(0.85 <= face <= 1.13 for face in found), faces
+
+
+@pytest.mark.parametrize("character", DRAWN)
+def test_launch_art_reaches_like_the_dots(edition, character):
+    """판정 장의 앞끝이 상자에서 빌린 도트 장보다 더 벗어나지 않고, 벽에서 화면 밖으로 더 나가지 않는다."""
+    measured = launch_art.measure(character, DATA / "sprites_hd", edition=edition)
+    assert not measured.worse and measured.walls == 0, (measured.reach, measured.walls)

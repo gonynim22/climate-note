@@ -2322,3 +2322,20 @@
 - 합치기 전: main `2912ba5` 그대로, 브랜치가 바로 이어 붙일 수 있음(ff), 루트 추적 파일 변경 없음, 브랜치가 더하는 파일과 루트의 추적 안 된 파일 겹침 없음.
 - **full** `20261123-110744-ac0b5fe18e` / `output/harness/20261123-110744-ac0b5fe18e/summary.md`(브랜치 `9cd051b`): 8,869 통과·7 건너뜀·실패 0(28분 28초).
 - 이 기록 커밋까지 main에 ff로 합쳤다. push·빌드 안 함.
+
+## 2026-11-23 올려치기 전용 그림 — 도구와 기후부
+
+- 사용자 "올려치기 전용 그림 ㄱ 하자" → "네 추천대로" → 설계 `docs/superpowers/specs/2026-11-23-ministry-fighter-launch-art-design.md`(`0934643`) "승인" → 계획 `docs/superpowers/plans/2026-11-23-ministry-fighter-launch-art.md`(`fe6f847`), "Native로 진행".
+- **설계와 다른 점(계획에서 정함)**: 도트 시트의 `launch`는 빌린 장을 끝 칸에 베낀다(칸 번호가 겹치지 않고, 새 그림 칸 번호 = 도트 칸 번호 관례 유지). 도트 시트가 캐릭터마다 다섯 칸 커진다.
+- **도구**(`04fd222`): `tools/ministry_fighter_art/launch_art.py`·`launch_request.md`, `tools/dev_ministry_fighter_launch_art.py`(`--prepare`·`--board`·`--adopt`), `sheet.LAUNCH_FROM`(22명 빌린 장 표)·`LAUNCH_DRAWN`.
+  - 넣기는 게임 시트 `sprites_hd/<id>.png` 끝에 다섯 칸을 더하고 그 칸만 옛 도트 몸통 자리로 옮긴다(기존 칸 화소 그대로, 색은 그 시트의 48색). 기후부도 다른 캐릭터와 같은 길이다.
+  - 고친 것: 명령줄 도구가 직접 실행에서 `src`(app_paths)를 못 찾았다 → 경로 추가와 하위 프로세스 시험.
+- **기후부**(작업 폴더 `output/design/ministry-fighter-sprite-redraw/launch-art-20261123/climate/`, 메인 작업 폴더, 추적 안 함)
+  - Codex gpt-6.2-sol·medium 두 후보(A·B, 각 약 1분). 첫 판은 둘 다 준비 장(0번)에서 봉을 뒤로 젖혀 오른쪽 벽에서 옛 도트보다 화면 밖으로 더 나갔다(A 2.3칸·B 3.0칸, 옛 도트 1.0칸). 앞 그림을 붙이고 준비 장만 고치라는 줄을 더해 다시 그렸다(첫 판은 `generated/launch-try1.png`).
+  - 둘째 판 잰 값: A 얼굴 0.90~1.00·앞끝 21.0칸·벽 0, B 얼굴 0.90~1.00·앞끝 24.3칸(상자 24, 빌린 장 21.0)·벽 0, 둘 다 헛침 없음.
+  - **B를 골랐다**(제 판단): A는 바람개비 날개 색이 회색으로 바랜 장이 있고, B는 네 색 날개가 살아 있고 앞끝이 판정 상자와 맞다. 손은 두 주먹으로 봉을 쥐고 엄지가 봉을 감싼다(확대 `climate/b-zoom.png`).
+  - 넣은 뒤: 바뀐 파일은 `sprites/climate.*`·`sprites_hd/climate.*`·`characters/climate.json`뿐이고 메뉴 시트 검사는 맞다. 옮긴 양 `[0, 6, 0, 0, 0]`(둘째 장만 옛 도트 몸통 자리로 6화소).
+  - 시험: 받아들이기 셋(`test_drawn_launch_uses_its_own_five_frames`·`test_launch_art_has_the_build_of_the_walk`·`test_launch_art_reaches_like_the_dots`, `DRAWN = ("climate",)`) RED→GREEN. 장 고르기 시험은 사본 자료에 `frames`를 넣어 보는 것으로 바꿨다(기능은 남는다). 넣기 시험은 launch를 뺀 사본에서 돌게 고쳤다(저장소에 이미 넣었으면 '처음 넣기'를 못 본다).
+  - pytest(도구·그림·hd_align·메뉴·자료·도구 시험·기술표) 2,161 통과 + 고친 뒤 도구 시험 15 통과.
+  - 비교 영상 `climate-video/compare.mp4`(위 지금, 아래 새 그림, 보기 콤보 실제 게임 그림)·`compare_still.png`.
+  - 남은 것: 사용자 확인(영상). 승인되면 1묶음.

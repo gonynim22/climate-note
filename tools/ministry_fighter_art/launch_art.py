@@ -55,7 +55,10 @@ ACTIONS = {
         ready="knees bent low, pinwheel staff swung down and back beside the rear knee, both hands on the staff",
         strike="rising from the knees, she swings the pinwheel staff in a big arc from low behind to high in front",
         high="pinwheel staff held high above her head in front, arms stretched up, body upright",
-        hands="Hold the pinwheel staff with the same hands and grip as image 2.",
+        hands=("Both hands grip the wooden pinwheel staff like a bat, as in image 1: the upper hand closer to the "
+               "pinwheel, the lower hand further down the shaft, fingers curled around the shaft and thumbs "
+               "wrapping over it. Same staff length and pinwheel as image 2 (orange, yellow, green and blue blades, "
+               "white centre)."),
         effect="Two or three short upward wind streaks in the jacket's teal, outlined, just above the pinwheel.",
         woman=True),
 }
@@ -322,7 +325,8 @@ def board(rows: list, path: Path) -> None:
                     (ox, oy), s = manifest["origin"], manifest.get("dot_scale", 1)
                     left, bottom, right, top = hit_box
                     draw.rectangle((x + ox + left * s - cx0, y + oy - top * s - cy0,
-                                    x + ox + right * s - cx0, y + oy - bottom * s - cy0), outline=GUIDE_COLOR + (255,))
+                                    x + ox + right * s - cx0, y + oy - bottom * s - cy0), outline=GUIDE_COLOR + (255,),
+                                   width=2)
             y += tile_h + gap
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     image.save(path)

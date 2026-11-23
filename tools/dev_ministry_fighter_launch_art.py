@@ -17,8 +17,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))  # `python tools/...` 직접 실행에서 `tools`를 찾게 한다.
+for _path in (ROOT, ROOT / "src"):                   # `python tools/...` 직접 실행에서 `tools`와 app_paths를 찾게 한다
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 CANDIDATES = ("a", "b")
 
 
