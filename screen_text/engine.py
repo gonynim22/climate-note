@@ -20,7 +20,7 @@ from screen_text.leading_symbols import apply_leading_symbols, ink_mask, restore
 from screen_text.marks import rescue_marks, restore_circled_digits, restore_stars, restore_thin_capitals
 from screen_text.number_marks import restore_number_marks
 from screen_text.roman import restore_roman
-from screen_text.table_lines import RIDGE_CONTRAST, find_grids, fit_boxes, grid_gray, grid_lines
+from screen_text.table_lines import RIDGE_CONTRAST, RIDGE_REACHES, find_grids, fit_boxes, grid_gray, grid_lines
 from screen_text.triangles import restore_triangles
 from screen_text.units import restore_units
 from screen_text.word_spaces import join_words
@@ -32,6 +32,18 @@ DET_TILE_AREA = 1920 * 1408  # 띠 하나의 넓이 상한(모델 입력 화소,
 DET_TILE_OVERLAP = 256     # 이웃 띠가 겹치는 높이(모델 입력 화소). 이보다 낮은 글자 줄은 한 띠 안에 온전히 든다
 DET_MARGIN = 32            # 위치 찾기 전에 이미지 둘레에 두르는 배경 여백(픽셀). 영역을 바짝 골라도 가장자리 글자를 놓치지 않는다
 RULE_PAST_TEXT = 2         # 표 세로선은 글자보다 이만큼(픽셀) 더 뻗는다. 바짝 고른 글자의 세로획은 글자와 함께 끝난다
+TABLE_BAR = "|"            # 표의 행만 고르면 격자가 안 생겨 모델이 표 세로선을 이 글자로 읽는다
+BAR_REACH = 0.7            # 그 CTC 자리에서 상자 높이의 이 배수(최소 BAR_MIN_REACH 픽셀) 안에서 세로선을 찾는다
+BAR_MIN_REACH = 5
+BAR_RIDGE = 0.8            # 상자 행(고른 영역 안쪽)의 이 비율 이상에서 좌우 2·4픽셀과 RIDGE_CONTRAST 넘게 다른 열이 세로선이다
+BAR_GAP = 1                # 세로선을 위아래로 따라갈 때 이만큼(행)의 끊김은 잇는다. 3행까지 이으면 위아래 줄의 '이'·'ㅣ' 세로획이
+                           # 한 선이 되었다(80% 축소의 두 줄 '35mg/L이하', 스캔의 '아이스팩'/'재활용량')
+BAR_END = 1                # 고른 영역 끝에서 이만큼(행) 안까지 닿으면 끝에 닿았다
+BAR_SPAN = {"hangul": 1.23, "digit": 1.6}   # 글자 '|' 길이의 상한(같은 상자 글자 줄 높이 대비). 글꼴 20여 종 100px 실측 최대 한글
+                           # 1.23(Noto Sans KR), 숫자 1.52(Consolas). 바짝 고른 메뉴의 진짜 '|'도 영역 끝에 닿으므로 이보다 길어야 표 선이다
+BAR_SLACK = 2              # 그 상한보다 이만큼(픽셀) 더 길어야 한다. 작은 글자는 반올림·글자 픽셀 문턱 때문에 비가 커진다(진짜 '|' 자료
+                           # 394장에서 영역 끝에 닿은 '|'는 한글 1.23배보다 최대 0.32픽셀, 숫자 1.6배보다 -0.2픽셀 길었다)
+BAR_TEXT_BAND = (0.1, 0.9) # 글자 줄은 글자 픽셀 누적 10~90% 행 띠에 걸친 덩어리다(이웃 행에서 잘려 들어온 조각을 뺀다)
 SMALL_TEXT_PX = 22         # 상자 높이 중앙값이 이보다 작으면 2배로 키워 다시 찾고 읽는다
 SMALL_TEXT_RECHECK_PX = 20  # 줄여 찾은 첫 결과로는 크게 보여 원래 크기로 다시 찾았을 때, 그 상자 높이가 이보다 작으면 2배로 읽는다
 RETRY_LOST = 0.3           # 2배로 찾은 상자가 1배 상자 폭을 이만큼 잃으면 위치 찾기 입력을 조금 줄여 한 번 더 찾는다
@@ -362,6 +374,112 @@ def _cut_rules(image, color):
     if rest.size and image.shape[0] - (rest[-1] - rest[0] + 1) < RULE_PAST_TEXT:
         return np.empty(0, dtype=np.intp)
     return np.flatnonzero(through)
+
+
+def _bar_reference(pieces):
+    """'|' 길이를 견줄 글자: 판독에 한글이 있으면 "hangul", 숫자만 있으면 "digit", 둘 다 없으면 None.
+
+    영문 소문자는 x높이라 글자 '|'가 그 두 배를 넘어 길이로 표 선을 가를 수 없다. 모델 자신의 판독만 읽는다.
+    """
+    chars = [char for char, _ in pieces if char != TABLE_BAR]
+    if any("가" <= char <= "힣" for char in chars):
+        return "hangul"
+    if any("0" <= char <= "9" for char in chars):
+        return "digit"
+    return None
+
+
+def _text_height(band, lines, left):
+    """band(상자 열, 고른 영역 안쪽 상자 행)에서 세로선 열 lines(±1)을 뺀 글자 줄 높이. 글자가 없으면 0.
+
+    글자 픽셀 누적 BAR_TEXT_BAND 행 띠에 걸친 덩어리만 센다. 표의 행을 고르면 이웃 행 글자의 잘린 조각이 위아래 끝에 든다.
+    """
+    ink = ink_mask(band)
+    for column in lines:
+        ink[:, max(0, column - 1 - left):max(0, column + 2 - left)] = False
+    rows = ink.sum(axis=1)
+    if not rows.any():
+        return 0
+    share = np.cumsum(rows) / rows.sum()
+    low, high = int(np.searchsorted(share, BAR_TEXT_BAND[0])), int(np.searchsorted(share, BAR_TEXT_BAND[1]))
+    spans = [(y0, y1) for _, y0, _, y1, _ in label_components(ink) if y1 >= low and y0 <= high]
+    return max(y1 for _, y1 in spans) - min(y0 for y0, _ in spans) + 1 if spans else 0
+
+
+def _table_bars(pieces, crop, sharp, box, steps, margin):
+    """모델이 '|'로 읽은 조각 가운데 화면에서는 표 세로선인 것을 뺀다.
+
+    표의 행만 고르면 세로선이 영역 위 끝에서 아래 끝까지 지나가는데 가로선이 모자라 격자가 안 생기고, 위치 찾기 상자가 선을
+    품어 모델이 '|'로 읽는다. 그 자리 가까이에 세로선이 있고 영역 끝에 닿으며, 같은 상자 글자 줄 높이로 보아 글자 '|'일 수
+    없을 만큼 길 때만 뺀다(바짝 고른 메뉴의 '홈 | 로그인'도 '|'가 영역 끝에서 끝까지 닿는다). 빈자리는 그대로 두어
+    join_words가 공백을 정한다. 뺀 선의 열은 행마다 바탕색(행의 중앙값)으로 지운 crop 사본을 함께 돌려주어 뒤 규칙이 그 선을
+    글자 획('AI'의 I, 로마 숫자)이나 글자 사이 틈을 끊는 잉크로 보지 않게 한다. 상자·격자·모델 입력은 바꾸지 않는다.
+    crop은 sharp[y0:y1, x0:x1]이고 box는 sharp(여백 margin을 두른 1배 그림) 좌표다. 뺄 것이 없으면 (pieces, crop)을 그대로 돌려준다.
+    """
+    if not any(char == TABLE_BAR for char, _ in pieces):
+        return pieces, crop
+    reference = _bar_reference(pieces)
+    x0, y0, x1, y1 = box
+    top, bottom = margin, sharp.shape[0] - margin
+    first, last = max(y0, top), min(y1, bottom)
+    side = max(RIDGE_REACHES)
+    left, right = max(side, x0 - 2), min(sharp.shape[1] - side, x1 + 2)   # 세로선을 찾는 열
+    if reference is None or last - first < 3 or right <= left or steps <= 0:
+        return pieces, crop
+    gray = grid_gray(sharp[top:bottom, left - side:right + side])
+    ridge = np.zeros((bottom - top, right - left), dtype=bool)   # 열마다 행별로 좌우와 같은 방향으로 다른가(table_lines._ridges를 세로로)
+    for reach in RIDGE_REACHES:
+        middle = gray[:, side:side + right - left]
+        before = middle - gray[:, side - reach:side - reach + right - left]
+        after = middle - gray[:, side + reach:side + reach + right - left]
+        ridge |= (np.minimum(before, after) > RIDGE_CONTRAST) | (np.maximum(before, after) < -RIDGE_CONTRAST)
+    share = ridge[first - top:last - top].mean(axis=0)
+    lines = np.flatnonzero(share >= BAR_RIDGE) + left
+    if lines.size == 0:
+        return pieces, crop
+    reach = max(BAR_MIN_REACH, int(round(BAR_REACH * (y1 - y0))))
+    per_step = (x1 - x0) / steps
+    middle_row = (first + last) // 2 - top
+    height = None
+    drop = {}   # 뺄 조각 번호 → 그 세로선의 열
+    for index, (char, center) in enumerate(pieces):
+        if char != TABLE_BAR:
+            continue
+        spot = x0 + (center + 0.5) * per_step
+        near = [int(x) for x in lines if int(spot) - reach <= x <= int(spot) + reach]
+        if not near:
+            continue
+        x = min(near, key=lambda column: (abs(column - spot), -share[column - left]))
+        rows = np.flatnonzero(ridge[:, x - left])
+        k = int(np.argmin(np.abs(rows - middle_row)))
+        start = end = k
+        while start > 0 and rows[start] - rows[start - 1] <= BAR_GAP + 1:
+            start -= 1
+        while end + 1 < rows.size and rows[end + 1] - rows[end] <= BAR_GAP + 1:
+            end += 1
+        run_top, run_bottom = int(rows[start]), int(rows[end])   # 고른 영역 행 기준
+        through = run_top <= BAR_END and (bottom - top - 1) - run_bottom <= BAR_END
+        if not through:
+            continue
+        if height is None:
+            height = _text_height(sharp[first:last, x0:x1], lines, x0)
+        if height and run_bottom - run_top + 1 >= BAR_SPAN[reference] * height + BAR_SLACK:
+            drop[index] = x
+    if not drop:
+        return pieces, crop
+    clean = crop.copy()
+    fill = np.median(crop, axis=1).astype(crop.dtype)   # 행마다 바탕색(글자는 한 행의 일부만 차지한다)
+    found = set(lines.tolist())
+    for x in set(drop.values()):
+        low = high = x
+        while low - 1 in found:
+            low -= 1
+        while high + 1 in found:
+            high += 1
+        start, stop = max(0, low - 1 - x0), min(crop.shape[1], high + 2 - x0)   # 번진 옆 열 하나씩까지
+        if start < stop:
+            clean[:, start:stop] = fill[:, None, :]
+    return [piece for index, piece in enumerate(pieces) if index not in drop], clean
 
 
 def add_margin(image, margin):
@@ -905,6 +1023,7 @@ class OcrEngine:
                 x0, y0, x1, y1 = _shrunk_boxes([boxes[i]], factor)[0]
                 crop = sharp[y0:y1, x0:x1]
                 with shared_ink():   # 아래 규칙들이 같은 crop의 글자 픽셀 기준을 한 번만 잰다
+                    pieces, crop = _table_bars(pieces, crop, sharp, (x0, y0, x1, y1), steps, DET_MARGIN)
                     pieces = rescue_marks(pieces, probs[slot, :steps], self._charset)
                     pieces = restore_corner_brackets(pieces, crop, steps, x1 - x0)
                     pieces = restore_inline_checkboxes(pieces, crop, steps, x1 - x0)

@@ -10,6 +10,13 @@
 틈이 메워졌어도 가로획이 줄 글자 가로획의 2배·세로획이 1.5배 이상 두꺼우면 겹낫표다. 모델이 낫표·겹낫표를 건너뛰었거나
 닮은 글자(' , r F P ° ¶ 등)로 읽은 자리는 더 엄격히 본다: 그 자리 덩어리가 다른 CTC 글자의 몫이 아니고, 줄 윗변(닫는 쪽은
 아랫변)에 붙은 꺾임 하나이며, 괄호 안쪽 글자에 띄어쓰기 없이 붙어 있어야 넣거나 바꾼다.
+
+닮은 글자 목록 밖 글자(s a ? _ » 7 등, 2026-11-24)로 읽은 겹낫표도 그 조각에 가장 가까운 덩어리 하나가 겹낫표 모양이면 바꾼다
+(홑낫표로는 바꾸지 않는다). 한글 음절로 읽은 조각은 보지 않고, 괄호 안쪽 이웃이 한글(』 앞 ')'·『 뒤 숫자 포함)일 때만 보며,
+CTC 위치가 괄호 밖 다른 글자의 왼쪽 끝에 더 가까우면 바꾸지 않는다('』('를 '('로 읽은 자리).
+
+틈이 메워진 『(2026-11-24)는 글자 픽셀로는 속이 차 보여도 회색으로는 '진한 테두리–옅은 속–진한 테두리'가 남는다. 높이 8화소
+이상인 ┌ 테두리 꺾임의 획 단면 절반 이상에 그 골이 있으면 겹낫표다. 「는 진한 한 획이라 골이 없다.
 """
 import numpy as np
 
@@ -75,6 +82,21 @@ ADJ_GAP = 0.4            # 여는 괄호 뒤·닫는 괄호 앞 글자까지 빈
 CLAIM_REACH = 0.6        # 이 거리 안에 모델이 읽은 [ ]가 있으면 그 덩어리는 이미 읽힌 것이다(줄 글자 높이 대비)
 RULE_FILL = 0.85         # 이만큼 찬 행은 표 선·밑줄이다. 넣거나 바꾸는 자리의 줄 높이를 잴 때 뺀다
 BRACKET_PIECES = frozenset("[]")
+# 목록 밖 글자의 겹낫표(2026-11-24). 모델이 속 빈 』를 s a · - ? _ 등으로 읽어 LOOK_ALIKES에 들지 않았다(놓친 겹낫표의 약 10%).
+# 엄격 판정이 겹낫표일 때만 바꾼다(홑낫표까지 받으면 거짓 홑낫표가 생겼다)
+NOT_OTHER = frozenset(" []「」『』【】")   # 따로 보는 글자
+OTHER_HANGUL = False     # 한글 음절로 읽은 조각은 보지 않는다. 조각마다 덩어리를 따라가 낫표 규칙 시간이 4~7배가 되는데(공개 문서 쪽 전체
+                         # 814장 31→223초) 되찾는 것은 괄호 자료 네 벌에서 10곳뿐이었다
+# 괄호 안쪽 이웃(』는 앞, 『는 뒤 조각, 공백 건너뜀)이 이런 글자일 때만 바꾼다. 모델이 맞게 읽은 영문자도 모양이 겹낫표일 수 있다
+# (단위 'ha'의 a가 』 모양이었다). 』는 한글 음절·')'(『…계획(2026~2029)』), 『는 한글 음절·숫자(『2050 …』) 곁만 본다
+OTHER_INNER = {"』": ")", "『": "0123456789"}
+# 회색 골(2026-11-24). 글꼴을 넣은 PDF·작은 글씨에서 『의 두 줄 사이 틈이 글자 픽셀 기준(가장 진한 값의 0.15배)으로는 메워져도
+# 회색으로는 '진한 테두리–옅은 속–진한 테두리'가 보인다. 「는 진한 한 획이라 단면에 봉우리가 하나다
+VALLEY_MIN_PX = 8        # 이보다 작은 괄호는 재지 않는다. 높이 8의 『는 진한 두 줄 사이가 꺼져 보였고 실제 문서·스캔의 「는 골이 하나도 없었다.
+                         # 7은 괄호 자료 두 벌에서 4개를 더 찾을 뿐이고 합성 흐림에서 거짓이 늘어 넣지 않았다
+VALLEY_FLOOR = 0.2       # 골 양쪽의 가장 진한 값이 줄에서 가장 진한 글자 픽셀의 이 배 이상
+VALLEY_DEPTH = 0.2       # 골은 양쪽 중 낮은 쪽보다 이 비율 이상 꺼진다
+VALLEY_SHARE = 0.5       # 세로획 구간의 행(또는 가로획 구간의 열) 중 골이 있는 비율 하한
 
 
 def components(ink, x, reach):
@@ -246,6 +268,43 @@ def _gray_double(gray, text_spread, glyph, top, left, side):
     return spread > GRAY_SPREAD * max(0.05, text_spread)
 
 
+def _valley_rows(block):
+    """행마다 단면에 '진함–옅음–진함' 골이 있는가. 골은 그 칸 양쪽의 가장 진한 값이 VALLEY_FLOOR 이상이고 그 칸이 둘 중 낮은 값보다
+    VALLEY_DEPTH 비율 이상 꺼진 칸이다."""
+    before = np.maximum.accumulate(block, axis=1)[:, :-2]
+    after = np.maximum.accumulate(block[:, ::-1], axis=1)[:, ::-1][:, 2:]
+    low = np.minimum(before, after)
+    return ((low >= VALLEY_FLOOR) & (low - block[:, 1:-1] >= VALLEY_DEPTH * low)).any(axis=1)
+
+
+def _valley_double(shade, glyph, top, left, side):
+    """틈이 메워진 『: ┌ 테두리 꺾임의 세로획 구간 가로 단면이나 가로획 구간 세로 단면의 절반 이상에 회색 골이 있다.
+
+    단면은 덩어리 바깥 1화소 여백부터 획 두께+1화소까지 본다(세로획 구간은 가로획 아래 한 줄을 띄운 행). shade는 (회색 농도,
+    본문 세로획 퍼짐)을 내는 함수이고 높이·테두리 조건을 지난 뒤에만 부른다.
+    """
+    height, width = glyph.shape
+    if height < VALLEY_MIN_PX:
+        return False
+    frame = _frame(glyph if side == "[" else glyph[::-1, ::-1])
+    if frame is None:
+        return False
+    gray = shade()[0]
+    arm, stem, _ = frame
+    t0, l0 = max(0, top - 1), max(0, left - 1)
+    b0, r0 = min(gray.shape[0] - 1, top + height), min(gray.shape[1] - 1, left + width)
+    box = gray[t0:b0 + 1, l0:r0 + 1]
+    above, before = top - t0, left - l0       # 실제로 붙은 여백(crop 끝에서는 0)
+    if side == "]":
+        box = box[::-1, ::-1]
+        above, before = b0 - (top + height - 1), r0 - (left + width - 1)
+    stem_rows = box[above + arm + 1:above + height, :before + stem + 2]
+    arm_cols = box[:above + arm + 2, before + stem + 1:before + width].T
+    if min(stem_rows.shape[0], arm_cols.shape[0]) < 2 or min(stem_rows.shape[1], arm_cols.shape[1]) < 3:
+        return False
+    return _valley_rows(stem_rows).mean() >= VALLEY_SHARE or _valley_rows(arm_cols).mean() >= VALLEY_SHARE
+
+
 def _hugs_content(ink, kind, left, right, line_height):
     """여는 괄호면 오른쪽, 닫는 괄호면 왼쪽으로 ADJ_GAP 안에 글자 픽셀이 있는가(괄호는 안쪽 글자에 띄어쓰기 없이 붙는다)."""
     limit = max(2, round(ADJ_GAP * line_height))
@@ -277,10 +336,13 @@ def _bracket_glyph(glyph, top, bottom, line_top, line_bottom, side, strokes, str
         return None
     if _is_double(g, strokes):
         return DOUBLES[CORNERS[side]]
+    shaded = shade is not None and left is not None
     if _is_open_corner(g) and (not strict or _frame(g) is not None):   # 'ㅏ'처럼 세로획 곁가지만 있는 획은 맨 윗줄이 폭을 덮지 못한다
-        if shade is not None and left is not None and _gray_double(*shade(), glyph, top, left, side):
+        if shaded and (_gray_double(*shade(), glyph, top, left, side) or _valley_double(shade, glyph, top, left, side)):
             return DOUBLES[CORNERS[side]]
         return CORNERS[side]
+    if shaded and _valley_double(shade, glyph, top, left, side):   # 홑낫표 모양에 못 든 ┌ 테두리(크기·자리 조건은 위에서 지켰다)
+        return DOUBLES[CORNERS[side]]
     return None
 
 
@@ -432,6 +494,68 @@ def _own_bracket(ink, x, others, line_top, line_bottom, strokes, shade=None):
     return None
 
 
+def _other_glyph_first(ink, glyph, top, left, x, others, reach, line_height):
+    """괄호 덩어리를 뺀 글자 묶음 중 왼쪽 끝이 괄호보다 조각 위치 x에 가깝거나 같고 다른 조각 위치에는 더 멀지 않은 묶음이 있는가.
+
+    CTC 위치는 글자의 왼쪽 끝 가까이(0~3화소 앞)에 찍힌다. 그런 묶음이 있으면 모델은 괄호가 아니라 그 글자를 읽었다
+    ('』('를 '('로, '『2'를 '2'로 읽은 자리에서 괄호는 x보다 앞에서 끝나고 '('·'2'가 x 바로 뒤에서 시작했다).
+    """
+    rest = ink.copy()
+    rest[top:top + glyph.shape[0], left:left + glyph.shape[1]] &= ~glyph
+    for a, b in _column_runs(rest):
+        near = abs(a - x)
+        if (max(0, a - x, x - b) <= reach and near <= abs(left - x) and not any(abs(a - other) < near for other in others)
+                and _tall_enough(rest, (a, b), line_height)):
+            return True
+    return False
+
+
+def _own_double(ink, x, others, line_top, line_bottom, strokes, shade, taken, neighbors):
+    """닮은 글자 목록 밖 글자로 읽은 조각: x에 가장 가까운 덩어리 하나가 이 조각의 몫이고 겹낫표 모양이면 (글자, 왼쪽, 오른쪽).
+
+    그 덩어리가 다른 조각에 더 가깝거나 겹낫표 모양이 아니면 옆 덩어리로 넘어가지 않는다('('로 읽은 조각이 옆 』를 잡아 』』가
+    됐다). taken(모델이 [ ]로 읽어 낫표 규칙이 바꾼 자리에서 그 규칙이 덩어리를 찾는 거리 안·앞서 바꾼 괄호의 열 범위)과
+    겹치면 이미 읽힌 괄호다. neighbors는 (앞 조각, 뒤 조각)이다. 모델은 영문자를 맞게 읽고도 그 모양이 겹낫표일 수 있어
+    (단위 'ha'의 a) 괄호 안쪽 이웃을 본다(_inner_ok).
+    """
+    line_height = line_bottom - line_top + 1
+    reach = max(1, round(OWN_REACH * line_height))
+    for glyph, top, bottom, left in components(ink, x, reach):
+        right = left + glyph.shape[1] - 1
+        distance = max(0, left - x, x - right)
+        if distance > reach or any(max(0, left - other, other - right) <= distance for other in others):
+            return None
+        found = [b for side in "[]" if (b := _bracket_glyph(glyph, top, bottom, line_top, line_bottom, side, strokes, True, left, shade))]
+        if (len(found) != 1 or found[0] not in DOUBLES.values()
+                or not _inner_ok(found[0], neighbors)
+                or not _alone(ink, glyph, top, left)
+                or not _hugs_content(ink, found[0], left, right, line_height)
+                or any(a <= right and left <= b for a, b in taken)
+                or _other_glyph_first(ink, glyph, top, left, x, others, reach, line_height)):
+            return None
+        return found[0], left, right
+    return None
+
+
+def _hangul(char):
+    return "가" <= char <= "힣"
+
+
+def _inner_ok(kind, neighbors):
+    """괄호 안쪽 이웃(neighbors는 (앞 조각, 뒤 조각))이 그 괄호 곁에 올 글자인가(OTHER_INNER)."""
+    char = neighbors[0] if kind == "』" else neighbors[1]
+    return bool(char) and (_hangul(char) or char in OTHER_INNER[kind])
+
+
+def _other_piece(pieces, index):
+    """닮은 글자 목록 밖에서 겹낫표인지 볼 조각인가. 앞 조각이 』의 안쪽 이웃이 되거나 뒤 조각이 『의 안쪽 이웃이 될 글자여야 한다
+    (괄호 안쪽 이웃 조건을 덩어리를 따라가기 전에 싸게 거른다. 영문 줄에서는 글자마다 덩어리를 따라가지 않는다)."""
+    char = pieces[index][0]
+    if char in NOT_OTHER or char in LOOK_ALIKES or (not OTHER_HANGUL and _hangul(char)):
+        return False
+    return _inner_ok("』", (_neighbor(pieces, index, -1), "")) or _inner_ok("『", ("", _neighbor(pieces, index, 1)))
+
+
 def _between(prev, following):
     """양옆 글자가 모두 영문자이거나 모두 숫자인 자리. 낫표는 그런 자리에 오지 않는다(낱말 속 r, 2,100의 쉼표)."""
     if not prev or not following:
@@ -539,19 +663,34 @@ def restore_corner_brackets(pieces, crop, steps, width):
 
     runs = _column_runs(ink)
     text_height = text_bottom - text_top + 1
+    claimed = [(k, center * per_step) for k, (char, center) in enumerate(pieces) if char in BRACKET_PIECES]   # 모델이 [ ]로 읽은 자리
+    corners = {}
+
+    def corner_at(k):
+        """k번째 조각([ ])을 낫표 규칙이 바꾼 글자(없으면 None). 목록 밖 글자가 그 괄호 덩어리를 다시 잡는지 볼 때도 쓴다."""
+        if k not in corners:
+            char, center = pieces[k]
+            corners[k] = corner(char, int(center * per_step))
+        return corners[k]
     out, changed, used = [], False, []
     for index, (char, center) in enumerate(pieces):
         x = int(center * per_step)
         new = char
         if char in CORNERS:
-            new = corner(char, x) or char
+            new = corner_at(index) or char
             if new == char and not _latin_inside(pieces, index, char) and _lens_near(ink, x, line_height, char):
                 new = LENSES[char]
-        elif char in LOOK_ALIKES and not _between(_neighbor(pieces, index, -1), _neighbor(pieces, index, 1)):
+        elif (char in LOOK_ALIKES or _other_piece(pieces, index)) and not _between(_neighbor(pieces, index, -1), _neighbor(pieces, index, 1)):
             reach = max(1, round(OWN_REACH * text_height))
             if any(max(0, a - x, x - b) <= reach and _tall_enough(ink, (a, b), text_height) for a, b in runs):
                 others = [other for other in xs if abs(other - center * per_step) > 1e-6]
-                found = _own_bracket(ink, x, others, text_top, text_bottom, strokes(), shade)
+                if char in LOOK_ALIKES:
+                    found = _own_bracket(ink, x, others, text_top, text_bottom, strokes(), shade)
+                else:   # 목록 밖 글자는 겹낫표만 받는다
+                    corner_reach = max(2, line_height // 2)   # 낫표 규칙이 [ ] 자리에서 덩어리를 찾는 거리
+                    taken = used + [(b - corner_reach, b + corner_reach) for k, b in claimed if corner_at(k)]
+                    neighbors = (_neighbor(pieces, index, -1), _neighbor(pieces, index, 1))
+                    found = _own_double(ink, x, others, text_top, text_bottom, strokes(), shade, taken, neighbors)
                 if found:
                     new = found[0]
                     used.append(found[1:])
