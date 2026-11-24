@@ -776,7 +776,9 @@ class OcrEngine:
         boxes = self._detect(work, cancelled)
         if cancelled():
             raise RecognitionCancelled
-        skew = skew_angle(self._components, plain, None if early is None else (lambda: early.result()[0])) if self._components else 0.0
+        # 덩어리는 여백을 두르고 줄인 위치 찾기 입력의 좌표다. 화면의 표 세로선과 견주도록 그 여백과 배율을 넘긴다
+        skew = skew_angle(self._components, plain, None if early is None else (lambda: early.result()[0]),
+                          (margin, self._components_scale)) if self._components else 0.0
         self._components = None
         gray = None if early is None or skew else early.result()[1]   # 기운 그림을 돌리면 회색 그림도 새로 만든다
         early = None
@@ -919,6 +921,7 @@ class OcrEngine:
         scale_x, scale_y = width / new_w, height / new_h
         boxes = []
         self._components = label_components(prob > DET_THRESHOLD, cancelled)
+        self._components_scale = new_w / width   # 덩어리 x = image x × 이 값
         for x0, y0, x1, y1, runs in self._components:
             if (x1 - x0 + 1) * (y1 - y0 + 1) < MIN_BOX_AREA:
                 continue
