@@ -22,6 +22,8 @@ SKEW_MIN_DROP = 0.5         # 글자 영역 폭에서 생기는 낙차의 하한
 SKEW_MIN_GAIN = 1.03        # 글자 줄 윤곽이 이만큼 또렷해져야 돌린다
 SKEW_MIN_SHAPE = 1.002      # 덩어리 자신도 이만큼 또렷해져야 한다. 떨어진 낱말 둘이 우연히 한 줄에 놓이는 각도를 거른다
 SKEW_SHORT_SHAPE = 1.02     # 한두 줄만 고른 영역은 더 분명해야 한다
+SKEW_RULE_SHARE = 0.9       # 영역 높이의 이만큼을 글자·선 픽셀로 채운 열은 표 세로선이다
+SKEW_RULE_WIDTH = 4         # 이보다 넓게 채운 열 묶음은 선이 아니라 바탕색 띠다
 SKEW_MIN_PIXELS = 40
 SKEW_MAX_PIXELS = 30000     # 재는 데 쓰는 픽셀 수의 상한
 SKEW_MIN_AREA = 12          # 이보다 작은 덩어리는 기울기를 말해 주지 못한다
@@ -78,12 +80,14 @@ def ink_pixels(image):
     return np.nonzero(ink_mask(image))
 
 
-def skew_angle(components, image, ink=None):
+def skew_angle(components, image, ink=None, frame=(0, 1.0)):
     """글자 덩어리와 화면의 선으로 잰 기울기(도, 오른쪽이 올라가면 양수). 돌릴 만큼 분명하지 않으면 0.0.
 
     표 선이 있으면 선이 가장 정확하다. 글자가 드문 표는 칸끼리 우연히 맞는 각도가 있어 덩어리만으로는 틀린다. 다만 그림 속의 비스듬한
     선을 따라가지 않도록 글자도 그 각도에서 나빠지지 않을 때만 믿는다. 선이 없으면 글자 줄이 분명히 또렷해질 때만 돌린다.
     ink는 ink_pixels(image)를 돌려주는 함수다(위치 찾기 모델이 도는 동안 미리 잰 것을 쓴다). 없으면 여기서 잰다.
+    frame=(여백, 배율)은 image의 x를 덩어리 좌표로 옮기는 값이다(덩어리 x = (x + 여백) × 배율). 위치 찾기는 여백을 두르고 줄인
+    그림에서 덩어리를 내므로 engine이 넘긴다. 기본값은 덩어리를 image에서 바로 찾은 때다.
     """
     found = _pixels(components)
     if found is None or found[0].size < SKEW_MIN_PIXELS:
@@ -105,7 +109,29 @@ def skew_angle(components, image, ink=None):
     if (xs.max() - xs.min()) * math.tan(math.radians(abs(best))) < SKEW_MIN_DROP * found[3]:
         return 0.0
     shape = SKEW_MIN_SHAPE if tall else SKEW_SHORT_SHAPE
-    return round(best, 2) if _sharpness(ys, xs, best, owners) >= shape * _sharpness(ys, xs, 0, owners) else 0.0
+    if _sharpness(ys, xs, best, owners) < shape * _sharpness(ys, xs, 0, owners):
+        return 0.0
+    # 위치 찾기 덩어리는 표 세로선을 넘어 이웃 칸의 글자를 한 덩어리로 잇는다. 칸마다 줄 높이가 다르면 그 덩어리가 비스듬해져 위 조건을
+    # 넘으므로, 화면의 세로선에서 덩어리를 나눠 칸마다 따로 센 것도 또렷해져야 돌린다(표 한 행을 고른 멀쩡한 영역 9장, 2026-11-24)
+    cuts = _rule_columns(image, ink, frame)
+    if cuts:
+        cells = found[2] * (len(cuts) + 1) + np.searchsorted(cuts, found[1])   # 덩어리와 칸의 쌍마다 번호
+        # 번호를 촘촘히 다시 매긴다. _sharpness는 번호마다 행 칸을 만든다
+        cells = np.unique(_sampled(*found[:2], cells)[2], return_inverse=True)[1]
+        if _sharpness(ys, xs, best, cells) < shape * _sharpness(ys, xs, 0, cells):
+            return 0.0
+    return round(best, 2)
+
+
+def _rule_columns(image, ink, frame):
+    """화면의 표 세로선 x(덩어리 좌표, 왼쪽부터). 고른 영역의 위 끝에서 아래 끝까지 거의 다 채운 좁은 글자·선 픽셀 열 묶음의 가운데."""
+    height, width = image.shape[:2]
+    filled = np.flatnonzero(np.bincount(ink[1], minlength=width) >= SKEW_RULE_SHARE * height)
+    if not filled.size:
+        return []
+    margin, scale = frame
+    groups = np.split(filled, np.flatnonzero(np.diff(filled) > 1) + 1)
+    return [(group.mean() + margin) * scale for group in groups if group.size <= SKEW_RULE_WIDTH]
 
 
 def straighten(image, degrees):
