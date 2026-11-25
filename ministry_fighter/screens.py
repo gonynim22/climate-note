@@ -16,7 +16,7 @@ from ministry_fighter import evolution, hud, inputs, labels, movelist
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT,
                                   WHITE, Art, Box, EffectCell, Figure, Layout, Picture, Portrait, Text, frame_boxes)
-from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, glyph_dots
+from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W, text_width
 
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
@@ -124,11 +124,6 @@ def fit_box(box: tuple, size: tuple) -> tuple:
     return x + (w - width) / 2, y + (h - height) / 2, width, height
 
 
-def text_width(words: str, px: int) -> int:
-    """글자 폭 어림(도트): 게임 글꼴(Neo둥근모)에서 한글·전각은 glyph_dots(px), 나머지는 그 절반이다. glyph_dots가 배율
-    3~6 가운데 가장 큰 글자라 어느 배율에서도 실제보다 좁지 않다."""
-    wide = sum(1 for letter in words if ord(letter) >= 0x1100)
-    return math.ceil(round(glyph_dots(px) * (2 * wide + len(words) - wide) / 2, 6))
 
 
 class _Layer:

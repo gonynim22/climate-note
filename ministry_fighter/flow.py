@@ -776,7 +776,7 @@ class Game:
         self._bout_arena = tournament.arena_of(saved, self.edition.regular_arenas, self.edition.final_arena)
         # 보스 회전(3:1): 보스는 판을 이겨도 체력을 되찾지 않고, 컴퓨터는 결승 보정을 쓴다(진화 보스 설계 5·7절)
         self.bout = TeamBout(self.edition.fighters, (saved.team, saved.opponent), start=(0, saved.beaten),
-                             recover=(True, not saved.is_boss))
+                             recover=(True, not saved.is_boss), rivals=self.edition.rivals)
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_boss)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")

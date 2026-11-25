@@ -214,6 +214,14 @@ class Arena:
 
 
 @dataclass(frozen=True)
+class Rival:
+    """맞수 한 쌍(손질 다섯 설계 6.1절): 그 겨루기에서 처음 마주 서면 first가 먼저, second가 받아친다(연출뿐)."""
+    first: str
+    second: str
+    lines: dict                          # 캐릭터 식별자 → 한마디(한 줄, RIVAL_LINE_MAX자 안)
+
+
+@dataclass(frozen=True)
 class Edition:
     year: int
     title: str
@@ -227,6 +235,7 @@ class Edition:
     boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
     boss_bases: dict = field(default_factory=dict)   # 진화 보스 식별자 → 바탕 캐릭터(진화 장면의 보통 모습)
     portraits: Sheet | None = None       # 얼굴 칸용 새 그림 모음(sprites_hd/menu/portraits, 2026-11-18). 없으면 None(옛 도트)
+    rivals: tuple = ()                   # 맞수(Rival) 쌍들(손질 다섯 2026-11-25). 없으면 맞수 연출 없음
 
     @property
     def fighters(self) -> dict:
@@ -798,6 +807,7 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
         if character is not None:
             characters[entry["id"]] = character
     bosses, boss_lines, boss_bases = _bosses(base, raw.get("bosses", []), seen, effects, problems)
+    rivals = _rivals(raw.get("rivals", []), seen, problems)
     portraits = _portraits(base, {**characters, **bosses}, problems)
     for ident, character in {**characters, **bosses}.items():
         if not character.sheet.path.is_file() and (portraits is None or ident not in portraits.animations):
@@ -805,7 +815,43 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
-                   bosses, boss_lines, boss_bases, portraits)
+                   bosses, boss_lines, boss_bases, portraits, rivals)
+
+
+RIVAL_LINE_MAX = 14                                  # 맞수 한마디 글자 수 상한(말풍선 한 줄, 손질 다섯 6.1)
+
+
+def _rivals(raw, roster: set, problems: list[str]) -> tuple:
+    """edition.json의 rivals: [{"pair": [먼저, 받아침], "lines": {식별자: 한마디}}]. 두 식별자는 명단에 있고(보스 아님)
+    서로 다르며, 같은 짝(순서 무관)은 한 번, 두 한마디는 비지 않은 RIVAL_LINE_MAX자 안의 글."""
+    if not isinstance(raw, list):
+        problems.append("edition.json: 맞수 목록(rivals)이 맞지 않습니다")
+        return ()
+    found, pairs = [], set()
+    for entry in raw:
+        pair = entry.get("pair") if isinstance(entry, dict) else None
+        lines = entry.get("lines") if isinstance(entry, dict) else None
+        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(ident, str) for ident in pair)
+                and isinstance(lines, dict)):
+            problems.append(f"edition.json: 맞수(rivals) 항목이 맞지 않습니다({entry!r:.40})")
+            continue
+        first, second = pair
+        missing = [ident for ident in pair if ident not in roster]
+        if missing:
+            problems.append(f"edition.json: 맞수 {first}·{second}에 명단 밖 캐릭터가 있습니다({', '.join(missing)})")
+            continue
+        if first == second or frozenset(pair) in pairs:
+            problems.append(f"edition.json: 맞수(rivals) 짝이 같은 캐릭터이거나 겹칩니다({first}·{second})")
+            continue
+        bad = [ident for ident in pair if not (isinstance(lines.get(ident), str) and lines[ident].strip()
+                                                and len(lines[ident]) <= RIVAL_LINE_MAX)]
+        if bad:
+            problems.append(f"edition.json: 맞수 {first}·{second}의 한마디가 없거나 {RIVAL_LINE_MAX}자를 넘습니다"
+                            f"({', '.join(bad)})")
+            continue
+        pairs.add(frozenset(pair))
+        found.append(Rival(first, second, {first: lines[first], second: lines[second]}))
+    return tuple(found)
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")

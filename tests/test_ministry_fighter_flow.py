@@ -2267,3 +2267,43 @@ def test_no_sounds_outside_a_fight(edition):
     game, _ = make(edition)
     run(game, 30)
     assert game.take_sounds() == []
+
+
+# ── 맞수 연출이 대회 겨루기에만(손질 다섯 설계 6.2절, 2026-11-25) ──
+RIVAL_MINE = ("climate", "defense", "budget")
+
+
+def rival_saved() -> Progress:
+    return Progress(home=ANSWERED, tournament=Tournament(RIVAL_MINE, (("industry", "labor", "sme"),) + THEIRS[1:], 0))
+
+
+def test_tournament_bouts_get_the_rivals(edition):
+    game, _ = make(edition, rival_saved())
+    to_fight(game)
+    show = game.bout.match.prelude
+    assert show is not None and show.kind == "rival" and show.speakers[0][0] == 0      # 기후부(왼쪽)가 먼저
+
+
+def test_no_rival_prelude_in_practice_or_free_match(edition):
+    game, _ = make(edition)
+    game.free_match("climate", "industry")
+    assert game.match.prelude is None
+    game._practice("climate")
+    assert game.match.prelude is None
+
+
+def test_pause_during_prelude_resumes_at_the_same_tick(edition):
+    """앞 연출 도중 Esc로 멈췄다 돌아오면 같은 틱에서 이어 가고 그동안 아무도 맞거나 움직이지 않는다(Review Focus 1)."""
+    game, _ = make(edition, rival_saved())
+    to_fight(game)
+    run(game, 40)
+    match = game.bout.match
+    seen = (match.prelude_tick, [f.x for f in match.fighters], [f.health for f in match.fighters])
+    press(game, "menu")
+    assert game.mode == "paused"
+    run(game, 60)
+    press(game, "menu")                                              # 계속하기
+    assert game.mode == "fight" and game.bout.match is match
+    assert (match.prelude_tick, [f.x for f in match.fighters], [f.health for f in match.fighters]) == seen
+    run(game, 1)
+    assert match.prelude_tick == seen[0] + 1 and match.phase == "prelude"

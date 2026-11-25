@@ -49,6 +49,13 @@ def glyph_dots(px: int) -> float:
     return max((size / k if (size := _nearest_glyph(px, k)) is not None else px) for k in LAYOUT_SCALES)
 
 
+def text_width(words: str, px: int) -> int:
+    """글자 폭 어림(도트): 게임 글꼴(Neo둥근모)에서 한글·전각은 glyph_dots(px), 나머지는 그 절반이다. glyph_dots가 배율
+    3~6 가운데 가장 큰 글자라 어느 배율에서도 실제보다 좁지 않다."""
+    wide = sum(1 for letter in words if ord(letter) >= 0x1100)
+    return math.ceil(round(glyph_dots(px) * (2 * wide + len(words) - wide) / 2, 6))
+
+
 def camera_x(a_x: int, b_x: int) -> int:
     """두 사람의 x(1/16 도트) → 화면 왼쪽 끝의 무대 x(도트). 무대 밖을 보이지 않는다."""
     middle = (a_x + b_x) // (2 * SUB)

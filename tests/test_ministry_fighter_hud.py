@@ -780,3 +780,65 @@ def test_prelude_length_is_the_same_without_motion(edition):
         run(one, 1)
         run(other, 1)
         assert one.phase == other.phase
+
+
+def _rival_between(edition, rival, swap: bool):
+    """맞수 한 쌍이 swap이면 자리를 바꿔 선 판(먼저 말하는 쪽은 늘 rival.first)."""
+    left, right = (rival.second, rival.first) if swap else (rival.first, rival.second)
+    first_side = 1 if swap else 0
+    show = prelude_module.rival(((first_side, rival.lines[rival.first]), (1 - first_side, rival.lines[rival.second])))
+    return Match(edition.characters[left], edition.characters[right], prelude=show)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_rival_bubble_stays_on_screen_below_the_bars(edition, swap):
+    """말풍선(흰 바탕·먹 테두리)이 체력 줄·이름 아래(y ≥ 28)에서 화면 안에 있고, 대사 전체가 풍선 안에 든다(여섯 쌍)."""
+    from ministry_fighter.screens import text_width
+    for rival in edition.rivals:
+        match = _rival_between(edition, rival, swap)
+        for until in (prelude_module.FIRST_FROM, 40, 79, prelude_module.SECOND_FROM, 120, 144):
+            run(match, until - match.prelude_tick)
+            boxes, texts = hud.prelude_layers(match, True)
+            assert boxes and len(texts) == 1, (rival.first, until)
+            for box in boxes:
+                assert 0 <= box.x and box.x + box.w <= VIEW_W and hud.BUBBLE_TOP - 1 <= box.y < GROUND_Y, box
+                assert box.y >= 28, box
+            bubble = max((box for box in boxes if box.color == hud.WHITE), key=lambda box: box.w * box.h)
+            side, line = (rival.first, rival.lines[rival.first]) if until < prelude_module.SECOND_FROM \
+                else (rival.second, rival.lines[rival.second])
+            text = texts[0]
+            assert bubble.x <= text.x and text.x + text_width(line, text.px) <= bubble.x + bubble.w, (line, until)
+            assert line.startswith(text.text)
+
+
+def test_rival_bubble_sits_over_the_speaker(edition):
+    rival = edition.rivals[0]
+    match = _rival_between(edition, rival, swap=False)
+    run(match, 30)
+    boxes, _ = hud.prelude_layers(match, True)
+    bubble = max((box for box in boxes if box.color == hud.WHITE), key=lambda box: box.w * box.h)
+    speaker_x = match.fighters[0].x // SUB - hud.stage_camera(match, True)
+    assert bubble.x <= speaker_x <= bubble.x + bubble.w
+    assert any(box.color == edition.characters[rival.first].accent for box in boxes)     # 아랫줄은 말하는 부처 대표색
+
+
+def test_rival_sparks_fly_only_with_motion(edition):
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    run(match, 30)
+    moving, _ = hud.prelude_layers(match, True)
+    still, texts = hud.prelude_layers(match, False)
+    def sparks(boxes):                                                             # 두 사람 사이 줄(꼬리 끝 점은 빼고)
+        return [box for box in boxes if box.w * box.h <= 2 and box.y >= hud.SPARK_Y - 6]
+    assert sparks(moving) and not sparks(still)
+    assert texts[0].text == edition.rivals[0].lines[edition.rivals[0].first]        # 움직임 끄기면 글이 한 번에
+    assert hud.prelude_layers(match, True)[0] == moving                             # 같은 틱이면 같다(난수 없음)
+
+
+def test_prelude_layers_join_the_layout_only_during_the_prelude(edition):
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    run(match, 30)
+    boxes, texts = hud.prelude_layers(match, True)
+    layout = hud.Hud().layout(match)
+    assert set(boxes) <= set(layout.boxes) and set(texts) <= set(layout.texts)
+    run(match, prelude_module.RIVAL_TICKS)
+    assert hud.prelude_layers(match, True) == ([], [])

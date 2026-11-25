@@ -2081,3 +2081,34 @@ def test_new_looks_preload_and_release_sheets(edition):
     match.fighters[1].look = None
     scene.paint_scaled(match, 3)
     assert scene.hd_atlas("defense").loaded and not scene.hd_atlas("budget").loaded
+
+
+def _prelude_paint_ms(edition, match, ticks) -> float:
+    """앞 연출 판을 배율 6으로(새 시트·상태 표시 위층까지) 그리는 틱마다 세 번 중 가장 빠른 값의 최댓값(ms)."""
+    import time
+    scene = render.ScenePainter(edition, hd=True)
+    scene.paint_scaled(match, 6)                                      # 시트 펼치기는 판 시작 때(재지 않는다)
+    worst = 0.0
+    for tick in ticks:
+        while match.prelude_tick < tick and match.phase == "prelude":
+            match.step(InputFrame(), InputFrame())
+        spent = []
+        for _ in range(3):
+            start = time.perf_counter()
+            image = scene.paint_scaled(match, 6)
+            painter = QPainter(image)
+            try:
+                scene.overlay(painter, match, 6)
+            finally:
+                painter.end()
+            spent.append((time.perf_counter() - start) * 1000)
+        worst = max(worst, min(spent))
+    return worst
+
+
+def test_rival_prelude_draws_within_a_tick_at_zoom_six(edition):
+    from ministry_fighter import prelude
+    rival = edition.rivals[0]
+    show = prelude.rival(((0, rival.lines[rival.first]), (1, rival.lines[rival.second])))
+    match = Match(edition.characters[rival.first], edition.characters[rival.second], prelude=show)
+    assert _prelude_paint_ms(edition, match, range(0, prelude.RIVAL_TICKS, 10)) < 16

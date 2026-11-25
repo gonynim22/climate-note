@@ -9,9 +9,10 @@ Qt를 쓰지 않는다(앱 sound.Effects와 웹 체험판 music_web.py가 같이
 """
 from ministry_fighter.synth import RATE, Pcm, SynthError, _bytes, _noise
 
-NAMES = ("hit_light", "hit_heavy", "block", "throw", "down", "counter", "shot", "special", "crash", "bell")
+NAMES = ("hit_light", "hit_heavy", "block", "throw", "down", "counter", "shot", "special", "crash", "bell",
+         "taunt", "transform")             # 끝 둘은 겨루기 앞 연출(맞수 말풍선·무대 변신, 손질 다섯 2026-11-25)
 PRIORITY = {"hit_light": 2, "hit_heavy": 3, "block": 1, "throw": 3, "down": 2, "counter": 4, "shot": 1,
-            "special": 4, "crash": 5, "bell": 5}
+            "special": 4, "crash": 5, "bell": 5, "taunt": 2, "transform": 4}
 _ATTACK, _FADE = 48, 320                 # 앞 어택·끝 사라짐(표본): 1.5ms, 10ms
 
 
@@ -101,8 +102,26 @@ def _bell(np):
     return 0.32 * ring * np.exp(-t / 0.25)
 
 
+def _taunt(np):
+    """맞수 말풍선: 짧고 가벼운 두 음 '톡톡'(높은 네모파, 두 번째가 반음 위)."""
+    t = _time(np, 0.18)
+    first = _square(np, 1175 * t % 1.0, 0.25) * np.exp(-t / 0.02)
+    late = np.maximum(0.0, t - 0.08)
+    second = _square(np, 1245 * late % 1.0, 0.25) * np.exp(-late / 0.025) * (t >= 0.08)
+    return 0.3 * (first + second)
+
+
+def _transform(np):
+    """무대 변신: 낮은 곳에서 높은 곳으로 쓸어 올리는 소리와 끝의 반짝임."""
+    t = _time(np, 0.6)
+    sweep = _triangle(np, np.cumsum(140 * (8 ** (t / t[-1]))) / RATE % 1.0)
+    ring = _square(np, 1760 * t % 1.0, 0.125) * np.clip((t - 0.38) / 0.04, 0.0, 1.0)
+    return (0.45 * sweep * np.minimum(1.0, t / 0.05) + 0.12 * ring) * np.exp(-np.maximum(0.0, t - 0.4) / 0.08)
+
+
 _RECIPES = {"hit_light": _hit_light, "hit_heavy": _hit_heavy, "block": _block, "throw": _throw, "down": _down,
-            "counter": _counter, "shot": _shot, "special": _special, "crash": _crash, "bell": _bell}
+            "counter": _counter, "shot": _shot, "special": _special, "crash": _crash, "bell": _bell,
+            "taunt": _taunt, "transform": _transform}
 
 
 def render(name: str, gain: float = 1.0) -> Pcm:
@@ -119,7 +138,7 @@ def render(name: str, gain: float = 1.0) -> Pcm:
 
 
 def render_all(gain: float = 1.0) -> dict:
-    """열 가지 모두 {이름: Pcm}."""
+    """모두({이름: Pcm}, 열두 가지)."""
     return {name: render(name, gain) for name in NAMES}
 
 

@@ -1454,3 +1454,47 @@ def test_launch_move_without_a_launching_hit_is_reported(copy):
 def test_launch_command_needs_a_display_name(copy):
     _edit(copy, "characters/climate.json", lambda data: data["names"].pop("launch"))
     assert "launch" in _problems(copy)
+
+
+# ── 맞수 여섯 쌍(손질 다섯 설계 6.1절, 2026-11-25) ──
+SIX_RIVALS = (
+    ("climate", "industry", "굴뚝 연기부터 줄이시죠!", "공장은 돌아가야죠!"),
+    ("labor", "sme", "퇴근 시간은 지켜야죠!", "납기도 지켜야죠!"),
+    ("foreign", "defense", "말로 풀 수 있습니다.", "대비는 제가 합니다."),
+    ("agriculture", "ocean", "밥상엔 역시 한우죠!", "제철 생선이 먼저죠!"),
+    ("education", "culture", "숙제는 다 하셨나요?", "놀 땐 놀아야죠!"),
+    ("welfare", "budget", "예산이 더 필요합니다!", "재원은 마련하셨나요?"),
+)
+
+
+def test_shipped_rivals_are_the_six_pairs(edition):
+    assert tuple((r.first, r.second, r.lines[r.first], r.lines[r.second]) for r in edition.rivals) == SIX_RIVALS
+    assert all(len(line) <= content.RIVAL_LINE_MAX == 14 for r in edition.rivals for line in r.lines.values())
+
+
+def test_an_edition_without_rivals_has_none(copy):
+    _edit(copy, "edition.json", lambda raw: raw.pop("rivals", None))
+    assert content.load_edition(copy).rivals == ()
+
+
+def _rivals(change):
+    def edit(raw):
+        change(raw["rivals"])
+    return edit
+
+
+@pytest.mark.parametrize("change, needle", [
+    (lambda rivals: rivals[0].update(pair=["climate", "nobody"]), "nobody"),                    # 명단 밖
+    (lambda rivals: rivals[0].update(pair=["climate", "climate"]), "rivals"),                   # 같은 캐릭터 둘
+    (lambda rivals: rivals[0].update(pair=["climate", "boss_budget"],
+                                     lines={"climate": "가", "boss_budget": "나"}), "boss_budget"),   # 보스
+    (lambda rivals: rivals.append({"pair": ["industry", "climate"],
+                                   "lines": {"industry": "가", "climate": "나"}}), "rivals"),    # 같은 짝 두 번(순서만 바꿈)
+    (lambda rivals: rivals[0]["lines"].pop("industry"), "industry"),                             # 대사 없음
+    (lambda rivals: rivals[0]["lines"].update(industry=" "), "industry"),                        # 빈 글
+    (lambda rivals: rivals[0]["lines"].update(industry="가" * 15), "industry"),                  # 15자
+    (lambda rivals: rivals.append("climate"), "rivals"),                                         # 모양이 틀림
+])
+def test_bad_rivals_are_reported(copy, change, needle):
+    _edit(copy, "edition.json", _rivals(change))
+    assert needle in _problems(copy)

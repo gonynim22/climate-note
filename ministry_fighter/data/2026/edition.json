@@ -27,5 +27,13 @@
  "bosses": [
   {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다."},
   {"id": "boss_budget", "base": "budget", "name": "기획예산처", "short_name": "기획처", "tag": "진화", "line": "이 대회의 마지막 결재는 제가 합니다."}
+ ],
+ "rivals": [
+  {"pair": ["climate", "industry"], "lines": {"climate": "굴뚝 연기부터 줄이시죠!", "industry": "공장은 돌아가야죠!"}},
+  {"pair": ["labor", "sme"], "lines": {"labor": "퇴근 시간은 지켜야죠!", "sme": "납기도 지켜야죠!"}},
+  {"pair": ["foreign", "defense"], "lines": {"foreign": "말로 풀 수 있습니다.", "defense": "대비는 제가 합니다."}},
+  {"pair": ["agriculture", "ocean"], "lines": {"agriculture": "밥상엔 역시 한우죠!", "ocean": "제철 생선이 먼저죠!"}},
+  {"pair": ["education", "culture"], "lines": {"education": "숙제는 다 하셨나요?", "culture": "놀 땐 놀아야죠!"}},
+  {"pair": ["welfare", "budget"], "lines": {"welfare": "예산이 더 필요합니다!", "budget": "재원은 마련하셨나요?"}}
  ]
 }

@@ -292,3 +292,43 @@ def test_lineup_of_a_retried_bout_shows_the_skipped_rivals_out(characters):
 def test_lineup_of_a_boss_side_has_one_member(characters):
     bout = TeamBout(characters, (MINE, ("defense",)), recover=(True, False))
     assert bout.lineup(1) == (("defense", "now"),)
+
+
+# ── 맞수 연출(손질 다섯 설계 6.2절, 2026-11-25) ──
+def _rival_bout(characters, teams, **options):
+    from ministry_fighter import content as content_module
+    edition = content_module.load_edition(DATA)
+    return TeamBout(characters, teams, rivals=edition.rivals, **options)
+
+
+@pytest.mark.parametrize("teams, first_side", [
+    ((("climate", "defense", "budget"), ("industry", "labor", "sme")), 0),
+    ((("industry", "defense", "budget"), ("climate", "labor", "sme")), 1),    # 먼저 말하는 쪽은 자리와 무관하게 기후부
+])
+def test_rival_prelude_on_first_meeting(characters, teams, first_side):
+    bout = _rival_bout(characters, teams)
+    show = bout.match.prelude
+    assert show is not None and show.kind == "rival"
+    assert show.speakers == ((first_side, "굴뚝 연기부터 줄이시죠!"), (1 - first_side, "공장은 돌아가야죠!"))
+
+
+def test_rival_prelude_once_per_bout_even_for_a_staying_fighter(characters):
+    """판을 이겨 남은 기후부가 새로 나온 산업부를 만나도 한 번 나온다. 거울판(같은 캐릭터끼리)과 맞수 아닌 판은 없다."""
+    bout = _rival_bout(characters, (("climate", "defense", "budget"), ("defense", "industry", "industry")))
+    assert bout.match.prelude is None                                    # 기후부 대 국방부: 맞수 아님
+    finish_round(bout, right=True)                                       # 기후부가 남고 산업부가 나온다
+    assert bout.match.prelude is not None and bout.match.prelude.kind == "rival"
+    finish_round(bout, left=True)                                        # 국방부가 나와 산업부와: 맞수 아님
+    assert bout.match.prelude is None
+
+
+def test_the_same_pair_does_not_repeat_in_a_bout(characters):
+    bout = _rival_bout(characters, (("climate", "climate", "budget"), ("industry", "defense", "sme")))
+    assert bout.match.prelude is not None
+    finish_round(bout, left=True)                                        # 둘째 기후부가 산업부를 다시 만난다
+    assert bout.match.prelude is None
+
+
+def test_mirror_and_no_rivals_mean_no_prelude(characters):
+    assert _rival_bout(characters, (("climate",) * 3, ("climate",) * 3)).match.prelude is None
+    assert TeamBout(characters, (("climate", "defense", "budget"), ("industry", "labor", "sme"))).match.prelude is None

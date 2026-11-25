@@ -11,7 +11,10 @@
 - 팀 안의 사람은 자리 번호로 가른다(같은 캐릭터가 둘 든 팀이 있다).
 - start로 양쪽 첫 자리를 정한다: 진 겨루기를 다시 할 때 상대 팀은 이미 이긴 사람 다음부터 나온다(2026-11-14 사용자 결정
   '진 겨루기 이어 하기'). 앞 자리는 처음부터 나간 사람으로 센다(팀 표가 꺼져 있다).
+- rivals(맞수 쌍, 손질 다섯 설계 6절)를 주면 그 짝이 이 겨루기에서 처음 마주 선 판 앞에 맞수 연출(prelude)이 붙는다. 같은
+  겨루기에서 짝은 한 번만(판을 이겨 남은 사람이 새로 나온 맞수를 만나도 처음이면 나온다). 연출뿐이라 결과가 같다.
 """
+from ministry_fighter import prelude
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.match import Match
 
@@ -22,9 +25,9 @@ RECOVER_SHARE = 8       # 이긴 사람은 최대 체력의 1/8을 되찾는다(
 
 class TeamBout:
     def __init__(self, characters: dict, teams: tuple, *, round_ticks: int | None = None, start: tuple = (0, 0),
-                 recover: tuple = (True, True)):
+                 recover: tuple = (True, True), rivals: tuple = ()):
         """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError. recover는 양쪽이 판을 이겼을 때
-        체력을 되찾는가(보스 쪽은 거짓)."""
+        체력을 되찾는가(보스 쪽은 거짓). rivals는 content.Rival 쌍들(대회 겨루기만 넘긴다)."""
         self.characters = characters
         self.recover = tuple(recover)
         self.teams = (tuple(teams[0]), tuple(teams[1]))
@@ -37,11 +40,24 @@ class TeamBout:
         self.result: str | None = None           # "left"·"right"·"draw"(끝났을 때만)
         self.decided: str | None = None          # 겨루기를 끝내는 판이 끝난 틱부터의 결과(판 사이 2초 동안에도)
         self._over = 0                           # 지금 판이 끝난 뒤 지난 틱
+        self._rivals = {frozenset((rival.first, rival.second)): rival for rival in rivals}
+        self._met: set = set()                   # 이 겨루기에서 이미 맞수 연출을 한 짝
         self.match = self._new_match(intro=(True, True), health=(None, None), meter=(0, 0))
 
     def _new_match(self, *, intro: tuple, health: tuple, meter: tuple) -> Match:
         left, right = (self.characters[team[slot]] for team, slot in zip(self.teams, self.slots))
-        return Match(left, right, round_ticks=self.round_ticks, intro=intro, health=health, meter=meter)
+        return Match(left, right, round_ticks=self.round_ticks, intro=intro, health=health, meter=meter,
+                     prelude=self._prelude(left.id, right.id))
+
+    def _prelude(self, left: str, right: str):
+        """이 판 앞 연출: 아직 만나지 않은 맞수면 맞수 연출(먼저 말하는 쪽은 자료의 first, 서는 자리와 무관), 아니면 None."""
+        pair = frozenset((left, right))
+        rival = self._rivals.get(pair)
+        if rival is None or pair in self._met:
+            return None
+        self._met.add(pair)
+        first = 0 if left == rival.first else 1
+        return prelude.rival(((first, rival.lines[rival.first]), (1 - first, rival.lines[rival.second])))
 
     def step(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
         """지금 판을 한 틱 돌린다. 판이 끝나고 ROUND_GAP틱이 지나면 다음 판을 만들거나 겨루기를 끝낸다."""

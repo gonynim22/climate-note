@@ -20,7 +20,8 @@
 from dataclasses import dataclass
 import math
 
-from ministry_fighter.view_math import GROUND_Y, STAGE_W, VIEW_H, VIEW_W, camera_x
+from ministry_fighter import prelude as prelude_rules
+from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, text_width
 
 INK, WHITE, GOLD = "#1b1b2a", "#ffffff", "#ffd84a"
 FRAME_LIGHT, FRAME_DARK = "#e7ebf3", "#69708a"
@@ -225,6 +226,9 @@ class Hud:
         pictures = _start_pictures(match) + _result_pictures(match, final, motion, outcome)
         pictures += _finish_pictures(match, motion)
         _cutin(match, motion, boxes, pictures, texts)
+        shown, words = prelude_layers(match, motion)
+        boxes += shown
+        texts += words
         return Layout(tuple(boxes), tuple(portraits), tuple(texts), pictures=tuple(pictures))
 
     def _trail(self, side: int, health: int, maximum: int, tick: int) -> int:
@@ -395,6 +399,68 @@ def stage_camera(match, motion: bool = True) -> int:
     앱(render)·브라우저 확인판이 같은 값을 쓴다."""
     a, b = match.fighters
     return max(0, min(camera_x(a.x, b.x) + super_shake(match, motion), STAGE_W - VIEW_W))
+
+
+# ── 겨루기 앞 연출(손질 다섯 설계 6·7절): 말풍선·불꽃(맞수), 기운·빛(무대 변신). 상자와 글만(대전 화면은 그림을 칠하지 않는다) ──
+BUBBLE_TOP, BUBBLE_PX, BUBBLE_PAD = 36, 6, 3     # 말풍선 위 끝(이름 아래, 키 큰 캐릭터 머리 위), 글자 높이, 안쪽 여백(도트)
+BUBBLE_H = 12                                    # 말풍선 높이(글 6도트 + 위아래 여백)
+BUBBLE_EDGE = 2                                  # 화면 가장자리와 띄우는 도트
+SPARK_Y = GROUND_Y - 34                          # 두 사람 사이 불꽃의 가운데 줄
+SPARKS = 8                                       # 불꽃 점 수
+
+
+def prelude_layers(match, motion: bool = True) -> tuple:
+    """앞 연출 틱의 (상자 목록, 글 목록). 앞 연출이 아니면 둘 다 빈 목록."""
+    show = getattr(match, "prelude", None)
+    if show is None or match.phase != "prelude":
+        return [], []
+    boxes, texts = [], []
+    if show.kind == "rival":
+        _bubble(match, show, motion, boxes, texts)
+        if motion:
+            _sparks(match, boxes)
+    return boxes, texts
+
+
+def _screen_x(match, fighter) -> int:
+    return fighter.x // SUB - stage_camera(match, False)
+
+
+def _bubble(match, show, motion: bool, boxes: list, texts: list) -> None:
+    """말하는 사람 머리 위 말풍선: 먹 테두리·흰 바탕·말하는 부처 대표색 아랫줄·아래 꼬리, 글은 왼쪽부터 한 글자씩.
+    폭은 대사 전체로 정해 글이 나오는 동안 풍선이 커지지 않는다."""
+    spoken = prelude_rules.speech(show, match.prelude_tick, motion)
+    if spoken is None:
+        return
+    side, words = spoken
+    line = dict(show.speakers)[side]
+    speaker = match.fighters[side]
+    width = text_width(line, BUBBLE_PX) + 2 * BUBBLE_PAD
+    centre = _screen_x(match, speaker)
+    left = max(BUBBLE_EDGE + 1, min(centre - width // 2, VIEW_W - BUBBLE_EDGE - 1 - width))
+    top = BUBBLE_TOP
+    boxes.append(Box(left - 1, top - 1, width + 2, BUBBLE_H + 2, INK))
+    boxes.append(Box(left, top, width, BUBBLE_H, WHITE))
+    boxes.append(Box(left, top + BUBBLE_H - 1, width, 1, speaker.character.accent))
+    tail = max(left + 3, min(centre, left + width - 4))           # 꼬리는 말하는 사람 쪽(풍선 안)
+    boxes += [Box(tail - 2, top + BUBBLE_H + 1, 5, 1, INK), Box(tail - 1, top + BUBBLE_H + 1, 3, 1, WHITE),
+              Box(tail - 1, top + BUBBLE_H + 2, 3, 1, INK), Box(tail, top + BUBBLE_H + 2, 1, 1, WHITE),
+              Box(tail, top + BUBBLE_H + 3, 1, 1, INK)]
+    texts.append(Text(left + BUBBLE_PAD, top + (BUBBLE_H - 1 - BUBBLE_PX) // 2, words, BUBBLE_PX, "left", INK))
+
+
+def _sparks(match, boxes: list) -> None:
+    """두 사람 사이에 튀는 금·흰 불꽃 점(1~2도트): 3틱마다 자리가 바뀌고 틱·번호로만 정한다."""
+    tick = match.prelude_tick
+    if tick >= prelude_rules.BUBBLE_TO:
+        return
+    a, b = (_screen_x(match, fighter) for fighter in match.fighters)
+    middle, beat = (a + b) // 2, tick // 3
+    for index in range(SPARKS):
+        dx = (index * 7 + beat * 5) % 15 - 7
+        dy = (index * 5 + beat * 3) % 11 - 5
+        size = 1 + (index + beat) % 2
+        boxes.append(Box(max(0, min(VIEW_W - size, middle + dx)), SPARK_Y + dy, size, 1, GOLD if index % 2 else WHITE))
 
 
 def counter_glow(fighter, motion: bool = True) -> bool:
