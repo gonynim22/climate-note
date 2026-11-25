@@ -14,7 +14,7 @@ MUSIC = ROOT / "ministry_fighter" / "data" / "music"
 # 되풀이 곡: 되풀이 구간 길이(초) 범위. 한 번 트는 곡: 곡 길이(초) 범위(설계 4절 표)
 LOOPED = {"title": (40, 60), "pick": (30, 45), "stage_assembly": (45, 75), "stage_sejong": (45, 75),
           "stage_parade": (45, 75), "stage_river": (45, 75), "stage_gym": (45, 75), "stage_cyber": (45, 75)}
-ONCE = {"versus": (1.0, 3.0), "evolve": (3.0, 6.5), "win": (3.0, 4.0), "lose": (3.0, 4.0), "teaser": (19.5, 21.5)}
+ONCE = {"versus": (1.0, 3.0), "evolve": (6.0, 8.5), "win": (3.0, 4.0), "lose": (3.0, 4.0), "teaser": (19.5, 21.5)}
 
 
 def test_music_files_match_compose_script(capsys):
@@ -76,6 +76,19 @@ def test_ending_first_pass_matches_the_ending_scene():
     assert song.loop is not None
     assert abs(midi.seconds_at(song, song.loop[0]) - length) <= 3
     assert 15 <= midi.seconds_at(song, song.loop[1]) - midi.seconds_at(song, song.loop[0]) <= 45
+
+
+def test_evolve_song_hits_on_the_flash():
+    """진화 곡(손질 다섯 7.2절 8.5초 장면): 가장 큰 1/10초가 번쩍(5.0~5.5초) 안이고, 장면 안에 끝난다."""
+    import numpy as np
+    from ministry_fighter import evolution
+    pcm = synth.render(SONGS["evolve"]())
+    samples = np.frombuffer(pcm.intro, "<i2").astype(float)
+    window = synth.RATE // 10
+    loudness = [np.sqrt((samples[start:start + window] ** 2).mean()) for start in range(0, len(samples) - window, window)]
+    loudest = loudness.index(max(loudness)) * 0.1
+    assert evolution.FLASH_START / 60 - 0.05 <= loudest <= evolution.FLASH_END / 60 + 0.25, loudest
+    assert len(samples) / synth.RATE <= evolution.LENGTH / 60
 
 
 def test_teaser_song_crackles_with_the_picture_glitches():

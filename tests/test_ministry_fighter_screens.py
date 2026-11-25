@@ -905,8 +905,11 @@ def test_evolution_screen_keeps_the_boss_hidden_until_the_flash(edition):
         game.clock = clock
         layers = screens.layers(game)
         found, names = words(layers), pictures(layers)
-        if evolution.part(clock) in ("normal", "flash"):
-            assert "art:finance" in names and not [name for name in names if name.startswith("art:boss_")], clock
+        if evolution.part(clock) in ("normal", "aura", "shadow", "morph", "flash"):
+            colored = [item.name for layout in layers for item in layout.pictures if item.shade is None]
+            assert not [name for name in colored if name.startswith("art:boss_")], clock     # 보스는 그림자로만
+            if evolution.part(clock) in ("normal", "aura", "shadow"):
+                assert "art:finance" in names, clock                                          # 그때까지는 보통 모습
             assert not [word for word in found if "진화" in word or "재경부" in word], clock
         else:
             assert "art:boss_finance" in names and "art:finance" not in names, clock
@@ -916,6 +919,38 @@ def test_evolution_screen_keeps_the_boss_hidden_until_the_flash(edition):
     last = _evolving(edition, 5)
     last.clock = evolution.LENGTH - 1
     assert {"최종 보스 · 기획처 · 진화", edition.boss_lines["boss_budget"]} <= set(words(screens.layers(last)))
+
+
+def _evolve_arts(game):
+    return [item for layout in screens.layers(game) for item in layout.pictures if item.name.startswith("art:")]
+
+
+def test_evolution_goes_aura_shadow_morph_then_boss(edition):
+    """서서히 진화(손질 다섯 설계 7.2절): 기운 동안 원래 일러스트가 떨리고 빛기둥 색이 보스 대표색으로 넘어가며, 그림자
+    단계에서 같은 그림이 한 색 그림자로 겹쳐 바뀌고, 변함 단계에서 원래 그림자가 보스 그림자로 겹쳐 넘어가며 커진다."""
+    game = _evolving(edition)
+    base, boss = edition.characters["finance"], edition.bosses["boss_finance"]
+    game.clock = 120
+    calm = [item for item in _evolve_arts(game) if item.name == "art:finance"]
+    game.clock = 150
+    shaking = [item for item in _evolve_arts(game) if item.name == "art:finance"]
+    assert len(calm) == len(shaking) == 1 and calm[0].shade is None and shaking[0].shade is None
+    assert {calm[0].x, shaking[0].x} != {calm[0].x}                  # 1도트 떨림이 있다(두 틱 가운데 하나는 밀림)
+    glow = [box.color for layout in screens.layers(game) for box in layout.boxes if box.w >= 62 and box.y == 0]
+    assert glow and all(color not in (base.accent, boss.accent) for color in glow)    # 두 대표색 사이
+    game.clock = 210
+    arts = _evolve_arts(game)
+    assert {(item.name, item.shade is not None) for item in arts} == {("art:finance", False), ("art:finance", True)}
+    assert next(item for item in arts if item.shade is None).alpha < 255
+    game.clock = 270
+    arts = _evolve_arts(game)
+    assert {(item.name, item.shade is not None) for item in arts} == {("art:finance", True), ("art:boss_finance", True)}
+    shadow = next(item for item in arts if item.name == "art:boss_finance")
+    full = screens._evolve_art(boss)
+    assert full[3] < shadow.h <= full[3] * 1.12 + 0.01                # 1.0 → 1.12배로 커지는 중
+    game.clock = 320
+    arts = _evolve_arts(game)
+    assert [(item.name, item.shade) for item in arts] == [("art:boss_finance", None)]
 
 
 def test_evolution_band_and_line_fit_the_screen(edition):

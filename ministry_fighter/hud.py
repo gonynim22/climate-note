@@ -172,6 +172,7 @@ class Picture:
     flip: bool = False
     clip: tuple | None = None
     crisp: bool = False                          # 참이면 보간 없이 키운다(도트 그림: 시작·결과 글)
+    shade: str | None = None                     # 있으면 칠한 자리만 그 한 색의 그림자로(진화 장면, 손질 다섯 7.2)
 
 
 @dataclass(frozen=True)

@@ -981,7 +981,7 @@ def test_evolution_draws_within_a_tick_at_zoom_six(edition, shipped):
         painter.frame(game, 6)
         spent.append((time.perf_counter() - start) * 1000)
     assert min(spent) < 16, spent
-    for _ in range(evolution.LENGTH):
+    while game.mode == "evolve":                                   # 장면 끝까지(시계는 보스 차례에서 시작)
         game.tick()
     assert game.mode == "versus"
     painter.frame(game, 2)
@@ -2151,3 +2151,14 @@ def test_stage_evolve_draws_within_a_tick_at_zoom_six(edition):
     from ministry_fighter import prelude
     match = _evolve_prelude_match(edition)
     assert _prelude_paint_ms(edition, match, range(0, prelude.EVOLVE_TICKS, 10)) < 16
+
+
+def test_shaded_picture_is_one_colour_and_cached(edition, shipped):
+    """Picture.shade(진화 장면 그림자, 손질 다섯 7.2): 칠한 화소가 모두 그 한 색이고, (이름, 색)마다 한 번 만들어 둔다."""
+    painter = render.GamePainter(edition, shipped)
+    image = painter.picture("art:budget", "#14121C")
+    again = painter.picture("art:budget", "#14121C")
+    assert image is not None and image is again
+    solid = rgba_alpha(image) == 255
+    assert solid.any() and (rgb(image)[solid] == color("#14121C")).all()
+    assert painter.picture("art:budget") is not image

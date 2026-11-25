@@ -270,6 +270,9 @@ def _portrait_at(face, atlas) -> tuple:
     return face.x + face.w // 2 - face_x, face.y + 2 + EYE_ROW - face_y
 
 
+SHADE_KEY = "#shade:"                 # 그림자 그림의 이름 꼬리(GamePainter.picture, 원본 그림과 같은 곳에 둔다)
+
+
 def paint_picture(painter: QPainter, item: Picture, k: int, image: QImage) -> None:
     """그림 한 장을 k배 화면의 상자(item.x·k …)에 늘려 그린다: 자르기(source) → 뒤집기 → 돌리기(상자 가운데) → 투명도."""
     left, top, width, height = item.source if item.source is not None else (0, 0, image.width(), image.height())
@@ -321,7 +324,10 @@ def paint_layers(painter: QPainter, layers, k: int, atlases: dict, art=None, pic
                               (item.y + item.h) * k - fitted.height(), fitted)
             painter.restore()
         for item in layout.pictures:
-            image = picture(item.name) if picture is not None else None
+            if picture is None:
+                image = None
+            else:
+                image = picture(item.name, item.shade) if item.shade is not None else picture(item.name)
             if image is not None:
                 paint_picture(painter, item, k, image)
         for figure in layout.figures:
@@ -1035,10 +1041,17 @@ class GamePainter:
             self._preload = tuple(self.opening.pictures) + tuple(f"art:{entry.id}" for entry in self.opening.roll_call)
             _warm_text()
 
-    def picture(self, name: str) -> QImage | None:
+    def picture(self, name: str, shade: str | None = None) -> QImage | None:
         """그림(hud.Picture)의 원본: 'art:<캐릭터>'는 대표 일러스트(명단에 없으면 오프닝 출전 순서의 것), 'banner:<이름>'은
         시작·결과 그림(장면 쪽이 한 번 읽어 둔다. 오프닝 그림처럼 버리지 않는다), 그 밖에는 오프닝 그림. 없거나 읽지
-        못하면 None(그 그림은 비어 보인다)."""
+        못하면 None(그 그림은 비어 보인다). shade면 그 원본의 한 색 그림자(이름·색마다 한 번 만들어 같은 곳에 둔다:
+        진화 장면, 손질 다섯 7.2)."""
+        if shade is not None:
+            key = f"{name}{SHADE_KEY}{shade}"
+            if key not in self._pictures:
+                source = self.picture(name)
+                self._pictures[key] = silhouette(source, shade) if source is not None else None
+            return self._pictures[key]
         if name.startswith(hud.BANNER):
             return self.scene.banner(name) if self.scene is not None else None
         if name in self._pictures:
@@ -1141,8 +1154,11 @@ class GamePainter:
             return self._ending_frame(game, k, motion)
         if game.mode == "evolve" and self.edition is not None:
             wanted = evolution.pictures(self.edition, game.evolving)
+            shaded = evolution.shaded(self.edition, game.evolving)
             if game.clock < len(wanted):                         # 번쩍 뒤 진화 일러스트를 처음 그리는 틱에 읽지 않게
                 self.picture(wanted[game.clock])
+            elif game.clock < len(wanted) + len(shaded):         # 그림자 둘도 그림자 단계 전에 한 틱에 하나씩 만든다
+                self.picture(shaded[game.clock - len(wanted)], screens.EVOLVE_SHADE)
         elif game.mode != "endings" and self.picture_cache_size() > len(LOGOS):   # 엔딩 모음에서는 다시 볼 그림을 둔다
             self.forget_opening()
         match = game.match

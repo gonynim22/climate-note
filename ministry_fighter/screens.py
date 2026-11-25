@@ -90,7 +90,9 @@ _CONFETTI = ((30, 44), (54, 30), (170, 34), (196, 48), (24, 70), (204, 72), (60,
 RESULT_X, RESULT_BOSS_X = (96, 132), (30, 194)    # 결과 화면 두 사람의 x(보스와 겨룬 결과는 판 양옆)
 
 # ── 진화 장면 값(진화 보스 설계 8절, 계획 과제 7) ──
-EVOLVE_DIM = 150                  # 보스전 무대를 흐리게(가라앉히는 알파)
+EVOLVE_DIM, EVOLVE_DIM_DEEP = 150, 190    # 보스전 무대를 흐리게(가라앉히는 알파), 기운이 다 찬 뒤 더 가라앉힘
+EVOLVE_SHADE = "#14121C"          # 그림자·변함 단계의 일러스트 그림자 색(손질 다섯 7.2)
+EVOLVE_POP = 1.12                 # 변함 단계에서 보스 그림자가 커지는 배율(번쩍 뒤 진화 일러스트가 이 배율에서 1로 가라앉는다)
 EVOLVE_ZOOM = 1.8                 # 일러스트 배율(대전 도트 기준, 보통 모습·진화 모습 같다 → 진화하면 커 보인다)
 EVOLVE_FEET = 100                 # 일러스트 발바닥 줄(이름 띠가 다리 아래를 덮는다)
 EVOLVE_BAND = (88, 17)            # 이름 띠의 위 끝·높이(폭은 화면 전체, 가운데서 벌어진다)
@@ -691,29 +693,58 @@ def _evolve_art(character, alpha: int = 255, pop: float = 1.0, rise: float = 0.0
     return MIDDLE - width / 2, EVOLVE_FEET - height + rise, width, height
 
 
+def _clamp01(value: float) -> float:
+    return max(0.0, min(1.0, value))
+
+
+def _evolve_before(art: "_Layer", clock: int, phase: str, base, boss, ident: str) -> None:
+    """번쩍 앞(손질 다섯 7.2): 보통 모습이 떠오름 → 기운 동안 점점 잦게 1도트 떨림·반짝이가 몸으로 모임 → 그림자 단계에서
+    같은 그림의 한 색 그림자로 겹쳐 바뀜 → 변함 단계에서 원래 그림자가 보스 그림자로 겹쳐 넘어가며 EVOLVE_POP배로 커짐 →
+    번쩍 동안 보스 그림자(가장 밝을 때 진화 일러스트로 바뀐다)."""
+    aura_from, shadow_from, morph_from = (evolution.part_start(name) for name in ("aura", "shadow", "morph"))
+    flash_from = evolution.part_start("flash")
+    period = max(2, 8 - (clock - aura_from) // 15)            # 떨림: 기운이 차오를수록 잦게(틱 식, 난수 없음)
+    shake = 1 if clock >= aura_from and (clock // period) % 2 else 0
+    box = _evolve_art(base, rise=6 * (1 - _ease(clock / 30)))
+    box = (box[0] + shake, *box[1:])
+    if phase in ("normal", "aura"):
+        art.picture(box, f"art:{base.id}", alpha=round(255 * _ease(clock / 20)))
+    elif phase == "shadow":
+        dark = _clamp01((clock - shadow_from) / (morph_from - shadow_from))
+        art.picture(box, f"art:{base.id}", shade=EVOLVE_SHADE)
+        art.picture(box, f"art:{base.id}", alpha=round(255 * (1 - dark)))
+    else:                                                      # morph·flash: 원래 그림자 → 보스 그림자
+        turn = _clamp01((clock - morph_from) / (flash_from - morph_from))
+        grown = _evolve_art(boss, pop=1 + (EVOLVE_POP - 1) * _ease(turn))
+        grown = (grown[0] + shake, *grown[1:])
+        if turn < 1:
+            art.picture(box, f"art:{base.id}", alpha=round(255 * (1 - turn)), shade=EVOLVE_SHADE)
+        art.picture(grown, f"art:{ident}", alpha=max(1, round(255 * turn)), shade=EVOLVE_SHADE)
+    gather = (clock - aura_from) / (shadow_from - aura_from)
+    if 0 <= gather <= 1:                                       # 기운: 반짝이가 가운데로 모인다
+        target_x, target_y = MIDDLE, box[1] + box[3] * 0.4
+        for start_x, start_y in EVOLVE_GATHER:
+            x = start_x + (target_x - start_x) * _ease(gather)
+            y = start_y + (target_y - start_y) * _ease(gather)
+            size = 10 - 4 * gather
+            art.picture((x - size / 2, y - size / 2, size, size), "sparkle")
+
+
 def _evolve(game) -> tuple:
     """진화 장면(evolution 시간표): 흐린 보스전 무대 위 대표색 빛기둥과 일러스트, 번쩍, 이름 띠와 한마디."""
     edition, ident = game.edition, game.evolving
     boss, base = edition.bosses[ident], edition.characters[edition.boss_bases[ident]]
     clock = evolution.view_clock(game.clock, game.motion)
     phase = evolution.part(clock)
-    evolved = phase not in ("normal", "flash")
+    evolved = phase in ("boss", "band", "line")
     back, art, flash, front = _Layer(), _Layer(), _Layer(), _Layer()
-    back.dim(EVOLVE_DIM)
-    accent = boss.accent if evolved else base.accent
+    aura = _clamp01((clock - evolution.part_start("aura")) / (evolution.part_start("shadow") - evolution.part_start("aura")))
+    back.dim(round(EVOLVE_DIM + (EVOLVE_DIM_DEEP - EVOLVE_DIM) * aura))
+    accent = boss.accent if evolved else _mix(base.accent, boss.accent, aura)    # 기운 동안 보스 대표색으로 넘어간다
     for width, alpha in EVOLVE_GLOW:
         back.box(MIDDLE - width // 2, 0, width, EVOLVE_BAND[0], accent, alpha)
     if not evolved:
-        box = _evolve_art(base, rise=6 * (1 - _ease(clock / 30)))
-        art.picture(box, f"art:{base.id}", alpha=round(255 * _ease(clock / 20)))
-        gather = (clock - 90) / 45
-        if 0 <= gather <= 1:                                     # 번쩍 앞: 반짝이가 가운데로 모인다
-            target_x, target_y = MIDDLE, box[1] + box[3] * 0.4
-            for start_x, start_y in EVOLVE_GATHER:
-                x = start_x + (target_x - start_x) * _ease(gather)
-                y = start_y + (target_y - start_y) * _ease(gather)
-                size = 10 - 4 * gather
-                art.picture((x - size / 2, y - size / 2, size, size), "sparkle")
+        _evolve_before(art, clock, phase, base, boss, ident)
     else:
         start = evolution.part_start("boss")
         burst = (clock - start) / 45
@@ -721,7 +752,7 @@ def _evolve(game) -> tuple:
             size = 60 + 140 * _ease(burst)
             back.picture((MIDDLE - size / 2, 52 - size / 2, size, size), "burst",
                          alpha=round(255 * (1 - burst)), angle=clock * 2)
-        box = _evolve_art(boss, pop=1 + 0.12 * (1 - _ease((clock - start) / 12)))
+        box = _evolve_art(boss, pop=1 + (EVOLVE_POP - 1) * (1 - _ease((clock - start) / 12)))
         art.picture(box, f"art:{ident}")
         if clock >= start + 15:
             x, y, w, h = box

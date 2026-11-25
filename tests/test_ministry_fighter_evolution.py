@@ -31,21 +31,23 @@ def _swings(series: list) -> list:
     return marks
 
 
-def test_the_scene_runs_six_and_a_half_seconds_in_order():
-    """보통 모습(0~2초) → 번쩍 → 진화 모습(2.25초~) → 이름 띠(3.5초~) → 한마디(4.5초~), 6.5초."""
-    assert (evolution.LENGTH, evolution.STILL) == (390, 180)
+def test_the_scene_runs_eight_and_a_half_seconds_in_order():
+    """보통 모습(0~1.5초) → 기운(1.5~3초) → 그림자(3~4초) → 변함(4~5초) → 번쩍(5~5.25초) → 진화 모습 → 이름 띠(5.5초~) →
+    한마디(6.5초~), 8.5초(손질 다섯 설계 7.2절)."""
+    assert (evolution.LENGTH, evolution.STILL) == (510, 180)
     parts = [evolution.part(clock) for clock in range(evolution.LENGTH)]
     order = [part for index, part in enumerate(parts) if index == 0 or parts[index - 1] != part]
-    assert order == ["normal", "flash", "boss", "band", "line"]
-    assert parts[89] == "normal" and parts[135] == "boss" and parts[210] == "band" and parts[270] == "line"
-    assert parts[134] == "flash" and parts[209] == "boss" and parts[269] == "band"
+    assert order == ["normal", "aura", "shadow", "morph", "flash", "boss", "band", "line"]
+    starts = {name: parts.index(name) for name in order}
+    assert starts == {"normal": 0, "aura": 90, "shadow": 180, "morph": 240, "flash": 300, "boss": 315, "band": 330,
+                      "line": 390}
 
 
-def test_one_white_flash_between_two_and_two_and_a_half_seconds():
+def test_one_white_flash_between_five_and_five_and_a_half_seconds():
     alphas = [evolution.flash(clock) for clock in range(evolution.LENGTH)]
     lit = [clock for clock, alpha in enumerate(alphas) if alpha]
-    assert lit[0] >= 120 and lit[-1] < 150 and lit == list(range(lit[0], lit[-1] + 1))
-    assert alphas[135] == max(alphas) and 0 < max(alphas) <= 255     # 가장 밝을 때 진화 모습으로 바뀐다
+    assert lit[0] >= 300 and lit[-1] < 330 and lit == list(range(lit[0], lit[-1] + 1))
+    assert alphas[315] == max(alphas) and 0 < max(alphas) <= 255     # 가장 밝을 때 진화 모습으로 바뀐다
     assert evolution.flash(-1) == evolution.flash(evolution.LENGTH) == 0
 
 
@@ -68,7 +70,7 @@ def test_a_still_scene_shows_the_settled_boss():
         settled = evolution.view_clock(clock, False)
         assert evolution.part(settled) == "line" and evolution.flash(settled) == 0
         assert settled == evolution.view_clock(0, False)
-    assert [evolution.view_clock(clock, True) for clock in (0, 135, 389)] == [0, 135, 389]
+    assert [evolution.view_clock(clock, True) for clock in (0, 315, 509)] == [0, 315, 509]
 
 
 def test_the_scene_names_its_pictures(edition_with_bosses):
