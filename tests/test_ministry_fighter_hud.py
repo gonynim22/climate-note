@@ -822,16 +822,185 @@ def test_rival_bubble_sits_over_the_speaker(edition):
     assert any(box.color == edition.characters[rival.first].accent for box in boxes)     # 아랫줄은 말하는 부처 대표색
 
 
-def test_rival_sparks_fly_only_with_motion(edition):
+# ── 맞수 가운데 번개(손질 다섯 설계 6.4, 2026-11-25 영상 의견) ──
+BOLT_ZONE = hud.BUBBLE_TOP + hud.BUBBLE_H + 4          # 말풍선 꼬리 끝 아래 첫 줄: 번개·섬광·불티는 이 줄부터
+
+
+def _ends(match, motion: bool = True) -> tuple:
+    """번개 양 끝(화면 x): 왼쪽 사람 + BOLT_GAP, 오른쪽 사람 − BOLT_GAP."""
+    left, right = sorted(fighter.x // SUB - hud.stage_camera(match, motion) for fighter in match.fighters)
+    return left + hud.BOLT_GAP, right - hud.BOLT_GAP
+
+
+def _bolt(boxes) -> list:
+    return [box for box in boxes if box.y >= BOLT_ZONE]
+
+
+def _white_columns(boxes) -> set:
+    return {x for box in _bolt(boxes) if box.color == hud.WHITE for x in range(box.x, box.x + box.w)}
+
+
+def _flash(boxes) -> list:
+    """가운데 섬광: 폭 15 이상인 흰 상자(번개 줄기·잔가지는 폭 1, 가운데 반짝은 7 이하)."""
+    return [box for box in _bolt(boxes) if box.color == hud.WHITE and box.w >= 15]
+
+
+def _lit(start: int, stop: int, step: int = 1) -> int:
+    """깜빡여 꺼진 박이 아닌 첫 틱."""
+    return next(tick for tick in range(start, stop, step) if not hud.bolt_dark(tick, True))
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_rival_bolt_links_the_two_fighters(edition, swap):
+    """여섯 쌍 모두: 두 사람 앞(BOLT_GAP)부터 가운데까지 모든 열에 흰 심이 있고, 말풍선 띠(꼬리 끝까지)에는
+    말풍선 상자만 있다(번개가 말풍선을 덮지 않는다)."""
+    for rival in edition.rivals:
+        match = _rival_between(edition, rival, swap)
+        run(match, _lit(30, 70))
+        boxes, _ = hud.prelude_layers(match, True)
+        x0, x1 = _ends(match)
+        assert x1 - x0 > 20, rival.first
+        assert set(range(x0, x1 + 1)) <= _white_columns(boxes), rival.first
+        frame = max((box for box in boxes if box.color == hud.INK and box.y < BOLT_ZONE), key=lambda box: box.w * box.h)
+        for box in boxes:
+            assert box.y >= BOLT_ZONE or (frame.x <= box.x and box.x + box.w <= frame.x + frame.w), box
+            assert 0 <= box.x and box.x + box.w <= VIEW_W and box.y + box.h <= GROUND_Y, box
+
+
+def test_rival_bolt_halves_take_each_sides_accent(edition):
+    """왼쪽 반의 빛 테는 왼쪽 사람 대표색, 오른쪽 반은 오른쪽 사람 대표색. 밝은 바탕에서도 보이게 옅은 먹 그림자."""
+    rival = edition.rivals[0]
+    match = _rival_between(edition, rival, swap=False)
+    run(match, _lit(40, 70))
+    bolt = _bolt(hud.prelude_layers(match, True)[0])
+    left, right = sorted(match.fighters, key=lambda fighter: fighter.x)
+    x0, x1 = _ends(match)
+    middle = (x0 + x1) // 2
+    on_left = {box.color for box in bolt if box.x + box.w <= middle - 3}
+    on_right = {box.color for box in bolt if box.x >= middle + 3}
+    assert left.character.accent in on_left and right.character.accent not in on_left
+    assert right.character.accent in on_right and left.character.accent not in on_right
+    assert any(box.color == hud.INK and box.alpha < 255 for box in bolt)
+
+
+def test_rival_bolt_changes_shape_every_two_ticks(edition):
+    """모양은 BOLT_TICKS(2)틱마다 새로 갈라진다. 같은 틱은 언제나 같다(난수 없음)."""
+    tick = next(tick for tick in range(30, 70, 2) if not hud.bolt_dark(tick, True) and not hud.bolt_dark(tick + 2, True))
     match = _rival_between(edition, edition.rivals[0], swap=False)
-    run(match, 30)
-    moving, _ = hud.prelude_layers(match, True)
-    still, texts = hud.prelude_layers(match, False)
-    def sparks(boxes):                                                             # 두 사람 사이 줄(꼬리 끝 점은 빼고)
-        return [box for box in boxes if box.w * box.h <= 2 and box.y >= hud.SPARK_Y - 6]
-    assert sparks(moving) and not sparks(still)
-    assert texts[0].text == edition.rivals[0].lines[edition.rivals[0].first]        # 움직임 끄기면 글이 한 번에
-    assert hud.prelude_layers(match, True)[0] == moving                             # 같은 틱이면 같다(난수 없음)
+    run(match, tick)
+    first = hud.prelude_layers(match, True)[0]
+    assert hud.prelude_layers(match, True)[0] == first
+    run(match, 1)
+    assert _bolt(hud.prelude_layers(match, True)[0]) == _bolt(first)
+    run(match, 1)
+    assert _bolt(hud.prelude_layers(match, True)[0]) != _bolt(first)
+
+
+def test_rival_bolt_flickers_now_and_then_but_not_in_a_burst(edition):
+    """말이 시작된 뒤 가끔 한 박 꺼진다(가운데 반짝만 남는다). 자라는 동안·터지는 동안은 꺼지지 않는다."""
+    dark = [tick for tick in range(prelude_module.RIVAL_TICKS) if hud.bolt_dark(tick, True)]
+    assert 3 <= len(dark) <= 20
+    for start in (prelude_module.FIRST_FROM, prelude_module.SECOND_FROM):
+        assert not any(start <= tick < start + hud.BURST_TICKS for tick in dark)
+    assert all(tick >= prelude_module.FIRST_FROM for tick in dark)
+    assert not any(hud.bolt_dark(tick, False) for tick in range(prelude_module.RIVAL_TICKS))
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    run(match, dark[0])
+    x0, x1 = _ends(match)
+    assert len(_white_columns(hud.prelude_layers(match, True)[0]) & set(range(x0, x1 + 1))) <= 7
+
+
+def test_rival_bolt_grows_from_both_ends(edition):
+    """0~15틱에 두 사람 쪽에서 뻗어 나와 15틱에 가운데에서 만난다."""
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    run(match, 5)
+    x0, x1 = _ends(match)
+    middle = (x0 + x1) // 2
+    columns = _white_columns(hud.prelude_layers(match, True)[0])
+    assert {x0, x1} <= columns and not columns & set(range(middle - 3, middle + 4))
+    run(match, prelude_module.FIRST_FROM - 5)
+    x0, x1 = _ends(match)                                                         # 15틱은 흔들려 카메라가 옮겨 있다
+    assert set(range(x0, x1 + 1)) <= _white_columns(hud.prelude_layers(match, True)[0])
+
+
+def test_rival_clash_bursts_when_a_bubble_opens(edition):
+    """말풍선이 뜰 때(15·80틱) 가운데에 큰 흰 섬광이 터지고 불티가 퍼진다. 그 사이에는 섬광이 없다."""
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    for start in (prelude_module.FIRST_FROM, prelude_module.SECOND_FROM):
+        run(match, start + 1 - match.prelude_tick)
+        x0, x1 = _ends(match)
+        middle = (x0 + x1) // 2
+        flash = _flash(hud.prelude_layers(match, True)[0])
+        assert flash and all(abs(box.x + box.w // 2 - middle) <= 2 for box in flash), start
+        run(match, 4)
+        embers = [box for box in _bolt(hud.prelude_layers(match, True)[0])
+                  if box.color == hud.GOLD and box.w == box.h == 1 and abs(box.x - middle) >= 6]
+        assert len(embers) >= hud.EMBERS // 2, start
+        run(match, 30)
+        assert not _flash(hud.prelude_layers(match, True)[0]), start
+
+
+def test_rival_shake_only_at_bubble_open_with_motion(edition):
+    """말풍선이 뜰 때 짧게 가로로 흔들린다(움직임일 때만). 카메라에 더해져 몸·번개가 함께 흔들린다."""
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    run(match, prelude_module.FIRST_FROM)
+    assert hud.prelude_shake(match, True) != 0 and hud.prelude_shake(match, False) == 0
+    assert hud.stage_camera(match, True) - hud.stage_camera(match, False) == hud.prelude_shake(match, True)
+    run(match, 40 - match.prelude_tick)
+    assert hud.prelude_shake(match, True) == 0
+    run(match, prelude_module.SECOND_FROM + 1 - match.prelude_tick)
+    assert hud.prelude_shake(match, True) != 0
+    evolve = _evolve_match(edition)
+    while evolve.phase == "prelude":
+        assert hud.prelude_shake(evolve, True) == 0, evolve.prelude_tick
+        run(evolve, 1)
+
+
+def test_rival_bolt_stands_still_without_motion(edition):
+    """움직임 끄기: 처음부터 끝까지 같은 번개 한 줄기(자라기·깜빡임·섬광·불티·흔들림 없음), 145틱부터 없다."""
+    rival = edition.rivals[0]
+    match = _rival_between(edition, rival, swap=False)
+    seen = []
+    for tick in (2, 20, 60, 120):
+        run(match, tick - match.prelude_tick)
+        boxes, texts = hud.prelude_layers(match, False)
+        seen.append(_bolt(boxes))
+        assert not _flash(boxes) and hud.prelude_shake(match, False) == 0
+        if tick == 20:
+            assert texts[0].text == rival.lines[rival.first]                     # 움직임 끄기면 글이 한 번에
+    assert seen[0] and all(bolt == seen[0] for bolt in seen)
+    x0, x1 = _ends(match, False)
+    assert set(range(x0, x1 + 1)) <= {x for box in seen[0] if box.color == hud.WHITE for x in range(box.x, box.x + box.w)}
+    run(match, prelude_module.BUBBLE_TO - match.prelude_tick)
+    assert match.phase == "prelude" and not _bolt(hud.prelude_layers(match, False)[0])
+    assert not _bolt(hud.prelude_layers(match, True)[0])
+
+
+@pytest.mark.parametrize("where", ["together", "wall"])
+def test_rival_bolt_when_fighters_stand_close(edition, where):
+    """두 사람이 겹쳐 서도(번개 길이 0 이하) 오류 없이 가운데 반짝·섬광만, 벽에 붙어도 상자가 화면 안."""
+    match = _rival_between(edition, edition.rivals[0], swap=False)
+    if where == "together":
+        match.fighters[1].x = match.fighters[0].x
+    else:
+        match.fighters[0].x, match.fighters[1].x = 4 * SUB, 30 * SUB
+    for tick in (5, prelude_module.FIRST_FROM, 40, prelude_module.SECOND_FROM + 2):
+        run(match, tick - match.prelude_tick)
+        boxes, _ = hud.prelude_layers(match, True)
+        assert all(0 <= box.x and box.x + box.w <= VIEW_W and box.y + box.h <= GROUND_Y for box in boxes), tick
+        if where == "together":
+            assert len(_white_columns(boxes)) <= 2 * hud.FLASH_R + 1, tick
+
+
+def test_rival_bolt_box_count_stays_small(edition):
+    """체험판(브라우저 Python)도 같은 상자를 칠하니 한 틱 상자 수를 500 아래로."""
+    most = 0
+    for rival in edition.rivals:
+        match = _rival_between(edition, rival, swap=False)
+        while match.phase == "prelude":
+            most = max(most, len(hud.prelude_layers(match, True)[0]))
+            run(match, 1)
+    assert 0 < most < 500
 
 
 def test_prelude_layers_join_the_layout_only_during_the_prelude(edition):

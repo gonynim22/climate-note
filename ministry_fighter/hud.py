@@ -400,15 +400,26 @@ def stage_camera(match, motion: bool = True) -> int:
     """그리는 카메라(화면 왼쪽 끝의 무대 x, 도트): 두 사람 가운데에 마무리 흔들림을 더하고 무대 밖은 보이지 않는다.
     앱(render)·브라우저 확인판이 같은 값을 쓴다."""
     a, b = match.fighters
-    return max(0, min(camera_x(a.x, b.x) + super_shake(match, motion), STAGE_W - VIEW_W))
+    return max(0, min(camera_x(a.x, b.x) + super_shake(match, motion) + prelude_shake(match, motion), STAGE_W - VIEW_W))
 
 
-# ── 겨루기 앞 연출(손질 다섯 설계 6·7절): 말풍선·불꽃(맞수), 기운·빛(무대 변신). 상자와 글만(대전 화면은 그림을 칠하지 않는다) ──
+# ── 겨루기 앞 연출(손질 다섯 설계 6·7절): 말풍선·번개(맞수), 기운·빛(무대 변신). 상자와 글만(대전 화면은 그림을 칠하지 않는다) ──
 BUBBLE_TOP, BUBBLE_PX, BUBBLE_PAD = 36, 6, 3     # 말풍선 위 끝(이름 아래, 키 큰 캐릭터 머리 위), 글자 높이, 안쪽 여백(도트)
 BUBBLE_H = 12                                    # 말풍선 높이(글 6도트 + 위아래 여백)
 BUBBLE_EDGE = 2                                  # 화면 가장자리와 띄우는 도트
-SPARK_Y = GROUND_Y - 34                          # 두 사람 사이 불꽃의 가운데 줄
-SPARKS = 8                                       # 불꽃 점 수
+
+# 맞수 가운데 번개(설계 6.4, 2026-11-25 영상 의견 "불꽃이 너무 약해"). 모양은 틱·번호를 섞은 정수로만 정한다(난수 없음).
+BOLT_Y = GROUND_Y - 34                           # 번개 가운데 줄(얼굴~목: 새 그림 시트엔 얼굴점이 없어 모두 같은 높이)
+BOLT_TOP = BUBBLE_TOP + BUBBLE_H + 4             # 번개·섬광·불티가 올라가는 끝(말풍선 꼬리 끝 아래)
+BOLT_GAP = 10                                    # 몸 가운데에서 상대 쪽으로 띄운 번개 시작(도트)
+BOLT_TICKS = 2                                   # 번개 모양이 새로 갈라지는 틱(약 24번/초)
+BOLT_STEP, BOLT_JAG = 4, 5                       # 꺾이는 점의 가로 간격, 꺾임 최대 위아래(도트)
+BOLT_SHADOW, BOLT_GLOW = 70, 170                 # 먹 그림자·대표색 빛 테의 알파(밝은 바탕에서도 보이게)
+BOLT_DARK = 7                                    # 한 박이 꺼질 몫(1/7, 깜빡임)
+BRANCHES, BRANCH_LEN = 4, (5, 12)                # 잔가지 수, 길이 범위(도트)
+BURST_TICKS, FLASH_R = 8, 10                     # 말풍선이 뜰 때 터지는 틱 수, 섬광 첫 반지름(도트)
+EMBERS, EMBER_TICKS = 12, 14                     # 불티 수, 날아가는 틱
+PRELUDE_SHAKE, PRELUDE_SHAKE_TICKS = 3, 8        # 말풍선이 뜰 때 가로 흔들림(도트)과 틱
 
 
 def prelude_layers(match, motion: bool = True) -> tuple:
@@ -418,12 +429,157 @@ def prelude_layers(match, motion: bool = True) -> tuple:
         return [], []
     boxes, texts = [], []
     if show.kind == "rival":
+        _bolt(match, show, motion, boxes)                     # 번개가 먼저(말풍선 아래 층)
         _bubble(match, show, motion, boxes, texts)
-        if motion:
-            _sparks(match, boxes)
     elif motion:
         _aura(match, show, boxes)
     return boxes, texts
+
+
+def _mix32(*values: int) -> int:
+    """정수 섞기(번개 모양의 근원). 같은 입력은 언제나 같은 값이다."""
+    mixed = 0x9E3779B9
+    for value in values:
+        mixed = ((mixed ^ (value & 0xFFFFFFFF)) * 0x85EBCA6B) & 0xFFFFFFFF
+        mixed ^= mixed >> 13
+        mixed = (mixed * 0xC2B2AE35) & 0xFFFFFFFF
+        mixed ^= mixed >> 16
+    return mixed
+
+
+def _burst_age(tick: int, length: int) -> tuple | None:
+    """말풍선이 뜬 틱(15·80)에서 length틱 안이면 (시작 틱, 지난 틱), 아니면 None."""
+    for start in (prelude_rules.FIRST_FROM, prelude_rules.SECOND_FROM):
+        if start <= tick < start + length:
+            return start, tick - start
+    return None
+
+
+def bolt_dark(tick: int, motion: bool = True) -> bool:
+    """이 틱에 번개가 한 박 꺼지는가(깜빡임). 자라는 동안·터지는 동안·말풍선이 걷힌 뒤·움직임 끄기는 꺼지지 않는다."""
+    if not motion or not prelude_rules.FIRST_FROM <= tick < prelude_rules.BUBBLE_TO \
+            or _burst_age(tick, BURST_TICKS) is not None:
+        return False
+    return _mix32(tick // BOLT_TICKS, 7) % BOLT_DARK == 0
+
+
+def prelude_shake(match, motion: bool = True) -> int:
+    """맞수 말풍선이 뜰 때 짧은 가로 흔들림(도트, 카메라 x에 더한다). 움직임 끄기·무대 변신이면 0."""
+    show = getattr(match, "prelude", None)
+    if not motion or show is None or show.kind != "rival" or match.phase != "prelude":
+        return 0
+    burst = _burst_age(match.prelude_tick, PRELUDE_SHAKE_TICKS)
+    if burst is None:
+        return 0
+    age = burst[1]
+    size = round(PRELUDE_SHAKE * (1 - age / PRELUDE_SHAKE_TICKS))
+    return size if age % 2 == 0 else -size
+
+
+def _bolt_path(x0: int, x1: int, y: int, seed: int) -> list:
+    """x0~x1 열마다 (x, 위, 아래): 꺾이는 점을 BOLT_STEP마다 두고(양 끝은 y) 이웃 열 사이를 세로로 채워 끊김이 없다."""
+    knots = [(x0, y)] + [(x, y + _mix32(seed, index) % (2 * BOLT_JAG + 1) - BOLT_JAG)
+                         for index, x in enumerate(range(x0 + BOLT_STEP, x1, BOLT_STEP))] + [(x1, y)]
+    columns = []
+    for (xa, ya), (xb, yb) in zip(knots, knots[1:]):
+        for x in range(xa, xb):
+            here = ya + (yb - ya) * (x - xa) // (xb - xa)
+            after = ya + (yb - ya) * (x + 1 - xa) // (xb - xa)
+            columns.append((x, min(here, after), max(here, after)))
+    columns.append((x1, y, y))
+    return columns
+
+
+def _put(boxes: list, x: int, y: int, w: int, h: int, color: str, alpha: int = 255) -> None:
+    """번개 층 상자를 화면 안·말풍선 꼬리 아래·땅 위로 잘라 넣는다(다 잘리면 넣지 않는다)."""
+    left, top = max(0, x), max(BOLT_TOP, y)
+    right, bottom = min(VIEW_W, x + w), min(GROUND_Y, y + h)
+    if right > left and bottom > top:
+        boxes.append(Box(left, top, right - left, bottom - top, color, alpha))
+
+
+def _bolt(match, show, motion: bool, boxes: list) -> None:
+    """맞수 가운데 번개(설계 6.4): 두 사람 앞에서 가운데로 가로 번개(흰 심 + 그 반 사람 대표색 빛 테 + 먹 그림자)와 잔가지.
+    움직이면 2틱마다 새로 갈라지고 0~15틱에 양 끝에서 자라 만나며 가끔 한 박 꺼진다. 말풍선이 뜰 때(15·80틱) 굵어지고
+    가운데에 흰 섬광·금 고리·불티가 터진다(흔들림은 prelude_shake). 말하는 사람 반이 조금 굵다. 움직임 끄기면 한 줄기 고정."""
+    tick = match.prelude_tick
+    if tick >= prelude_rules.BUBBLE_TO:
+        return
+    camera = stage_camera(match, motion)
+    left, right = sorted(match.fighters, key=lambda fighter: fighter.x)
+    left_x, right_x = left.x // SUB - camera, right.x // SUB - camera
+    x0, x1 = left_x + BOLT_GAP, right_x - BOLT_GAP
+    middle = (left_x + right_x) // 2
+    seed = tick // BOLT_TICKS if motion else 0
+    burst = _burst_age(tick, BURST_TICKS) if motion else None
+    met = not motion or tick >= prelude_rules.FIRST_FROM
+    reach = max(0, middle - x0) if met else max(0, middle - x0) * tick // prelude_rules.FIRST_FROM
+    spoken = prelude_rules.speech(show, tick, motion) if motion else None
+    speaker = match.fighters[spoken[0]] if spoken is not None else None
+
+    def drawn(x: int) -> bool:
+        return x <= x0 + reach or x >= x1 - reach
+
+    def accent(x: int) -> str:
+        return (left if x < middle else right).character.accent
+
+    path = _bolt_path(x0, x1, BOLT_Y, seed) if x1 > x0 else []
+    clash = next((top for x, top, _ in path if x == middle), BOLT_Y)
+    if path and not bolt_dark(tick, motion):
+        for x, top, bottom in path:
+            if not drawn(x):
+                continue
+            thick = 1 if burst is not None or (speaker is not None and (speaker is left) == (x < middle)) else 0
+            bottom += thick
+            _put(boxes, x, top - 2, 1, bottom - top + 5, INK, BOLT_SHADOW)
+            _put(boxes, x, top - 1, 1, bottom - top + 3, accent(x), BOLT_GLOW)
+            _put(boxes, x, top, 1, bottom - top + 1, WHITE)
+        rows = {x: (top, bottom) for x, top, bottom in path}
+        for index in range(BRANCHES):
+            mixed = _mix32(seed, 100 + index)
+            start = x0 + mixed % (x1 - x0 + 1)
+            toward = 1 if start < middle else -1
+            low, high = BRANCH_LEN
+            length = min(low + (mixed >> 8) % (high - low + 1), abs(middle - start) - 1)
+            y = rows[start][0] if (mixed >> 16) & 1 else rows[start][1]
+            rise = -1 if (mixed >> 16) & 1 else 1
+            for step in range(1, length + 1):
+                x = start + toward * step
+                if not drawn(x):
+                    break
+                y += rise if _mix32(mixed, step) % 3 else 0
+                _put(boxes, x, y - 1, 1, 3, accent(start), BOLT_GLOW)
+                _put(boxes, x, y, 1, 1, WHITE)
+    if met:
+        size = 2 + seed % 2 if motion else 2
+        glint = WHITE if seed % 2 == 0 else GOLD
+        _put(boxes, middle - size, clash, 2 * size + 1, 1, glint)
+        _put(boxes, middle, clash - size, 1, 2 * size + 1, glint)
+    if burst is not None:
+        _flash(boxes, middle, clash, FLASH_R - burst[1])
+    embers = _burst_age(tick, EMBER_TICKS) if motion else None
+    if embers is not None:
+        start, age = embers
+        for index in range(EMBERS):
+            mixed = _mix32(start, 300 + index)
+            speed_x = mixed % 9 - 4 or (1 if index % 2 else -1)
+            speed_y = -1 - (mixed >> 4) % 4
+            x = middle + speed_x * (age + 1)
+            y = clash + speed_y * (age + 1) // 2 + age * age // 12
+            _put(boxes, x, y, 1, 1, WHITE if index % 3 == 2 else GOLD)
+
+
+def _flash(boxes: list, x: int, y: int, radius: int) -> None:
+    """맞부딪친 자리의 섬광: 흰 십자(굵기 3)·흰 대각 점·바깥 금 고리 여덟 점. radius는 터진 뒤로 줄어든다."""
+    _put(boxes, x - radius, y - 1, 2 * radius + 1, 3, WHITE)
+    _put(boxes, x - 1, y - radius, 3, 2 * radius + 1, WHITE)
+    for step in range(2, radius * 2 // 3 + 1):
+        for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            _put(boxes, x + sx * step, y + sy * step, 1, 1, WHITE)
+    ring, slant = radius + 2, round((radius + 2) * 0.7)
+    for dx, dy in ((ring, 0), (-ring, 0), (0, ring), (0, -ring),
+                   (slant, slant), (slant, -slant), (-slant, slant), (-slant, -slant)):
+        _put(boxes, x + dx, y + dy, 1, 1, GOLD)
 
 
 AURA_ROWS = ((-8, 16, 3), (-12, 24, 2), (-16, 32, 1))   # 기운 상자: (발 기준 왼쪽, 폭, 알파 나눔). 가운데가 진하다
@@ -479,20 +635,6 @@ def _bubble(match, show, motion: bool, boxes: list, texts: list) -> None:
               Box(tail - 1, top + BUBBLE_H + 2, 3, 1, INK), Box(tail, top + BUBBLE_H + 2, 1, 1, WHITE),
               Box(tail, top + BUBBLE_H + 3, 1, 1, INK)]
     texts.append(Text(left + BUBBLE_PAD, top + (BUBBLE_H - 1 - BUBBLE_PX) // 2, words, BUBBLE_PX, "left", INK))
-
-
-def _sparks(match, boxes: list) -> None:
-    """두 사람 사이에 튀는 금·흰 불꽃 점(1~2도트): 3틱마다 자리가 바뀌고 틱·번호로만 정한다."""
-    tick = match.prelude_tick
-    if tick >= prelude_rules.BUBBLE_TO:
-        return
-    a, b = (_screen_x(match, fighter) for fighter in match.fighters)
-    middle, beat = (a + b) // 2, tick // 3
-    for index in range(SPARKS):
-        dx = (index * 7 + beat * 5) % 15 - 7
-        dy = (index * 5 + beat * 3) % 11 - 5
-        size = 1 + (index + beat) % 2
-        boxes.append(Box(max(0, min(VIEW_W - size, middle + dx)), SPARK_Y + dy, size, 1, GOLD if index % 2 else WHITE))
 
 
 def counter_glow(fighter, motion: bool = True) -> bool:
