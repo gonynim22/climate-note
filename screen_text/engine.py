@@ -44,6 +44,18 @@ BAR_SPAN = {"hangul": 1.23, "digit": 1.6}   # 글자 '|' 길이의 상한(같은
 BAR_SLACK = 2              # 그 상한보다 이만큼(픽셀) 더 길어야 한다. 작은 글자는 반올림·글자 픽셀 문턱 때문에 비가 커진다(진짜 '|' 자료
                            # 394장에서 영역 끝에 닿은 '|'는 한글 1.23배보다 최대 0.32픽셀, 숫자 1.6배보다 -0.2픽셀 길었다)
 BAR_TEXT_BAND = (0.1, 0.9) # 글자 줄은 글자 픽셀 누적 10~90% 행 띠에 걸친 덩어리다(이웃 행에서 잘려 들어온 조각을 뺀다)
+FRINGE_CONTRAST = RIDGE_CONTRAST  # 영역 맨 끝 줄이 안쪽 바탕색과 이만큼(0~255, 어느 채널이든) 넘게 다르면 다른 색이다
+FRINGE_SHARE = 0.9         # 맨 끝 줄의 이 비율 이상이 안쪽 바탕색과 달라야 끼어든 띠다(글자·그림은 줄의 일부만 다르다)
+FRINGE_STEP = 0.3          # 그리고 이 비율 이상이 바로 안쪽 화소와도 달라야 한다(사진·그라데이션은 이웃 줄이 닮았다)
+FRINGE_BAND = 6            # 안쪽 바탕색을 재는 줄 수(맨 끝 줄 바로 안쪽부터)
+FRINGE_MAX = 2             # 잘라 내는 띠의 최대 폭(화소). 화면 배율 125~150%에서는 1화소 테두리가 2화소로 그려진다
+FRINGE_MIN_SIDE = 8        # 띠를 잘라 낸 뒤 남는 변이 이보다 짧아지면 자르지 않는다
+FRINGE_FLIP = 16           # 띠 때문에 여백 색(둘레 중앙값)이 띠를 뺀 안쪽 둘레 색과 이보다 크게(0~255) 달라질 때만 자른다
+FRINGE_OWN = 48            # 띠 색이 안쪽 표 선 색과 이 안으로 같으면 그 표의 괘선이라 자르지 않는다(32면 기존 자료 +17자, 64는 48과 비슷)
+FRINGE_RULE = 3            # 표 선 색은 이 폭(화소) 이하로 이어진 선에서만 잰다. 채운 머리글·줄무늬 행도 끝에서 끝까지 지나 섞이면 그 바탕색이
+                           # 되어, 표를 바깥 테두리에 맞춰 고른 영역의 테두리(안쪽 괘선과 같은 색)를 남의 띠로 보고 잘랐다(반례 +16→−4자)
+FRINGE_SPAN = BAR_SPAN["digit"]  # 띠가 안쪽 글자 전체보다 이 배수+FRINGE_SLACK 이상 길어야 글자 획이 아니다(글자 '|' 길이의 상한)
+FRINGE_SLACK = BAR_SLACK
 SMALL_TEXT_PX = 22         # 상자 높이 중앙값이 이보다 작으면 2배로 키워 다시 찾고 읽는다
 SMALL_TEXT_RECHECK_PX = 20  # 줄여 찾은 첫 결과로는 크게 보여 원래 크기로 다시 찾았을 때, 그 상자 높이가 이보다 작으면 2배로 읽는다
 RETRY_LOST = 0.3           # 2배로 찾은 상자가 1배 상자 폭을 이만큼 잃으면 위치 찾기 입력을 조금 줄여 한 번 더 찾는다
@@ -482,6 +494,119 @@ def _table_bars(pieces, crop, sharp, box, steps, margin):
     return [piece for index, piece in enumerate(pieces) if index not in drop], clean
 
 
+def _fringe_width(lines):
+    """영역 끝에서 안쪽으로 늘어놓은 줄 lines(lines[0]이 맨 끝 줄, (줄, 길이, 3) uint8)의 맨 앞 몇 줄이 끼어든 띠인가(0~FRINGE_MAX).
+
+    드래그 끝점이 1~2화소 밖으로 나가면 옆 창·칸 테두리·바탕색이 영역 끝에 얇게 낀다(놓은 화소도 영역에 들고, 화면 배율 125%
+    이상에서는 경계를 정확히 노려도 이웃 화소가 따라 들어온다). 그 줄들은 줄 전체가 안쪽 바탕색(그 안쪽 FRINGE_BAND줄의 중앙값.
+    끝에 닿은 글자 획이 한두 줄을 채워도 바탕색이 남는다)과 다르고 바로 안쪽 줄과 뚝 끊겨 다르다. 글자나 그림이 끝에 닿은 줄은
+    일부만 다르고, 두꺼운 띠(머리글 바탕)와 사진은 안쪽 줄이 닮았다. 표 선 바로 밖의 바탕 한 줄은 바탕색 그대로다.
+    """
+    def far(pixels, other):
+        return np.abs(pixels.astype(np.int16) - other).max(axis=-1) > FRINGE_CONTRAST
+
+    found = 0
+    for width in range(1, FRINGE_MAX + 1):
+        band = lines[width:width + FRINGE_BAND]
+        color = np.median(band.reshape(-1, band.shape[-1]), axis=0)
+        if far(lines[width - 1], color).mean() < FRINGE_SHARE:
+            break   # 맨 끝 줄부터 이어진 줄만 띠다
+        if far(lines[width - 1], lines[width]).mean() >= FRINGE_STEP:
+            found = width   # 이 줄 다음에서 뚝 끊긴다(더 안쪽 줄도 띠면 폭을 넓힌다. 번진 2화소 테두리는 줄마다 색이 다르다)
+    return found
+
+
+def _past_glyphs(filled):
+    """끝 줄이 글자 획일 수 없는가. filled는 그 줄과 나란한 방향으로 안쪽 글자 픽셀이 있는 줄(세로 띠면 행, 가로 띠면 열)이다.
+
+    바짝 고른 영역에서는 맨 끝 열이 글자의 세로획('크기'의 ㅣ, 'Total'의 l, 줄 끝의 '|')이거나 맨 끝 행이 가로획('그'의 ㅡ, □의 변)일
+    수 있다. 획은 제 글자 줄 안에서 끝나므로, 안쪽 글자가 빈 줄로 나뉘거나(여러 줄·여러 글자) 띠가 글자 전체보다 충분히 길 때만
+    띠로 본다. 안쪽에 글자가 없으면 그 줄들이 내용 전부일 수 있어 자르지 않는다(반례 자료의 끝 열 글자 획 묶음이 보호 없이 +6자,
+    띠를 모두 자르면 +36자였다).
+    """
+    index = np.flatnonzero(filled)
+    if index.size == 0:
+        return False
+    extent = int(index[-1] - index[0] + 1)
+    return extent != index.size or filled.size >= FRINGE_SPAN * extent + FRINGE_SLACK
+
+
+def fringe_sides(image):
+    """고른 영역의 변마다 끝에 낀 띠의 폭(화소): (왼, 위, 오른, 아래) 각 0~FRINGE_MAX. 띠인지만 보고, 자를지는 fringe_trim이 정한다.
+
+    모서리 화소는 이웃 변의 띠일 수 있어 빼고 잰다. 화면 모양만 읽고 글자는 읽지 않는다.
+    """
+    height, width = image.shape[:2]
+    deep = FRINGE_MAX + FRINGE_BAND
+    if min(height, width) <= deep:
+        return 0, 0, 0, 0
+    ends = slice(FRINGE_MAX, -FRINGE_MAX)
+    top = _fringe_width(image[:deep, ends])
+    bottom = _fringe_width(image[:-deep - 1:-1, ends])
+    left = _fringe_width(image[ends, :deep].transpose(1, 0, 2))
+    right = _fringe_width(image[ends, :-deep - 1:-1].transpose(1, 0, 2))
+    if height - top - bottom < FRINGE_MIN_SIDE:
+        top = bottom = 0
+    if width - left - right < FRINGE_MIN_SIDE:
+        left = right = 0
+    return left, top, right, bottom
+
+
+def _thin_lines(mask):
+    """mask(영역을 끝에서 끝까지 지나는 열 또는 행)에서 폭 FRINGE_RULE 이하로 이어진 것만 남긴다."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], mask.view(np.int8), [0]))))
+    thin = np.zeros_like(mask)
+    for start, stop in zip(edges[0::2].tolist(), edges[1::2].tolist()):
+        if stop - start <= FRINGE_RULE:
+            thin[start:stop] = True
+    return thin
+
+
+def fringe_trim(image):
+    """읽기 전에 잘라 낼 영역 끝 띠의 폭 (왼, 위, 오른, 아래). (0, 0, 0, 0)이면 그림을 건드리지 않아 띠를 보기 전과 같은 경로로 읽는다.
+
+    여백 색은 둘레 4변의 중앙값이라 오른쪽+아래·네 변의 띠는 그림 크기와 상관없이 둘레의 과반이 되어 여백이 띠 색으로 뒤집힌다
+    (위치 찾기가 '띠 색 바탕의 밝은 상자'를 보고 줄 맨 앞 기호·진짜 '|'·표를 잃었다). 그래서 띠를 뺀 안쪽 둘레 색과 FRINGE_FLIP 넘게
+    다를 때만 자른다. 한쪽 변의 괘선처럼 여백 색을 바꾸지 않는 선을 자르면 기존 자료가 나빠졌다(띠를 모두 자르면 1,006장 +165자).
+    뒤집히더라도 띠가 안쪽 표 선(영역을 끝에서 끝까지 지나는 얇은 선)과 같은 색이면 그 표의 괘선이라 그대로 두고(뒤집힐 때 다
+    자르면 +69자였고 그 대부분이 이런 그림이었다), 바짝 고른 글자의 획일 수 있는 변(_past_glyphs)도 자르지 않는다. 띠 자료 1,440장
+    −188자, 띠 판정이 걸리는 기존 자료 1,006장 중 65장만 잘라 −11자, 반례 477장 −4자였다(2026-11-25). 화면 모양만 읽고 글자는
+    바꾸지 않는다.
+    """
+    left, top, right, bottom = fringe_sides(image)
+    if not (left or top or right or bottom):
+        return 0, 0, 0, 0
+    height, width = image.shape[:2]
+    inner = image[top:height - bottom, left:width - right]   # 띠 후보를 뺀 안쪽
+    color = _edge_color(inner)
+    if int(np.abs(_edge_color(image).astype(np.int16) - color).max()) <= FRINGE_FLIP:
+        return 0, 0, 0, 0
+    ink = np.abs(inner.astype(np.int16) - color).max(axis=-1) > FRINGE_CONTRAST
+    down, across = ink.mean(axis=0) >= FRINGE_SHARE, ink.mean(axis=1) >= FRINGE_SHARE   # 영역을 끝에서 끝까지 지나는 세로선·가로선
+    rules = _thin_lines(down), _thin_lines(across)
+    if not (rules[0].any() or rules[1].any()):
+        rules = down, across   # 얇은 선이 없으면 끝에서 끝까지 지나는 줄 전체로 잰다
+    if rules[0].any() or rules[1].any():
+        rule = np.median(np.concatenate((inner[:, rules[0]].reshape(-1, 3), inner[rules[1]].reshape(-1, 3))), axis=0)
+        band = np.concatenate([part.reshape(-1, 3) for part in (image[:top], image[height - bottom:], image[:, :left], image[:, width - right:])])
+        if np.abs(np.median(band, axis=0) - rule).max() <= FRINGE_OWN:
+            return 0, 0, 0, 0
+    tall = bool(left or right) and _past_glyphs(ink[:, ~down].any(axis=1))
+    wide = bool(top or bottom) and _past_glyphs(ink[~across].any(axis=0))
+    return left * tall, top * wide, right * tall, bottom * wide
+
+
+def _moved_grid(grid, dx, dy):
+    """격자를 (dx, dy)만큼 옮긴다."""
+    cells = tuple(GridCell(c.row, c.column, c.row_span, c.column_span, c.left + dx, c.top + dy, c.right + dx, c.bottom + dy) for c in grid.cells)
+    return Grid(grid.rows, grid.columns, cells, grid.left + dx, grid.top + dy, grid.right + dx, grid.bottom + dy)
+
+
+def _edge_color(image):
+    """둘레 4변 화소의 중앙값(여백 색)."""
+    return np.median(np.concatenate((image[0], image[-1], image[:, 0], image[:, -1])), axis=0).astype(np.uint8)
+
+
 def add_margin(image, margin):
     """둘레 색(중앙값)으로 이미지 둘레에 여백을 두른다. 드래그로 바짝 고른 글자도 위치 찾기가 온전히 보게 한다.
 
@@ -489,8 +614,7 @@ def add_margin(image, margin):
     """
     if margin <= 0:
         return image
-    edge = np.concatenate((image[0], image[-1], image[:, 0], image[:, -1]))
-    color = np.median(edge, axis=0).astype(np.uint8)
+    color = _edge_color(image)
     height, width = image.shape[:2]
     out = np.empty((height + 2 * margin, width + 2 * margin, 3), dtype=np.uint8)
     out[:] = color
@@ -758,6 +882,10 @@ class OcrEngine:
         if cancelled():
             raise RecognitionCancelled
         self._waiting = ()
+        # 영역 끝에 낀 1~2화소 다른 색 띠는 잘라 내고 읽는다(여백 색·위치 찾기·기호 모양이 그 띠에 흔들린다). 자른 만큼은 끝에서 좌표에 되돌린다
+        trim_left, trim_top, trim_right, trim_bottom = fringe_trim(image)
+        if trim_left or trim_top or trim_right or trim_bottom:
+            image = np.ascontiguousarray(image[trim_top:image.shape[0] - trim_bottom, trim_left:image.shape[1] - trim_right])
         height, width = image.shape[:2]
         scale = min(UPSCALE, MAX_SIDE / max(width, height))
         work = image
@@ -836,10 +964,13 @@ class OcrEngine:
             if text and index not in cut:
                 shift = len(text) - len(read[index][0].strip())  # 기호는 앞에만 붙으므로 뒤에서 잰 위치는 그대로다
                 chars = tuple(position + shift for position in marks.get(index, ()) if position + shift >= 0)
-                out.append(TextBox(max(0, round((x0 - margin) / scale)), max(0, round((y0 - margin) / scale)),
+                out.append(TextBox(max(0, round((x0 - margin) / scale)) + trim_left, max(0, round((y0 - margin) / scale)) + trim_top,
                                    max(1, round((x1 - x0) / scale)), max(1, round((y1 - y0) / scale)),
                                    text, score, unsure_prefix, chars))
-        return RecognizedBoxes(out, [_scaled_grid(grid, factor / scale, DET_MARGIN * factor / scale) for grid in grids])
+        grids = [_scaled_grid(grid, factor / scale, DET_MARGIN * factor / scale) for grid in grids]
+        if trim_left or trim_top:
+            grids = [_moved_grid(grid, trim_left, trim_top) for grid in grids]
+        return RecognizedBoxes(out, grids)
 
     def _detect_again(self, image, factor, cancelled, first=()):
         """더 큰 입력으로 다시 찾는다. 메모리가 모자라면 None을 돌려 첫 결과로 계속한다.
