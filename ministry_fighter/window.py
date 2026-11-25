@@ -564,12 +564,13 @@ class MinistryFighterWindow(QWidget):
 
     # ── 음악 ──
     def _follow_music(self) -> None:
-        """지금 화면의 곡을 튼다(켬·들림·멈춤 메뉴 줄임). 들림은 창이 보이고 활성일 때만."""
+        """지금 화면의 곡을 튼다(켬·들림·멈춤 메뉴 줄임). 들림은 창이 보이고 활성이고 엔딩 Esc 확인 창이 없을 때만."""
         if self._closed:
             return
         game = self.game
         self.music.follow(cues.track_for(game), enabled=game.progress.music,
-                          audible=self._active and self.isVisible(), ducked=cues.ducked(game),
+                          audible=self._active and self.isVisible() and not cues.on_hold(game),
+                          ducked=cues.ducked(game),
                           upcoming=cues.upcoming_for(game), cover=cues.cover_for(game))
         if self.music.busy and not self._music_timer.isActive():
             self._music_timer.start()

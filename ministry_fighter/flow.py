@@ -134,6 +134,7 @@ class Game:
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
         self._hint_until = 0                     # 엔딩에서 이 틱 전까지 건너뛰기 안내를 보인다
         self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
+        self.ending_asking = False               # 엔딩에서 Esc로 '건너뛸까요?'를 묻는 중(menu_index 0 계속 보기·1 건너뛰기)
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
         self.movelist_cursor = 0                 # 기술표 커서: 0 = 기본 조작, i ≥ 1 = move_list()[i − 1](기술표 C안)
@@ -412,9 +413,18 @@ class Game:
             self._end_opening()                  # 누른 키는 다음 화면에 넘기지 않는다(_go가 잊는다)
 
     def _key_ending(self, action: str) -> None:
-        if action == "menu":
-            if self.clock >= ENDING_SKIP_GUARD:
+        """Esc는 바로 건너뛰지 않고 묻는다(손질 다섯 설계 10절): 묻는 동안 엔딩 시계가 멈추고, 기본 커서는 계속 보기,
+        Esc·뒤로를 한 번 더 누르면 계속 본다(Esc 두 번으로는 나가지 않는다)."""
+        if self.ending_asking:
+            if action in _DIRECTIONS:
+                self.menu_index = 1 - self.menu_index
+            elif action in _CONFIRM and self.menu_index == 1:
                 self._after_ending()
+            elif action in _CONFIRM or action in _BACK:
+                self.ending_asking = False
+        elif action == "menu":
+            if self.clock >= ENDING_SKIP_GUARD:
+                self.ending_asking, self.menu_index = True, 0
         else:
             self._hint_until = self.clock + SKIP_HINT_TICKS
 
@@ -590,6 +600,8 @@ class Game:
         if self.mode == "movelist":
             self.movelist_clock += 1             # 시범 칸만 돈다(판 시계·화면 시계는 그대로)
             return
+        if self.mode == "ending" and self.ending_asking:
+            return                               # 묻는 동안 엔딩(크레딧·예고)이 멈춘다
         self.clock += 1
         if self.mode == "opening":
             waiting, again = opening_data.prompt_loop(self.opening)
@@ -656,6 +668,7 @@ class Game:
         self.keys.clear()
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
         self.settings_open = False               # 다른 화면으로 가면 설정은 닫힌다
+        self.ending_asking = False               # 엔딩을 떠나면(건너뛰기·숨김 뒤 오프닝) 묻는 창도 닫힌다
         self._idle = 0
         self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다
         if mode != "evolve":

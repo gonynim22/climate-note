@@ -1670,6 +1670,11 @@ def win_final(game: Game) -> None:
     end_bout(game)
 
 
+def leave_ending(game: Game) -> None:
+    """엔딩에서 Esc → 묻는 창에서 '건너뛰기'를 고른다(손질 다섯 설계 10절)."""
+    press(game, "menu", "right", "main_light")
+
+
 def test_skipping_during_the_teaser_lets_music_go_on(edition, shipped_ending):
     """크레딧 중간 2027 예고 도중 Esc로 건너뛰면 일시정지가 남지 않는다(계획 2026-11-19 Review Focus 1)."""
     from ministry_fighter import cues
@@ -1677,7 +1682,7 @@ def test_skipping_during_the_teaser_lets_music_go_on(edition, shipped_ending):
     win_final(game)
     run(game, shipped_ending.teaser_span()[0] + 100)
     assert game.mode == "ending" and cues.ducked(game)
-    press(game, "menu")
+    leave_ending(game)
     assert game.mode == "champion" and not cues.ducked(game)
 
 
@@ -1722,7 +1727,7 @@ def test_only_escape_skips_the_ending_after_one_second(edition, shipped_ending):
     assert game.mode == "ending" and game.skip_hint              # 다른 키는 안내만
     run(game, flow.SKIP_HINT_TICKS)
     assert not game.skip_hint
-    press(game, "menu")
+    leave_ending(game)                                           # Esc는 묻고, 건너뛰기를 고르면 나간다
     assert game.mode == "champion"
 
 
@@ -1733,6 +1738,100 @@ def test_attack_keys_held_through_the_ko_do_not_skip_the_ending(edition, shipped
     end_bout(game)
     run(game, 120)
     assert game.mode == "ending"
+
+
+# ── 엔딩 Esc 확인(손질 다섯 설계 10절, 2026-11-25) ──
+def test_escape_in_the_ending_asks_first(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, flow.ENDING_SKIP_GUARD)
+    press(game, "menu")
+    assert game.mode == "ending" and game.ending_asking and game.menu_index == 0
+
+
+def test_escape_before_the_guard_does_not_ask(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 30)
+    press(game, "menu")
+    assert game.mode == "ending" and not game.ending_asking
+
+
+def test_asking_stops_the_ending_clock(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 200)
+    press(game, "menu")
+    clock = game.clock
+    run(game, 100)
+    assert game.clock == clock and game.mode == "ending"
+
+
+@pytest.mark.parametrize("answer", [("main_light",), ("confirm",), ("menu",), ("main_heavy",)])
+def test_keep_watching_resumes_where_it_stopped(edition, shipped_ending, answer):
+    """계속 보기(기본 커서)를 고르거나 Esc·뒤로를 한 번 더 누르면 멈춘 자리에서 이어 본다(Esc 두 번으로 나가지 않는다)."""
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 200)
+    press(game, "menu")
+    clock = game.clock
+    press(game, *answer)
+    assert game.mode == "ending" and not game.ending_asking
+    run(game, 1)
+    assert game.clock == clock + 1
+
+
+def test_moving_the_cursor_flips_between_the_two_choices(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 200)
+    press(game, "menu", "right")
+    assert game.menu_index == 1
+    press(game, "left")
+    assert game.menu_index == 0
+
+
+def test_choosing_skip_leaves_like_before(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, 200)
+    leave_ending(game)
+    assert game.mode == "champion" and not game.ending_asking
+
+
+def test_choosing_skip_in_a_gallery_replay_goes_back_to_the_gallery(edition, shipped_ending):
+    game, _ = ending_game(edition, shipped_ending)
+    game.preview_ending("climate")
+    run(game, 200)
+    leave_ending(game)
+    assert game.mode == "endings"
+
+
+def test_asking_during_the_teaser_keeps_the_teaser_clock(edition, shipped, shipped_ending):
+    """예고 도중 묻고 한참 뒤 계속 보면 예고 시간표·크레딧 줄이 묻기 전 틱 그대로다(Review Focus 4)."""
+    from ministry_fighter import ending_scenes
+    game, _ = ending_game(edition, shipped_ending)
+    win_final(game)
+    run(game, shipped_ending.teaser_span()[0] + 200)
+    clock = game.clock
+    before = ending_scenes.scene(shipped_ending, edition, "climate", clock, True, sizes=shipped.sizes)
+    press(game, "menu")
+    run(game, 300)
+    press(game, "main_light")
+    assert game.clock == clock
+    after = ending_scenes.scene(shipped_ending, edition, "climate", game.clock, True, sizes=shipped.sizes)
+    assert after == before
+
+
+def test_hiding_while_asking_drops_the_ending(edition, shipped, shipped_ending):
+    """묻는 창이 떠 있어도 숨기면 지금 규칙대로 엔딩은 버려지고 묻는 상태도 남지 않는다(설계 10절)."""
+    game, _ = ending_game(edition, shipped_ending, opening=shipped, play_opening=True)
+    win_final(game)
+    run(game, 200)
+    press(game, "menu")
+    game.hidden()
+    game.show(True)
+    assert game.mode == "opening" and not game.ending_asking
 
 
 def test_hiding_during_the_ending_brings_the_notice_after_the_opening(edition, shipped, shipped_ending):
@@ -1847,7 +1946,7 @@ def test_confirming_a_seen_ending_replays_it_and_returns(edition, shipped_ending
     assert (game.mode, game.gallery_cursor) == ("endings", seat)
     press(game, "main_light")
     run(game, flow.ENDING_SKIP_GUARD)
-    press(game, "menu")                                           # Esc로 건너뛰어도 엔딩 모음으로
+    leave_ending(game)                                            # Esc로 건너뛰어도 엔딩 모음으로
     assert (game.mode, game.gallery_cursor) == ("endings", seat)
     assert len(saves.calls) == calls                              # 다시 보기는 저장하지 않는다
 

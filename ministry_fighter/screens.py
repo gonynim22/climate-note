@@ -793,7 +793,17 @@ def _endings(game) -> tuple:
 
 
 def _ending(game) -> tuple:
-    """엔딩 화면에서 screens가 내는 것은 건너뛰기 안내뿐이다(장면은 ending_scenes가 낸다)."""
+    """엔딩 화면에서 screens가 내는 것은 건너뛰기 안내와 Esc 확인 창이다(장면은 ending_scenes가 낸다). 확인 창은 '새 대회'
+    확인과 같은 모양이고(손질 다섯 설계 10절), 묻는 동안 안내는 감춘다."""
+    if getattr(game, "ending_asking", False):
+        ask = _Layer()
+        ask.dim(CONFIRM_ALPHA)
+        ask.centered_panel(42, max(144, text_width(labels.ENDING_ASK, 6) + 16), 40)
+        ask.text(MIDDLE, 48, labels.ENDING_ASK, 6)
+        for index, (word, x) in enumerate(((labels.ENDING_KEEP, MIDDLE - 30), (labels.ENDING_LEAVE, MIDDLE + 30))):
+            here = index == game.menu_index
+            ask.text(x, 64, f"▶ {word}" if here else word, 7, color=GOLD if here else WHITE)
+        return (ask.done(),)
     if not game.skip_hint:
         return ()
     layer = _Layer()

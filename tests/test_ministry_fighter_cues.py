@@ -42,6 +42,18 @@ def test_only_menus_duck():
     assert not ducked(game("fight", "river")) and not ducked(game("title"))
 
 
+def test_on_hold_only_while_asking_in_the_ending():
+    """엔딩 Esc 확인 창이 떠 있는 동안만 곡을 다 멈춘다(손질 다섯 설계 10절)."""
+    def asking(mode, value):
+        state = game(mode, "river")
+        state.ending_asking = value
+        return state
+    assert cues.on_hold(asking("ending", True))
+    assert not cues.on_hold(asking("ending", False))
+    assert not cues.on_hold(asking("paused", True)) and not cues.on_hold(asking("title", True))
+    assert not cues.on_hold(game("ending"))                          # 묻는 상태가 없는 상태 객체도 받는다
+
+
 def test_teaser_pauses_the_ending_track(shipped_ending):
     """크레딧 중간 2027 예고 동안 엔딩 곡을 일시정지했다가 크레딧이 다시 굴러가면 이어 간다(계획 2026-11-19 과제 3)."""
     start, back = shipped_ending.teaser_span()

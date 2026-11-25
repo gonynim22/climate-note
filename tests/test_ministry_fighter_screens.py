@@ -1024,6 +1024,13 @@ def more_states(edition) -> dict:
     run(hinted, 70)
     press(hinted, "main_light")
     found["ending_hint"] = hinted
+    for name, cursor in (("ending_ask", ()), ("ending_ask_leave", ("right",))):    # 엔딩 Esc 확인(손질 다섯 10절)
+        asking = game_at(edition, Progress(endings=("science",)), ending=finale)
+        asking.preview_ending("science")
+        run(asking, 200)
+        press(asking, "menu", *cursor)
+        assert asking.ending_asking
+        found[name] = asking
     for stage in (4, 5):
         evolve = end_bout(to_fight(game_at(edition, Progress(tournament=Tournament(MINE, THEIRS + BOSS_ROUNDS, stage)))))
         run(evolve, RESULT_DELAY)
@@ -1087,6 +1094,19 @@ def test_gallery_layers_fit_on_screen(more_states):
     assert labels.ENDING_UNSEEN in words(screens.layers(more_states["endings_empty"]))
     faces = [face.character_id for layout in screens.layers(more_states["endings_seen"]) for face in layout.portraits]
     assert sorted(faces) == ["defense", "science"]                # 못 본 칸은 얼굴 대신 `?`
+
+
+def test_ending_ask_panel_is_centred_and_marks_the_choice(more_states):
+    """엔딩 Esc 확인 창(손질 다섯 설계 10절): 가운데 판에 묻는 글과 두 선택지, 고른 쪽만 ▶·금색. 묻는 동안 안내는 없다."""
+    for name, chosen, other in (("ending_ask", labels.ENDING_KEEP, labels.ENDING_LEAVE),
+                                ("ending_ask_leave", labels.ENDING_LEAVE, labels.ENDING_KEEP)):
+        layers = screens.layers(more_states[name])
+        texts = {text.text: text for layout in layers for text in layout.texts}
+        assert labels.ENDING_ASK in texts and f"▶ {chosen}" in texts and other in texts
+        assert texts[f"▶ {chosen}"].color == screens.GOLD and texts[other].color == screens.WHITE
+        assert labels.ENDING_SKIP_TEXT not in texts
+        panels = [box for layout in layers for box in layout.boxes if box.alpha == 255 and box.w > 40]
+        assert panels and all(abs(box.x + box.w / 2 - VIEW_W / 2) <= 1 for box in panels)
 
 
 def test_the_skip_hint_shows_after_a_wrong_key(more_states):

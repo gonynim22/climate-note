@@ -1057,6 +1057,24 @@ def test_the_teaser_covers_the_paused_ending_track(make, qtbot):
     assert win.music.covering is None and main.calls[-1] == ("resume",)
 
 
+def test_asking_pauses_ending_and_teaser_tracks(make, qtbot):
+    """엔딩 Esc 확인 창이 떠 있는 동안 엔딩 곡·예고 곡을 다 멈추고, 계속 보기면 둘 다 이어 간다(손질 다섯 설계 10절)."""
+    win = shown(make(start="ending", captain="climate"))
+    main = playing(win, qtbot, "ending")
+    start, _ = win.game.ending.teaser_span()
+    win.game.clock = start + 100
+    win.advance(1)
+    qtbot.waitUntil(lambda: win.music.covering == "teaser", timeout=5000)
+    cover = win.music._cover_player
+    win.press("menu")
+    win.advance(1)
+    assert win.game.ending_asking
+    assert main.calls[-1] == ("pause",) and cover.calls[-1] == ("pause",)
+    win.press("main_light")                                      # 계속 보기
+    win.advance(1)
+    assert not win.game.ending_asking and cover.calls[-1] == ("resume",) and win.music.covering == "teaser"
+
+
 @pytest.mark.parametrize("end", ["close", "shutdown", "discard"])
 def test_close_shutdown_and_discard_end_the_music(make, qtbot, end):
     win = shown(make(start="title"))

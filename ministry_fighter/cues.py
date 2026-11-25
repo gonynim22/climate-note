@@ -31,6 +31,11 @@ def track_for(game) -> str | None:
     return MODES.get(game.mode)
 
 
+def on_hold(game) -> bool:
+    """엔딩 Esc 확인 창이 떠 있다: 엔딩 곡·예고 곡을 다 멈춘다(창이 들리지 않을 때와 같다, 손질 다섯 설계 10절)."""
+    return game.mode == "ending" and bool(getattr(game, "ending_asking", False))
+
+
 def ducked(game) -> bool:
     """멈춤 메뉴·기술표: 무대 곡을 일시정지했다가 돌아오면 이어 간다(소리 크기를 줄이지 않는다, 최종 검토 I1).
     엔딩의 2027 예고 구간(ending.teaser_span, 엔딩 시계)도 같다."""
