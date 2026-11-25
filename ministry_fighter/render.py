@@ -673,6 +673,7 @@ class ScenePainter:
         self._arts: dict = {}                    # 캐릭터 → 대표 일러스트(초필살기 컷인, 판의 두 명 것만 둔다)
         self._backdrops: dict = {}               # 무대 식별자 → Backdrop(무대마다 한 번 읽는다)
         self._match = None                       # 지난번에 그린 판
+        self._playing: frozenset = frozenset()   # 지난번 판의 그릴 캐릭터 모음(제 캐릭터와 앞 연출의 look)
         self._banners: dict = {}                 # 'banner:<이름>' → 시작·결과 그림(열두 장, 한 번 읽고 버리지 않는다)
         self._faces: dict = {}                   # (캐릭터, 뒤집음) → 얼굴 칸 그림(126×126, 스물두 명까지)
 
@@ -716,7 +717,8 @@ class ScenePainter:
         어둡게·그림자)을 도트 판에 그려 키우고, 그 위에 캐릭터를 키운 화면 크기로(새 시트면 HdAtlas, 아니면 도트를 k배)
         그린 뒤, 위층(탄·효과·상태 표시)을 투명 도트 판에 그려 키워 얹는다(2026-11-18 기후부 시험 교체).
         """
-        fine = {fighter.character.id: self.usable_hd(fighter.character.id) for fighter in match.fighters}
+        self._new_match(match)
+        fine = {fighter.shown.id: self.usable_hd(fighter.shown.id) for fighter in match.fighters}
         if not any(fine.values()):
             return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
                                       motion=motion), k)
@@ -741,8 +743,7 @@ class ScenePainter:
         painter = QPainter(image)
         try:
             for fighter in self._order(match):
-                self._fighter_scaled(painter, fighter, camera, k, fine[fighter.character.id], wade, match.tick,
-                                     motion)
+                self._fighter_scaled(painter, fighter, camera, k, fine[fighter.shown.id], wade, match.tick, motion)
             painter.drawImage(0, 0, upscale(above, k))
         finally:
             painter.end()
@@ -766,11 +767,13 @@ class ScenePainter:
         return atlas
 
     def _new_match(self, match) -> None:
-        """새 판이면 그 판의 두 캐릭터가 아닌 아틀라스의 키운 장·펼친 새 그림 시트·일러스트를 놓고, 두 캐릭터의
+        """새 판이거나 그릴 캐릭터 모음(제 캐릭터와 앞 연출의 look, 손질 다섯 5절)이 바뀌면 그 모음 밖 아틀라스의 키운
+        장·펼친 새 그림 시트·일러스트를 놓고, 모음 안 새 시트는 미리 펼치며(무대 변신이 몸을 바꾸는 틱에 풀지 않게),
         일러스트(초필살기 컷인)는 읽어 둔다."""
-        if match is not self._match:
-            self._match = match
-            playing = {fighter.character.id for fighter in match.fighters}
+        playing = frozenset({fighter.character.id for fighter in match.fighters}
+                            | {fighter.shown.id for fighter in match.fighters})
+        if match is not self._match or playing != self._playing:
+            self._match, self._playing = match, playing
             for identity, atlas in self.atlases.items():
                 if identity not in playing:
                     atlas.forget_scaled()
@@ -780,6 +783,7 @@ class ScenePainter:
             self._arts = {identity: art for identity, art in self._arts.items() if identity in playing}
             for identity in playing:                 # 초필살기 컷인의 일러스트는 판이 시작할 때 읽어 둔다(컷인 첫 장이 늦지 않게)
                 self._art(identity)
+                self.usable_hd(identity)
 
     @staticmethod
     def _order(match) -> tuple:
@@ -822,7 +826,7 @@ class ScenePainter:
 
     def _fighter(self, painter: QPainter, fighter, camera: int, wade: Wade | None = None, tick: int = 0,
                  motion: bool = True) -> None:
-        atlas = self.atlases[fighter.character.id]
+        atlas = self.atlases[fighter.shown.id]
         origin_x, origin_y = atlas.origin(fighter.facing)
         left, top = fighter.x // SUB - camera - origin_x, GROUND_Y - fighter.y // SUB - origin_y
         frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing)
@@ -841,7 +845,7 @@ class ScenePainter:
             frame = fine.frame(fighter.anim, fighter.anim_frame, fighter.facing, k)
             left, top = fine.place(x, y, fighter.facing, k)
         else:
-            atlas = self.atlases[fighter.character.id]
+            atlas = self.atlases[fighter.shown.id]
             origin_x, origin_y = atlas.origin(fighter.facing)
             frame = upscale(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing), k)   # 키운 장은 쌓지 않는다
             left, top = (x - origin_x) * k, (y - origin_y) * k

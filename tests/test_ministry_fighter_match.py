@@ -3477,3 +3477,85 @@ def test_bodies_overlapping_under_a_launched_rival_part_slowly_at_the_wall(game)
         steps.append(abs(left.x - before[0]) + abs(right.x - before[1]))
     assert 0 < max(steps) <= match_module.SETTLE_STEP * SUB
     assert abs(right.x - left.x) >= need
+
+
+# ── 겨루기 앞 연출(손질 다섯 설계 5절, 2026-11-25) ──
+from ministry_fighter import prelude as prelude_module  # noqa: E402
+
+_PUNCH = inputs.tap(5, "main_heavy")           # 강 단추를 이 틱에 누름
+_NEUTRAL_FRAME = InputFrame()
+
+
+def _rival_show(first_side: int = 0):
+    return prelude_module.rival(((first_side, "가나다"), (1 - first_side, "라마바")))
+
+
+def test_prelude_keeps_clock_and_untouchable(climate):
+    """앞 연출 동안 판 시계는 가지 않고 누구도 움직이거나 맞지 않는다. 150틱 뒤 등장 차례로 넘어간다."""
+    game = Match(climate, climate, prelude=_rival_show())
+    assert game.phase == "prelude"
+    places = [fighter.x for fighter in game.fighters]
+    for _ in range(prelude_module.RIVAL_TICKS - 1):
+        game.step(_PUNCH, _PUNCH)
+        assert game.phase == "prelude"
+    assert game.clock == 0 and [f.health for f in game.fighters] == [FULL, FULL]
+    assert [fighter.x for fighter in game.fighters] == places
+    game.step(_PUNCH, _PUNCH)
+    assert game.phase == "intro" and game.prelude_end == game.tick
+    assert all(fighter.look is None and fighter.pose is None for fighter in game.fighters)
+
+
+def test_prelude_then_intro_then_fight(climate):
+    plain, shown = Match(climate, climate), Match(climate, climate, prelude=_rival_show())
+    for _ in range(prelude_module.RIVAL_TICKS):
+        shown.step(_NEUTRAL_FRAME, _NEUTRAL_FRAME)
+    intro = 0
+    while plain.phase == "intro":
+        plain.step(_NEUTRAL_FRAME, _NEUTRAL_FRAME)
+        intro += 1
+    for _ in range(intro):
+        assert shown.phase == "intro"
+        shown.step(_NEUTRAL_FRAME, _NEUTRAL_FRAME)
+    assert shown.phase == "fight"
+
+
+def test_prelude_without_intro_goes_straight_to_the_fight(climate):
+    game = Match(climate, climate, intro=False, prelude=_rival_show())
+    for _ in range(prelude_module.RIVAL_TICKS):
+        game.step(_NEUTRAL_FRAME, _NEUTRAL_FRAME)
+    assert game.phase == "fight" and game.clock == 0
+
+
+def test_prelude_sets_pose_and_sounds(climate):
+    game = Match(climate, climate, prelude=_rival_show(first_side=1))
+    for _ in range(prelude_module.FIRST_FROM):
+        game.step(_NEUTRAL_FRAME, _NEUTRAL_FRAME)
+    assert game.sounds == ["taunt"]
+    assert game.fighters[1].pose[0] == "win" and game.fighters[0].pose[0] == "idle"
+    assert game.fighters[1].anim == "win" and game.fighters[0].anim == "idle"
+
+
+def test_prelude_is_mirror_symmetric(climate):
+    one = Match(climate, climate, prelude=_rival_show(first_side=0))
+    other = Match(climate, climate, prelude=_rival_show(first_side=1))
+    for tick in range(prelude_module.RIVAL_TICKS + 60):
+        one.step(_PUNCH, _NEUTRAL_FRAME)
+        other.step(_NEUTRAL_FRAME, _PUNCH)
+        assert (one.fighters[0].pose, one.fighters[0].anim) == (other.fighters[1].pose, other.fighters[1].anim), tick
+        assert _seen(one.fighters[0], False) == _seen(other.fighters[1], True), tick
+        assert one.phase == other.phase, tick
+
+
+def test_the_fight_after_a_prelude_matches_a_fight_without_one(climate):
+    """앞 연출은 연출뿐: 끝난 뒤 같은 입력을 넣으면 연출 없는 판과 틱마다 같다(체력·자리·상태)."""
+    plain, shown = Match(climate, climate), Match(climate, climate, prelude=_rival_show())
+    for _ in range(prelude_module.RIVAL_TICKS):
+        shown.step(_PUNCH, _PUNCH)
+    first, second = _varied(7), _varied(99)
+    for tick in range(600):
+        a, b = next(first), next(second)
+        plain.step(a, b)
+        shown.step(a, b)
+        for left, right in zip(plain.fighters, shown.fighters):
+            assert _seen(left, False) == _seen(right, False), tick
+        assert (plain.phase, plain.clock) == (shown.phase, shown.clock), tick

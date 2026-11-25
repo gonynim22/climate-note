@@ -43,6 +43,8 @@ class Fighter:
                  meter: int = 0):
         """health·meter는 3대3에서 이어 싸울 때의 시작 값(없으면 최대 체력, 기력 0)."""
         self.character = character
+        self.look: Character | None = None       # 겨루기 앞 연출에서 대신 그릴 캐릭터(prelude.look, 그리기·상태 표시가 따른다)
+        self.pose: tuple | None = None           # 겨루기 앞 연출에서 그릴 (동작, 장)(prelude.pose)
         self.stats = character.stats
         self.x, self.y, self.facing = x, 0, facing
         self.health = self.stats.health if health is None else health
@@ -666,7 +668,14 @@ class Fighter:
     def anim_frame(self) -> int:
         return self._frame()[1]
 
+    @property
+    def shown(self) -> Character:
+        """그릴 캐릭터: 앞 연출의 look이 있으면 그것, 아니면 제 캐릭터(규칙은 늘 character로 돈다)."""
+        return self.look if self.look is not None else self.character
+
     def _frame(self) -> tuple:
+        if self.pose is not None:
+            return self.pose
         state, tick = self.state, self.state_tick
         if state in ("attack", "intro") or (state == "air" and self.move is not None):
             return self.move.anim, self.move.frame_at(self.move_tick)

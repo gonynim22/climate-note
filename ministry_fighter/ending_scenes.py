@@ -20,6 +20,7 @@ import math
 from dataclasses import replace
 
 from ministry_fighter import screens
+from ministry_fighter.prelude import GLOW_PEAK, GLOW_SHAPE
 from ministry_fighter.ending import PICTURE_SIZE, TEASER_TICKS
 from ministry_fighter.hud import INK, WHITE, Box, Figure, Layout, Picture, Text
 from ministry_fighter.opening_scenes import MENU_CAMERA, Scene, Stage, _ease, _lerp
@@ -34,8 +35,7 @@ OVERLAP = 30                                     # 장면이 겹쳐 바뀌는 �
 BAND_Y, BAND_H, BAND_ALPHA = 100, 17, 140        # 글 띠(화면 아래 4분의 1, 건너뛰기 안내 119 위)
 WAKE_DIM = 110                                    # 장면 ① 가라앉힘(무대는 연도판의 보스전 무대 edition.final_arena)
 WAKE_SPOTS = ((screens.MIDDLE - 30, 1), (screens.MIDDLE + 30, -1))       # 보스 차례대로 (발 x, 보는 쪽)
-GLOW_FROM, GLOW_SWAP, GLOW_TO, GLOW_PEAK = 120, 150, 180, 110            # 흰 빛이 감쌌다 걷힘(알파), 150틱에 몸이 바뀐다
-GLOW_SHAPE = ((-10, -58, 20, 60), (-16, -52, 32, 50), (-20, -44, 40, 36))  # 겹친 세 상자: 가운데가 진한 둥근 빛(발 기준)
+GLOW_FROM, GLOW_SWAP, GLOW_TO = 120, 150, 180     # 흰 빛이 감쌌다 걷힘, 150틱에 몸이 바뀐다(빛 모양·세기는 무대 변신과 같은 prelude 것)
 EXHAUSTED_LAST = 7                               # exhausted 마지막 장(주저앉음)
 ZOOM = {"dusk": (1.0, 1.06), "night": (1.08, 1.08), "captain": (1.06, 1.06), "spring": (1.06, 1.0)}
 FLAKES = 40                                      # 눈송이·꽃잎 수

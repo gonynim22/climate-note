@@ -2054,3 +2054,30 @@ def test_paint_layers_clips_battle_figures(edition):
     inside = np.zeros_like(alpha, dtype=bool)
     inside[clip[1] * k:(clip[1] + clip[3]) * k, clip[0] * k:(clip[0] + clip[2]) * k] = True
     assert alpha[inside].any() and not alpha[~inside].any()
+
+
+# ── 겨루기 앞 연출: 몸은 Fighter.shown·pose를 따른다(손질 다섯 설계 5절, 2026-11-25) ──
+@pytest.mark.parametrize("hd", [False, True])
+def test_battle_paints_the_shown_character_and_pose(edition, hd):
+    """look·pose를 준 판은 그 캐릭터가 그 장으로 선 판과 화소까지 같다(옛 도트·새 시트 두 경로, 얼굴 칸·이름까지)."""
+    acted = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+    acted.fighters[1].look, acted.fighters[1].pose = edition.characters["budget"], ("win", 2)
+    real = Match(edition.characters["climate"], edition.characters["budget"], intro=False)
+    real.fighters[1].pose = ("win", 2)
+    assert acted.fighters[1].anim == "win" and acted.fighters[1].anim_frame == 2
+    one, other = render.ScenePainter(edition, hd=hd), render.ScenePainter(edition, hd=hd)
+    assert np.array_equal(rgb(one.paint_scaled(acted, 3)), rgb(other.paint_scaled(real, 3)))
+
+
+def test_new_looks_preload_and_release_sheets(edition):
+    """판 중간에 그릴 캐릭터가 생기면 그 새 시트를 미리 펼치고, 사라지면 놓는다(무대 변신 105틱에 풀지 않게, 설계 7.1)."""
+    match = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+    scene = render.ScenePainter(edition, hd=True)
+    scene.paint_scaled(match, 3)
+    assert scene.hd_atlas("climate").loaded and scene.hd_atlas("defense").loaded
+    match.fighters[1].look = edition.characters["budget"]
+    scene.paint_scaled(match, 3)
+    assert all(scene.hd_atlas(ident).loaded for ident in ("climate", "defense", "budget"))
+    match.fighters[1].look = None
+    scene.paint_scaled(match, 3)
+    assert scene.hd_atlas("defense").loaded and not scene.hd_atlas("budget").loaded

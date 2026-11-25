@@ -258,8 +258,8 @@ class Hud:
         frame(1, 1, 27, 27)
         put(4, 4, 21, 21, FACE_BG)
         put(4, 4, 21, 9, FACE_BG_TOP)
-        portraits.append(Portrait(VIEW_W - 4 - 21 if right else 4, 4, 21, 21, fighter.character.id,
-                                  -1 if right else 1))
+        shown = fighter.shown                    # 겨루기 앞 연출의 원래 모습이면 그 캐릭터(무대 변신, 손질 다섯 7.1)
+        portraits.append(Portrait(VIEW_W - 4 - 21 if right else 4, 4, 21, 21, shown.id, -1 if right else 1))
         # 체력 줄
         maximum = fighter.stats.health
         filled = _dots(fighter.health, maximum, BAR_W)
@@ -283,8 +283,7 @@ class Hud:
         put(29, 16, 34, 7, PLATE)
         put(29, 16, 34, 1, PLATE_LIGHT)
         # 이름판(34도트)에 `재경부 · 진화`가 들지 않아 진화 보스는 약칭을 금색으로 쓴다(보통 모습과 갈린다)
-        texts.append(Text(center(46), 16, fighter.character.short_name, 6, "center",
-                          GOLD if fighter.character.tag else WHITE, outline=INK))
+        texts.append(Text(center(46), 16, shown.short_name, 6, "center", GOLD if shown.tag else WHITE, outline=INK))
         for slot, (ident, state) in enumerate(lineup):         # 3:1 보스 쪽은 한 칸(진화 보스 설계 5절)
             x = TEAM_X + slot * (TEAM_SIZE + TEAM_GAP)
             put(x, TEAM_Y, TEAM_SIZE, TEAM_SIZE, GOLD if state == "now" else INK)
@@ -342,8 +341,9 @@ def _banner(name: str, cx: float, top: float, scale: float = 1.0) -> Picture:
 
 
 def _start_pictures(match) -> list:
-    """등장이 있던 판: 등장하는 동안(READY_FROM틱부터) READY, 겨루기 첫 FIGHT_TICKS틱 FIGHT!."""
-    if match.phase == "intro" and match.tick >= READY_FROM:
+    """등장이 있던 판: 등장하는 동안(등장 차례가 시작된 뒤 READY_FROM틱부터, 앞 연출 틱은 세지 않는다) READY, 겨루기 첫
+    FIGHT_TICKS틱 FIGHT!."""
+    if match.phase == "intro" and match.tick - getattr(match, "prelude_end", 0) >= READY_FROM:
         return [_banner("ready", VIEW_W / 2, BANNER_Y)]
     if (match.phase == "fight" and match.has_intro and match.clock < FIGHT_TICKS and _cutin_age(match) is None
             and _caught_age(match) is None):     # 첫 1초의 초필살기 컷인·'회수!'와 겹치지 않게(검토 2026-11-18·2026-11-19)

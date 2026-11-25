@@ -24,7 +24,9 @@ from dataclasses import dataclass, replace
 
 from ministry_fighter.content import Character
 from ministry_fighter.fighter import HELD_TICKS, MAX_METER, Fighter
+from ministry_fighter import prelude as prelude_rules
 from ministry_fighter.inputs import InputFrame
+from ministry_fighter.prelude import Prelude
 from ministry_fighter.view_math import STAGE_W, SUB
 
 START_GAP = 70          # 시작할 때 두 사람 사이(도트)
@@ -132,9 +134,11 @@ def _guarded(stance: str | None, guard: str) -> bool:
 
 class Match:
     def __init__(self, left: Character, right: Character, *, round_ticks: int | None = None, intro=True,
-                 health: tuple = (None, None), meter: tuple = (0, 0), practice: bool = False):
+                 health: tuple = (None, None), meter: tuple = (0, 0), practice: bool = False,
+                 prelude: Prelude | None = None):
         """intro는 둘 다(참·거짓) 또는 (왼쪽, 오른쪽) 짝이다. 3대3에서는 새로 나온 사람만 등장 동작을 하고
-        health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다. practice면 끝나지 않는 연습 판이다."""
+        health·meter로 이어 싸우는 사람의 체력·기력을 넘긴다. practice면 끝나지 않는 연습 판이다. prelude가 있으면 등장 앞에
+        겨루기 앞 연출(맞수·무대 변신, prelude 모듈)을 돌린다: 그동안 시계가 가지 않고 누구도 움직이거나 맞지 않는다."""
         middle = STAGE_W * SUB // 2
         half = START_GAP * SUB // 2
         intros = tuple(intro) if isinstance(intro, tuple) else (intro, intro)
@@ -149,6 +153,12 @@ class Match:
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
         self.phase = "intro" if any(intros) else "fight"
         self.has_intro = any(intros)     # 등장이 있던 판인가(상태 표시의 READY·FIGHT!)
+        self.prelude = prelude           # 겨루기 앞 연출(없으면 None)
+        self.prelude_tick = 0            # 앞 연출 안의 틱
+        self.prelude_end = 0             # 앞 연출이 끝난 tick(없으면 0, 상태 표시의 READY가 여기서 센다)
+        if prelude is not None:
+            self.phase = "prelude"
+            self._dress()
         self.over_tick: int | None = None   # phase가 "over"가 된 틱(상태 표시의 도장이 이 틱부터 센다)
         self.result: str | None = None   # "left"·"right"·"draw"
         self.reason: str | None = None   # "ko"·"time"
@@ -180,6 +190,9 @@ class Match:
                 for fighter, frame in zip(self.fighters, (left_frame, right_frame)):
                     fighter.remember(frame)
             return
+        if self.phase == "prelude":
+            self._step_prelude()
+            return
         if self.phase == "intro":
             for fighter in self.fighters:
                 fighter.step(_NEUTRAL)
@@ -195,6 +208,24 @@ class Match:
             self._keep_apart()
             return
         self._fight(left_frame, right_frame)
+
+    def _step_prelude(self) -> None:
+        """앞 연출 한 틱: 누구도 step하지 않는다(입력·판정·시계 없음). 길이에 닿으면 등장(없으면 겨루기)으로."""
+        self.prelude_tick += 1
+        if self.prelude_tick >= self.prelude.length:
+            for fighter in self.fighters:
+                fighter.look = fighter.pose = None
+            self.phase = "intro" if self.has_intro else "fight"
+            self.prelude_end = self.tick
+            return
+        self._dress()
+        self.sounds.extend(prelude_rules.sounds(self.prelude, self.prelude_tick))
+
+    def _dress(self) -> None:
+        """지금 앞 연출 틱의 그릴 캐릭터·장을 두 사람에게 매긴다."""
+        for side, fighter in enumerate(self.fighters):
+            fighter.look = prelude_rules.look(self.prelude, side, self.prelude_tick)
+            fighter.pose = prelude_rules.pose(self.prelude, side, self.prelude_tick)
 
     def _fight(self, left_frame: InputFrame, right_frame: InputFrame) -> None:
         a, b = self.fighters

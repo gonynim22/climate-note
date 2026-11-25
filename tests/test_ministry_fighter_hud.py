@@ -737,3 +737,46 @@ def test_a_real_combo_reaches_the_screen(game):
         if game.combos[0] == 2:
             break
     assert [text.text for text in _combo_texts(game)] == ["2 HIT"]
+
+
+# ── 겨루기 앞 연출(손질 다섯 설계 5절, 2026-11-25) ──
+from ministry_fighter import prelude as prelude_module  # noqa: E402
+
+
+def _rival_match(edition, **options):
+    show = prelude_module.rival(((0, "굴뚝 연기부터 줄이시죠!"), (1, "공장은 돌아가야죠!")))
+    return Match(edition.characters["climate"], edition.characters["industry"], prelude=show, **options)
+
+
+def test_ready_counts_from_the_end_of_the_prelude(edition):
+    """앞 연출 동안에는 READY가 없고, 등장 차례가 시작된 뒤 READY_FROM틱부터 READY(앞 연출 길이를 세지 않는다)."""
+    match = _rival_match(edition)
+    while match.phase == "prelude":
+        assert "banner:ready" not in names(hud.Hud().layout(match)), match.tick
+        run(match, 1)
+    start = match.tick
+    while match.phase == "intro":
+        expected = match.tick - start >= hud.READY_FROM
+        assert ("banner:ready" in names(hud.Hud().layout(match))) is expected, match.tick
+        run(match, 1)
+
+
+def test_face_and_name_follow_shown(edition):
+    """그릴 캐릭터(look)가 있으면 얼굴 칸·이름이 그 캐릭터다(무대 변신 앞의 원래 모습, 설계 7.1)."""
+    match = Match(edition.characters["climate"], edition.characters["defense"], intro=False)
+    match.fighters[1].look = edition.characters["budget"]
+    layout = hud.Hud().layout(match)
+    assert [face.character_id for face in layout.portraits[:2]] == ["climate", "budget"]
+    assert edition.characters["budget"].short_name in [text.text for text in layout.texts]
+    assert edition.characters["defense"].short_name not in [text.text for text in layout.texts]
+
+
+def test_prelude_length_is_the_same_without_motion(edition):
+    """움직임 끄기여도 앞 연출의 길이는 같다(규칙은 설정과 무관): 차례가 바뀌는 틱이 같다."""
+    one, other = _rival_match(edition), _rival_match(edition)
+    while one.phase == "prelude":
+        hud.Hud().layout(one, motion=True)
+        hud.Hud().layout(other, motion=False)
+        run(one, 1)
+        run(other, 1)
+        assert one.phase == other.phase
