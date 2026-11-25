@@ -14,7 +14,7 @@ MUSIC = ROOT / "ministry_fighter" / "data" / "music"
 # 되풀이 곡: 되풀이 구간 길이(초) 범위. 한 번 트는 곡: 곡 길이(초) 범위(설계 4절 표)
 LOOPED = {"title": (40, 60), "pick": (30, 45), "stage_assembly": (45, 75), "stage_sejong": (45, 75),
           "stage_parade": (45, 75), "stage_river": (45, 75), "stage_gym": (45, 75), "stage_cyber": (45, 75)}
-ONCE = {"versus": (1.0, 3.0), "evolve": (3.0, 6.5), "win": (3.0, 4.0), "lose": (3.0, 4.0), "teaser": (18.5, 20.5)}
+ONCE = {"versus": (1.0, 3.0), "evolve": (3.0, 6.5), "win": (3.0, 4.0), "lose": (3.0, 4.0), "teaser": (19.5, 21.5)}
 
 
 def test_music_files_match_compose_script(capsys):
@@ -78,6 +78,13 @@ def test_ending_first_pass_matches_the_ending_scene():
     assert 15 <= midi.seconds_at(song, song.loop[1]) - midi.seconds_at(song, song.loop[0]) <= 45
 
 
+def test_teaser_song_crackles_with_the_picture_glitches():
+    """예고 곡의 짧은 지직이 화면의 그림 깨짐(ending_scenes.GLITCHES, 1박 = 60틱)과 같은 박에 난다(손질 다섯 8절)."""
+    from ministry_fighter import ending_scenes
+    from tools.ministry_fighter_music import teaser
+    assert teaser.GLITCH_BEATS == tuple(start / 60 for start, _ in ending_scenes.GLITCHES)
+
+
 def test_teaser_song_fits_the_teaser_and_stays_quiet():
     """예고 곡(2026-11-19 '미스터리한 곡을 아주 작게'): 예고 구간 안에 끝나고(크레딧이 다시 굴러갈 때 엔딩 곡과 겹치지 않게
     마지막 1초는 조용), 소리는 엔딩 곡의 절반 아래(RMS)."""
@@ -85,7 +92,7 @@ def test_teaser_song_fits_the_teaser_and_stays_quiet():
     from ministry_fighter.ending import TEASER_TICKS
     teaser, ending = (synth.render(SONGS[ident]()) for ident in ("teaser", "ending"))
     samples = np.frombuffer(teaser.intro, "<i2").astype(float)
-    assert teaser.loop is None and len(samples) / synth.RATE <= TEASER_TICKS / 60
+    assert teaser.loop is None and TEASER_TICKS / 60 - 1 <= len(samples) / synth.RATE <= TEASER_TICKS / 60
     assert not np.abs(samples[-synth.RATE:]).max() > 0
     loud = np.frombuffer(ending.intro, "<i2").astype(float)
     assert 0 < np.sqrt((samples ** 2).mean()) < 0.5 * np.sqrt((loud ** 2).mean())

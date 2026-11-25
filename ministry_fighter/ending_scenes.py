@@ -9,7 +9,7 @@ scene(엔딩 자료, 연도판, 주장, 틱, 움직임)이 그 틱에 칠할 장
 4. 주장 장면(captain_<주장>): 그림이 옆으로 흐르고, 위 왼쪽에 두 부처의 대표색 점과 약칭.
 5. 봄, 다시 함께(spring): 그림이 물러나며 꽃잎이 날린다.
 6. 크레딧: 봄 그림이 가라앉고 위 가운데 로고 아래로 크레딧이 올라와 마지막 인사 둘이 가운데에 멈춘다.
-   자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 20.5초 동안 2027 예고가 끼어든다(계획 2026-11-19): 화면이
+   자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 21.5초 동안 2027 예고가 끼어든다(계획 2026-11-19, 손질 다섯 2026-11-25): 화면이
    깨지고 → 암전 → '??? 글' → 예고 그림이 떠오름(10초) → 다시 깨지고 암전 → 끝 문구(card, 3초) → 크레딧이 멈춘
    자리부터 다시 굴러간다.
 
@@ -48,18 +48,27 @@ LOGO_SCALE, LOGO_TOP = 0.6, 4                    # 크레딧 위 가운데 로�
 FADE_TOP, FADE_BOTTOM = 40, VIEW_H - TEXT_PX - 2  # 크레딧 줄이 옅어지기 시작하는 위(로고 아래)·아래 끝
 STILL_TOP = 34                                   # 움직임 끄기: 크레딧 전체가 멈춰 보이는 위 끝
 _LINE_KEYS = ("wake", "dusk", "night", None, "spring")       # 장면 번호 → 글(None은 주장 장면의 두 줄)
-# 크레딧 중간 2027 예고(계획 2026-11-19 '정한 것'): 예고 안의 틱. 그동안 크레딧 시계는 멈춘다.
-BREAK_TO, DARK_TO = 90, 120                      # 멈춘 크레딧이 깨진다 → 암전
-LINE_FROM, LINE_TO = 120, 480                    # 글 띠 '??? 글'
-SHOW_FROM, SHOW_IN, SHUT_FROM, SHUT_TO = 300, 120, 900, 930     # 그림 떠오름·다시 깨짐(그림 10초, 11-19 사용자 '두 배')
-CARD_FROM, CARD_TO, RETURN_FROM = 960, 1140, 1170  # 검은 화면 끝 문구 3초(마블식 '돌아온다') → 크레딧 떠오름
-BLACKOUTS = ((66, 69), (76, 80))                 # 깨지는 동안 짧은 암전(끝 틱 제외)
-TWITCHES = (200, 380)                            # 글 띠가 2틱 동안 1도트 떨리는 틱
+# 크레딧 중간 2027 예고(계획 2026-11-19 '정한 것', 손질 다섯 2026-11-25 8절에서 깨짐을 길고 세게): 예고 안의 틱.
+# 그동안 크레딧 시계는 멈춘다. 시작 깨짐이 90 → 150틱이 되며 그 뒤 시간표는 모두 60틱씩 뒤로 갔다.
+BREAK_TO, DARK_TO = 150, 180                     # 멈춘 크레딧이 깨진다(2.5초) → 암전
+LINE_FROM, LINE_TO = 180, 540                    # 글 띠 '??? 글'
+SHOW_FROM, SHOW_IN, SHUT_FROM, SHUT_TO = 360, 120, 960, 990     # 그림 떠오름·다시 깨짐(그림 10초, 11-19 사용자 '두 배')
+CARD_FROM, CARD_TO, RETURN_FROM = 1020, 1200, 1230  # 검은 화면 끝 문구 3초(마블식 '돌아온다') → 크레딧 떠오름
+BLACKOUTS = ((30, 33), (88, 91), (146, 150))     # 깨지는 동안 짧은 암전 셋(끝 틱 제외). 어느 1초에도 밝기 변화 3번 이하
+TWITCHES = (260, 440)                            # 글 띠가 2틱 동안 1도트 떨리는 틱
 TEASER_ZOOM = (1.0, 1.05)                        # 예고 그림이 아주 천천히 다가온다
-SLICE_ZOOM = 1.15                                # 조각은 이만큼 덮은 그림의 같은 줄을 옆으로 민다(최대 14도트, 그림 안)
-SLICES = ((0, 12, 2), (12, 30, 0), (30, 50, 4), (50, 60, 0), (60, 90, 8), (900, 930, 6))     # (시작, 끝, 조각 수)
-LONE_LINE = (12, 30)                             # 조각 없이 색 줄만 하나
+SLICE_ZOOM = 1.25                                # 조각은 이만큼 덮은 그림의 같은 줄을 옆으로 민다(그림 안)
+SLICE_SHIFT = 24                                 # 조각이 밀리는 최대 도트((SLICE_ZOOM − 1) / 2 ≥ 24 / 224라 그림 밖이 안 보인다)
+SLICES = ((0, 20, 3), (40, 70, 6), (70, 100, 10), (100, 150, 14), (960, 990, 10))     # (시작, 끝, 조각 수)
+GLITCHES = ((490, 508), (610, 628), (700, 718), (860, 878))    # 그림이 다 떠오른(480) 뒤 0.3초씩 깨짐(암전 없음)
+GLITCH_SLICES = 6                                # 그 깨짐의 조각 수
+LONE_LINE = (20, 40)                             # 조각 없이 색 줄만 하나
 LINE_ALPHA = 150                                 # 색 줄 알파
+GHOST_ALPHA = 90                                 # 색 번짐: 같은 줄을 반대로 절반 민 옅은 겹침
+SCAN_ALPHA, SCAN_STEP = 70, 2                    # 주사선(깨지는 동안 2도트 간격의 어두운 줄)
+NOISE_DOTS = 36                                  # 깨지는 동안 잡음 점 수(1~2도트)
+QUIET_NOISE = (30, 3, 10)                        # '??? 글' 검은 화면: 30틱마다 3틱 동안 잡음 점 10개·색 줄 하나(옅게)
+QUIET_ALPHA = 90
 SHADOW, CYAN, PINK, BLACK = "#AEB8D0", "#3FE0FF", "#FF3FA8", "#000000"
 
 
@@ -296,32 +305,65 @@ def _credits(ending, edition, captain, local: int, length: int, motion: bool, ti
 def _slices(t: int, count: int) -> list:
     """깨진 조각 count개의 (y, 높이, 밀림 도트): 3틱마다 바뀌고 틱·번호로만 정한다(난수 없음, 녹화·시험이 늘 같다)."""
     beat = t // 3
+    span = 2 * SLICE_SHIFT + 1
     return [((index * 29 + beat * 17) % (VIEW_H - 8), 2 + (index * 7 + beat * 5) % 7,
-             (index * 13 + beat * 11) % 29 - 14) for index in range(count)]
+             (index * 13 + beat * 11) % span - SLICE_SHIFT) for index in range(count)]
+
+
+def _in_glitch(t: int) -> bool:
+    return any(start <= t < end for start, end in GLITCHES)
 
 
 def _slice_count(t: int) -> int:
-    return next((count for start, end, count in SLICES if start <= t < end), 0)
+    found = next((count for start, end, count in SLICES if start <= t < end), 0)
+    return found or (GLITCH_SLICES if _in_glitch(t) else 0)
+
+
+def _noise(layer: "_Layer", t: int, count: int, alpha: int) -> None:
+    """잡음 점 count개(1~2도트, 흰·청록·분홍): 2틱마다 자리가 바뀌고 틱·번호로만 정한다."""
+    beat = t // 2
+    for index in range(count):
+        size = 1 + (index + beat) % 2
+        color = (WHITE, CYAN, PINK)[(index * 5 + beat) % 3]
+        layer.box((index * 47 + beat * 53) % (VIEW_W - 2), (index * 23 + beat * 31) % (VIEW_H - 2), size, 1, color,
+                  alpha)
 
 
 def _breakage(name: str, alpha: int, t: int) -> list:
-    """깨짐 층 셋(조각 뒤 검은 띠, 밀린 조각 그림, 색 줄). 조각은 화면 상자 그대로에 그림을 SLICE_ZOOM배로 덮었을 때의
-    같은 줄을 옆으로 민 source를 칠한다(상자를 옮기면 화면 밖으로 나간다)."""
+    """깨짐 층(조각 뒤 검은 띠, 밀린 조각 그림과 반대로 절반 민 옅은 겹침, 주사선·잡음 점, 색 줄). 조각은 화면 상자
+    그대로에 그림을 SLICE_ZOOM배로 덮었을 때의 같은 줄을 옆으로 민 source를 칠한다(상자를 옮기면 화면 밖으로 나간다)."""
     count = _slice_count(t)
     rows = _slices(t, count) if count else (_slices(t, 1) if LONE_LINE[0] <= t < LONE_LINE[1] else [])
     width, height = PICTURE_SIZE
     seen_w, seen_h = width / SLICE_ZOOM, height / SLICE_ZOOM
     left, top = (width - seen_w) / 2, (height - seen_h) / 2
     unit_x, unit_y = seen_w / VIEW_W, seen_h / VIEW_H
-    strips, pieces, lines = _Layer(), _Layer(), _Layer()
+    strips, pieces, grain, lines = _Layer(), _Layer(), _Layer(), _Layer()
     for index, (y, rows_h, shift) in enumerate(rows):
         if count:
             strips.box(0, y, VIEW_W, rows_h, BLACK)
             pieces.picture((0, y, VIEW_W, rows_h), name, alpha,
                            source=(left - shift * unit_x, top + y * unit_y, seen_w, rows_h * unit_y))
+            pieces.picture((0, y, VIEW_W, rows_h), name, round(alpha * GHOST_ALPHA / 255),       # 색 번짐(반대로 절반)
+                           source=(left + shift / 2 * unit_x, top + y * unit_y, seen_w, rows_h * unit_y))
         lines.box((index * 41 + t // 3 * 23) % (VIEW_W // 2), y, VIEW_W // 2, 1, CYAN if index % 2 == 0 else PINK,
                   LINE_ALPHA)
-    return [strips.done(), pieces.done(), lines.done()]
+    if count:
+        for y in range(t % SCAN_STEP, VIEW_H, SCAN_STEP):
+            grain.box(0, y, VIEW_W, 1, BLACK, SCAN_ALPHA)
+        _noise(grain, t, NOISE_DOTS, 255)
+    return [strips.done(), pieces.done(), grain.done(), lines.done()]
+
+
+def _quiet_noise(t: int) -> list:
+    """'??? 글' 검은 화면(DARK_TO~SHOW_FROM)에 30틱마다 3틱 옅게 스치는 잡음 점·색 줄."""
+    every, ticks, dots = QUIET_NOISE
+    if not (DARK_TO <= t < SHOW_FROM and t % every < ticks):
+        return []
+    layer = _Layer()
+    _noise(layer, t, dots, QUIET_ALPHA)
+    layer.box((t * 7) % (VIEW_W // 2), (t * 13) % VIEW_H, VIEW_W // 2, 1, CYAN if t // every % 2 else PINK, QUIET_ALPHA)
+    return [layer.done()]
 
 
 def _shifted(layout: Layout, dx: int) -> Layout:
@@ -354,8 +396,10 @@ def _teaser(ending, edition, captain, t: int, motion: bool, tick: int, sizes) ->
             alpha, zoom = 255, 1.0
         picture.picture(*_cover("ending:teaser", zoom, alpha=alpha))
         layers.append(picture.done())
-        if motion and t >= SHUT_FROM:
+        if motion and (t >= SHUT_FROM or _in_glitch(t)):
             layers += _breakage("ending:teaser", 255, t)
+    if motion:
+        layers += _quiet_noise(t)
     alpha = _fade(t, LINE_FROM, LINE_TO, motion)
     if alpha:
         band.box(0, BAND_Y, VIEW_W, BAND_H, screens.DIM, round(BAND_ALPHA * alpha / 255))

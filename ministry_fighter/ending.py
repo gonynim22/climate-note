@@ -23,7 +23,7 @@ COMMON = ("dusk", "night", "spring")
 PICTURE_SIZE = (1344, 756)                               # 배율 6 화면(엔딩 설계 6.2)
 LIMIT_BYTES = 8 * 1024 * 1024                            # 엔딩 그림 전체 상한
 MIN_CREDITS = 4
-TEASER_TICKS = 1230                                      # 크레딧 중간 예고 20.5초(계획 2026-11-19, 그림 두 배·끝 문구 더함)
+TEASER_TICKS = 1290                                      # 크레딧 중간 예고 21.5초(계획 2026-11-19 20.5초 + 손질 다섯 2026-11-25 깨짐 1초)
 CARD_LINES = 2                                           # 예고 끝 문구의 줄 수 상한
 TEASER = "teaser"                                        # 예고 그림 이름
 
