@@ -137,6 +137,7 @@ class Game:
         self.ending_asking = False               # 엔딩에서 Esc로 '건너뛸까요?'를 묻는 중(menu_index 0 계속 보기·1 건너뛰기)
         self.gallery_cursor = 0                  # 엔딩 모음의 커서(칸 번호)
         self.evolving: str | None = None         # 진화 장면(mode evolve)의 보스. 다른 화면에서는 None
+        self._evolve_next: str | None = None     # 진화 장면을 거쳐 온 보스(첫 판 무대 변신, 손질 다섯 7.1). 진화·대진·겨루기 밖에서 지운다
         self.movelist_cursor = 0                 # 기술표 커서: 0 = 기본 조작, i ≥ 1 = move_list()[i − 1](기술표 C안)
         self.movelist_clock = 0                  # 기술표 시범 시계(들어올 때·줄을 바꿀 때·다시 보일 때 0)
         self.boss_losses = 0                     # 지금 보스 회전에서 진(비긴) 수. 메모리 전용(창을 다시 열면 0)
@@ -673,6 +674,8 @@ class Game:
         self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다
         if mode != "evolve":
             self.evolving = None
+        if mode not in ("evolve", "versus", "fight"):
+            self._evolve_next = None             # 진화 장면 → 대진 소개 → 겨루기 길에서 벗어나면(제목·오프닝·결과) 무대 변신 없음
 
     def _title(self) -> None:
         self.kind, self.bout, self.opponent, self.pick, self._single = None, None, None, None, None
@@ -718,7 +721,7 @@ class Game:
             self.kind, self.bout, self.opponent, self.pick, self._single = "tour", None, None, None, None
             self._bout_arena = None
             self._go("evolve")
-            self.evolving = saved.opponent[0]
+            self.evolving = self._evolve_next = saved.opponent[0]
         else:
             self._versus()
 
@@ -775,8 +778,11 @@ class Game:
         saved = self.progress.tournament
         self._bout_arena = tournament.arena_of(saved, self.edition.regular_arenas, self.edition.final_arena)
         # 보스 회전(3:1): 보스는 판을 이겨도 체력을 되찾지 않고, 컴퓨터는 결승 보정을 쓴다(진화 보스 설계 5·7절)
+        boss = self._evolve_next if saved.is_boss and saved.opponent[0] == self._evolve_next else None
+        self._evolve_next = None
+        base = self.edition.characters.get(self.edition.boss_bases.get(boss)) if boss is not None else None
         self.bout = TeamBout(self.edition.fighters, (saved.team, saved.opponent), start=(0, saved.beaten),
-                             recover=(True, not saved.is_boss), rivals=self.edition.rivals)
+                             recover=(True, not saved.is_boss), rivals=self.edition.rivals, evolve=base)
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_boss)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")

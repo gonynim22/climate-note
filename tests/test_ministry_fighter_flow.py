@@ -2307,3 +2307,53 @@ def test_pause_during_prelude_resumes_at_the_same_tick(edition):
     assert (match.prelude_tick, [f.x for f in match.fighters], [f.health for f in match.fighters]) == seen
     run(game, 1)
     assert match.prelude_tick == seen[0] + 1 and match.phase == "prelude"
+
+
+# ── 무대 변신은 진화 장면을 거친 보스 첫 판에만(손질 다섯 설계 7.1절, 2026-11-25) ──
+@pytest.mark.parametrize("skipped", [False, True])
+def test_stage_evolve_follows_the_evolve_scene_even_when_skipped(edition, skipped):
+    """진화 장면을 끝까지 보든 Esc·키로 건너뛰든 대진 소개 뒤 첫 판에 무대 변신이 붙는다(Review Focus 2)."""
+    game = won_round(make(edition, boss_saved(4))[0])
+    assert game.mode == "evolve"
+    if skipped:
+        run(game, flow.SKIP_GUARD)
+        press(game, "left")
+    else:
+        run(game, evolution.LENGTH)
+    assert game.mode == "versus"
+    run(game, VERSUS_TICKS)
+    show = game.bout.match.prelude
+    assert game.mode == "fight" and show is not None and show.kind == "evolve" and show.base.id == "finance"
+    assert game.bout.match.fighters[1].shown.id == "finance"
+
+
+def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
+    """보스에게 지고 다시 겨루기, 저장에서 이어 하기, 진화 장면 도중 숨겼다 이어 하기에는 무대 변신이 없다."""
+    game = won_round(make(edition, boss_saved(4))[0])
+    run(game, evolution.LENGTH + VERSUS_TICKS)
+    assert game.bout.match.prelude is not None
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    run(game, VERSUS_TICKS)
+    assert game.mode == "fight" and game.bout.match.prelude is None
+    saved_game, _ = make(edition, boss_saved(5))
+    to_fight(saved_game)
+    assert saved_game.bout.match.prelude is None
+    hidden, _ = make(edition, boss_saved(4), opening=shipped, play_opening=True)
+    hidden.show(True)
+    run(hidden, flow.SKIP_GUARD)
+    hidden.click()
+    won_round(hidden)
+    run(hidden, 100)
+    hidden.hidden()
+    hidden.show(True)
+    run(hidden, flow.SKIP_GUARD)
+    hidden.click()
+    watch = 0
+    while hidden.mode != "title" and watch < 3000:
+        hidden.tick()
+        watch += 1
+    settle_title(hidden)
+    to_fight(hidden)
+    assert hidden.bout.match.prelude is None

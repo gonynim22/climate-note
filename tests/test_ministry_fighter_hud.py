@@ -842,3 +842,50 @@ def test_prelude_layers_join_the_layout_only_during_the_prelude(edition):
     assert set(boxes) <= set(layout.boxes) and set(texts) <= set(layout.texts)
     run(match, prelude_module.RIVAL_TICKS)
     assert hud.prelude_layers(match, True) == ([], [])
+
+
+def _evolve_match(edition):
+    show = prelude_module.evolve(1, edition.characters["budget"])
+    return Match(edition.characters["climate"], edition.bosses["boss_budget"], prelude=show)
+
+
+def test_stage_evolve_faces_and_name_swap_with_the_body(edition):
+    match = _evolve_match(edition)
+    run(match, prelude_module.EVOLVE_SWAP - 1)
+    layout = hud.Hud().layout(match)
+    names_ = {text.text: text for text in layout.texts}
+    assert layout.portraits[1].character_id == "budget" and names_["기획처"].color == hud.WHITE
+    run(match, 1)
+    layout = hud.Hud().layout(match)
+    names_ = {text.text: text for text in layout.texts}
+    assert layout.portraits[1].character_id == "boss_budget" and names_["기획처"].color == hud.GOLD
+
+
+def test_stage_evolve_glow_hugs_the_body(edition):
+    """기운(보스 대표색)이 발밑에서 차오르고 90~149틱에 흰 빛이 몸 둘레(GLOW_SHAPE)만 덮는다. 화면 전체 상자는 없다."""
+    match = _evolve_match(edition)
+    boss = edition.bosses["boss_budget"]
+    run(match, 40)
+    aura, _ = hud.prelude_layers(match, True)
+    assert any(box.color == boss.accent for box in aura)
+    seen_white = False
+    while match.phase == "prelude":
+        boxes, texts = hud.prelude_layers(match, True)
+        assert not texts and all(box.w < VIEW_W // 2 for box in boxes), match.prelude_tick
+        feet = match.fighters[1].x // SUB - hud.stage_camera(match, True)
+        for box in boxes:
+            if box.color == hud.WHITE and box.w > 2:
+                seen_white = True
+                assert prelude_module.GLOW_FROM <= match.prelude_tick < prelude_module.GLOW_TO
+                assert feet - 20 <= box.x and box.x + box.w <= feet + 20 and GROUND_Y - 58 <= box.y, box
+        run(match, 1)
+    assert seen_white
+
+
+def test_stage_evolve_without_motion_cuts_at_the_swap(edition):
+    match = _evolve_match(edition)
+    while match.phase == "prelude":
+        assert hud.prelude_layers(match, False) == ([], []), match.prelude_tick
+        expected = "budget" if match.prelude_tick < prelude_module.EVOLVE_SWAP else "boss_budget"
+        assert match.fighters[1].shown.id == expected
+        run(match, 1)

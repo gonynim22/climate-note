@@ -2112,3 +2112,42 @@ def test_rival_prelude_draws_within_a_tick_at_zoom_six(edition):
     show = prelude.rival(((0, rival.lines[rival.first]), (1, rival.lines[rival.second])))
     match = Match(edition.characters[rival.first], edition.characters[rival.second], prelude=show)
     assert _prelude_paint_ms(edition, match, range(0, prelude.RIVAL_TICKS, 10)) < 16
+
+
+def _evolve_prelude_match(edition):
+    from ministry_fighter import prelude
+    return Match(edition.characters["climate"], edition.bosses["boss_budget"],
+                 prelude=prelude.evolve(1, edition.characters["budget"]))
+
+
+def test_stage_evolve_keeps_three_sheets_then_two(edition):
+    """무대 변신 동안은 시트 셋(내 캐릭터·바탕·보스)을 펼쳐 두고, 몸이 바뀐 뒤 바탕 시트를 놓는다(설계 7.1)."""
+    from ministry_fighter import prelude
+    match = _evolve_prelude_match(edition)
+    scene = render.ScenePainter(edition, hd=True)
+    scene.paint_scaled(match, 3)
+    assert all(scene.hd_atlas(ident).loaded for ident in ("climate", "budget", "boss_budget"))
+    while match.prelude_tick < prelude.EVOLVE_SWAP:
+        match.step(InputFrame(), InputFrame())
+    scene.paint_scaled(match, 3)
+    assert scene.hd_atlas("boss_budget").loaded and not scene.hd_atlas("budget").loaded
+
+
+def test_stage_evolve_flashes_at_most_three_times_a_second(edition):
+    from test_ministry_fighter_evolution import _swings
+    match = _evolve_prelude_match(edition)
+    scene = render.ScenePainter(edition)
+    light = []
+    while match.phase == "prelude":
+        image = scene.paint_scaled(match, 1)
+        light.append(_relative_luminance(image))
+        match.step(InputFrame(), InputFrame())
+    marks = _swings(light)
+    worst = max(sum(1 for mark in marks if start <= mark < start + 60) for start in range(len(light) - 60))
+    assert worst // 2 <= 3, marks
+
+
+def test_stage_evolve_draws_within_a_tick_at_zoom_six(edition):
+    from ministry_fighter import prelude
+    match = _evolve_prelude_match(edition)
+    assert _prelude_paint_ms(edition, match, range(0, prelude.EVOLVE_TICKS, 10)) < 16

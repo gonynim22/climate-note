@@ -419,7 +419,37 @@ def prelude_layers(match, motion: bool = True) -> tuple:
         _bubble(match, show, motion, boxes, texts)
         if motion:
             _sparks(match, boxes)
+    elif motion:
+        _aura(match, show, boxes)
     return boxes, texts
+
+
+AURA_ROWS = ((-8, 16, 3), (-12, 24, 2), (-16, 32, 1))   # 기운 상자: (발 기준 왼쪽, 폭, 알파 나눔). 가운데가 진하다
+AURA_ALPHA, AURA_HEIGHT = (20, 70), 60                  # 기운 알파(처음 → 끝), 가장 높이 차오른 도트
+
+
+def _aura(match, show, boxes: list) -> None:
+    """무대 변신(설계 7.1): 0~90틱 발밑에서 보스 대표색 기운이 차오르고 작은 흰 점 넷이 몸으로 모인다 → 90~149틱
+    GLOW_SHAPE 흰 빛(EVOLVE_SWAP에 가장 밝다, 엔딩 장면 ①과 같은 모양·세기). 몸 둘레만 덮는다(화면 전체 번쩍 없음)."""
+    tick, fighter = match.prelude_tick, match.fighters[show.side]
+    feet = _screen_x(match, fighter)
+    if tick < prelude_rules.AURA_TO:
+        rise = tick / prelude_rules.AURA_TO
+        alpha = round(AURA_ALPHA[0] + (AURA_ALPHA[1] - AURA_ALPHA[0]) * rise)
+        height = max(2, round(AURA_HEIGHT * rise))
+        for left, width, share in AURA_ROWS:
+            boxes.append(Box(feet + left, GROUND_Y - height, width, height, fighter.character.accent, alpha // share))
+        for index, (start_x, start_y) in enumerate(((-30, -70), (30, -66), (-26, -12), (28, -16))):
+            x = feet + round(start_x * (1 - rise))
+            y = GROUND_Y - 30 + round((start_y + 30) * (1 - rise))
+            boxes.append(Box(x, y, 2 if index % 2 else 1, 1, WHITE))
+    if prelude_rules.GLOW_FROM <= tick < prelude_rules.GLOW_TO:
+        swap = prelude_rules.EVOLVE_SWAP
+        reach = (swap - prelude_rules.GLOW_FROM) if tick < swap else (prelude_rules.GLOW_TO - swap)
+        alpha = round(prelude_rules.GLOW_PEAK * (1 - abs(tick - swap) / reach))
+        for left, top, width, height in prelude_rules.GLOW_SHAPE:
+            boxes.append(Box(feet + left, GROUND_Y + top, width, height, WHITE,
+                             round(alpha / len(prelude_rules.GLOW_SHAPE))))
 
 
 def _screen_x(match, fighter) -> int:

@@ -332,3 +332,23 @@ def test_the_same_pair_does_not_repeat_in_a_bout(characters):
 def test_mirror_and_no_rivals_mean_no_prelude(characters):
     assert _rival_bout(characters, (("climate",) * 3, ("climate",) * 3)).match.prelude is None
     assert TeamBout(characters, (("climate", "defense", "budget"), ("industry", "labor", "sme"))).match.prelude is None
+
+
+# ── 무대 변신(손질 다섯 설계 7.1절, 2026-11-25) ──
+def test_evolve_prelude_only_on_the_first_round():
+    """보스 회전 첫 판에만: 오른쪽(보스 자리)에 원래 모습(기획처)이 0~104틱, 105틱부터 보스. 다음 판에는 없다.
+    맞수 짝이 겹쳐도(복지부 ↔ 기획처는 보스가 아니라 바탕) 무대 변신이 이긴다."""
+    from ministry_fighter import content as content_module, prelude
+    edition = content_module.load_edition(DATA)
+    bout = TeamBout(edition.fighters, (("welfare", "defense", "climate"), ("boss_budget",)),
+                    recover=(True, False), rivals=edition.rivals, evolve=edition.characters["budget"])
+    show = bout.match.prelude
+    assert show.kind == "evolve" and show.side == 1 and show.base.id == "budget"
+    boss = bout.match.fighters[1]
+    assert boss.character.id == "boss_budget" and boss.shown.id == "budget"
+    tick(bout, prelude.EVOLVE_SWAP - 1)
+    assert boss.shown.id == "budget"
+    tick(bout)
+    assert boss.shown.id == "boss_budget"
+    finish_round(bout, left=True)
+    assert bout.match.prelude is None
