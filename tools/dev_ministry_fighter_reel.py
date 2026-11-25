@@ -18,8 +18,11 @@
 - `--lineup budget,finance,…`: 새 캐릭터 겉모습을 기준 캐릭터(기후부·국방부) 옆에 3칸씩 줄 세워 같은 공통 동작
   (서기·걷기·기본기 넷·앉기·점프·막기·맞기·지침·이김)을 함께 하는 `<out>/lineup_frames/`와 `lineup.mp4`(초당 12장)를
   낸다. 명단에 오르기 전(고유 동작이 없을 때)에도 그림 자료만으로 만든다. 4단계 묶음마다 이 영상으로 겉모습을 승인받는다.
-- `--evolve boss_finance|boss_budget`: 그 보스의 진화 장면(6.5초)과 이어지는 대진 소개 앞부분을 게임 창과 같은 그림으로
+- `--evolve boss_finance|boss_budget`: 그 보스의 진화 장면(8.5초)과 이어지는 대진 소개 앞부분을 게임 창과 같은 그림으로
   `<out>/evolve_frames/`와 `evolve.mp4`(초당 30장)에 낸다. `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
+- `--prelude LEFT:RIGHT [--boss]`: 겨루기 앞 연출(손질 다섯 2026-11-25). 맞수 짝이면 대진 소개 뒤 첫 판의 맞수
+  말풍선부터, `--boss`면(RIGHT는 보스) 진화 장면 → 대진 소개 → 무대 변신부터 등장이 끝나고 1초까지를 게임 창과 같은
+  그림으로 `<out>/prelude_frames/`와 `prelude.mp4`(초당 30장)에 낸다.
 - `--ending <주장>`: 그 주장의 엔딩 86.5초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
   낸다. `--still`이면 움직임 끄기로, `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
 - `--launch [IDS]`: 올려치기 모음(콤보 둘째 묶음). 캐릭터마다 보기 콤보를 실제 게임 그림으로 `<out>/launch_frames/`와
@@ -79,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--zoom", type=int, default=MATCH_ZOOM, metavar="K",
                         help=f"--match·--arenas: 화면 배율(기본 {MATCH_ZOOM}, 배율 6이 1344×756).")
     parser.add_argument("--evolve", metavar="ID", help="진화 장면을 녹화한다(보스 식별자, evolve_frames/, evolve.mp4).")
+    parser.add_argument("--prelude", metavar="LEFT:RIGHT",
+                        help="겨루기 앞 연출을 녹화한다(맞수 짝, --boss면 RIGHT는 보스: 진화 장면부터, prelude_frames/).")
+    parser.add_argument("--boss", action="store_true", help="--prelude: 보스 회전(진화 장면·무대 변신)으로.")
     parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 86.5초를 녹화한다(ending_frames/, ending.mp4).")
     parser.add_argument("--still", action="store_true", help="--ending: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
     parser.add_argument("--screens", action="store_true", help="메뉴 화면 사진 아홉 장을 쓴다(screens/, 배율 3).")
@@ -790,6 +796,60 @@ def _evolve_game(ident: str):
     return render.GamePainter(edition, shipped), game
 
 
+PRELUDE_TAIL = 60                                      # 앞 연출 녹화: 겨루기가 시작된 뒤 담는 틱
+PRELUDE_LIMIT = 3000                                   # 앞 연출 녹화가 끝나지 않으면 멈추는 틱
+
+
+def _prelude_game(left: str, right: str, boss: bool):
+    """앞 연출 녹화용 (그리기, 게임): 보스면 진화 장면을 막 시작한 게임(_evolve_game, 내 팀 첫 사람 LEFT), 아니면 내 팀 LEFT
+    셋 대 RIGHT 셋 첫 회전의 대진 소개."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, opening, render
+    from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import TEAM_STAGES, Tournament
+
+    edition = content.load_edition(content.data_folder())
+    shipped = opening.load_opening(content.data_folder(), edition)
+    if boss:
+        bosses = tuple((ident,) for ident in edition.bosses)
+        rounds = (("defense", "climate", "defense"),) * TEAM_STAGES + bosses
+        saved = Tournament((left, "defense", "budget"), rounds, TEAM_STAGES + bosses.index((right,)))
+        game = Game(edition, Progress(tournament=saved), opening=shipped)
+        game._next_round()                               # 앞 회전을 이긴 결과 화면에서 Z를 누른 것과 같다(진화 장면)
+    else:
+        rounds = ((right,) * 3,) + (("defense", "climate", "defense"),) * (TEAM_STAGES - 1)
+        game = Game(edition, Progress(tournament=Tournament((left,) * 3, rounds, 0)), opening=shipped)
+        game._versus()
+    return render.GamePainter(edition, shipped, hd=True), game            # 게임 창 기본값(새 그림 시트)과 같게
+
+
+def write_prelude(left: str, right: str, out: Path, k: int = 4, boss: bool = False) -> tuple:
+    """앞 연출 녹화: (prelude_frames/ 폴더, 녹화한 장마다의 차례(화면 mode, 겨루는 중이면 판 phase)). 등장 뒤
+    PRELUDE_TAIL틱까지. 겨루는 동안 내 쪽은 아무 키도 누르지 않는다(앞 연출·등장은 입력을 받지 않는다)."""
+    painter, game = _prelude_game(left, right, boss)
+    folder = out / "prelude_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    phases, fighting, count = [], 0, 0
+    for tick in range(PRELUDE_LIMIT):
+        match = game.match if game.mode == "fight" else None
+        phase = match.phase if match is not None else game.mode
+        if tick % OPENING_STEP == 0:
+            if not painter.frame(game, k).save(str(folder / f"{count:04d}.png")):
+                raise OSError(f"쓰지 못했습니다: {folder}")
+            phases.append(phase)
+            count += 1
+        if phase == "fight":
+            fighting += 1
+            if fighting >= PRELUDE_TAIL:
+                break
+        game.tick()
+    return folder, phases
+
+
 def write_evolve(ident: str, out: Path, k: int = 4) -> Path:
     """진화 장면과 대진 소개 앞부분(EVOLVE_TAIL틱)을 OPENING_STEP 틱마다 앱 그리기(k배)로 evolve_frames/에 쓴다."""
     from ministry_fighter import evolution
@@ -980,7 +1040,7 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
     if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
-            or args.evolve or args.screens or args.ending or args.launch is not None):
+            or args.evolve or args.screens or args.ending or args.launch is not None or args.prelude):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
               " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화), --evolve(진화 장면)"
               " 또는 --screens(메뉴 화면 사진), --launch(올려치기 모음)")
@@ -1013,6 +1073,20 @@ def main(argv=None) -> int:
         frames = write_evolve(args.evolve, out)
         print(f"진화 장면 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "evolve.mp4", 60 // OPENING_STEP):
+            return 1
+    if args.prelude:
+        names = args.prelude.split(":")
+        if str(ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(ROOT / "src"))
+        from ministry_fighter import content
+        edition = content.load_edition(content.data_folder())
+        rights = edition.bosses if args.boss else edition.characters
+        if len(names) != 2 or names[0] not in edition.characters or names[1] not in rights:
+            print(f"--prelude는 LEFT:RIGHT(명단 식별자, --boss면 RIGHT는 보스: {', '.join(edition.bosses)})입니다")
+            return 2
+        frames, _ = write_prelude(*names, out, k=args.zoom, boss=args.boss)
+        print(f"앞 연출 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "prelude.mp4", 60 // OPENING_STEP):
             return 1
     if args.ending:
         if args.time:

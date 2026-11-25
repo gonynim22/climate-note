@@ -1212,7 +1212,7 @@ def test_the_last_boss_aura_is_translucent_without_a_grey_fringe():
 
 
 def test_reel_records_the_evolution_scene(qapp, tmp_path):
-    """진화 장면 녹화(--evolve ID): 장면 6.5초와 이어지는 대진 소개 앞부분을 두 틱마다 한 장."""
+    """진화 장면 녹화(--evolve ID): 장면 8.5초와 이어지는 대진 소개 앞부분을 두 틱마다 한 장."""
     from ministry_fighter import evolution
     frames = reel.write_evolve("boss_budget", tmp_path, k=1)
     assert len(list(frames.glob("*.png"))) == (evolution.LENGTH + reel.EVOLVE_TAIL) // reel.OPENING_STEP
@@ -1602,3 +1602,25 @@ def test_teaser_logo_boxes_cover_every_emblem_inside_the_picture():
         x, y, w, h = mark["box"]
         assert 0 <= x and 0 <= y and x + w <= 1344 and y + h <= 756 and 6 <= w <= 160 and 6 <= h <= 120, mark
         assert teaser_logos.is_color(mark["color"]), mark
+
+
+# ── 겨루기 앞 연출 녹화(손질 다섯 2026-11-25) ──
+def test_reel_prelude_writes_the_rival_prelude(qapp, tmp_path):
+    """--prelude climate:industry: 대진 소개 뒤 첫 판의 맞수 연출부터 등장이 끝나고 1초까지를 두 틱마다 한 장."""
+    from ministry_fighter import prelude
+    frames, phases = reel.write_prelude("climate", "industry", tmp_path, k=1)
+    assert "prelude" in phases and phases[-1] == "fight"
+    assert len(list(frames.glob("*.png"))) >= prelude.RIVAL_TICKS // reel.OPENING_STEP
+
+
+def test_reel_prelude_boss_goes_through_the_evolve_scene(qapp, tmp_path):
+    """--prelude climate:boss_budget --boss: 진화 장면 → 대진 소개 → 무대 변신 → 등장 → 겨루기 1초."""
+    from ministry_fighter import evolution, prelude
+    frames, phases = reel.write_prelude("climate", "boss_budget", tmp_path, k=1, boss=True)
+    assert phases[0] == "evolve" and "prelude" in phases and phases[-1] == "fight"
+    assert len(list(frames.glob("*.png"))) >= (evolution.LENGTH + prelude.EVOLVE_TICKS) // reel.OPENING_STEP
+
+
+def test_reel_prelude_refuses_unknown_names(tmp_path):
+    assert reel.main(["--prelude", "climate:nobody", "--out", str(tmp_path)]) == 2
+    assert reel.main(["--prelude", "climate", "--out", str(tmp_path)]) == 2
