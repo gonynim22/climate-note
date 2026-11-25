@@ -1278,15 +1278,15 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
 
 
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
-    """엔딩 녹화는 85.5초(5130틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    """엔딩 녹화는 86.5초(5190틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
-    assert len(list(folder.glob("*.png"))) == 5130 // reel.OPENING_STEP == 2565
+    assert len(list(folder.glob("*.png"))) == 5190 // reel.OPENING_STEP == 2595
 
 
 def test_ending_paint_times_cover_every_tick(qapp):
-    """그리기 시간은 엔딩 틱마다 하나씩(5130개), 모두 0 이상이다."""
+    """그리기 시간은 엔딩 틱마다 하나씩(5190개), 모두 0 이상이다."""
     times = reel.ending_paint_times("climate", k=1)
-    assert len(times) == 5130 and min(times) >= 0
+    assert len(times) == 5190 and min(times) >= 0
 
 
 def test_preview_can_start_at_the_ending():
@@ -1559,3 +1559,46 @@ def test_preview_tool_draws_fine_sheets_unless_dots_is_asked():
             assert report["hd"] is expected
         finally:
             shutil.rmtree(Path(report["run_dir"]).resolve(), ignore_errors=True)
+
+
+# ── 2027 예고 그림 상징만 색 살리기(손질 다섯 설계 9절, 2026-11-25) ──
+def _grey_with_marks(size=(64, 32)):
+    from PIL import Image
+    original = Image.new("RGB", size, (40, 42, 50))
+    colored = original.copy()
+    colored.putpixel((10, 10), (220, 30, 30))                    # 상자 안 빨간 상징
+    colored.putpixel((50, 20), (30, 200, 60))                    # 상자 밖 초록(덧붙이면 안 된다)
+    colored.putpixel((12, 12), (45, 47, 55))                     # 상자 안이지만 채도가 오르지 않은 흔들림
+    return original, colored
+
+
+def test_teaser_logos_composite_changes_only_inside_boxes():
+    from tools.ministry_fighter_art import teaser_logos
+    original, colored = _grey_with_marks()
+    boxes = [(6, 6, 12, 12)]
+    out = teaser_logos.composite(original, colored, boxes)
+    assert out.size == original.size
+    assert teaser_logos.outside_changed(original, out, boxes) == 0
+    red = out.getpixel((10, 10))
+    assert red[0] > 150 and red[1] < 80                          # 상징 색이 들어왔다
+    assert out.getpixel((12, 12)) == original.getpixel((12, 12))  # 채도가 오르지 않은 곳은 원본
+
+
+def test_teaser_logos_tint_keeps_outside_pixels():
+    from tools.ministry_fighter_art import teaser_logos
+    original, _ = _grey_with_marks()
+    original.putpixel((10, 10), (90, 92, 100))                   # 상자 안 조금 밝은 상징 획
+    out = teaser_logos.tint(original, [(6, 6, 12, 12)], ["#2E9BE8"])
+    assert teaser_logos.outside_changed(original, out, [(6, 6, 12, 12)]) == 0
+    r, g, b = out.getpixel((10, 10))
+    assert b > r + 30                                            # 밝은 획에 색이 입혀졌다
+
+
+def test_teaser_logo_boxes_cover_every_emblem_inside_the_picture():
+    from tools.ministry_fighter_art import teaser_logos
+    marks = teaser_logos.load_marks()
+    assert len(marks) == 16                                      # 그림의 시도 상징 열여섯(2026-11-18 요청서)
+    for mark in marks:
+        x, y, w, h = mark["box"]
+        assert 0 <= x and 0 <= y and x + w <= 1344 and y + h <= 756 and 6 <= w <= 160 and 6 <= h <= 120, mark
+        assert teaser_logos.is_color(mark["color"]), mark
