@@ -992,6 +992,27 @@ def test_rival_bolt_when_fighters_stand_close(edition, where):
             assert len(_white_columns(boxes)) <= 2 * hud.FLASH_R + 1, tick
 
 
+def test_rival_bolt_never_covers_the_bubble(edition):
+    """설계 6.4 '실패로 보는 것': 여섯 쌍·양쪽 자리·움직임 켬·끔으로 앞 연출 내내 번개·섬광·불티 상자는 말풍선 꼬리
+    아래(BOLT_ZONE)·땅 위·화면 안이고 말풍선 상자와 겹치지 않는다(최종 검토: 자르기를 없애면 91틱 불티가 꼬리에 겹친다)."""
+    def overlaps(a, b) -> bool:
+        return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+    for rival in edition.rivals:
+        for swap in (False, True):
+            for motion in (True, False):
+                match = _rival_between(edition, rival, swap)
+                while match.phase == "prelude":
+                    bolt, bubble, words = [], [], []
+                    hud._bolt(match, match.prelude, motion, bolt)
+                    hud._bubble(match, match.prelude, motion, bubble, words)
+                    where = (rival.first, swap, motion, match.prelude_tick)
+                    for box in bolt:
+                        assert box.y >= BOLT_ZONE and box.y + box.h <= GROUND_Y, (where, box)
+                        assert 0 <= box.x and box.x + box.w <= VIEW_W, (where, box)
+                        assert not any(overlaps(box, other) for other in bubble), (where, box)
+                    run(match, 1)
+
+
 def test_rival_bolt_box_count_stays_small(edition):
     """체험판(브라우저 Python)도 같은 상자를 칠하니 한 틱 상자 수를 500 아래로."""
     most = 0
