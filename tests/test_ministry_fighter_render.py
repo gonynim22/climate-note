@@ -1401,7 +1401,7 @@ def test_hud_boxes_keep_their_alpha(painter, edition):
     dimmed = rgb(painter.paint(match))[100, 112]          # 띠 밖 바닥(y 100): 결과 때 가라앉힌다
     plain = rgb(painter.paint(match, final=False))[100, 112]
     assert tuple(dimmed) != tuple(plain) and tuple(dimmed) != color(hud.INK)
-    assert sum(dimmed) < sum(plain)
+    assert dimmed.astype(int).sum() < plain.astype(int).sum()     # uint8 그대로 더하면 256에서 넘친다
 
 
 def test_pause_menu_is_painted_over_banners(edition):
@@ -1423,7 +1423,7 @@ def test_pause_menu_is_painted_over_banners(edition):
                               source.shape[:2])          # 가장 밝은 불투명 화소
     y, x = round(hud.BANNER_Y * 3) + sy * 3 + 1, round((VIEW_W / 2 - hud.BANNER_SIZES["ready"][0] / 2) * 3) + sx * 3 + 1
     assert tuple(fighting[y, x]) == tuple(source[sy, sx, :3])          # 겨루는 화면: READY가 그대로
-    assert sum(paused[y, x]) < sum(fighting[y, x])                     # 멈춤: 멈춤 층의 가라앉힘이 READY 위에
+    assert paused[y, x].astype(int).sum() < fighting[y, x].astype(int).sum()   # 멈춤: 멈춤 층의 가라앉힘이 READY 위에
 
 
 def test_missing_banner_file_leaves_the_picture_empty(edition, monkeypatch, tmp_path):

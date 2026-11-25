@@ -156,6 +156,11 @@ def test_image_file_prefers_png_and_falls_back_to_packed_webp(tmp_path):
 
 
 # ── 실제 자료 ──
+# 실제 자료를 모두 무손실 WebP로 바꾸는 고정물이 혼자 돌 때 약 2분이고, 이를 처음 쓰는 시험의 준비 시간에 들어간다.
+# 다른 무거운 작업과 겹치면 기본 한도 120초를 넘겨 멈췄다(2026-11-25 quick 두 판). 이 고정물을 쓰는 시험만 600초로 늘린다.
+PACKING = pytest.mark.timeout(600)
+
+
 @pytest.fixture(scope="module")
 def packed(tmp_path_factory):
     target = tmp_path_factory.mktemp("ministry-fighter-pack") / "data"
@@ -166,6 +171,7 @@ def _premultiplied(path: Path) -> QImage:
     return QImage(str(path)).convertToFormat(QImage.Format_ARGB32_Premultiplied)
 
 
+@PACKING
 def test_real_data_packs_smaller_without_png_or_replaced_dots(packed):
     target, report = packed
     edition = content.load_edition(DATA)
@@ -178,6 +184,7 @@ def test_real_data_packs_smaller_without_png_or_replaced_dots(packed):
         assert (target / "2026" / "sprites" / f"{ident}.json").is_file()
 
 
+@PACKING
 def test_every_packed_picture_decodes_to_the_same_pixels_in_qt(packed, qapp):
     """EXE가 쓰는 Qt의 WebP 읽기로 풀어도 저장소 PNG와 화소가 같다(미리 곱한 알파: 게임이 칠하는 형식)."""
     target, _report = packed
@@ -191,6 +198,7 @@ def test_every_packed_picture_decodes_to_the_same_pixels_in_qt(packed, qapp):
     assert checked > 100
 
 
+@PACKING
 def test_game_loads_the_packed_data(packed, qapp):
     target, _report = packed
     edition = content.load_edition(target)
@@ -205,6 +213,7 @@ def test_game_loads_the_packed_data(packed, qapp):
         assert character.art.suffix == ".webp" and character.art_size == source.fighters[ident].art_size
 
 
+@PACKING
 def test_old_dots_may_be_missing_only_when_new_art_covers_the_character(packed, tmp_path, qapp):
     import shutil
     target, _report = packed
@@ -265,6 +274,7 @@ def _tour(folder: Path, monkeypatch) -> list:
     return [shot.convertToFormat(QImage.Format_ARGB32_Premultiplied) for shot in shots]
 
 
+@PACKING
 def test_packed_data_draws_the_same_screens_as_the_repository_data(packed, qapp, monkeypatch):
     target, _report = packed
     before, after = _tour(DATA, monkeypatch), _tour(target, monkeypatch)
@@ -273,6 +283,7 @@ def test_packed_data_draws_the_same_screens_as_the_repository_data(packed, qapp,
     assert differ == []
 
 
+@PACKING
 def test_pack_copies_music_files_as_they_are(packed):
     """곡 자료(.mid)는 바꾸지 않고 그대로 묶는다(음악 설계 9절)."""
     target, _ = packed

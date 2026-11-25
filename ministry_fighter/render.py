@@ -728,7 +728,6 @@ class ScenePainter:
         if not any(fine.values()):
             return upscale(self.paint(match, marks=marks, again=again, final=final, outcome=outcome, arena=arena,
                                       motion=motion), k)
-        self._new_match(match)
         camera = hud.stage_camera(match, motion)
         backdrop = self.backdrop(arena)
         wade = backdrop.arena.wade if backdrop is not None else None

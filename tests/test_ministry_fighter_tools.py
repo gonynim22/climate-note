@@ -1584,6 +1584,27 @@ def test_teaser_logos_composite_changes_only_inside_boxes():
     assert out.getpixel((12, 12)) == original.getpixel((12, 12))  # 채도가 오르지 않은 곳은 원본
 
 
+def test_teaser_logos_composite_uses_the_given_feather():
+    """feather 인자가 흐림 폭이다(전에는 켬끔만 보고 늘 FEATHER로 흐렸다, 손질 다섯 최종 검토의 미룬 사소)."""
+    from PIL import Image
+    from tools.ministry_fighter_art import teaser_logos
+    original = Image.new("RGB", (40, 40), (40, 42, 50))
+    colored = Image.new("RGB", (40, 40), (80, 84, 100))          # 다시 칠한 그림의 바탕: 채도는 같고 밝기만 두 배
+    colored.paste((220, 30, 30), (16, 16, 22, 22))               # 상자 안 6×6 빨간 상징(x 16~21)
+    boxes = [(4, 4, 32, 32)]
+    sharp, narrow, middle, wide = (teaser_logos.composite(original, colored, boxes, feather=f) for f in (0, 1, 2, 4))
+    assert len({out.tobytes() for out in (narrow, middle, wide)}) == 3   # 폭마다 결과가 다르다(옛 코드는 셋이 같았다)
+    beside, near, far = (22, 19), (24, 19), (27, 19)             # 상징 오른쪽 1·3·6화소
+    assert sharp.getpixel(beside) == original.getpixel(beside)   # 흐리지 않으면 상징만 가져온다
+    assert narrow.getpixel(beside) != original.getpixel(beside)  # 흐림 1은 바로 옆만 섞는다
+    assert narrow.getpixel(near) == original.getpixel(near)
+    assert middle.getpixel(near) != original.getpixel(near)      # 흐림 2는 3화소까지
+    assert middle.getpixel(far) == original.getpixel(far)
+    assert wide.getpixel(far) != original.getpixel(far)          # 흐림 4는 6화소까지
+    for out in (sharp, narrow, middle, wide):
+        assert teaser_logos.outside_changed(original, out, boxes) == 0
+
+
 def test_teaser_logos_tint_keeps_outside_pixels():
     from tools.ministry_fighter_art import teaser_logos
     original, _ = _grey_with_marks()

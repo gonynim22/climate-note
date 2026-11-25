@@ -126,8 +126,6 @@ def fit_box(box: tuple, size: tuple) -> tuple:
     return x + (w - width) / 2, y + (h - height) / 2, width, height
 
 
-
-
 class _Layer:
     def __init__(self):
         self.boxes, self.portraits, self.texts, self.figures, self.arts, self.pictures = [], [], [], [], [], []

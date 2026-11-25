@@ -16,7 +16,7 @@
   장치 오류로 꺼진 것은 숨겼다 보이거나(stop) M으로 껐다 켜면 한 번 더 시도한다(나중에 이어폰을 꽂는 PC, 최종 검토 I3).
   곡 파일이 없거나 깨졌으면 그 곡만 조용하고 한 번 기록한다. 게임은 언제나 그대로 논다.
 - 시험은 실제 장치를 열지 않는다(tests/conftest.py가 make_player를 SilentPlayer로 바꾼다).
-- 효과음(Effects, 효과음 설계 4.5절, 2026-11-20): 음악과 따로 waveOut 장치 하나. 창을 만들 때 작업 스레드에서 열 가지를 굽고
+- 효과음(Effects, 효과음 설계 4.5절, 2026-11-20): 음악과 따로 waveOut 장치 하나. 창을 만들 때 작업 스레드에서 효과음 전부(sfx.NAMES)를 굽고
   (효과음을 꺼도), 화면을 갱신할 때마다 play(모은 소리, 켬, 들림)로 우선이 가장 높은 하나를 튼다. 울리는 소리가 더 높은
   우선이고 아직 끝나지 않았으면 건너뛴다(같거나 높으면 끊고 튼다). 장치 오류는 한 번 기록하고 효과음만 끄며, 숨김(stop)이나
   끔을 거치면 한 번 더 시도한다. numpy가 없으면 다시 시도하지 않는다.
@@ -474,7 +474,7 @@ class Effects:
 
     # ── 창이 부른다 ──
     def start(self) -> None:
-        """열 가지를 작업 스레드에서 굽는다(한 번만, 효과음을 꺼도)."""
+        """효과음 전부(sfx.NAMES)를 작업 스레드에서 굽는다(한 번만, 효과음을 꺼도)."""
         if self._closed or self._job is not None or self._baked is not None or self._bake_off:
             return
         self._job = self._pool().submit(sfx.render_all, SFX_VOLUME)

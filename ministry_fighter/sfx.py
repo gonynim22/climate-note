@@ -1,4 +1,4 @@
-"""정부대전 효과음 합성(효과음 설계 4.4절, 2026-11-20): 열 가지 짧은 소리를 옛 게임기 소리(네모파·삼각파·잡음)로 굽는다.
+"""정부대전 효과음 합성(효과음 설계 4.4절, 2026-11-20): 짧은 소리(NAMES 전부)를 옛 게임기 소리(네모파·삼각파·잡음)로 굽는다.
 Qt를 쓰지 않는다(앱 sound.Effects와 웹 체험판 music_web.py가 같이 쓴다).
 
 - 이름·우선은 설계 표 그대로다. 판(match.Match.sounds)이 이 이름을 적고, 앱은 우선이 높은 하나를, 체험판은 겹쳐 튼다.
@@ -141,7 +141,7 @@ def render(name: str, gain: float = 1.0) -> Pcm:
 
 
 def render_all(gain: float = 1.0) -> dict:
-    """모두({이름: Pcm}, 열두 가지)."""
+    """모두({이름: Pcm}, NAMES 전부)."""
     return {name: render(name, gain) for name in NAMES}
 
 

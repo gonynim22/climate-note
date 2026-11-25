@@ -1,4 +1,4 @@
-"""「정부대전」 효과음 합성(ministry_fighter/sfx, 효과음 설계 4.4절): 열 가지 이름·우선, 길이·최고 크기·딸깍 없음·같은 출력."""
+"""「정부대전」 효과음 합성(ministry_fighter/sfx, 효과음 설계 4.4절): 열두 가지 이름·우선, 길이·최고 크기·딸깍 없음·같은 출력."""
 import numpy as np
 import pytest
 

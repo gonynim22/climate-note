@@ -58,9 +58,9 @@ def _quantile(grey: Image.Image, share: float) -> int:
     return 255
 
 
-def _soft(mask: Image.Image, boxes) -> Image.Image:
-    """가장자리를 흐리되 상자 밖으로는 번지지 않게 상자 가면으로 다시 자른다."""
-    return ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(FEATHER)), _box_mask(mask.size, boxes))
+def _soft(mask: Image.Image, boxes, feather: int) -> Image.Image:
+    """가장자리를 feather 화소만큼 흐리되 상자 밖으로는 번지지 않게 상자 가면으로 다시 자른다."""
+    return ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(feather)), _box_mask(mask.size, boxes))
 
 
 def composite(original: Image.Image, colored: Image.Image, boxes, feather: int = FEATHER) -> Image.Image:
@@ -69,7 +69,7 @@ def composite(original: Image.Image, colored: Image.Image, boxes, feather: int =
     rise = ImageChops.subtract(colored.convert("HSV").getchannel("S"), original.convert("HSV").getchannel("S"))
     picked = ImageChops.multiply(rise.point(lambda v: 255 if v > LIFT else 0), _box_mask(original.size, boxes))
     if feather:
-        picked = ImageChops.lighter(picked, _soft(picked, boxes))
+        picked = ImageChops.lighter(picked, _soft(picked, boxes, feather))
     return Image.composite(colored, original, picked)
 
 
