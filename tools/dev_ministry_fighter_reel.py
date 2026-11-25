@@ -797,6 +797,7 @@ def _evolve_game(ident: str):
 
 
 PRELUDE_TAIL = 60                                      # 앞 연출 녹화: 겨루기가 시작된 뒤 담는 틱
+FPS_REAL = 30                                          # 앞 연출 녹화: 실제 시간 1/30초마다 한 장(겨루는 화면 48틱/초도 실제 빠르기)
 PRELUDE_LIMIT = 3000                                   # 앞 연출 녹화가 끝나지 않으면 멈추는 틱
 
 
@@ -827,17 +828,18 @@ def _prelude_game(left: str, right: str, boss: bool):
 
 def write_prelude(left: str, right: str, out: Path, k: int = 4, boss: bool = False) -> tuple:
     """앞 연출 녹화: (prelude_frames/ 폴더, 녹화한 장마다의 차례(화면 mode, 겨루는 중이면 판 phase)). 등장 뒤
-    PRELUDE_TAIL틱까지. 겨루는 동안 내 쪽은 아무 키도 누르지 않는다(앞 연출·등장은 입력을 받지 않는다)."""
+    PRELUDE_TAIL틱까지. 겨루는 동안 내 쪽은 아무 키도 누르지 않는다(앞 연출·등장은 입력을 받지 않는다). 화면마다 빠르기가
+    다르므로(game.tick_rate: 겨루기 48·그 밖 60틱/초) 실제 시간을 쌓아 1/FPS_REAL초마다 한 장을 쓴다(최종 검토 중요 1)."""
     painter, game = _prelude_game(left, right, boss)
     folder = out / "prelude_frames"
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.png"):
         stale.unlink()
-    phases, fighting, count = [], 0, 0
-    for tick in range(PRELUDE_LIMIT):
+    phases, fighting, count, elapsed = [], 0, 0, 0.0
+    for _ in range(PRELUDE_LIMIT):
         match = game.match if game.mode == "fight" else None
         phase = match.phase if match is not None else game.mode
-        if tick % OPENING_STEP == 0:
+        if elapsed >= count / FPS_REAL - 1e-9:
             if not painter.frame(game, k).save(str(folder / f"{count:04d}.png")):
                 raise OSError(f"쓰지 못했습니다: {folder}")
             phases.append(phase)
@@ -846,6 +848,7 @@ def write_prelude(left: str, right: str, out: Path, k: int = 4, boss: bool = Fal
             fighting += 1
             if fighting >= PRELUDE_TAIL:
                 break
+        elapsed += 1 / game.tick_rate
         game.tick()
     return folder, phases
 
@@ -1086,7 +1089,7 @@ def main(argv=None) -> int:
             return 2
         frames, _ = write_prelude(*names, out, k=args.zoom, boss=args.boss)
         print(f"앞 연출 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
-        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "prelude.mp4", 60 // OPENING_STEP):
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "prelude.mp4", FPS_REAL):
             return 1
     if args.ending:
         if args.time:

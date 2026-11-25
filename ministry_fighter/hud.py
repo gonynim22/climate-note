@@ -294,7 +294,8 @@ class Hud:
             put(x, TEAM_Y, TEAM_SIZE, TEAM_SIZE, GOLD if state == "now" else INK)
             put(x + 1, TEAM_Y + 1, TEAM_SIZE - 2, TEAM_SIZE - 2, FACE_BG)
             face_x = VIEW_W - x - TEAM_SIZE + 1 if right else x + 1
-            portraits.append(Portrait(face_x, TEAM_Y + 1, TEAM_SIZE - 2, TEAM_SIZE - 2, ident, -1 if right else 1,
+            face = fighter.look.id if state == "now" and fighter.look is not None else ident   # 무대 변신 앞 원래 모습
+            portraits.append(Portrait(face_x, TEAM_Y + 1, TEAM_SIZE - 2, TEAM_SIZE - 2, face, -1 if right else 1,
                                       out=state == "out"))
         # 기력: 이름표 + 두 칸
         frame(3, VIEW_H - 11, 68, 10)

@@ -14,10 +14,10 @@ from dataclasses import dataclass
 
 from ministry_fighter.content import STATE_FRAMES, Character
 
-RIVAL_TICKS = 150                        # 맞수 연출 2.5초
+RIVAL_TICKS = 150                        # 맞수 연출(겨루는 화면 48틱/초라 약 3.1초)
 FIRST_FROM, SECOND_FROM, BUBBLE_TO = 15, 80, 145      # 첫째·둘째가 말하기 시작하는 틱, 말풍선이 걷히는 틱
 CHAR_TICKS = 2                           # 말풍선 글이 한 글자 나오는 틱
-EVOLVE_TICKS = 150                       # 무대 변신 2.5초
+EVOLVE_TICKS = 150                       # 무대 변신(약 3.1초, 몸은 105틱 = 약 2.2초에 바뀐다)
 EVOLVE_SWAP = 105                        # 원래 모습 → 보스(빛이 가장 밝은 틱)
 AURA_TO = 90                             # 발밑에서 보스 대표색 기운이 차오르는 끝 틱
 GLOW_FROM, GLOW_TO = 90, 150             # 흰 빛이 몸을 감쌌다 걷힘

@@ -889,3 +889,15 @@ def test_stage_evolve_without_motion_cuts_at_the_swap(edition):
         expected = "budget" if match.prelude_tick < prelude_module.EVOLVE_SWAP else "boss_budget"
         assert match.fighters[1].shown.id == expected
         run(match, 1)
+
+
+def test_stage_evolve_team_face_follows_the_body_too(edition):
+    """최종 검토: 팀 얼굴 칸의 지금 칸(now)도 몸이 바뀌기 전에는 바탕 캐릭터다(설계 7.1 '얼굴 칸은 몸과 함께')."""
+    match = _evolve_match(edition)
+    marks = ((("climate", "now"), ("defense", "wait"), ("budget", "wait")), (("boss_budget", "now"),))
+    run(match, prelude_module.EVOLVE_SWAP - 1)
+    faces = [face.character_id for face in hud.Hud().layout(match, marks=marks).portraits]
+    assert "boss_budget" not in faces and faces.count("budget") >= 2           # 큰 칸과 팀 칸 모두 바탕
+    run(match, 1)
+    faces = [face.character_id for face in hud.Hud().layout(match, marks=marks).portraits]
+    assert faces.count("boss_budget") == 2

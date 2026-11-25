@@ -1624,3 +1624,12 @@ def test_reel_prelude_boss_goes_through_the_evolve_scene(qapp, tmp_path):
 def test_reel_prelude_refuses_unknown_names(tmp_path):
     assert reel.main(["--prelude", "climate:nobody", "--out", str(tmp_path)]) == 2
     assert reel.main(["--prelude", "climate", "--out", str(tmp_path)]) == 2
+
+
+def test_reel_prelude_keeps_the_real_speed(qapp, tmp_path):
+    """최종 검토 중요 1: 겨루는 화면은 초당 48틱이라 녹화는 실제 시간으로 1/30초마다 한 장이다(앞 연출 150틱 = 약 3.1초 =
+    약 94장). 메뉴·진화 장면(60틱)은 두 틱마다 한 장."""
+    from ministry_fighter import flow, prelude
+    _, phases = reel.write_prelude("climate", "industry", tmp_path, k=1)
+    expected = prelude.RIVAL_TICKS * reel.FPS_REAL / flow.FIGHT_TICK_RATE
+    assert abs(phases.count("prelude") - expected) <= 1, phases.count("prelude")
