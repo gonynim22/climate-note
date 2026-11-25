@@ -103,12 +103,15 @@ def _bell(np):
 
 
 def _taunt(np):
-    """맞수 말풍선: 짧고 가벼운 두 음 '톡톡'(높은 네모파, 두 번째가 반음 위)."""
-    t = _time(np, 0.18)
+    """맞수 말풍선(설계 6.4): 번개 '지지직'(끊어 터지는 밝은 잡음 넷) 위에 짧고 가벼운 두 음 '톡톡'(높은 네모파,
+    두 번째가 반음 위)."""
+    t = _time(np, 0.35)
+    bursts = sum(np.exp(-np.maximum(0.0, t - start) / 0.03) * (t >= start) for start in (0.0, 0.05, 0.11, 0.18))
+    crackle = _bright(np, t, 21) * bursts * np.exp(-t / 0.12)
     first = _square(np, 1175 * t % 1.0, 0.25) * np.exp(-t / 0.02)
     late = np.maximum(0.0, t - 0.08)
     second = _square(np, 1245 * late % 1.0, 0.25) * np.exp(-late / 0.025) * (t >= 0.08)
-    return 0.3 * (first + second)
+    return 0.5 * crackle + 0.3 * (first + second)
 
 
 def _transform(np):

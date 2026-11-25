@@ -37,6 +37,14 @@ def test_every_sound_renders_short_and_within_peak(name, gain):
     assert abs(wave[0]) <= 64 and abs(wave[-1]) <= 64                 # 딸깍 없이 0에서 시작해 0으로 사라진다
 
 
+def test_taunt_crackles_like_lightning():
+    """맞수 말풍선 소리(설계 6.4): 앞 0.15초에 번개 잡음 '지지직'이 섞여 영점 교차가 많고(초당 6,000 넘게) 0.3초 이상 간다."""
+    pcm = sfx.render("taunt")
+    head = _samples(pcm.intro)[: int(0.15 * RATE)]
+    crossings = np.count_nonzero(np.diff(np.signbit(head))) / 0.15
+    assert crossings > 6000 and sfx.seconds(pcm) >= 0.3
+
+
 def test_sounds_are_the_same_bytes_each_time():
     assert sfx.render_all(0.55) == sfx.render_all(0.55)
     assert set(sfx.render_all()) == set(sfx.NAMES)
