@@ -413,11 +413,12 @@ BOLT_Y = GROUND_Y - 34                           # 번개 가운데 줄(얼굴~�
 BOLT_TOP = BUBBLE_TOP + BUBBLE_H + 4             # 번개·섬광·불티가 올라가는 끝(말풍선 꼬리 끝 아래)
 BOLT_GAP = 10                                    # 몸 가운데에서 상대 쪽으로 띄운 번개 시작(도트)
 BOLT_TICKS = 2                                   # 번개 모양이 새로 갈라지는 틱(약 24번/초)
-BOLT_STEP, BOLT_JAG = 4, 5                       # 꺾이는 점의 가로 간격, 꺾임 최대 위아래(도트)
-BOLT_SHADOW, BOLT_GLOW = 70, 170                 # 먹 그림자·대표색 빛 테의 알파(밝은 바탕에서도 보이게)
+BOLT_JAG = 6                                     # 첫 꺾임 폭(도트, 가운데 점 밀기에서 단계마다 0.6배)
+BOLT_SHADOW, BOLT_GLOW = 80, 190                 # 먹 그림자·대표색 빛 테의 알파(밝은 건물·하늘 앞에서도 흰 심이 묻히지 않게)
+BOLT_GHOST = 110                                 # 직전 박 모양의 옅은 잔상(흰 심만, 움직일 때)
 BOLT_DARK = 7                                    # 한 박이 꺼질 몫(1/7, 깜빡임)
 BRANCHES, BRANCH_LEN = 4, (5, 12)                # 잔가지 수, 길이 범위(도트)
-BURST_TICKS, FLASH_R = 8, 10                     # 말풍선이 뜰 때 터지는 틱 수, 섬광 첫 반지름(도트)
+BURST_TICKS, FLASH_R = 8, 13                     # 말풍선이 뜰 때 터지는 틱 수, 섬광 첫 반지름(도트)
 EMBERS, EMBER_TICKS = 12, 14                     # 불티 수, 날아가는 틱
 PRELUDE_SHAKE, PRELUDE_SHAKE_TICKS = 3, 8        # 말풍선이 뜰 때 가로 흔들림(도트)과 틱
 
@@ -476,17 +477,33 @@ def prelude_shake(match, motion: bool = True) -> int:
     return size if age % 2 == 0 else -size
 
 
-def _bolt_path(x0: int, x1: int, y: int, seed: int) -> list:
-    """x0~x1 열마다 (x, 위, 아래): 꺾이는 점을 BOLT_STEP마다 두고(양 끝은 y) 이웃 열 사이를 세로로 채워 끊김이 없다."""
-    knots = [(x0, y)] + [(x, y + _mix32(seed, index) % (2 * BOLT_JAG + 1) - BOLT_JAG)
-                         for index, x in enumerate(range(x0 + BOLT_STEP, x1, BOLT_STEP))] + [(x1, y)]
+def _zigzag(start: tuple, end: tuple, seed: int, spread: int) -> list:
+    """두 끝점 사이를 '가운데 점 밀기'로 꺾은 점들(x 차례): 가운데 점을 ±spread 안에서 위아래로 밀고, 반쪽마다 폭을
+    0.6배로 줄여 되풀이한다(큰 꺾임과 잔 꺾임이 섞인 번개). 가로 3도트 아래로는 나누지 않는다."""
+    (xa, ya), (xb, yb) = sorted((start, end))
+    points = {xa: ya, xb: yb}
+    pending = [(xa, xb, spread)]
+    while pending:
+        a, b, width = pending.pop()
+        if b - a < 3:
+            continue
+        middle = (a + b) // 2
+        points[middle] = (points[a] + points[b]) // 2 + _mix32(seed, a, b) % (2 * width + 1) - width
+        narrower = max(1, width * 6 // 10)
+        pending += [(a, middle, narrower), (middle, b, narrower)]
+    return sorted(points.items())
+
+
+def _columns(points: list) -> list:
+    """x 차례 점들을 이은 줄의 열마다 (x, 위, 아래): 이웃 열 사이를 세로로 채워 끊김이 없다."""
     columns = []
-    for (xa, ya), (xb, yb) in zip(knots, knots[1:]):
+    for (xa, ya), (xb, yb) in zip(points, points[1:]):
         for x in range(xa, xb):
             here = ya + (yb - ya) * (x - xa) // (xb - xa)
             after = ya + (yb - ya) * (x + 1 - xa) // (xb - xa)
             columns.append((x, min(here, after), max(here, after)))
-    columns.append((x1, y, y))
+    x, y = points[-1]
+    columns.append((x, y, y))
     return columns
 
 
@@ -523,33 +540,38 @@ def _bolt(match, show, motion: bool, boxes: list) -> None:
     def accent(x: int) -> str:
         return (left if x < middle else right).character.accent
 
-    path = _bolt_path(x0, x1, BOLT_Y, seed) if x1 > x0 else []
+    path = _columns(_zigzag((x0, BOLT_Y), (x1, BOLT_Y), seed, BOLT_JAG)) if x1 > x0 else []
     clash = next((top for x, top, _ in path if x == middle), BOLT_Y)
     if path and not bolt_dark(tick, motion):
+        if motion:                                    # 잔상: 직전 박의 줄기를 옅게(번개가 떨리며 두 줄로 보인다)
+            for x, top, bottom in _columns(_zigzag((x0, BOLT_Y), (x1, BOLT_Y), seed - 1, BOLT_JAG)):
+                if drawn(x):
+                    _put(boxes, x, top, 1, bottom - top + 1, WHITE, BOLT_GHOST)
         for x, top, bottom in path:
             if not drawn(x):
                 continue
-            thick = 1 if burst is not None or (speaker is not None and (speaker is left) == (x < middle)) else 0
+            thick = 1 if burst is not None or (speaker is not None and (speaker is left) == (x < middle)) \
+                or _mix32(seed, 500, x // 6) % 3 == 0 else 0          # 말하는 쪽·터질 때, 그리고 군데군데 굵다
             bottom += thick
             _put(boxes, x, top - 2, 1, bottom - top + 5, INK, BOLT_SHADOW)
             _put(boxes, x, top - 1, 1, bottom - top + 3, accent(x), BOLT_GLOW)
             _put(boxes, x, top, 1, bottom - top + 1, WHITE)
         rows = {x: (top, bottom) for x, top, bottom in path}
-        for index in range(BRANCHES):
+        low, high = BRANCH_LEN
+        for index in range(BRANCHES):                 # 잔가지: 줄기에서 가운데 쪽으로 비스듬히 갈라지는 작은 번개
             mixed = _mix32(seed, 100 + index)
-            start = x0 + mixed % (x1 - x0 + 1)
-            toward = 1 if start < middle else -1
-            low, high = BRANCH_LEN
-            length = min(low + (mixed >> 8) % (high - low + 1), abs(middle - start) - 1)
-            y = rows[start][0] if (mixed >> 16) & 1 else rows[start][1]
-            rise = -1 if (mixed >> 16) & 1 else 1
-            for step in range(1, length + 1):
-                x = start + toward * step
-                if not drawn(x):
-                    break
-                y += rise if _mix32(mixed, step) % 3 else 0
-                _put(boxes, x, y - 1, 1, 3, accent(start), BOLT_GLOW)
-                _put(boxes, x, y, 1, 1, WHITE)
+            start = x0 + 3 + mixed % max(1, x1 - x0 - 5)
+            length = min(low + (mixed >> 8) % (high - low + 1), abs(middle - start) - 2)
+            if start not in rows or length < 3:
+                continue
+            upward = (mixed >> 16) & 1
+            y = rows[start][0] if upward else rows[start][1]
+            fall = length * (4 + (mixed >> 20) % 4) // 10
+            end = (start + (1 if start < middle else -1) * length, y - fall if upward else y + fall)
+            for x, top, bottom in _columns(_zigzag((start, y), end, mixed, 2)):
+                if x != start and drawn(x):
+                    _put(boxes, x, top - 1, 1, bottom - top + 3, accent(start), BOLT_GLOW // 2)
+                    _put(boxes, x, top, 1, bottom - top + 1, WHITE)
     if met:
         size = 2 + seed % 2 if motion else 2
         glint = WHITE if seed % 2 == 0 else GOLD
