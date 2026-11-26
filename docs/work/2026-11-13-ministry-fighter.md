@@ -2504,3 +2504,10 @@
 - **검토**: Codex(`gpt-6.2-astra` xhigh, 읽기 전용)가 체험판 두 파일을, Claude 검토자(opus, 새 문맥)가 저장소 diff를 나눠 봤다. Codex: `template.html` 결함 없음(그림자를 쓰는 곳은 진화 장면뿐, 510틱 내내 `mode`가 `evolve`임을 확인), `memory_check.js` 사소 3(실행 안내, 시트가 덜 풀려도 MB를 찍음, 크기 0을 확인하지 않음) → 모두 고침. 크기 0을 빼는 돌연변이를 점검이 잡는 것도 확인했다. Claude 검토자: 치명·중요 0, 사소 2 → 모두 고침(새 시험이 옛 코드를 잡는 여유가 가면 값 1 차이뿐이었다 → 위처럼 바꿈, `sfx.py`에 개수 표기 둘이 남음 → 'NAMES 전부'). `_new_match` 두 번째 호출은 늘 아무 일도 하지 않았음(첫 호출과 사이에 판·모음이 바뀌지 않음, 중복은 앞 연출 장치 `4ca6d72`부터), `PACKING`은 pytest-timeout 2.4.0에서 표식이 명령줄보다 앞서고 고정물 준비 시간도 그 한도로 잰다(임시 시험으로 확인, `-k`로 둘째 시험만 골라도 통과)는 것도 확인했다. 참고로 받은 것: `test_ministry_fighter_render.py`의 두 단언(`test_hud_boxes_keep_their_alpha`·`test_pause_menu_is_painted_over_banners`)이 uint8 화소를 내장 `sum`으로 더해 256에서 넘쳤다(quick 경고 둘) → `astype(int).sum()`으로 고침, 넘침 경고를 오류로 다뤄도 두 시험 통과. 다른 게임 시험에는 같은 꼴이 없다.
 - **검사**: 바꾼 파일 시험(sfx·tools·screens·render) 415 통과(5분 17초). quick `20261126-072417-2803a21b0d` / `output/harness/20261126-072417-2803a21b0d/summary.md` 4,750 통과·실패 0(게임 시험 전체 + source_layout·security_scan_rules·packaging, 묶기 시험 포함, 25분). 그 뒤 render 시험 두 줄만 고쳐 그 두 시험을 따로 돌렸다(2 통과).
 - **남은 것**: main 합치기(full)·v5.0 release 다시·교대 실행·push는 하지 않았다. 체험판은 로컬만 다시 묶었다(게시는 요청 때).
+
+## 2026-11-26 main 합침(미룬 사소 정리)
+
+- 사용자 "main 합치기"(미룬 사소 정리 뒤).
+- 합치기 전: main이 브랜치에 없는 커밋 하나(`22c53c6`, CLAUDE.md 'Codex 함께 쓰기' 지침)를 가져 ff가 안 됨. 바뀐 파일이 CLAUDE.md 하나라 브랜치 쪽 변경과 겹치지 않아 main을 브랜치로 합침(`1aacb43`, 충돌 없음). 브랜치가 더한 경로와 루트 작업 폴더의 추적 안 하는 파일도 겹치지 않음. 루트 작업 폴더에 추적 파일 변경 없음.
+- **full** `20261126-093706-f74490a4a4` / `output/harness/20261126-093706-f74490a4a4/summary.md`(브랜치 `1aacb43`): 9,190 통과·7 건너뜀·실패 0(31분). 묶기 시험(`PACKING` 600초)도 함께 통과. 경고 6은 모두 이전부터 있던 것(qfluentwidgets·scipy·Pillow `getdata`·`test_verify` 문자열)이고, 앞 quick의 uint8 넘침 경고 둘은 없어짐.
+- 이 기록 커밋까지 main에 ff로 합쳤다. push·빌드 안 함(dist의 EXE `4B7BF878`에는 손질 다섯·맞수 번개·미룬 사소가 없음).
