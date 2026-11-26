@@ -70,6 +70,7 @@ _PREVIEW_TOOL = "dev_holiday_theme_preview"
                                   "dev_ministry_fighter_balance", "dev_ministry_fighter_scale",
                                   "dev_ministry_fighter_arena",
                                   "dev_ministry_fighter_art_card", "dev_ministry_fighter_ending_art",
+                                  "dev_ministry_fighter_prologue_art",
                                   "dev_ministry_fighter_icon", "dev_ministry_fighter_review",
                                   "dev_ministry_fighter_hd", "dev_ministry_fighter_music",
                                   "dev_ministry_fighter_launch_art"])

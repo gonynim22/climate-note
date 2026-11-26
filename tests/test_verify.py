@@ -920,11 +920,12 @@ def test_release_openssl_failure_has_exit_one_and_skips_smoke(runner, monkeypatc
 
 
 def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_path, monkeypatch):
-    """정부대전이 든 EXE: 글꼴·아이콘·고지·엔딩 WebP 스물넷·Qt WebP 플러그인(없으면 EXE에서만 엔딩이 검다)과
-    게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7)."""
+    """정부대전이 든 EXE: 글꼴·아이콘·고지·엔딩 WebP 스물넷·첫판 이야기 WebP 스물·Qt WebP 플러그인(없으면 EXE에서만
+    그림이 검다)과 게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7, 첫판 이야기 2026-11-26)."""
     root = tmp_path / "repo"
     (root / "ministry_fighter").mkdir(parents=True)
-    data = [f"2026/ending/e{i}.webp" for i in range(24)] + ["2026/edition.json", "2026/sprites_hd/a.webp"]
+    data = ([f"2026/ending/e{i}.webp" for i in range(24)] + [f"2026/prologue/prologue_p{i}.webp" for i in range(20)]
+            + ["2026/prologue/prologue.json", "2026/edition.json", "2026/sprites_hd/a.webp"])
     names = {*verify.MINISTRY_FIGHTER_FILES, *(f"ministry_fighter/data/{name}" for name in data)}
     modules = {"ministry_fighter", "ministry_fighter.window"}
     monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data)
@@ -932,8 +933,8 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
                         lambda *args, root: "ministry_fighter/__init__.py\nministry_fighter/window.py\n")
     monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: modules)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
-    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 24, "modules": 2,
-                                                                  "data_files": 26}
+    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 24, "prologues": 20,
+                                                                  "modules": 2, "data_files": 47}
     # 게임 자료는 묶음 계획과 이름이 정확히 같아야 한다: PNG·옛 도트가 남았거나(용량) 그림이 빠지면 실패
     for extra in ("ministry_fighter/data/2026/sprites_hd/a.png", "ministry_fighter/data/2026/sprites/a.webp"):
         monkeypatch.setattr(verify, "_embedded_names", lambda _exe, more=extra: names | {more})
@@ -949,6 +950,11 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names - {"ministry_fighter/data/2026/ending/e0.webp"})
     monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data[1:])
     with pytest.raises(verify.VerificationFailure, match="WebP"):
+        verify.ministry_fighter_check("app.exe", root=root)
+    gone = "ministry_fighter/data/2026/prologue/prologue_p0.webp"                       # 첫판 이야기 그림 하나가 빠진 계획
+    monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names - {gone})
+    monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: [n for n in data if not gone.endswith(n)])
+    with pytest.raises(verify.VerificationFailure, match="첫판 이야기 WebP"):
         verify.ministry_fighter_check("app.exe", root=root)
     monkeypatch.setattr(verify, "_ministry_fighter_data_names", lambda _root: data)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)

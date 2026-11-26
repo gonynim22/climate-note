@@ -79,6 +79,12 @@ def test_loads_with_pictures(tmp_path, roll_call):
     assert prologue.picture_name("climate") == "prologue:climate"
 
 
+def test_shipped_prologue_loads(roll_call):
+    """실제 자료(대사와 그림 스물)가 읽힌다."""
+    loaded = prologue.load_prologue(DATA, roll_call)
+    assert set(loaded.pictures) == {entry.id for entry in roll_call} and len(loaded.lines) == 20
+
+
 def _drop(ident):
     return lambda raw: raw["captains"].pop(ident)
 

@@ -1283,6 +1283,36 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
     assert recorded["night"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
 
 
+# ── 첫판 이야기 그림 정리(4판 대회·첫판 이야기 계획 과제 3) ──
+
+def test_prologue_placeholder_writes_twenty_webp_pictures(tmp_path):
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_prologue_art as prologue_art
+    assert prologue_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
+    made = sorted(path.stem for path in tmp_path.glob("*.webp"))
+    assert made == sorted(f"prologue_{ident}" for ident in prologue_art.ROLL_CALL) and len(made) == 20
+    assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {(1344, 756)}
+
+
+def test_prologue_prepare_crops_and_records(tmp_path, monkeypatch):
+    """Codex 원본을 16:9 가운데로 잘라 1344×756 WebP(품질 75, 엔딩과 같다)로 바꾸고 원본 SHA-256 앞 16자를 표에 적는다."""
+    import hashlib
+    from PIL import Image
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_prologue_art as prologue_art
+    table = tmp_path / "prologue_art.json"
+    monkeypatch.setattr(prologue_art, "TABLE", table)
+    source = tmp_path / "climate.png"
+    Image.new("RGB", (2000, 1200), "#203048").save(source)
+    target = prologue_art.prepare(source, tmp_path / "out", "climate")
+    assert target == tmp_path / "out" / "prologue_climate.webp" and ending.image_size(target) == (1344, 756)
+    assert target.read_bytes()[12:16] in (b"VP8 ", b"VP8X")                     # 손실 압축
+    recorded = json.loads(table.read_text(encoding="utf-8"))
+    assert recorded["climate"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
+    with pytest.raises(ValueError):
+        prologue_art.prepare(source, tmp_path / "out", "nobody")
+
+
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
     """엔딩 녹화는 86.5초(5190틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
