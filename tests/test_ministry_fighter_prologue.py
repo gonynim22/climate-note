@@ -112,3 +112,91 @@ def test_bad_prologue_data_are_problems(tmp_path, roll_call, options):
 def test_missing_prologue_json_is_a_problem(tmp_path, roll_call):
     with pytest.raises(content.ContentError):
         prologue.load_prologue(tmp_path / "data", roll_call)
+
+
+# ── 장면(계획 과제 4) ──
+
+from ministry_fighter import labels, prologue_scenes  # noqa: E402
+from ministry_fighter.hud import WHITE  # noqa: E402
+from ministry_fighter.view_math import VIEW_H  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shipped(roll_call):
+    return prologue.load_prologue(DATA, roll_call)
+
+
+def _all(shot, kind):
+    return [item for layout in shot.layers for item in getattr(layout, kind)]
+
+
+def _band(shot):
+    """글 띠의 글자(화면 아래 절반)."""
+    return [text for text in _all(shot, "texts") if text.y > VIEW_H // 2]
+
+
+def _middles():
+    return [(prologue_scenes.line_start(index) + prologue_scenes.line_start(index + 1)) // 2
+            for index in range(prologue.LINES)]
+
+
+def test_prologue_timeline():
+    """떠오름 0.5초(30틱) + 세 줄 × 3.5초(210틱) + 어두워짐 0.5초 = 690틱(설계 6.2·6.3)."""
+    assert prologue_scenes.LENGTH == 690
+    assert prologue_scenes.line_start(0) == 30 and prologue_scenes.line_start(1) == 240
+    assert prologue_scenes.skip_to(0) == prologue_scenes.skip_to(30) == 240
+    assert prologue_scenes.skip_to(300) == 450
+    assert prologue_scenes.skip_to(450) == prologue_scenes.skip_to(659) == prologue_scenes.LENGTH
+
+
+def test_one_line_at_a_time_with_the_captain_name(shipped):
+    for captain in ("climate", "budget", "family"):
+        short, accent = shipped.names[captain]
+        for index, tick in enumerate(_middles()):
+            band = _band(prologue_scenes.scene(shipped, captain, tick))
+            assert [(text.lead, text.text, text.color) for text in band] == [(short, shipped.lines[captain][index], WHITE)]
+            assert band[0].lead_color == prologue_scenes.speaker_color(accent)
+    for tick in range(0, prologue_scenes.LENGTH, 5):
+        assert len({text.y for text in _band(prologue_scenes.scene(shipped, "climate", tick))}) <= 1, tick
+
+
+def test_tag_names_the_night_and_the_captain(shipped):
+    shot = prologue_scenes.scene(shipped, "labor", _middles()[1])
+    words = [text.text for text in _all(shot, "texts") if text.y < VIEW_H // 2]
+    assert words == [f"{labels.PROLOGUE_TAG} · {shipped.names['labor'][0]}"]
+    assert shipped.names["labor"][1].lower() in {box.color.lower() for box in _all(shot, "boxes")}
+
+
+def test_picture_fades_in_and_out(shipped):
+    def alpha(tick):
+        pictures = _all(prologue_scenes.scene(shipped, "climate", tick), "pictures")
+        assert [item.name for item in pictures] == ["prologue:climate"]
+        return pictures[0].alpha
+    assert alpha(0) < 255 and alpha(100) == 255 and alpha(prologue_scenes.LENGTH - 1) < 255
+
+
+def test_motion_off_holds_the_picture_still(shipped):
+    still = [prologue_scenes.scene(shipped, "climate", tick, motion=False) for tick in (100, 600)]
+    boxes = [[(item.x, item.y, item.w, item.h) for item in _all(shot, "pictures")] for shot in still]
+    assert boxes[0] == boxes[1]
+    moving = [prologue_scenes.scene(shipped, "climate", tick) for tick in (100, 600)]
+    assert [(item.x, item.y) for item in _all(moving[0], "pictures")] != [(item.x, item.y) for item in _all(moving[1], "pictures")]
+    for tick in _middles():
+        assert all(text.alpha == 255 for text in _band(prologue_scenes.scene(shipped, "climate", tick, motion=False)))
+
+
+def test_every_prologue_tick_stays_on_screen(shipped):
+    for captain in ("climate", "labor", "budget"):
+        for tick in range(0, prologue_scenes.LENGTH, 15):
+            shot = prologue_scenes.scene(shipped, captain, tick)
+            for box in _all(shot, "boxes"):
+                assert 0 <= box.x and box.x + box.w <= VIEW_W and 0 <= box.y and box.y + box.h <= VIEW_H, (tick, box)
+            for item in _all(shot, "pictures"):
+                covers = item.x <= 0 and item.y <= 0 and item.x + item.w >= VIEW_W and item.y + item.h >= VIEW_H
+                assert covers, (tick, item)
+            for text in _all(shot, "texts"):
+                assert 0 <= text.x <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, (tick, text.text)
+
+
+def test_prologue_pictures_are_the_captains_one():
+    assert prologue_scenes.pictures("labor") == ("prologue:labor",)
