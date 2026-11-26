@@ -1,1 +1,11 @@
-{}
+{
+ "budget": {
+  "source": "04a3a9af65f0453e"
+ },
+ "climate": {
+  "source": "49b2d10abbb523ce"
+ },
+ "labor": {
+  "source": "0f18252784ae8c9c"
+ }
+}
