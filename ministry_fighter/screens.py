@@ -835,6 +835,16 @@ def _ending(game) -> tuple:
     return (layer.done(),)
 
 
+def _prologue(game) -> tuple:
+    """첫판 이야기 화면에서 screens가 내는 것은 건너뛰기 안내뿐이다(장면은 prologue_scenes가 낸다, 설계 6.3)."""
+    if not game.skip_hint:
+        return ()
+    layer = _Layer()
+    layer.text(VIEW_W - 4, HINT_Y, labels.PROLOGUE_SKIP_TEXT, 5, "right")
+    return (layer.done(),)
+
+
 _SCREENS = {"title": _title, "confirm_new": _confirm_new, "pick": _pick, "versus": _versus, "result": _result,
             "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist,
-            "unlocked": _unlocked, "evolve": _evolve, "endings": _endings, "ending": _ending}
+            "unlocked": _unlocked, "evolve": _evolve, "endings": _endings, "ending": _ending,
+            "prologue": _prologue}

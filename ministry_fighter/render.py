@@ -19,7 +19,8 @@ from pathlib import Path
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter
 
-from ministry_fighter import content, ending_scenes, evolution, hud, opening_scenes, screens
+from ministry_fighter import content, ending_scenes, evolution, hud, opening_scenes, prologue_scenes, screens
+from ministry_fighter.prologue import PREFIX as PROLOGUE_PREFIX
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GLYPH, GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, glyph_pixels
@@ -1022,12 +1023,14 @@ class GamePainter:
     키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
     """
 
-    def __init__(self, edition: Edition | None, opening=None, ending=None, *, hd: bool = False):
+    def __init__(self, edition: Edition | None, opening=None, ending=None, *, prologue=None, hd: bool = False):
         """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다), ending은 엔딩
-        자료(ending.Ending, 없으면 None). hd면 판 화면의 캐릭터와 메뉴·오프닝·엔딩의 몸 그림·얼굴 칸을 새 그림으로 그린다."""
+        자료(ending.Ending, 없으면 None), prologue는 첫판 이야기 자료(prologue.Prologue, 없으면 None). hd면 판 화면의
+        캐릭터와 메뉴·오프닝·엔딩의 몸 그림·얼굴 칸을 새 그림으로 그린다."""
         self.edition = edition
         self.opening = opening if edition is not None else None
         self.ending = ending if edition is not None else None
+        self.prologue = prologue if edition is not None else None
         self.scene = ScenePainter(edition, hd=hd) if edition is not None else None
         self.sprites = MenuSprites(edition) if edition is not None and hd else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
@@ -1086,6 +1089,14 @@ class GamePainter:
         for name in [name for name in self._loading if name.startswith("ending:captain_") and name != keep]:
             self._loading.pop(name).cancel()
 
+    def _forget_prologue(self) -> None:
+        """첫판 이야기 그림은 이야기 화면에서만 둔다: 다른 화면이 되면 곧바로 버리고 풀던 것은 취소한다(한 장뿐이라 로고 둘보다
+        적어 forget_opening의 '로고보다 많으면' 규칙에 바로 걸리지 않는다)."""
+        for name in [name for name in self._pictures if name.startswith(PROLOGUE_PREFIX)]:
+            del self._pictures[name]
+        for name in [name for name in self._loading if name.startswith(PROLOGUE_PREFIX)]:
+            self._loading.pop(name).cancel()
+
     def loading(self) -> tuple:
         """다른 스레드에서 풀고 있는(아직 받지 않은) 그림 이름."""
         return tuple(self._loading)
@@ -1102,6 +1113,8 @@ class GamePainter:
             return next((entry.art for entry in entries if entry.id == ident), None)
         if name.startswith("ending:"):
             return self.ending.pictures.get(name[len("ending:"):]) if self.ending is not None else None
+        if name.startswith(PROLOGUE_PREFIX):
+            return self.prologue.pictures.get(name[len(PROLOGUE_PREFIX):]) if self.prologue is not None else None
         return self.opening.pictures.get(name) if self.opening is not None else None
 
     def forget_opening(self) -> None:
@@ -1151,6 +1164,11 @@ class GamePainter:
         if (game.mode == "ending" and self.ending is not None and self.scene is not None
                 and getattr(game, "ending_captain", None) in self.ending.captains):
             return self._ending_frame(game, k, motion)
+        if (game.mode == "prologue" and self.prologue is not None and self.scene is not None
+                and getattr(game, "prologue_captain", None) in self.prologue.lines):
+            return self._prologue_frame(game, k, motion)
+        if self.prologue is not None:
+            self._forget_prologue()
         if game.mode == "evolve" and self.edition is not None:
             wanted = evolution.pictures(self.edition, game.evolving)
             shaded = evolution.shaded(self.edition, game.evolving)
@@ -1204,6 +1222,20 @@ class GamePainter:
         self.load_ahead(ending_scenes.pictures(game.ending_captain))
         sizes = self.opening.sizes if self.opening is not None else None
         shot = ending_scenes.scene(self.ending, self.edition, game.ending_captain, game.clock, motion, sizes=sizes)
+        image = self._scene_frame(game, k, motion, shot)
+        painter = QPainter(image)
+        try:
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites,
+                         battle=self.scene)
+        finally:
+            painter.end()
+        return image
+
+    def _prologue_frame(self, game, k: int, motion: bool) -> QImage:
+        """첫판 이야기 한 장(4판 대회·첫판 이야기 설계 6.2): 주장 그림을 다른 스레드에서 미리 풀고, prologue_scenes의 장면 위에
+        screens의 층(건너뛰기 안내)을 칠한다. 이야기를 벗어나면 엔딩 모음 밖 화면처럼 그림을 버린다(forget_opening)."""
+        self.load_ahead(prologue_scenes.pictures(game.prologue_captain))
+        shot = prologue_scenes.scene(self.prologue, game.prologue_captain, game.clock, motion)
         image = self._scene_frame(game, k, motion, shot)
         painter = QPainter(image)
         try:

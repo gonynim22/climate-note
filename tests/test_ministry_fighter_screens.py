@@ -1324,3 +1324,13 @@ def test_launcher_detail_shows_the_heavy_button_and_the_launch_tag(edition):
     for word in (labels.TAG_LAUNCH, labels.LAUNCH_TEXT, labels.STRENGTHS["heavy"]):
         assert word in shown, word
     assert labels.BUTTON_STRENGTHS not in shown
+
+
+def test_prologue_hint_text_fits_and_shows_only_when_asked():
+    """첫판 이야기 안내(`Z: 다음 · Esc: 건너뛰기`)는 화면 폭 안이고, 안내가 참일 때만 오른쪽 아래에 나온다."""
+    from types import SimpleNamespace
+    assert screens.text_width(labels.PROLOGUE_SKIP_TEXT, 5) <= VIEW_W - 8
+    shown_ = screens.layers(SimpleNamespace(mode="prologue", skip_hint=True))
+    texts = [text for layout in shown_ for text in layout.texts]
+    assert [(text.text, text.align) for text in texts] == [(labels.PROLOGUE_SKIP_TEXT, "right")]
+    assert screens.layers(SimpleNamespace(mode="prologue", skip_hint=False)) == ()

@@ -1313,6 +1313,15 @@ def test_prologue_prepare_crops_and_records(tmp_path, monkeypatch):
         prologue_art.prepare(source, tmp_path / "out", "nobody")
 
 
+def test_reel_writes_prologue_frames(qapp, tmp_path, capsys):
+    """--prologue <주장>: 첫판 이야기 690틱을 두 틱마다 한 장씩 게임 창과 같은 그림으로 쓴다(견본 승인 영상)."""
+    from ministry_fighter import prologue
+    folder = reel.write_prologue("climate", tmp_path, k=1)
+    assert len(list(folder.glob("*.png"))) == prologue.LENGTH // reel.OPENING_STEP
+    assert reel.main(["--prologue", "nobody", "--out", str(tmp_path)]) == 2
+    assert "주장" in capsys.readouterr().out
+
+
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
     """엔딩 녹화는 86.5초(5190틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)

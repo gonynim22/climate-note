@@ -956,6 +956,23 @@ def test_a_broken_ending_still_opens_the_game(make, tmp_path, caplog, moving):
     assert win.mode == "opening" and win.game.opening is not None and win.game.ending is None
     assert caplog.text.count("정부대전 엔딩 자료 오류") == 1
 
+def test_window_reads_the_prologue(make, tmp_path, moving):
+    """첫판 이야기 자료(4판 대회·첫판 이야기 계획 과제 6)도 오프닝 출전 순서로 읽어 게임과 그리기에 넘긴다."""
+    win = shown(make(start="opening", save_folder=tmp_path / "save"))
+    assert win.game.prologue is not None and set(win.game.prologue.lines) == {e.id for e in win.game.opening.roll_call}
+    assert win._painter.prologue is win.game.prologue
+
+
+def test_a_broken_prologue_still_opens_the_game(make, tmp_path, caplog, moving):
+    copy = tmp_path / "data"
+    shutil.copytree(DATA, copy)
+    (copy / "2026" / "prologue" / "prologue.json").write_text("{", encoding="utf-8")
+    with caplog.at_level(logging.ERROR, logger="app_error"):
+        win = shown(make(start="opening", content_folder=copy, save_folder=tmp_path / "save"))
+    assert win.mode == "opening" and win.game.prologue is None and win.game.ending is not None
+    assert caplog.text.count("정부대전 첫판 이야기 자료 오류") == 1
+
+
 def test_window_can_start_at_the_ending(make, tmp_path):
     """개발 미리보기 전용 start=\"ending\": 그 주장의 엔딩을 다시 보기로 틀고(끝나면 엔딩 모음), 저장은 쓰지 않는다."""
     win = shown(make(start="ending", captain="defense", save_folder=tmp_path / "save"))

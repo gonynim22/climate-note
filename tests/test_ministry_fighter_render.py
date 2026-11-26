@@ -2162,3 +2162,48 @@ def test_shaded_picture_is_one_colour_and_cached(edition, shipped):
     solid = rgba_alpha(image) == 255
     assert solid.any() and (rgb(image)[solid] == color("#14121C")).all()
     assert painter.picture("art:budget") is not image
+
+
+# ── 첫판 이야기 그리기(4판 대회·첫판 이야기 계획 과제 6) ──
+
+@pytest.fixture(scope="module")
+def shipped_prologue(shipped):
+    from ministry_fighter import prologue
+    return prologue.load_prologue(DATA, shipped.roll_call)
+
+
+def _prologue_game(edition, shipped, story, captain="climate"):
+    from ministry_fighter.flow import Game
+    game = Game(edition, opening=shipped, prologue=story)
+    game.prologue_captain = captain
+    game._go("prologue")
+    return game
+
+
+def test_prologue_frame_paints_with_and_without_the_picture(edition, shipped, shipped_prologue):
+    """그림이 있어도 없어도(경로가 빠진 자료) 첫판 이야기 화면을 오류 없이 그리고, 그림이 있으면 그 그림이 보인다."""
+    from dataclasses import replace
+    from ministry_fighter import prologue
+    frames = {}
+    for label, story in (("with", shipped_prologue), ("without", replace(shipped_prologue, pictures={}))):
+        painter, game = render.GamePainter(edition, shipped, prologue=story), _prologue_game(edition, shipped, story)
+        for motion in (True, False):
+            for tick in (0, 100, 300, prologue.LENGTH - 1):
+                game.clock = tick
+                image = painter.frame(game, 2, motion=motion)
+                assert (image.width(), image.height()) == (VIEW_W * 2, VIEW_H * 2)
+        game.clock = 100
+        frames[label] = painter.frame(game, 2)
+    assert np.abs(rgb(frames["with"]).astype(int) - rgb(frames["without"]).astype(int)).mean() > 5
+
+
+def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prologue):
+    painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
+    game = _prologue_game(edition, shipped, shipped_prologue)
+    for tick in range(3):
+        game.clock = tick
+        painter.frame(game, 1)
+    assert painter.picture_cache_size() == 1                                      # 주장 그림 한 장만 미리 푼다
+    game._go("title")
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만(이야기 그림은 버림)

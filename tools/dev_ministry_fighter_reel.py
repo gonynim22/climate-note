@@ -25,6 +25,8 @@
   그림으로 `<out>/prelude_frames/`와 `prelude.mp4`(초당 30장)에 낸다.
 - `--ending <주장>`: 그 주장의 엔딩 86.5초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
   낸다. `--still`이면 움직임 끄기로, `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
+- `--prologue <주장>`: 그 주장의 첫판 이야기 11.5초(4판 대회·첫판 이야기 설계 2026-11-26)를 게임 창과 같은 그림으로
+  `<out>/prologue_frames/`와 `prologue.mp4`(초당 30장)에 낸다(견본 승인 영상). `--still`이면 움직임 끄기로.
 - `--launch [IDS]`: 올려치기 모음(콤보 둘째 묶음). 캐릭터마다 보기 콤보를 실제 게임 그림으로 `<out>/launch_frames/`와
   `launch.mp4`(초당 24장, 실제 빠르기)에 낸다. IDS가 없으면 명단 20명과 진화 보스 둘.
 - `--screens`: 제목·팀 짜기·대진 소개·겨루기·이긴/진 결과·멈춤·기술표·우승 화면을 배율 3으로 `<out>/screens/`에
@@ -86,7 +88,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="겨루기 앞 연출을 녹화한다(맞수 짝, --boss면 RIGHT는 보스: 진화 장면부터, prelude_frames/).")
     parser.add_argument("--boss", action="store_true", help="--prelude: 보스 회전(진화 장면·무대 변신)으로.")
     parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 86.5초를 녹화한다(ending_frames/, ending.mp4).")
-    parser.add_argument("--still", action="store_true", help="--ending: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
+    parser.add_argument("--prologue", metavar="ID", help="그 주장의 첫판 이야기를 녹화한다(prologue_frames/, prologue.mp4).")
+    parser.add_argument("--still", action="store_true",
+                        help="--ending·--prologue: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
     parser.add_argument("--screens", action="store_true", help="메뉴 화면 사진 아홉 장을 쓴다(screens/, 배율 3).")
     parser.add_argument("--select", action="store_true",
                         help="선택 화면 모아 보기(명단 모두의 오른쪽 판 select.png와 커서가 지나는 영상용 장).")
@@ -911,6 +915,42 @@ def write_ending(captain: str, out: Path, k: int = 4, motion: bool = True) -> Pa
     return folder
 
 
+def _prologue_game(captain: str):
+    """실제 자료로 그 주장의 첫판 이야기를 막 시작한 (그리기, 게임, 이야기 자료). 주장이 자료에 없으면 None."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from ministry_fighter import content, opening, prologue, render
+    from ministry_fighter.flow import Game
+
+    edition = content.load_edition(content.data_folder())
+    shipped = opening.load_opening(content.data_folder(), edition)
+    story = prologue.load_prologue(content.data_folder(), shipped.roll_call)
+    if captain not in story.lines:
+        return None
+    game = Game(edition, opening=shipped, prologue=story)
+    game.prologue_captain = captain
+    game._go("prologue")
+    return render.GamePainter(edition, shipped, prologue=story, hd=True), game, story
+
+
+def write_prologue(captain: str, out: Path, k: int = 4, motion: bool = True) -> Path:
+    """첫판 이야기(prologue.LENGTH틱)를 OPENING_STEP 틱마다 앱 그리기(k배)로 prologue_frames/에 쓴다."""
+    made = _prologue_game(captain)                       # src 경로를 넣은 뒤에 게임 모듈을 부른다
+    if made is None:
+        raise ValueError(f"첫판 이야기에 없는 주장: {captain}")
+    from ministry_fighter import prologue
+    painter, game, _story = made
+    folder = out / "prologue_frames"
+    folder.mkdir(parents=True, exist_ok=True)
+    for stale in folder.glob("*.png"):
+        stale.unlink()
+    for index, tick in enumerate(range(0, prologue.LENGTH, OPENING_STEP)):
+        game.clock = tick
+        if not painter.frame(game, k, motion=motion).save(str(folder / f"{index:04d}.png")):
+            raise OSError(f"쓰지 못했습니다: {folder}")
+    return folder
+
+
 def ending_paint_times(captain: str, k: int = 6) -> list:
     """엔딩 틱마다 한 장 그리는 데 걸린 ms(창은 60틱이라 16ms 안이어야 한다)."""
     painter, game, story = _ending_game(captain)
@@ -1043,10 +1083,10 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])  # noqa: F841  (글자를 그리려면 필요하다)
     out = Path(args.out)
     if not (args.sheet or args.match or args.tour or args.lineup or args.arenas or args.select or args.opening
-            or args.evolve or args.screens or args.ending or args.launch is not None or args.prelude):
+            or args.evolve or args.screens or args.ending or args.launch is not None or args.prelude or args.prologue):
         print("할 일을 골라 주세요: --sheet(동작 모음), --match(대전 녹화), --tour(대회 흐름 녹화), --lineup(겉모습 줄 세우기),"
               " --arenas(무대 영상), --select(선택 화면 모아 보기), --opening(오프닝 녹화), --evolve(진화 장면)"
-              " 또는 --screens(메뉴 화면 사진), --launch(올려치기 모음)")
+              " 또는 --screens(메뉴 화면 사진), --launch(올려치기 모음), --prologue(첫판 이야기 녹화)")
         return 2
     if args.launch is not None:
         from tools import dev_ministry_fighter_combo as combo
@@ -1090,6 +1130,15 @@ def main(argv=None) -> int:
         frames, _ = write_prelude(*names, out, k=args.zoom, boss=args.boss)
         print(f"앞 연출 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
         if args.ffmpeg and not encode(args.ffmpeg, frames, out / "prelude.mp4", FPS_REAL):
+            return 1
+    if args.prologue:
+        try:
+            frames = write_prologue(args.prologue, out, motion=not args.still)
+        except ValueError as error:
+            print(f"첫판 이야기 주장이 아닙니다: {error}")
+            return 2
+        print(f"첫판 이야기 녹화: 장 {len(list(frames.glob('*.png')))}개 → {frames}")
+        if args.ffmpeg and not encode(args.ffmpeg, frames, out / "prologue.mp4", 60 // OPENING_STEP):
             return 1
     if args.ending:
         if args.time:
