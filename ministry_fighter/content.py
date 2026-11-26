@@ -228,10 +228,10 @@ class Edition:
     characters: dict
     effects: Sheet
     arenas: dict = field(default_factory=dict)   # 무대 식별자 → Arena(무대 설계 7절). 없으면 임시 배경
-    regular_arenas: tuple = ()           # 대회 1~5회전 무대
+    regular_arenas: tuple = ()           # 대회 세 명 팀 회전(새 대회 1~4회전)의 무대
     final_arena: str | None = None       # 보스전 무대(arenas.final, 진화 보스 설계 5절. 없으면 regular에서)
     menu_arena: str | None = None        # 메뉴 화면 무대(없으면 임시 배경)
-    bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 6·7회전, 명단 밖)
+    bosses: dict = field(default_factory=dict)       # 진화 보스 식별자 → Character(차례 = 세 명 팀 회전 뒤 보스 회전, 명단 밖)
     boss_lines: dict = field(default_factory=dict)   # 진화 보스 식별자 → 진화 장면의 한마디
     boss_bases: dict = field(default_factory=dict)   # 진화 보스 식별자 → 바탕 캐릭터(진화 장면의 보통 모습)
     portraits: Sheet | None = None       # 얼굴 칸용 새 그림 모음(sprites_hd/menu/portraits, 2026-11-18). 없으면 None(옛 도트)
@@ -855,7 +855,7 @@ def _rivals(raw, roster: set, problems: list[str]) -> tuple:
 
 
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
-MAX_BOSSES = 2                                       # 6회전 중간 보스·7회전 최종 보스(진화 보스 설계 5절)
+MAX_BOSSES = 2                                       # 중간 보스·최종 보스(진화 보스 설계 5절, 세 명 팀 회전 뒤)
 
 
 def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[str]) -> tuple:

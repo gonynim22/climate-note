@@ -13,7 +13,7 @@ KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
-BOSS_STAGES = ("중간 보스", "최종 보스 · 예산 심의")      # 6·7회전(진화 보스 설계 5절. '예산 심의'는 최종 보스전으로)
+BOSS_STAGES = ("중간 보스", "최종 보스 · 예산 심의")      # 세 명 팀 회전 뒤 보스 회전(진화 보스 설계 5절. '예산 심의'는 최종 보스전으로)
 HIDDEN_RIVAL = "???"                                       # 진화 장면 전에는 보스를 밝히지 않는다(다음 상대)
 UNLOCKED, UNLOCKED_HINT = "숨은 캐릭터가 열렸습니다", "연습에서 고를 수 있습니다"    # 첫 우승 뒤 한 번(진화 보스 설계 9절)
 
@@ -120,10 +120,9 @@ def bout_with(name: str, *, drawn: bool, alone: bool) -> str:
     return f"{name}{'과' if batchim else '와'}"
 
 
-def stage_name(stage: int) -> str:
-    """대진 이름: 1회전~5회전, 중간 보스, 최종 보스 · 예산 심의."""
-    from ministry_fighter import tournament      # 회전 수는 대회 쪽이 정한다(문구 쪽에 따로 두지 않는다)
-    teams = tournament.TEAM_STAGES
+def stage_name(stage: int, teams: int) -> str:
+    """대진 이름: 1회전~{teams}회전, 중간 보스, 최종 보스 · 예산 심의. teams는 그 대회의 세 명 팀 회전 수
+    (Tournament.team_stages: 새 대회 넷, 2026-11-26 전 저장 다섯)."""
     return f"{stage + 1}회전" if stage < teams else BOSS_STAGES[min(stage - teams, 1)]
 
 

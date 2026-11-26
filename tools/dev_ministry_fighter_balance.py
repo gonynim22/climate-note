@@ -515,8 +515,8 @@ def _report(args, ids: tuple, seeds: tuple) -> int:
                   f"(최소 {min(minutes):.1f} · 최대 {max(minutes):.1f}) · "
                   f"겨루기 평균 {sum(run.bouts for run in done) / len(done):.1f}번(다시 겨루기 포함)")
         print(f"   끝내지 못함 {len(runs) - len(done)}번(겨루기 {TOURNAMENT_BOUT_LIMIT}번에 우승하지 못함)")
-        from ministry_fighter import labels
-        stages = tuple(labels.stage_name(stage) for stage in range(len(runs[0].by_stage)))
+        from ministry_fighter import labels, tournament
+        stages = tuple(labels.stage_name(stage, tournament.TEAM_STAGES) for stage in range(len(runs[0].by_stage)))
         print("   단계별 겨루기 평균: " + " · ".join(
             f"{name} {sum(run.by_stage[index] for run in runs) / len(runs):.1f}" for index, name in enumerate(stages)))
         return 0

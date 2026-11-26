@@ -427,7 +427,7 @@ def _result(game) -> tuple:
     if won:
         panel.panel(50, 4, 124, 56 + RESULT_ROOM)
         _result_mark(panel, "victory_small", "stamp_approve", 50, 4, 124)
-        panel.text(MIDDLE, 26 + RESULT_ROOM, f"{labels.stage_name(saved.stage - 1)} {labels.CLEARED}", 6)
+        panel.text(MIDDLE, 26 + RESULT_ROOM, f"{labels.stage_name(saved.stage - 1, saved.team_stages)} {labels.CLEARED}", 6)
         rival = labels.HIDDEN_RIVAL if saved.is_boss else _names(game, saved.opponent)   # 진화 장면 전에는 숨긴다
         panel.text(MIDDLE, 36 + RESULT_ROOM, f"{labels.NEXT_OPPONENT}: {rival}", 5, bold=False)
         panel.text(MIDDLE, 47 + RESULT_ROOM, labels.RESULT_NEXT, 6, color=GOLD)

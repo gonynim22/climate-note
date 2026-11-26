@@ -1,5 +1,6 @@
-"""「정부대전」 대회(진화 보스 설계 5절): 팀전 다섯 판(1~5회전) 뒤 진화 보스 둘(6·7회전, 보스 혼자 3:1), 이기면 다음,
-지면 다시, 순서 바꾸기, 저장 내용. 보스 자료가 없는 연도판은 다섯 판이다."""
+"""「정부대전」 대회(진화 보스 설계 5절, 4판 대회 설계 2026-11-26): 팀전 네 판(1~4회전) 뒤 진화 보스 둘(보스 혼자 3:1),
+이기면 다음, 지면 다시, 순서 바꾸기, 저장 내용. 보스 자료가 없는 연도판은 네 판이다. 2026-11-26 전의 다섯 판 저장은
+저장된 모양대로 끝까지 간다."""
 import ast
 from dataclasses import fields
 import json
@@ -21,8 +22,8 @@ ARENAS = ("assembly", "sejong", "parade", "river", "gym")
 
 
 def members(t: Tournament) -> list:
-    """1~5회전 상대 팀 사람들."""
-    return [ident for team in t.opponents[:TEAM_STAGES] for ident in team]
+    """세 명 팀 회전의 상대 팀 사람들."""
+    return [ident for team in t.opponents[:t.team_stages] for ident in team]
 
 
 @pytest.mark.parametrize("name", ["tournament", "progress"])
@@ -36,22 +37,24 @@ def test_modules_do_not_use_qt_clock_random_or_the_app(name):
 
 # ── 상대 팀 뽑기 ──
 
-def test_a_full_roster_gives_five_teams_without_repeats():
+def test_a_full_roster_gives_four_teams_without_repeats():
     t = new_tournament(FULL, MINE, SeededDice(1))
-    assert t.stages == TEAM_STAGES == len(t.opponents) and all(len(team) == 3 for team in t.opponents)
+    assert t.stages == TEAM_STAGES == 4 == len(t.opponents) and all(len(team) == 3 for team in t.opponents)
     drawn = members(t)
-    assert len(drawn) == len(set(drawn)) == 15                   # 한 대회 안에서 겹치지 않는다
+    assert len(drawn) == len(set(drawn)) == 12                   # 한 대회 안에서 겹치지 않는다(17명 가운데 12명)
     assert not set(drawn) & set(MINE)                            # 내 팀과 겹치지 않는다
 
 
-def test_seven_rounds_end_with_the_two_bosses_alone():
-    """1~5회전 열다섯 명이 모두 다르고 내 팀과 겹치지 않으며, 6·7회전은 보스 혼자, 무대는 일반 다섯을 한 번씩 뒤 보스전 무대."""
+def test_new_tournament_has_four_team_rounds_then_the_bosses():
+    """4판 대회 설계 5.1: 1~4회전 열두 명이 모두 다르고 내 팀과 겹치지 않으며, 그 뒤 보스 혼자 둘, 무대는 일반 다섯 가운데
+    넷을 한 번씩 뒤 보스전 무대."""
     for seed in range(6):
         t = new_tournament(FULL, MINE, SeededDice(seed), bosses=BOSSES, arenas=ARENAS, boss_arena="cyber")
-        assert t.stages == 7 and t.opponents[TEAM_STAGES:] == (("boss_finance",), ("boss_budget",))
+        assert t.team_stages == 4 and t.stages == 6
+        assert t.opponents[4:] == (("boss_finance",), ("boss_budget",))
         drawn = members(t)
-        assert len(set(drawn)) == len(drawn) == 15 and not set(drawn) & set(MINE)
-        assert sorted(t.arenas[:TEAM_STAGES]) == sorted(ARENAS) and t.arenas[TEAM_STAGES:] == ("cyber", "cyber")
+        assert len(set(drawn)) == len(drawn) == 12 and not set(drawn) & set(MINE)
+        assert len(set(t.arenas[:4])) == 4 and set(t.arenas[:4]) <= set(ARENAS) and t.arenas[4:] == ("cyber", "cyber")
 
 
 def test_the_budget_and_finance_offices_are_drawn_like_anyone_else():
@@ -96,7 +99,7 @@ def test_repeats_are_allowed_only_while_the_roster_is_too_small():
 
 # ── 진행 ──
 
-def test_wins_move_through_seven_stages():
+def test_wins_move_through_six_stages():
     t = new_tournament(FULL, MINE, SeededDice(1), bosses=BOSSES)
     assert (t.stage, t.opponent, t.is_boss, t.finished) == (0, t.opponents[0], False, False)
     for _ in range(TEAM_STAGES):
@@ -105,7 +108,7 @@ def test_wins_move_through_seven_stages():
     t = t.won()
     assert t.is_boss and t.opponent == ("boss_budget",) and not t.finished
     assert t.won().finished
-    assert new_tournament(FULL, MINE, SeededDice(1)).won().won().won().won().won().finished   # 보스가 없으면 다섯 판
+    assert new_tournament(FULL, MINE, SeededDice(1)).won().won().won().won().finished   # 보스가 없으면 네 판
 
 
 def test_reordering_keeps_the_members():
@@ -141,8 +144,46 @@ def test_losing_to_a_boss_retries_at_full_health():
 
 
 def test_stage_names():
-    assert [labels.stage_name(stage) for stage in range(7)] == [
+    assert [labels.stage_name(stage, 4) for stage in range(6)] == [
+        "1회전", "2회전", "3회전", "4회전", "중간 보스", "최종 보스 · 예산 심의"]
+    assert [labels.stage_name(stage, 5) for stage in range(7)] == [            # 2026-11-26 전의 다섯 판 저장
         "1회전", "2회전", "3회전", "4회전", "5회전", "중간 보스", "최종 보스 · 예산 심의"]
+
+
+def _raw(teams: int, bosses: int, stage: int = 0) -> dict:
+    """세 명 팀 teams개 + 보스 bosses개짜리 대회 저장(모양만)."""
+    rivals = [[f"m{3 + 3 * index + member:02d}" for member in range(3)] for index in range(teams)]
+    return {"team": list(MINE), "opponents": rivals + [[boss] for boss in BOSSES[:bosses]], "stage": stage,
+            "beaten": 0, "arenas": []}
+
+
+def test_old_five_round_save_reaches_the_bosses():
+    """4판 대회 설계 5.2: 2026-11-26 전의 '세 명 팀 다섯 + 보스 둘' 저장은 5회전까지 일반, 그 뒤 보스로 끝까지."""
+    t = tournament.from_dict(_raw(5, 2, stage=4))
+    assert t.team_stages == 5 and not t.is_boss and t.won().is_boss and t.won().opponent == ("boss_finance",)
+    assert labels.stage_name(4, t.team_stages) == "5회전"
+    assert labels.stage_name(5, t.team_stages) == "중간 보스"
+    assert labels.stage_name(6, t.team_stages) == "최종 보스 · 예산 심의"
+    old_free = tournament.from_dict(_raw(5, 0, stage=4))               # 보스 없는 연도판의 옛 다섯 판
+    assert old_free.team_stages == 5 and not old_free.is_boss and old_free.won().finished
+
+
+def test_saved_team_counts_four_and_five_load_but_three_does_not():
+    for count in (4, 5):
+        for bosses in (0, 2):
+            assert tournament.from_dict(_raw(count, bosses)).team_stages == count
+    for count in (3, 6):
+        with pytest.raises(tournament.TournamentError):
+            tournament.from_dict(_raw(count, 2))
+
+
+def test_old_five_round_progress_keeps_the_tournament():
+    """옛 다섯 판 대회가 든 저장(같은 보스 차례)은 대회를 버리지 않고 그대로 읽는다(저장 보존)."""
+    data = _good(BOSSES)
+    data["tournament"]["opponents"] = [["climate", "defense", "climate"]] * 5 + [["boss_finance"], ["boss_budget"]]
+    data["tournament"]["stage"], data["tournament"]["arenas"] = 5, []
+    loaded, dropped = progress.from_dict(data, NOW, 2026, BOSSES)
+    assert not dropped and loaded.tournament.team_stages == 5 and loaded.tournament.is_boss
 
 
 # ── 저장 내용 ──
@@ -172,7 +213,7 @@ def test_a_save_without_beaten_rivals_starts_the_rival_team_in_full():
 @pytest.mark.parametrize("change", [
     lambda d: d.update(level="x"), lambda d: d.update(endings="a"), lambda d: d.update(home=3),
     lambda d: d["tournament"].update(stage=7), lambda d: d["tournament"].update(stage="1"),
-    lambda d: d["tournament"].update(opponents=d["tournament"]["opponents"][:4]),       # 세 명 팀은 다섯
+    lambda d: d["tournament"].update(opponents=d["tournament"]["opponents"][:3]),       # 세 명 팀은 넷이나 다섯
     lambda d: d["tournament"].update(team=["climate", "defense"]),
     lambda d: d.update(tournament=[1, 2]), lambda d: d.update(edition="2026"),
     lambda d: d["tournament"].update(beaten=3), lambda d: d["tournament"].update(beaten=-1),
@@ -216,9 +257,8 @@ def test_old_five_round_saves_drop_only_the_tournament():
     assert progress.from_dict(seven, NOW, 2026, BOSSES)[1] is True
 
 
-def test_twenty_characters_fill_five_rival_teams():
-    """검토 초점 3(2묶음, 3묶음 열네 명, 4묶음 열일곱 명, 5묶음 스무 명): 실제 명단으로 대회를 짜면 1~5회전 상대 팀마다 세 명이
-    서로 다르다(남은 열일곱 명으로 열다섯 자리를 채운다)."""
+def test_twenty_characters_fill_four_rival_teams():
+    """검토 초점 3: 실제 명단으로 대회를 짜면 1~4회전 상대 팀마다 세 명이 서로 다르다(남은 열일곱 명으로 열두 자리를 채운다)."""
     edition = content.load_edition(content.data_folder())
     roster = tuple(edition.characters)
     assert len(roster) == 20
@@ -236,7 +276,7 @@ def test_few_arenas_repeat_across_rounds():
     assert one.arenas == ("river",) * TEAM_STAGES
     two = new_tournament(FULL, MINE, SeededDice(1), arenas=("a", "b"), bosses=BOSSES)
     first, second = two.arenas[:2]
-    assert {first, second} == {"a", "b"} and two.arenas == (first, second, first, second, first, second, first)
+    assert {first, second} == {"a", "b"} and two.arenas == (first, second, first, second, first, second)
 
 
 def test_arenas_do_not_change_who_the_rivals_are():
@@ -267,13 +307,13 @@ def test_a_save_without_arenas_reads_and_falls_back_to_round_numbers(stored):
     assert read.arenas == ()
     rounds = [tournament.arena_of(Tournament(read.team, read.opponents, stage), ARENAS, "cyber")
               for stage in range(read.stages)]
-    assert rounds == ["assembly", "sejong", "parade", "river", "gym", "cyber", "cyber"]
+    assert rounds == ["assembly", "sejong", "parade", "river", "cyber", "cyber"]
 
 
 def test_unknown_arenas_in_a_save_fall_back_round_by_round():
     """다른 연도판의 무대처럼 명단에 없는 무대는 그 회전만 회전 번호로 정한다."""
     rivals = tuple(("m03", "m04", "m05") for _ in range(TEAM_STAGES)) + (("boss_finance",), ("boss_budget",))
-    t = Tournament(MINE, rivals, 1, arenas=("gym", "moon", "river", "parade", "assembly", "cyber", "cyber"))
+    t = Tournament(MINE, rivals, 1, arenas=("gym", "moon", "river", "parade", "cyber", "cyber"))
     assert tournament.arena_of(t, ARENAS, "cyber") == "sejong"
     assert tournament.arena_of(Tournament(t.team, t.opponents, 2, arenas=t.arenas), ARENAS, "cyber") == "river"
     assert tournament.arena_of(t, (), None) is None

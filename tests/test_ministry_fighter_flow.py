@@ -1168,12 +1168,12 @@ def test_a_new_tournament_in_the_game_draws_its_arenas(edition):
     choose(game, labels.TITLE_NEW)
     pick_team(game, "climate", "defense", "budget")
     arenas = game.progress.tournament.arenas
-    assert len(arenas) == tournament.TEAM_STAGES and set(arenas) == {"a", "b"}            # 보스 자료가 없으면 다섯 판
+    assert len(arenas) == tournament.TEAM_STAGES == 4 and set(arenas) == {"a", "b"}       # 보스 자료가 없으면 네 판
     bossed, _ = make(with_arenas(edition))                                                # 실제 연도판의 보스 둘
     choose(bossed, labels.TITLE_NEW)
     pick_team(bossed, "climate", "defense", "budget")
     arenas = bossed.progress.tournament.arenas
-    assert len(arenas) == 7 and arenas[5:] == ("cyber", "cyber") and set(arenas[:5]) == {"a", "b"}
+    assert len(arenas) == 6 and arenas[4:] == ("cyber", "cyber") and set(arenas[:4]) == {"a", "b"}
 
 
 def test_game_arena_follows_the_tournament_round(edition):
@@ -1581,6 +1581,20 @@ def test_evolution_follows_a_win_into_a_boss_round(edition):
     assert (last.mode, last.evolving) == ("evolve", "boss_budget")
     plain = won_round(make(edition, boss_saved(3))[0])
     assert (plain.mode, plain.evolving) == ("versus", None)              # 5회전 앞은 보통 대진 소개
+
+
+def test_old_save_evolves_after_the_fifth_round(edition):
+    """4판 대회 설계 5.2: 2026-11-26 전의 다섯 판 저장(THEIRS 다섯)은 5회전을 이기면 진화 장면, 새 대회 모양(세 명 팀 넷)은
+    4회전을 이기면 진화 장면이다. 회전 이름도 그 대회의 세 명 팀 수를 따른다."""
+    old = won_round(make(edition, boss_saved(4))[0])
+    assert (old.mode, old.evolving) == ("evolve", "boss_finance")
+    four = Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS[:4] + BOSS_ROUNDS, 3))
+    new = won_round(make(edition, four)[0])
+    assert (new.mode, new.evolving) == ("evolve", "boss_finance")
+    assert new.stage_name(new.progress.tournament) == "중간 보스"
+    early = won_round(make(edition, Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS[:4] + BOSS_ROUNDS, 2)))[0])
+    assert (early.mode, early.evolving) == ("versus", None)
+    assert early.stage_name(early.progress.tournament) == "4회전"
 
 
 def test_no_evolution_on_retry_or_continue(edition):

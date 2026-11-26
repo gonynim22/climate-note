@@ -234,7 +234,7 @@ class Game:
                      if ident in self.edition.characters and ident in self.ending.captains)
 
     def stage_name(self, saved: tournament.Tournament) -> str:
-        return labels.stage_name(saved.stage)
+        return labels.stage_name(saved.stage, saved.team_stages)
 
     def hud_marks(self) -> tuple | None:
         """겨루기 중이면 양쪽 자리마다 (캐릭터, 'now'·'wait'·'out')(상태 표시의 팀 얼굴 칸, 2026-11-20). 아니면 None."""
@@ -800,7 +800,7 @@ class Game:
             advanced = self.progress.tournament.won()
             if advanced.finished:
                 self.champion_team = advanced.team
-                bossed = advanced.stages > tournament.TEAM_STAGES
+                bossed = advanced.stages > advanced.team_stages
                 # 보스 회전이 있는 대회를 처음 이기면 보스가 열린다(진화 보스 설계 9절, 난이도 무관). 알림은 보일 때까지 남긴다
                 if bossed and not self.progress.bosses_open:
                     self.progress = replace(self.progress, bosses_open=True, unlock_notice=True)

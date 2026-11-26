@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 
 from ministry_fighter import tournament
 from ministry_fighter.cpu import LEVELS
-from ministry_fighter.tournament import TEAM_STAGES, Tournament, TournamentError
+from ministry_fighter.tournament import Tournament, TournamentError
 
 
 HOME_NONE = "none"      # 예전 우리 기관 `고르지 않음`(2026-11-18에 없앴다). 옛 저장에 있으면 None으로 읽는다
@@ -87,8 +87,8 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
             saved = tournament.from_dict(raw["tournament"])
         except TournamentError as error:
             raise ProgressError(str(error)) from error
-        rivals = {ident for team in saved.opponents[:TEAM_STAGES] for ident in team}
-        same_bosses = saved.opponents[TEAM_STAGES:] == tuple((boss,) for boss in bosses)
+        rivals = {ident for team in saved.opponents[:saved.team_stages] for ident in team}
+        same_bosses = saved.opponents[saved.team_stages:] == tuple((boss,) for boss in bosses)
         if edition != year or not same_bosses or not (set(saved.team) | rivals) <= set(roster):
             saved, dropped = None, True
     if home is not None and home not in roster:      # HOME_NONE(예전 고르지 않음)도 여기서 None이 된다
