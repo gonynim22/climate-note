@@ -3,7 +3,7 @@
 Qt·numpy를 쓰지 않는 순수 Python이다. 규칙은 docs/SCREEN_TEXT.md를 따른다.
 글자를 자동으로 고치지 않고 불확실한 곳만 표시한다(추정 금지).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import html
 import re
 from statistics import median
@@ -11,6 +11,7 @@ from statistics import median
 UNSURE_SCORE = 0.80          # 이 값 미만의 인식 점수는 확인 필요 (Task 4 측정으로 확정)
 LINE_OVERLAP = 0.5           # 세로 겹침이 작은 쪽 높이의 이 비율 이상이면 같은 줄
 STACKED_NUMBERS = 3          # 격자의 한 칸에 숫자만 있는 줄이 이만큼 쌓이면 표 선이 없는 실제 행들이다
+SUB_COLUMN_SHARE = 0.6       # 쌓인 줄의 이 비율 이상이 띠마다 숫자 하나씩이면 칸 안의 선 없는 하위 열이다
 LOOKALIKE = frozenset("lIOoSB")
 COLUMN_MIN_BOXES = 8         # 2단을 말하려면 글자 상자가 이만큼은 있어야 한다
 COLUMN_MIN_SIDE = 4          # 단마다 이만큼
@@ -45,6 +46,7 @@ class GridCell:
     top: float
     right: float
     bottom: float
+    piece: int = -1   # 0 이상이면 ㄱ자로 열린 칸 묶음 하나를 나눈 조각이다. 같은 값의 조각 사이에는 표 선이 없다
 
 
 @dataclass(frozen=True)
@@ -343,8 +345,21 @@ def _inside(item, area):
 
 
 def _is_number_line(items):
-    text = " ".join(item.text for item in items).strip()
-    return _NUMERIC.fullmatch(text) is not None and any(char.isdigit() for char in text)
+    """숫자만 있는 줄인가. 성긴 격자의 한 칸에는 숫자 상자가 여럿 들거나 위치 찾기가 이웃 수를 한 상자('9,494 1,390 5,759')로
+    묶어 공백이 끼므로 공백으로 나뉜 토막마다 본다. 쌓인 행을 세 줄 이상으로 나눌 때만 쓴다(_stacked_rows)."""
+    tokens = " ".join(item.text for item in items).split()
+    return bool(tokens) and all(_NUMERIC.fullmatch(token) is not None for token in tokens) and any(char.isdigit() for token in tokens for char in token)
+
+
+def _is_single_number(items):
+    """줄의 상자마다 공백 없는 숫자 하나인가. 두 줄만 쌓인 칸은 이것으로 센다.
+
+    공백으로 쪼갠 토막으로 세면 공백 든 상자 하나로 읽힌 날짜가 숫자 줄이 되어, 두 줄로 감긴 공사기간('2026. 01. 01.' /
+    '- 2026. 06. 30.')의 한 공사가 두 행으로 갈렸다(2026-11-26). 숫자 상자가 여럿인 줄(한 격자 행에 든 '서울'·'부산' 두 행)은
+    그대로 숫자 줄이다.
+    """
+    texts = [item.text.strip() for item in items if item.text.strip()]
+    return bool(texts) and all(_NUMERIC.fullmatch(text) is not None for text in texts) and any(char.isdigit() for text in texts for char in text)
 
 
 def _row_lines(items):
@@ -364,30 +379,75 @@ def _stacked_rows(cells):
     """표 선 없이 한 칸에 쌓인 실제 행들을 글자 줄 목록으로 돌려준다. 정말 한 행이면 None이다.
 
     세로선과 머리글 선만 있는 표는 본문 전체가 격자의 한 행이다. 글자만 있는 여러 줄 칸은 감긴 문장일 수 있어 나누지 않고,
-    숫자만 있는 줄이 쌓였을 때만 행으로 본다. 두 줄뿐이면 값과 비율을 한 칸에 쓴 표일 수 있어 여러 칸이 쌓이고 남는 줄이 없어야 한다.
+    숫자만 있는 줄이 쌓였을 때만 행으로 본다. 두 줄뿐이면 값과 비율을 한 칸에 쓴 표일 수 있어 여러 칸이 쌓이고 남는 줄이 없어야
+    하고, 그 두 줄은 상자마다 공백 없는 숫자여야 한다(_is_single_number).
     """
     filled = [items for items in cells if items]
     if len(filled) < 2:
         return None
     owner = {id(item): index for index, items in enumerate(filled) for item in items}
     lines = _row_lines([item for items in filled for item in items])
-    line_counts, number_counts = [0] * len(filled), [0] * len(filled)
+    line_counts, number_counts, single_counts = [0] * len(filled), [0] * len(filled), [0] * len(filled)
     shared = 0
     for line in lines:
         indexes = {owner[id(item)] for item in line}
         shared += len(indexes) >= 2
         for index in indexes:
+            part = [item for item in line if owner[id(item)] == index]
             line_counts[index] += 1
-            number_counts[index] += _is_number_line([item for item in line if owner[id(item)] == index])
+            number_counts[index] += _is_number_line(part)
+            single_counts[index] += _is_single_number(part)
     if shared < 2:
         return None
     if max(number_counts) >= STACKED_NUMBERS:
         return lines
-    return lines if sum(count >= 2 for count in number_counts) >= 2 and len(lines) <= max(line_counts) else None
+    return lines if sum(count >= 2 for count in single_counts) >= 2 and len(lines) <= max(line_counts) else None
 
 
-def _grid_table(grid, items):
-    """표 선으로 찾은 격자에 글자를 넣는다. 칸 안의 글자는 물리 줄 순서로 잇고, 칸에 쌓인 실제 행은 표의 행으로 나눈다."""
+def _sub_bands(grid, slots, stacked):
+    """격자 열 번호 → 그 열을 다시 나눌 글자 자리 띠 목록. 칸 안의 선 없는 하위 열을 찾는다.
+
+    굵은 묶음 선 사이에 점선이나 선 없이 놓인 하위 열('2023년' 아래 '7월 8월 9월')은 격자에 없어 한 칸에 숫자 여러 열이 든다.
+    쌓인 행으로 나눈 한 칸짜리 칸의 줄이 STACKED_NUMBERS 이상이고, 글자 자리 띠가 둘 이상이며, 한 줄의 상자 둘이 한 띠에 들지
+    않고, 줄의 SUB_COLUMN_SHARE 이상이 띠 수만큼의 숫자일 때가 후보다. 후보 열의 쌓이지 않은 칸에 띠마다 상자 하나씩 놓인
+    줄(하위 열 머리글이나 쌓이지 않은 숫자 행)이 있거나, 띠 수가 같은 다른 후보 열에 그런 줄이 있을 때만 나눈다. 머리글 없이
+    나누면 한 필드의 조각('1,234 (5.6%)', '2026. 11. 24.', '042- 123- 4567')이 열로 갈렸다(2026-11-26). 실제 통계표에서 나누던 열
+    29개 중 28개는 제 열에 그런 줄이 있었고, 나머지 하나는 같은 표의 이웃 열에 있었다(그 열의 행 하나에서 값 하나가 빠졌다).
+    """
+    candidates = {}
+    for column in range(grid.columns):
+        lines_items = []
+        for cell in grid.cells:
+            if cell.column == column and cell.column_span == 1 and cell.row_span == 1 and stacked[cell.row]:
+                mine = {id(item) for item in slots[cell.row, cell.column]}
+                for line in stacked[cell.row]:
+                    own = [item for item in line if id(item) in mine]
+                    if own:
+                        lines_items.append(own)
+        if len(lines_items) < STACKED_NUMBERS:
+            continue
+        bands = _merge_bands([interval for own in lines_items for interval in _intervals(own)])
+        if len(bands) < 2:
+            continue
+        hits = [[_column_of(item, bands) for item in own] for own in lines_items]
+        if any(len(set(found)) < len(found) for found in hits):
+            continue
+        full = sum(len(own) == len(bands) and _is_number_line(own) for own in lines_items)
+        if full >= SUB_COLUMN_SHARE * len(lines_items):
+            candidates[column] = bands, any(_fills_bands(line, bands) for cell in grid.cells
+                                            if cell.column == column and cell.column_span == 1 and not (cell.row_span == 1 and stacked[cell.row])
+                                            for line in _physical_lines(slots[cell.row, cell.column]))
+    headed = {len(bands) for bands, header in candidates.values() if header}
+    return {column: bands for column, (bands, header) in candidates.items() if header or len(bands) in headed}
+
+
+def _fills_bands(line, bands):
+    """한 줄의 상자가 띠마다 하나씩 놓였는가."""
+    return len(line) == len(bands) and len({_column_of(item, bands) for item in line}) == len(bands)
+
+
+def _slots(grid, items):
+    """격자 칸 (행, 열) → 그 칸에 든 글자 상자. 가운데가 어느 칸에도 들지 않으면 가장 가까운 칸이다."""
     slots = {(cell.row, cell.column): [] for cell in grid.cells}
     for item in items:
         cell = next((c for c in grid.cells if _inside(item, c)), None)
@@ -395,23 +455,173 @@ def _grid_table(grid, items):
             center_x, center_y = item.x + item.w / 2, item.y + item.h / 2
             cell = min(grid.cells, key=lambda c: abs((c.left + c.right) / 2 - center_x) + abs((c.top + c.bottom) / 2 - center_y))
         slots[cell.row, cell.column].append(item)
+    return slots
+
+
+def _row_bands(grid):
+    """칸이 넘나들지 않는 행 묶음 [(첫 행, 끝 행 다음)]. 여러 행에 걸친 칸이 없으면 행 하나가 한 묶음이다."""
+    reach = list(range(1, grid.rows + 1))
+    for cell in grid.cells:
+        reach[cell.row] = max(reach[cell.row], cell.row + cell.row_span)
+    bands, start, end = [], 0, 0
+    for row in range(grid.rows):
+        end = max(end, reach[row])
+        if end == row + 1:
+            bands.append((start, end))
+            start = end
+    return bands
+
+
+def _band_cells(grid, start, end):
+    """행 묶음을 한 행으로 볼 때의 칸 [(칸, 묶음 높이를 다 채운 한 칸이었나)]. 합칠 수 없으면 None.
+
+    열 구간마다 칸이 묶음 높이를 채워야 하고(행마다 열 구간이 다르면 머리글 같은 병합 구조다), 나뉜 열이 절반 미만이어야 한다.
+    """
+    groups = {}
+    for cell in grid.cells:
+        if start <= cell.row < end:
+            groups.setdefault((cell.column, cell.column_span), []).append(cell)
+    if any(sum(cell.row_span for cell in group) != end - start for group in groups.values()):
+        return None
+    split = sum(span for (_, span), group in groups.items() if len(group) > 1)
+    if 2 * split >= sum(span for _, span in groups):
+        return None
+    return [(GridCell(start, column, 1, span, min(c.left for c in group), min(c.top for c in group), max(c.right for c in group), max(c.bottom for c in group)),
+             len(group) == 1) for (column, span), group in groups.items()]
+
+
+def _collapse(grid, bands):
+    """bands {첫 행: _band_cells 결과}의 행 묶음을 한 행으로 합친 격자와 {첫 행: 합친 행 번호}."""
+    cells, rows, shift = [], {}, 0
+    for start, end in _row_bands(grid):
+        if start in bands:
+            rows[start] = start - shift
+            cells.extend(replace(cell, row=start - shift) for cell, _ in bands[start])
+            shift += end - start - 1
+        else:
+            cells.extend(replace(cell, row=cell.row - shift) for cell in grid.cells if start <= cell.row < end)
+    return replace(grid, rows=grid.rows - shift, cells=tuple(sorted(cells, key=lambda cell: (cell.row, cell.column)))), rows
+
+
+def _without_split_bands(grid, items):
+    """몇 열에만 선 가로 경계를 걷어 그 행 묶음을 한 행으로 합친다. 쌓인 행은 그다음 _stacked_rows가 나눈다.
+
+    줄인 화면에서는 칸 하나의 숫자 윗변·아랫변이 가로 선분이 되어 그 열에만 행 경계가 섰다. 나머지 열은 여러 행에 걸친 병합
+    칸이 되어 쌓인 행을 나누지 못하고 본문 전체가 한 줄로 나왔다(벤치 0.48배 통계표 13행→9행, 2026-11-26). 묶음 높이를 다 채운
+    칸 가운데 둘 이상에 숫자 줄이 STACKED_NUMBERS 이상 쌓였을 때만 합친다(가짜 경계 꼴은 본문 여러 열이 쌓인 숫자다). 공문서
+    표의 진짜 아래 행(합계·국비·도비)은 묶음을 채운 칸에 숫자가 쌓이지 않고, 좁은 칸에 감긴 수('45,10' / '0', '123,' / '456,' /
+    '789')나 병합 칸 하나의 대상 연도 세 줄은 한 칸뿐이다.
+    """
+    bands = {}
+    for start, end in _row_bands(grid):
+        cells = _band_cells(grid, start, end) if end - start > 1 else None
+        if cells is not None:
+            bands[start] = cells
+    if not bands:
+        return grid
+    trial, rows = _collapse(grid, bands)
+    slots = _slots(trial, items)
+    kept = {}
+    for start, cells in bands.items():
+        whole = [slots[rows[start], cell.column] for cell, alone in cells if alone]
+        lines = _stacked_rows(whole)
+        if lines is None or not _stacked_rows([slots[rows[start], cell.column] for cell, _ in cells]):
+            continue
+        if sum(sum(_is_number_line([item for item in line if id(item) in mine]) for line in lines) >= STACKED_NUMBERS
+               for mine in ({id(item) for item in part} for part in whole if part)) >= 2:
+            kept[start] = cells
+    return _collapse(grid, kept)[0] if kept else grid
+
+
+def _edge_column(item, columns, edges):
+    """병합 칸이 걸친 열 columns 가운데 글자 가운데가 놓인 열. 열 구간 밖이면 가까운 끝 열이다."""
+    center = item.x + item.w / 2
+    inside = next((column for column in columns if edges[column][0] <= center < edges[column][1]), None)
+    if inside is not None:
+        return inside
+    return columns[0] if center < edges[columns[0]][0] else columns[-1]
+
+
+def _grid_table(grid, items):
+    """표 선으로 찾은 격자에 글자를 넣는다. 칸 안의 글자는 물리 줄 순서로 잇고, 칸에 쌓인 실제 행은 표의 행으로 나눈다.
+
+    세로선이 머리글에만 있는 표는 본문이 여러 열에 걸친 병합 칸이 된다. 쌓인 행으로 나눈 병합 칸의 글자는 다른 행의 한 칸짜리
+    칸이 정한 열 구간으로 보낸다(이웃 열과 맞닿게 경계를 가운데로 맞춘다). 두 열 이상에 글자가 놓인 줄이 둘 이상이고 글자 든
+    줄의 절반 이상일 때만 보낸다. 줄마다 상자가 하나뿐인 병합 칸은 나눌 글자가 없는 진짜 병합 칸이고(공시 표의 두 열에 걸친
+    금액), 첫 줄의 '1,234 (잠정)'만 열 경계에 걸친 '재원 미구분' 칸을 흩으면 다음 줄 금액까지 한 열로 옮겨 갔다(2026-11-26).
+    칸 안의 하위 열(_sub_bands)은 표의 열로 늘린다. 그 열의 쌓이지 않은 칸이 띠마다 상자 하나씩 놓인 한 줄뿐이면(하위 열 머리글
+    '7월 8월 9월', 한 줄짜리 합계) 그 칸도 띠대로 나눈다. 여러 줄 칸까지 나누면 행이 다른 값이 한 칸에 모였다.
+    """
+    grid = _without_split_bands(grid, items)
+    slots = _slots(grid, items)
     stacked = [_stacked_rows([slots[c.row, c.column] for c in grid.cells if c.row == row and c.row_span == 1]) for row in range(grid.rows)]
     first = [0]
     for lines in stacked:
         first.append(first[-1] + (len(lines) if lines else 1))
-    rows = [[Cell("", covered=True) for _ in range(grid.columns)] for _ in range(first[-1])]
+    sub = _sub_bands(grid, slots, stacked)
+    start = [0]   # 격자 열 → 표의 첫 열 번호(하위 열로 나눈 열은 띠 수만큼 차지한다)
+    for column in range(grid.columns):
+        start.append(start[-1] + len(sub.get(column, (None,))))
+    rows = [[Cell("", covered=True) for _ in range(start[-1])] for _ in range(first[-1])]
+    edges = {}   # 한 칸짜리 칸이 정한 열 구간(왼쪽, 오른쪽)
+    for cell in grid.cells:
+        if cell.column_span == 1:
+            left, right = edges.get(cell.column, (cell.left, cell.right))
+            edges[cell.column] = (min(left, cell.left), max(right, cell.right))
+    for column in sorted(edges):
+        if column + 1 in edges:
+            middle = (edges[column][1] + edges[column + 1][0]) / 2
+            edges[column], edges[column + 1] = (edges[column][0], middle), (middle, edges[column + 1][1])
+
+    def place(target, column, part):
+        bands = sub.get(column)
+        if bands is None:
+            target[start[column]] = _cell(part)
+            return
+        groups = [[] for _ in bands]
+        for item in part:
+            groups[_column_of(item, bands)].append(item)
+        for k, group in enumerate(groups):
+            target[start[column] + k] = _cell(group)
+
     for cell in grid.cells:
         lines = stacked[cell.row] if cell.row_span == 1 else None
+        width = start[cell.column + cell.column_span] - start[cell.column]
         if lines is None:
+            bands = sub.get(cell.column) if cell.column_span == 1 else None
+            physical = _physical_lines(slots[cell.row, cell.column])
+            if bands is not None and len(physical) == 1 and _fills_bands(physical[0], bands):   # 하위 열 머리글 줄('7월 8월 9월')도 띠대로
+                for k in range(len(bands)):
+                    made = _cell([item for item in physical[0] if _column_of(item, bands) == k])
+                    made.row_span = first[cell.row + cell.row_span] - first[cell.row]
+                    rows[first[cell.row]][start[cell.column] + k] = made
+                continue
             made = _cell(slots[cell.row, cell.column])
-            made.row_span, made.column_span = first[cell.row + cell.row_span] - first[cell.row], cell.column_span
-            rows[first[cell.row]][cell.column] = made
+            made.row_span, made.column_span = first[cell.row + cell.row_span] - first[cell.row], width
+            rows[first[cell.row]][start[cell.column]] = made
             continue
         mine = {id(item) for item in slots[cell.row, cell.column]}
-        for offset, line in enumerate(lines):
-            made = _cell([item for item in line if id(item) in mine])
-            made.column_span = cell.column_span
-            rows[first[cell.row] + offset][cell.column] = made
+        owns = [[item for item in line if id(item) in mine] for line in lines]
+        columns = range(cell.column, cell.column + cell.column_span)
+        spread = cell.column_span > 1 and all(column in edges for column in columns)
+        if spread:
+            filled = [own for own in owns if own]
+            across = sum(len({_edge_column(item, columns, edges) for item in own}) >= 2 for own in filled)
+            spread = across >= 2 and 2 * across >= len(filled)
+        for offset, own in enumerate(owns):
+            target = rows[first[cell.row] + offset]
+            if spread:   # 쌓인 행의 병합 칸: 글자를 제 열로 보낸다
+                parts = {column: [] for column in columns}
+                for item in own:
+                    parts[_edge_column(item, columns, edges)].append(item)
+                for column, part in parts.items():
+                    place(target, column, part)
+            elif cell.column_span == 1:
+                place(target, cell.column, own)
+            else:
+                made = _cell(own)
+                made.column_span = width
+                target[start[cell.column]] = made
     return Table(rows)
 
 

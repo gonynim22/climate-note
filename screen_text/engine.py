@@ -598,7 +598,7 @@ def fringe_trim(image):
 
 def _moved_grid(grid, dx, dy):
     """격자를 (dx, dy)만큼 옮긴다."""
-    cells = tuple(GridCell(c.row, c.column, c.row_span, c.column_span, c.left + dx, c.top + dy, c.right + dx, c.bottom + dy) for c in grid.cells)
+    cells = tuple(GridCell(c.row, c.column, c.row_span, c.column_span, c.left + dx, c.top + dy, c.right + dx, c.bottom + dy, c.piece) for c in grid.cells)
     return Grid(grid.rows, grid.columns, cells, grid.left + dx, grid.top + dy, grid.right + dx, grid.bottom + dy)
 
 
@@ -808,12 +808,22 @@ def _out_of_memory(error):
     return type(error).__name__ in OUT_OF_MEMORY
 
 
+def _reading_grids(grids):
+    """글자를 읽는 단계(칸 맞춤 자르기·빈 칸 표시·글머리·칸 표시)에 넘길 격자. ㄱ자 머리글 조각이 든 격자는 뺀다.
+
+    ㄱ자 머리글 칸을 받은 격자(table_lines._header_shape)는 표 모양(행·열·병합)만 정하고 반환 격자로만 내보낸다. 그래서 글자
+    읽기는 그 격자를 버리던 때와 비트 단위로 같다. 받은 ㄱ자 격자로 상자를 칸에 맞춰 자르면 흐린 스캔 공문서에서 순서 포함
+    글자 오류가 늘었다(2026-11-26).
+    """
+    return [grid for grid in grids if all(cell.piece < 0 for cell in grid.cells)]
+
+
 def _scaled_grid(grid, factor, shift):
     """격자 좌표를 factor배 한 뒤 shift를 뺀다."""
     def x(value):
         return value * factor - shift
 
-    cells = tuple(GridCell(c.row, c.column, c.row_span, c.column_span, x(c.left), x(c.top), x(c.right), x(c.bottom)) for c in grid.cells)
+    cells = tuple(GridCell(c.row, c.column, c.row_span, c.column_span, x(c.left), x(c.top), x(c.right), x(c.bottom), c.piece) for c in grid.cells)
     return Grid(grid.rows, grid.columns, cells, x(grid.left), x(grid.top), x(grid.right), x(grid.bottom))
 
 
@@ -943,20 +953,21 @@ class OcrEngine:
         self._waiting = ()
         boxes = [fit_to_ink(work, box) for box in boxes]
         grids = find_grids(sharp, _shrunk_boxes(boxes, factor), DET_MARGIN, lines.result())
-        if grids:
-            boxes = fit_boxes(work, boxes, [_scaled_grid(grid, factor, 0) for grid in grids], factor)
+        reading = _reading_grids(grids)   # 반환은 grids 전부, 읽기에는 ㄱ자 머리글 격자를 뺀 것만
+        if reading:
+            boxes = fit_boxes(work, boxes, [_scaled_grid(grid, factor, 0) for grid in reading], factor)
             if cancelled():
                 raise RecognitionCancelled
         shrunk = _shrunk_boxes(boxes, factor)
         added = len(boxes)
-        boxes = boxes + _grown_boxes(empty_cell_boxes(sharp, grids, shrunk, DET_MARGIN) + gap_mark_boxes(sharp, shrunk, grids), factor)
+        boxes = boxes + _grown_boxes(empty_cell_boxes(sharp, reading, shrunk, DET_MARGIN) + gap_mark_boxes(sharp, shrunk, reading), factor)
         self._sharp, self._char_marks = (sharp, factor), {}
         try:
             read = self._read(work, boxes, cancelled)
             marks = self._char_marks
         finally:
             self._sharp = self._components = None
-        results = read_marks(sharp, grids, _shrunk_boxes(boxes, factor), apply_leading_symbols(sharp, _shrunk_boxes(boxes, factor), read, grids), added)
+        results = read_marks(sharp, reading, _shrunk_boxes(boxes, factor), apply_leading_symbols(sharp, _shrunk_boxes(boxes, factor), read, reading), added)
         cut = _cut_line_boxes(sharp, _shrunk_boxes(boxes, factor), results, DET_MARGIN) | _fragment_boxes(boxes, results)
         out = []
         for index, ((x0, y0, x1, y1), (text, score, unsure_prefix)) in enumerate(zip(boxes, results)):

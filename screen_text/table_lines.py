@@ -32,6 +32,9 @@ MIN_CROSSED = 3            # 세로 선분이 이만큼의 가로선을 가로�
 END_TOLERANCE = 3          # 세로선 끝과 가로선의 거리. 교차점 옆은 능선이 끊겨 선이 조금 짧게 잡힌다
 CLUSTER_GAP = 7            # 이보다 가까운 평행선은 한 선이다(이중선)
 MIN_COVER = 0.6            # 칸 경계의 이 비율 이상을 선이 덮어야 경계가 있다고 본다
+OPEN_SHAPE_SHARE = 0.3     # ㄱ자로 열린 칸 묶음에 든 칸의 상한(격자 칸 수 대비). 넘으면 그래프·그림의 선이다(막대 그래프 0.75~0.85)
+HEADER_MIN_COLUMNS = 3     # 받는 ㄱ자 머리글의 제목 칸 폭 하한(열). 실제 통계표 ㄱ자 격자 30개가 모두 3열 이상이다
+HEADER_MIN_ROWS = 4        # ㄱ자 머리글을 받는 격자의 행 수 하한. 머리글 두 행 아래 본문이 두 행 이상 있다
 MIN_ROWS, MIN_COLUMNS = 2, 2
 MIN_FILLED_CELLS = 0.3     # 글자가 든 칸의 하한(칸 수 대비). 실측 표 0.77 이상, 그래프 틀 0.25 이하
 MIN_INKED_CELLS = 0.7      # 상자가 모자랄 때 글자 픽셀이 든 칸의 하한. 표시만 든 표는 칸이 찼고 그래프 틀은 비어 있다
@@ -322,7 +325,15 @@ def _edges(positions, lines, cross):
 
 
 def _merged_cells(rows, columns, right_open, down_open):
-    """경계가 없는 이웃 칸을 묶어 직사각형 칸으로. right_open[r][c]: (r,c)와 (r,c+1) 사이가 열려 있다."""
+    """경계가 없는 이웃 칸을 묶어 직사각형 칸 (위, 왼쪽, 행 수, 열 수, 묶음)으로. right_open[r][c]: (r,c)와 (r,c+1) 사이가 열려 있다.
+
+    ㄱ자로 열린 칸 묶음은 대개 표가 아니라 그래프나 그림의 선, 또는 흐린 스캔에서 글자 획이 만든 가짜 경계라 None이다(격자를 버린다).
+    통계표 머리글 꼴(_header_shape)만은 받는다. 통계표는 '2023년' 아래 가로선을 '남 여 성비' 위에만 긋고 '계'는 제목과 터 놓아
+    실제로 ㄱ자 칸이다. 이 칸 하나 때문에 격자를 버리면 글자 위치 규칙이 표를 여럿으로 쪼갰다(2026-11-26, 실제 Edge·한글 통계표
+    TEDS 0.666→0.721). 받은 묶음은 직사각형 조각으로 나누고 조각마다 묶음 번호(0부터)를 붙인다. 직사각형 칸의 묶음은 -1이다.
+    모든 ㄱ자 묶음을 받으면 흐린 스캔 공문서·엑셀 띠 그림에서 표 중간의 가짜 묶음까지 받아 표 모양이 틀렸다(25종 53장 중 나빠짐
+    34). ㄱ자 칸에 든 칸이 격자의 OPEN_SHAPE_SHARE를 넘어도 None이다.
+    """
     label = [[r * columns + c for c in range(columns)] for r in range(rows)]
     parent = list(range(rows * columns))
 
@@ -343,13 +354,61 @@ def _merged_cells(rows, columns, right_open, down_open):
         for c in range(columns):
             areas.setdefault(find(label[r][c]), []).append((r, c))
     cells = []
+    opened = pieces = 0
     for members in areas.values():
         top, left = min(r for r, _ in members), min(c for _, c in members)
         bottom, right = max(r for r, _ in members), max(c for _, c in members)
-        if len(members) != (bottom - top + 1) * (right - left + 1):  # ㄱ자로 열린 칸: 표가 아니라 그래프나 그림의 선이다
-            return None
-        cells.append((top, left, bottom - top + 1, right - left + 1))
+        if len(members) != (bottom - top + 1) * (right - left + 1):  # ㄱ자로 열린 칸
+            parts = _rectangles(members, right_open, down_open)
+            opened += len(members)
+            if opened > OPEN_SHAPE_SHARE * rows * columns or rows < HEADER_MIN_ROWS or not _header_shape(parts):
+                return None
+            cells.extend(part + (pieces,) for part in parts)
+            pieces += 1
+            continue
+        cells.append((top, left, bottom - top + 1, right - left + 1, -1))
     return cells
+
+
+def _rectangles(members, right_open, down_open):
+    """직사각형이 아닌 열린 칸 묶음을 겹치지 않는 직사각형 조각 (위, 왼쪽, 행 수, 열 수)로 나눈다.
+
+    행마다 옆으로 열린 토막을 만들고, 바로 위 행에서 끝난 같은 폭의 조각과 그 사이가 모두 열려 있으면 그 조각을 늘인다.
+    조각 안의 경계는 모두 열려 있고, 묶음의 칸은 정확히 한 조각에 든다.
+    """
+    runs = []
+    for r in sorted({r for r, _ in members}):
+        columns = sorted(c for row, c in members if row == r)
+        start = previous = columns[0]
+        for c in columns[1:]:
+            if c != previous + 1 or not right_open[r][previous]:
+                runs.append((r, start, previous))
+                start = c
+            previous = c
+        runs.append((r, start, previous))
+    pieces = []
+    for r, first, last in runs:
+        above = next((p for p in pieces if p[2] == r - 1 and p[1] == first and p[3] == last
+                      and all(down_open[r - 1][c] for c in range(first, last + 1))), None)
+        if above is not None:
+            above[2] = r
+        else:
+            pieces.append([r, first, r, last])
+    return [(top, left, bottom - top + 1, right - left + 1) for top, left, bottom, right in pieces]
+
+
+def _header_shape(parts):
+    """ㄱ자 묶음의 조각(_rectangles)이 통계표 머리글 꼴인가. 맨 윗행 한 행 높이에 HEADER_MIN_COLUMNS열 이상 걸친 제목과,
+    둘째 행에서 제목 열 범위의 왼쪽 끝이나 오른쪽 끝에 놓인 한 칸('계'), 이렇게 두 조각뿐이어야 한다.
+
+    실제 통계표 자료의 ㄱ자 격자 30개가 모두 이 꼴이었고, 흐린 스캔·엑셀 띠 그림에서 나빠진 격자의 묶음은 표 중간에 있거나
+    조각이 3~8개였다(2026-11-26). 나머지 자료에서 이 꼴로 받는 격자는 흐린 스캔 하나였고 그 그림은 나아졌다.
+    """
+    if len(parts) != 2:
+        return False
+    (top, left, height, width), corner = sorted(parts)
+    return (top == 0 and height == 1 and width >= HEADER_MIN_COLUMNS
+            and corner[0] == 1 and corner[2:] == (1, 1) and corner[1] in (left, left + width - 1))
 
 
 def _grid(horizontal, vertical):
@@ -387,7 +446,7 @@ def _grid(horizontal, vertical):
     if merged is None or len(merged) < 2:
         return None
     # 칸의 네 변은 표 선 바로 안쪽이다. 글자가 표 선에 붙은 표가 있어 한 픽셀도 더 먹어 들어가지 않는다
-    cells = [GridCell(r, c, rs, cs, xs[c][2] + 1, ys[r][2] + 1, xs[c + cs][1], ys[r + rs][1]) for r, c, rs, cs in merged]
+    cells = [GridCell(r, c, rs, cs, xs[c][2] + 1, ys[r][2] + 1, xs[c + cs][1], ys[r + rs][1], piece) for r, c, rs, cs, piece in merged]
     return Grid(rows, columns, tuple(sorted(cells, key=lambda cell: (cell.row, cell.column))), xs[0][1], ys[0][1], xs[-1][2], ys[-1][2])
 
 
@@ -438,7 +497,9 @@ def _spread_over_columns(cell, edges, boxes):
 
 
 def _open_spread_cells(grid, boxes):
-    """머리글에서 세로선이 끊긴 표를 고친다. 넓은 병합 칸의 글자가 열마다 하나씩 놓이면 병합이 아니라 각 열의 칸이다."""
+    """머리글에서 세로선이 끊긴 표를 고친다. 넓은 병합 칸의 글자가 열마다 하나씩 놓이면 병합이 아니라 각 열의 칸이다.
+
+    나눈 칸은 원래 칸의 ㄱ자 묶음 번호를 이어받는다(나눈 자리에도 묶음의 다른 조각과의 사이에도 표 선이 없다)."""
     edges = {}
     for cell in grid.cells:
         if cell.column_span == 1:
@@ -447,7 +508,7 @@ def _open_spread_cells(grid, boxes):
     cells = []
     for cell in grid.cells:
         if cell.column_span >= SPREAD_MIN_COLUMNS and cell.row_span == 1 and _spread_over_columns(cell, edges, boxes):
-            cells.extend(GridCell(cell.row, column, 1, 1, edges[column][0], cell.top, edges[column][1], cell.bottom)
+            cells.extend(replace(cell, column=column, column_span=1, left=edges[column][0], right=edges[column][1])
                          for column in range(cell.column, cell.column + cell.column_span))
         else:
             cells.append(cell)
