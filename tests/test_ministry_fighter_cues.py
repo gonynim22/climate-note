@@ -31,6 +31,11 @@ def test_screen_tracks(mode, expected):
     assert track_for(game(mode, arena="sejong")) == expected
 
 
+def test_prologue_keeps_the_pick_song():
+    """첫판 이야기(4판 대회·첫판 이야기 설계 6.4)는 새 곡 없이 팀 짜기 곡을 잇는다."""
+    assert track_for(game("prologue")) == "pick"
+
+
 @pytest.mark.parametrize("mode", ["fight", "paused", "movelist"])
 def test_fight_paused_movelist_use_arena_track(mode):
     assert track_for(game(mode, arena="river")) == "stage_river"

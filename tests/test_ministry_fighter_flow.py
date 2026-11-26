@@ -2371,3 +2371,128 @@ def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
     settle_title(hidden)
     to_fight(hidden)
     assert hidden.bout.match.prelude is None
+
+
+# ── 첫판 이야기(4판 대회·첫판 이야기 설계 6절, 계획 과제 5) ──
+
+from dataclasses import replace as _replace  # noqa: E402
+
+from ministry_fighter import prologue as prologue_data, prologue_scenes  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shipped_prologue(shipped):
+    return prologue_data.load_prologue(DATA, shipped.roll_call)
+
+
+def new_with_prologue(edition, story, captain: str = "labor", start: Progress | None = None, **options):
+    """제목에서 새 대회를 골라 captain을 주장으로 팀을 확정한다(첫판 이야기 자료를 실은 게임)."""
+    game, saves = make(edition, start, prologue=story, **options)
+    choose(game, labels.TITLE_NEW)
+    if game.mode == "confirm_new":
+        choose(game, labels.ASK_YES)
+    pick_team(game, captain, *[ident for ident in ("climate", "defense", "budget") if ident != captain][:2])
+    return game, saves
+
+
+def test_new_tournament_opens_with_the_captains_prologue(edition, shipped_prologue):
+    game, saves = new_with_prologue(edition, shipped_prologue, "labor")
+    assert (game.mode, game.prologue_captain, game.clock) == ("prologue", "labor", 0)
+    assert saves.last["tournament"]["team"][0] == "labor" and saves.last["tournament"]["stage"] == 0   # 대회는 먼저 저장
+
+
+def test_prologue_ends_on_the_first_versus(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, prologue_scenes.LENGTH - 1)
+    assert game.mode == "prologue"
+    run(game, 1)
+    assert game.mode == "versus" and game.progress.tournament.stage == 0
+
+
+def test_prologue_ignores_keys_for_the_first_second(edition, shipped_prologue):
+    """팀을 확정한 Z를 곧바로 다시 눌러도(누른 채여도) 첫 1초는 줄이 넘어가지 않고 안내도 뜨지 않는다."""
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    for _ in range(flow.PROLOGUE_GUARD - 1):
+        press(game, "main_light", "confirm", "menu", "left")
+        assert not game.skip_hint
+        run(game, 1)
+    assert (game.mode, game.clock) == ("prologue", flow.PROLOGUE_GUARD - 1)
+
+
+def test_confirm_skips_a_line_and_menu_skips_all(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, flow.PROLOGUE_GUARD)
+    press(game, "main_light")
+    assert (game.mode, game.clock) == ("prologue", prologue_scenes.line_start(1))
+    press(game, "confirm")
+    assert (game.mode, game.clock) == ("prologue", prologue_scenes.line_start(2))
+    press(game, "main_light")
+    assert game.mode == "versus"                                  # 마지막 줄에서 Z면 끝
+    other, _ = new_with_prologue(edition, shipped_prologue)
+    run(other, flow.PROLOGUE_GUARD)
+    press(other, "menu")
+    assert other.mode == "versus"                                 # Esc는 확인 없이 전체 건너뛰기
+
+
+def test_other_keys_show_the_hint(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, flow.PROLOGUE_GUARD)
+    press(game, "left")
+    assert game.mode == "prologue" and game.skip_hint
+    run(game, flow.SKIP_HINT_TICKS)
+    assert not game.skip_hint
+
+
+def test_resume_and_rematch_skip_the_prologue(edition, shipped_prologue):
+    game, _ = make(edition, saved(0), prologue=shipped_prologue)
+    choose(game, labels.TITLE_CONTINUE)
+    assert game.mode == "versus"                                  # 저장에서 이어 하기
+    run(game, VERSUS_TICKS)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    assert game.mode == "versus"                                  # 진 뒤 다시 겨루기
+    run(game, VERSUS_TICKS)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_REORDER)
+    for slot in (2, 0, 1):
+        point_at(game, slot)
+        press(game, "main_light")
+    press(game, "main_light")
+    assert game.mode == "versus"                                  # 순서 바꾸기
+
+
+def test_same_captain_sees_it_again(edition, shipped_prologue):
+    """같은 주장으로 대회를 새로 시작하면(저장한 대회를 지우고) 다시 나온다."""
+    mine = ("labor", "climate", "defense")
+    game, _ = new_with_prologue(edition, shipped_prologue, "labor", start=saved(2, mine=mine))
+    assert (game.mode, game.prologue_captain) == ("prologue", "labor")
+
+
+def test_no_prologue_data_goes_straight_to_versus(edition, shipped_prologue):
+    plain, _ = new_with_prologue(edition, None)
+    assert plain.mode == "versus" and plain.prologue is None
+    partial = _replace(shipped_prologue, lines={ident: lines for ident, lines in shipped_prologue.lines.items()
+                                                if ident != "labor"})
+    missing, _ = new_with_prologue(edition, partial, "labor")
+    assert missing.mode == "versus"                               # 그 주장의 이야기가 없으면 대진 소개로
+    kept, _ = new_with_prologue(edition, partial, "climate")
+    assert kept.mode == "prologue"
+
+
+def test_hidden_during_prologue_resumes_without_it(edition, shipped, shipped_prologue):
+    """이야기 도중 창을 숨기면(잠금·트레이) 다음에 보일 때 오프닝, 이어 하기는 이야기 없이 1회전 대진 소개."""
+    game, _ = opened(edition, shipped, prologue=shipped_prologue)
+    skip(game)
+    assert game.mode == "title"
+    choose(game, labels.TITLE_NEW)
+    pick_team(game, "labor", "climate", "defense")
+    assert game.mode == "prologue"
+    run(game, 100)
+    game.hidden()
+    game.show(True)
+    assert game.mode == "opening"
+    skip(game)
+    choose(game, labels.TITLE_CONTINUE)
+    assert game.mode == "versus" and game.progress.tournament.stage == 0

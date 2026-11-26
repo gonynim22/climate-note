@@ -5,7 +5,7 @@ scene(첫판 이야기 자료, 주장, 틱, 움직임)이 그 틱에 칠할 장�
 사람 색 speaker_color)를 그대로 쓴다.
 
 - 시간표: 그림이 FADE_IN틱 동안 떠오르고, 대사 LINES줄이 줄마다 LINE_TICKS틱 머물고, 끝 FADE_OUT틱 동안 어두워진다(LENGTH).
-  흐름(flow)은 확인 키로 skip_to(지금 틱)까지 건너뛴다.
+  흐름(flow)은 확인 키로 skip_to(지금 틱)까지 건너뛴다. 시간표는 prologue에 있고(import가 돌지 않게) 여기서 그대로 내보낸다.
 - 그림은 엔딩 주장 장면처럼 천천히 옆으로 흐른다. 위 왼쪽에 주장의 대표색 점과 `대회 전날 밤 · 약칭` 판.
 - 글 띠는 한 번에 한 줄이고 말하는 사람(늘 주장) 약칭을 대표색으로 앞에 붙인다.
 - 움직임 끄기(Windows '애니메이션 효과' 끔)면 같은 시간표로 바뀌되 그림이 흐르지 않고 떠오름·옅어짐 없이 끊어서 바뀐다.
@@ -15,24 +15,10 @@ from ministry_fighter.ending_scenes import (BAND_ALPHA, BAND_H, BAND_Y, TEXT_PX,
                                             speaker_color)
 from ministry_fighter.hud import WHITE
 from ministry_fighter.opening_scenes import Scene
-from ministry_fighter.prologue import LINES, picture_name
+from ministry_fighter.prologue import FADE_IN, FADE_OUT, LENGTH, LINE_TICKS, line_start, picture_name, skip_to
 from ministry_fighter.view_math import VIEW_W
 
-FADE_IN = 30                                     # 그림이 검은 화면에서 떠오르는 틱(0.5초)
-LINE_TICKS = 210                                 # 대사 한 줄이 머무는 틱(3.5초)
-FADE_OUT = 30                                    # 끝에 어두워지는 틱(0.5초)
-LENGTH = FADE_IN + LINES * LINE_TICKS + FADE_OUT  # 690틱(11.5초, 화면 흐름 60틱/초)
-
-
-def line_start(index: int) -> int:
-    """index번째(0부터) 대사가 나오기 시작하는 틱(index가 LINES면 마지막 줄이 끝나는 틱)."""
-    return FADE_IN + index * LINE_TICKS
-
-
-def skip_to(clock: int) -> int:
-    """확인 키로 건너뛸 틱: 지금 줄의 다음 줄 시작, 마지막 줄이면 LENGTH(이야기 끝)."""
-    index = max(0, (clock - FADE_IN) // LINE_TICKS)
-    return LENGTH if index + 1 >= LINES else line_start(index + 1)
+__all__ = ("FADE_IN", "FADE_OUT", "LENGTH", "LINE_TICKS", "line_start", "pictures", "scene", "skip_to", "speaker_color")
 
 
 def pictures(captain: str) -> tuple:

@@ -14,11 +14,16 @@
 - 엔딩(엔딩 설계 7절): 보스 회전이 있는 대회를 우승하면 우승 화면 앞에 엔딩(약 86.5초, 크레딧 중간 2027 예고 21.5초 포함)이 나온다. 본 엔딩(주장)은 겨루기가
   정해진 틱에 저장한다. 건너뛰기는 Esc만, ENDING_SKIP_GUARD틱부터다(마지막 타격의 공격 키로 넘어가지 않게). 보스가 처음
   열리면 알림(unlock_notice)을 저장해 두고 우승 화면 다음, 또는 다음 오프닝 다음에 한 번 보인다.
+- 첫판 이야기(4판 대회·첫판 이야기 설계 2026-11-26 6절): 팀 짜기에서 새 대회를 확정하면(대회를 먼저 저장한 뒤) 1회전 대진
+  소개 앞에 주장의 이야기(prologue.LENGTH틱)가 한 번 나온다. 처음 PROLOGUE_GUARD틱은 키를 받지 않고(팀을 확정한 Z가
+  첫 줄을 넘기지 않게), 그 뒤 확인 키는 다음 줄, Esc는 확인 없이 전체 건너뛰기, 다른 키는 안내다. 이어 하기·다시 겨루기·
+  순서 바꾸기에서는 나오지 않고, 자료가 없거나 그 주장의 이야기가 없으면 곧바로 대진 소개다.
 """
 from dataclasses import dataclass, field, replace
 import logging
 
 from ministry_fighter import evolution, inputs, labels, movelist, opening as opening_data, progress as progress_store, tournament
+from ministry_fighter import prologue as prologue_data
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
 from ministry_fighter.fighter import MAX_METER
@@ -40,7 +45,8 @@ GALLERY_CELLS = 20      # 엔딩 모음 칸 수(5×4, 스무 부처)
 SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(앞 화면의 키로 건너뛰지 않게)
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
-SKIP_HINT_TICKS = 120   # 엔딩에서 Esc 아닌 키를 누르면 이만큼(틱) 'Esc: 건너뛰기'를 보인다
+SKIP_HINT_TICKS = 120   # 엔딩·첫판 이야기에서 건너뛰는 키가 아닌 키를 누르면 이만큼(틱) 안내를 보인다
+PROLOGUE_GUARD = 60     # 첫판 이야기는 이만큼(틱, 1초) 지나야 키를 받는다(팀을 확정한 Z로 첫 줄이 넘어가지 않게)
 TITLE_GUARD_TICKS = 12  # 다른 화면에서 제목으로 오면 이만큼(틱) 확인 키를 버린다(빨리 두 번 눌러 새 대회로 들어가지 않게)
 HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만큼 지면(비기면) 결과 화면에 난이도 낮추기를 권한다(2026-11-17)
 _CONFIRM = ("main_light", "confirm")
@@ -86,14 +92,15 @@ class Pick:
 class Game:
     def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
                  notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False,
-                 ending=None):
+                 ending=None, prologue=None):
         """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
 
         save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
         옮기고 새로 시작해도 되는가. autoplay는 개발 도구·시험용 조종기로, 있으면 대전에서 내 쪽 입력을 낸다.
         opening은 오프닝 자료(opening.Opening, 없으면 None)이고, play_opening이면 창이 보일 때(show) 오프닝 규칙을
         쓴다(오프닝 설계 7절). play_opening이 거짓이면 지금과 똑같다(시험·개발 미리보기의 title·match 시작).
-        ending은 엔딩 자료(ending.Ending, 없으면 None: 우승하면 바로 우승 화면)다.
+        ending은 엔딩 자료(ending.Ending, 없으면 None: 우승하면 바로 우승 화면)다. prologue는 첫판 이야기 자료
+        (prologue.Prologue, 없으면 None: 새 대회는 바로 1회전 대진 소개)다.
         """
         if edition is None and notice is None:
             raise ValueError("게임 자료가 없으면 안내 글이 있어야 합니다")
@@ -132,6 +139,8 @@ class Game:
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self.ending = ending if edition is not None else None
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
+        self.prologue = prologue if edition is not None else None
+        self.prologue_captain: str | None = None  # 지금(마지막으로) 튼 첫판 이야기의 주장
         self._hint_until = 0                     # 엔딩에서 이 틱 전까지 건너뛰기 안내를 보인다
         self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
         self.ending_asking = False               # 엔딩에서 Esc로 '건너뛸까요?'를 묻는 중(menu_index 0 계속 보기·1 건너뛰기)
@@ -293,8 +302,8 @@ class Game:
 
     @property
     def skip_hint(self) -> bool:
-        """엔딩에서 Esc 아닌 키를 누른 뒤 SKIP_HINT_TICKS틱 동안 참('Esc: 건너뛰기')."""
-        return self.mode == "ending" and self.clock < self._hint_until
+        """엔딩·첫판 이야기에서 건너뛰는 키가 아닌 키를 누른 뒤 SKIP_HINT_TICKS틱 동안 참(안내 글)."""
+        return self.mode in ("ending", "prologue") and self.clock < self._hint_until
 
     @property
     def motion(self) -> bool:
@@ -426,6 +435,21 @@ class Game:
         elif action == "menu":
             if self.clock >= ENDING_SKIP_GUARD:
                 self.ending_asking, self.menu_index = True, 0
+        else:
+            self._hint_until = self.clock + SKIP_HINT_TICKS
+
+    def _key_prologue(self, action: str) -> None:
+        """첫 PROLOGUE_GUARD틱은 받지 않는다. 확인 키는 다음 줄(마지막 줄이면 끝), Esc는 확인 없이 전체 건너뛰기, 다른 키는 안내."""
+        if self.clock < PROLOGUE_GUARD:
+            return
+        if action == "menu":
+            self._versus()
+        elif action in _CONFIRM:
+            target = prologue_data.skip_to(self.clock)
+            if target >= prologue_data.LENGTH:
+                self._versus()
+            else:
+                self.clock = target
         else:
             self._hint_until = self.clock + SKIP_HINT_TICKS
 
@@ -625,6 +649,9 @@ class Game:
         elif self.mode == "ending":
             if self.clock >= self.ending.length:
                 self._after_ending()
+        elif self.mode == "prologue":
+            if self.clock >= prologue_data.LENGTH:
+                self._versus()
         elif self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
         elif self.mode == "fight" and self.bout is not None:
@@ -703,6 +730,11 @@ class Game:
         else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
+        captain = self.progress.tournament.team[0]
+        if pick.purpose == "team" and self.prologue is not None and captain in self.prologue.lines:
+            self.prologue_captain = captain
+            self._go("prologue")                 # 첫판 이야기 뒤 1회전 대진 소개(설계 6.1)
+            return
         self._versus()
 
     def _after_ending(self) -> None:

@@ -8,6 +8,8 @@ data/<연도>/prologue/prologue.json과 그림 스물(prologue_<식별자>.webp)
 - 엔딩 자료와 따로 읽는다(설계 4.4절): 엔딩 자료가 없거나 깨져도 첫판 이야기는 나오고, 그 반대도 같다.
 - 그림은 엔딩과 같은 PICTURE_SIZE(배율 6 화면)이고 크기는 WebP 머리만 읽는다(풀지 않는다). 전체 LIMIT_BYTES 이하.
 - 이름·대표색(names)은 오프닝 출전 순서에서 온다(엔딩과 같다).
+- 시간표(FADE_IN·LINE_TICKS·FADE_OUT·LENGTH, line_start·skip_to)도 여기 둔다: 흐름(flow)이 쓰는데, 장면 모듈(prologue_scenes)은
+  screens를 거쳐 flow를 import하므로 flow가 장면 모듈을 부르면 import가 돈다. 장면 모듈은 이것을 그대로 내보낸다.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,10 @@ from ministry_fighter.ending import PICTURE_SIZE
 LINES = 3                                    # 주장마다 대사 줄 수(설계 6.5절, 늘리려면 설계를 고친다)
 LIMIT_BYTES = 5 * 1024 * 1024                # 첫판 이야기 그림 전체 상한(설계 6.5절)
 PREFIX = "prologue:"                         # 그리기(render)가 푸는 그림 이름의 머리
+FADE_IN = 30                                 # 그림이 검은 화면에서 떠오르는 틱(0.5초, 화면 흐름 60틱/초)
+LINE_TICKS = 210                             # 대사 한 줄이 머무는 틱(3.5초)
+FADE_OUT = 30                                # 끝에 어두워지는 틱(0.5초)
+LENGTH = FADE_IN + LINES * LINE_TICKS + FADE_OUT  # 690틱(11.5초)
 
 
 @dataclass(frozen=True)
@@ -26,6 +32,17 @@ class Prologue:
     lines: dict                              # 식별자 → 대사 LINES줄(tuple)
     names: dict                              # 식별자 → (약칭, 대표색)
     pictures: dict                           # 식별자 → 그림 Path
+
+
+def line_start(index: int) -> int:
+    """index번째(0부터) 대사가 나오기 시작하는 틱(index가 LINES면 마지막 줄이 끝나는 틱)."""
+    return FADE_IN + index * LINE_TICKS
+
+
+def skip_to(clock: int) -> int:
+    """확인 키로 건너뛸 틱: 지금 줄의 다음 줄 시작, 마지막 줄이면 LENGTH(이야기 끝)."""
+    index = max(0, (clock - FADE_IN) // LINE_TICKS)
+    return LENGTH if index + 1 >= LINES else line_start(index + 1)
 
 
 def picture_name(captain: str) -> str:
