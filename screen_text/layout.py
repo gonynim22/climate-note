@@ -11,6 +11,7 @@ from statistics import median
 UNSURE_SCORE = 0.80          # 이 값 미만의 인식 점수는 확인 필요 (Task 4 측정으로 확정)
 LINE_OVERLAP = 0.5           # 세로 겹침이 작은 쪽 높이의 이 비율 이상이면 같은 줄
 STACKED_NUMBERS = 3          # 격자의 한 칸에 숫자만 있는 줄이 이만큼 쌓이면 표 선이 없는 실제 행들이다
+ROW_ALIGN = 0.25             # 쌓인 행의 숫자와 행 이름 글자의 세로 가운데 차이 상한(글자 높이 대비). 반 줄 어긋남은 0.4 이상이다
 SUB_COLUMN_SHARE = 0.6       # 쌓인 줄의 이 비율 이상이 띠마다 숫자 하나씩이면 칸 안의 선 없는 하위 열이다
 LOOKALIKE = frozenset("lIOoSB")
 COLUMN_MIN_BOXES = 8         # 2단을 말하려면 글자 상자가 이만큼은 있어야 한다
@@ -381,23 +382,38 @@ def _stacked_rows(cells):
     세로선과 머리글 선만 있는 표는 본문 전체가 격자의 한 행이다. 글자만 있는 여러 줄 칸은 감긴 문장일 수 있어 나누지 않고,
     숫자만 있는 줄이 쌓였을 때만 행으로 본다. 두 줄뿐이면 값과 비율을 한 칸에 쓴 표일 수 있어 여러 칸이 쌓이고 남는 줄이 없어야
     하고, 그 두 줄은 상자마다 공백 없는 숫자여야 한다(_is_single_number).
+    글자 칸이 있는데 숫자 줄 어디에도 높이가 맞는(ROW_ALIGN 안) 글자가 없으면 나누지 않는다. 쌓인 실제 행은 행 이름(사업명·
+    나이대·지역)이 숫자와 같은 높이에 놓이지만, 칸마다 세로 가운데 맞춘 줄 수가 다른 한 행(분류 한 줄과 항목 세 줄 옆의 숫자
+    세 줄)은 숫자 줄이 항목 줄과 반 줄씩 어긋난다. 나누면 숫자가 위 항목과 짝지어졌다(의약품 허가 표, 벤치 v2 drug_label,
+    2026-11-26). 감긴 회계 이름은 제 줄을 따로 만들거나 어긋나도 행 이름이 맞으면 나눈다. 한 자씩 세로로 쓴 칸('중/위', '내/국/인',
+    _is_vertical)은 여러 행을 묶는 이름이라 숫자와 높이가 맞지 않아도 되므로 이 판단에서 뺀다(행 이름이 연도 숫자인 통계표).
     """
     filled = [items for items in cells if items]
     if len(filled) < 2:
         return None
+    vertical = {index for index, items in enumerate(filled) if _is_vertical(_physical_lines(items))}
     owner = {id(item): index for index, items in enumerate(filled) for item in items}
     lines = _row_lines([item for items in filled for item in items])
+    height = median(item.h for items in filled for item in items)
     line_counts, number_counts, single_counts = [0] * len(filled), [0] * len(filled), [0] * len(filled)
-    shared = 0
+    shared = worded = anchored = 0
     for line in lines:
         indexes = {owner[id(item)] for item in line}
         shared += len(indexes) >= 2
+        numbers, words = [], []
         for index in indexes:
             part = [item for item in line if owner[id(item)] == index]
             line_counts[index] += 1
-            number_counts[index] += _is_number_line(part)
+            is_number = _is_number_line(part)
+            number_counts[index] += is_number
             single_counts[index] += _is_single_number(part)
-    if shared < 2:
+            if is_number or index not in vertical:
+                (numbers if is_number else words).append(median(item.y + item.h / 2 for item in part))
+        worded += bool(words)
+        if numbers and words:
+            middle = median(numbers)
+            anchored += any(abs(center - middle) <= ROW_ALIGN * height for center in words)
+    if shared < 2 or (worded and not anchored):
         return None
     if max(number_counts) >= STACKED_NUMBERS:
         return lines

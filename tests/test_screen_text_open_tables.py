@@ -691,6 +691,54 @@ def test_one_line_across_the_column_edge_does_not_spread_the_merged_cell():
     assert_well_formed(table, items)
 
 
+def adverse_events_row(offset):
+    """의약품 허가 표의 한 행: 왼쪽 칸은 분류 한 줄과 항목 세 줄, 숫자 두 칸은 세 줄이 세로 가운데 맞춤이라 항목 줄과 어긋난다.
+    offset은 숫자 줄이 항목 줄(둘째 줄부터)보다 위에 놓인 화소 수다(글자 높이 16)."""
+    cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(((0, 120), (120, 220), (220, 320)))]
+    cells += [(1, c, 1, 1, x0, 20, x1, 110) for c, (x0, x1) in enumerate(((0, 120), (120, 220), (220, 320)))]
+    items = [box(10, 2, "이상반응", w=60), box(130, 2, "투여군", w=50), box(230, 2, "대조군", w=50)]
+    items += [box(10, 24 + 20 * k, text, w=80) for k, text in enumerate(("호흡기", "기침", "코피", "호흡곤란"))]
+    for k, (left, right) in enumerate((("13 (13.1%)", "11 (11.2%)"), ("11 (11.1%)", "6 (6.1%)"), ("10 (10.1%)", "11 (11.2%)"))):
+        y = 44 + 20 * k - offset
+        items += [box(125, y, left, w=80), box(225, y, right, w=80)]
+    return items, grid_of(2, 3, cells)
+
+
+@pytest.mark.parametrize("offset", [10, 6])
+def test_numbers_half_a_line_off_their_items_stay_one_row(offset):
+    """숫자 줄이 항목 줄 사이(반 줄)나 항목 줄과 0.4줄쯤 어긋나면 어느 숫자 줄에도 높이가 맞는 글자가 없다. 행으로 나누면 숫자가
+    위 항목과 짝지어졌으므로(벤치 v2 drug_label, 2026-11-26) 예전처럼 칸 글자를 이은 한 행으로 둔다."""
+    items, grid = adverse_events_row(offset)
+    assert texts_of(table_of(items, grid)) == [["이상반응", "투여군", "대조군"],
+                                               ["호흡기 기침 코피 호흡곤란", "13 (13.1%) 11 (11.1%) 10 (10.1%)", "11 (11.2%) 6 (6.1%) 11 (11.2%)"]]
+
+
+def test_year_rows_beside_a_vertical_group_name_still_split():
+    """행 이름이 연도(숫자)이고 글자는 한 자씩 세로로 쓴 묶음 이름('중/위')뿐인 통계표는 세로 글자가 숫자 줄 사이에 놓여도
+    쌓인 행으로 나눈다. 세로쓰기 칸은 행 이름이 아니라 높이 맞춤 판단에서 뺀다(벤치 v2 kostat_wide, 2026-11-26)."""
+    cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(((0, 40), (40, 100), (100, 160), (160, 220)))]
+    cells += [(1, c, 1, 1, x0, 20, x1, 90) for c, (x0, x1) in enumerate(((0, 40), (40, 100), (100, 160), (160, 220)))]
+    items = [box(5, 2, "구분", w=30), box(50, 2, "연도", w=40), box(110, 2, "서울", w=40), box(170, 2, "부산", w=40),
+             box(12, 34, "중", w=16), box(12, 54, "위", w=16)]
+    for k, (year, left, right) in enumerate((("2020", "0.84", "0.64"), ("2035", "1.18", "0.94"), ("2050", "1.21", "0.98"))):
+        y = 24 + 20 * k
+        items += [box(50, y, year, w=40), box(110, y, left, w=30), box(170, y, right, w=30)]
+    rows = texts_of(table_of(items, grid_of(2, 4, cells)))
+    assert [row[1:] for row in rows if row[1].isdigit()] == [["2020", "0.84", "0.64"], ["2035", "1.18", "0.94"], ["2050", "1.21", "0.98"]]
+
+
+def test_number_only_lines_between_aligned_names_still_split():
+    """예산표처럼 괄호 금액만 있는 줄이 끼어도 사업명이 숫자와 같은 높이에 놓인 줄이 있으면 쌓인 행으로 나눈다."""
+    cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(((0, 120), (120, 200), (200, 280)))]
+    cells += [(1, c, 1, 1, x0, 20, x1, 90) for c, (x0, x1) in enumerate(((0, 120), (120, 200), (200, 280)))]
+    items = [box(10, 2, "사업명", w=50), box(130, 2, "2023", w=40), box(210, 2, "2024", w=40),
+             box(10, 24, "사업A", w=50), box(125, 24, "1,060.8", w=50), box(205, 24, "1,276.6", w=50),
+             box(125, 44, "(1,134.9)", w=60), box(205, 44, "(1,286.6)", w=60),
+             box(10, 64, "사업B", w=50), box(125, 64, "8.6", w=30), box(205, 64, "8.6", w=30)]
+    assert texts_of(table_of(items, grid_of(2, 3, cells))) == [["사업명", "2023", "2024"], ["사업A", "1,060.8", "1,276.6"],
+                                                               ["", "(1,134.9)", "(1,286.6)"], ["사업B", "8.6", "8.6"]]
+
+
 @pytest.mark.parametrize("parts", [
     [["1,234", "(5.6%)"], ["2,345", "(7.8%)"], ["3,456", "(9.0%)"]],
     [["2026.", "11.", "24."], ["2026.", "11.", "25."], ["2026.", "12.", "01."]],
