@@ -7,15 +7,15 @@
   서서 머리 위 말풍선에 한마디(2틱에 한 글자). 연출뿐이라 유리·불리가 없다.
 - evolve(무대 변신, 7.1절): 보스 회전 첫 판. 보스 자리에 원래 모습(바탕 캐릭터)이 서 있다가 105틱(빛이 가장 밝을 때)에
   보스로 바뀐다. 빛 모양은 엔딩 장면 ①(보스 → 원래 모습)과 같은 GLOW_SHAPE다. 말풍선(speakers)이 붙으면(보스 말풍선
-  설계 5절, 2026-11-27) 120틱부터 보스가 진화 장면의 대사를, 215틱부터 우리 편이 받아치기를 말하고 285틱에 끝난다.
-- talk(보스 말풍선): 변신 없이 보스 회전 첫 판(다시 겨루기·저장 이어 하기). 15틱 보스, 110틱 받아치기, 180틱에 끝.
+  설계 5절, 2026-11-27) 120틱부터 보스가 진화 장면의 대사를, 235틱부터 우리 편이 받아치기를 말하고 305틱에 끝난다.
+- talk(보스 말풍선): 변신 없이 보스 회전 첫 판(다시 겨루기·저장 이어 하기). 15틱 보스, 130틱 받아치기, 200틱에 끝.
   보스 대사는 RIVAL_LINE_MAX자를 넘으면 두 줄(split_line)로 보인다. 번개는 없다(hud).
 
 look·pose는 그 틱에 대신 그릴 캐릭터와 장이다. Match가 틱마다 Fighter.look·pose에 매기고 그리기가 따른다.
 """
 from dataclasses import dataclass
 
-from ministry_fighter.content import RIVAL_LINE_MAX, STATE_FRAMES, Character
+from ministry_fighter.content import STATE_FRAMES, Character, split_line  # noqa: F401  (split_line은 hud도 여기서 쓴다)
 
 RIVAL_TICKS = 150                        # 맞수 연출(겨루는 화면 48틱/초라 약 3.1초)
 FIRST_FROM, SECOND_FROM, BUBBLE_TO = 15, 80, 145      # 첫째·둘째가 말하기 시작하는 틱, 말풍선이 걷히는 틱
@@ -27,10 +27,10 @@ GLOW_FROM, GLOW_TO = 90, 150             # 흰 빛이 몸을 감쌌다 걷힘
 GLOW_SHAPE = ((-10, -58, 20, 60), (-16, -52, 32, 50), (-20, -44, 40, 36))  # 겹친 세 상자: 가운데가 진한 둥근 빛(발 기준)
 GLOW_PEAK = 110                          # 빛의 가장 진한 알파(세 상자 합)
 POSE_TICKS = 5                           # 자세 장 바꾸기(Fighter._frame과 같다)
-TALK_TICKS = 180                         # 보스 말풍선만(변신 없음, 약 3.75초)
-TALK_FIRST, TALK_SECOND, TALK_END = 15, 110, 175          # 보스·받아치기가 말하기 시작하는 틱, 말풍선이 걷히는 틱
-EVOLVE_TALK_TICKS = 285                  # 무대 변신 + 보스 말풍선(약 5.9초)
-EVOLVE_TALK_FIRST, EVOLVE_TALK_SECOND, EVOLVE_TALK_END = 120, 215, 280   # 빛이 걷히는 동안(120~150) 말이 시작된다
+TALK_TICKS = 200                         # 보스 말풍선만(변신 없음, 약 4.2초)
+TALK_FIRST, TALK_SECOND, TALK_END = 15, 130, 195          # 보스(115틱: 25자가 다 나온 뒤 약 1.4초 읽을 틈)·받아치기 시작, 걷힘
+EVOLVE_TALK_TICKS = 305                  # 무대 변신 + 보스 말풍선(약 6.4초)
+EVOLVE_TALK_FIRST, EVOLVE_TALK_SECOND, EVOLVE_TALK_END = 120, 235, 300   # 빛이 걷히는 동안(120~150) 말이 시작된다
 
 
 @dataclass(frozen=True)
@@ -85,21 +85,6 @@ def talk(speakers: tuple) -> Prelude:
     if not speakers:
         raise ValueError("보스 말풍선에는 말하는 사람이 있어야 합니다")
     return Prelude("talk", speakers)
-
-
-def split_line(line: str) -> tuple:
-    """말풍선 줄 나누기: RIVAL_LINE_MAX자 안이면 한 줄, 넘으면 '. ' 뒤에서, 없으면 가운데에 가장 가까운 띄어쓰기에서
-    둘로(나눈 자리의 띄어쓰기는 버린다). 띄어쓰기가 없으면 한 줄."""
-    if len(line) <= RIVAL_LINE_MAX:
-        return (line,)
-    cut = line.find(". ")
-    if cut >= 0:
-        return line[:cut + 1], line[cut + 2:]
-    spaces = [at for at, letter in enumerate(line) if letter == " "]
-    if not spaces:
-        return (line,)
-    cut = min(spaces, key=lambda at: (abs(at - len(line) / 2), at))
-    return line[:cut], line[cut + 1:]
 
 
 def bubble_lines(line: str, shown: str) -> tuple:

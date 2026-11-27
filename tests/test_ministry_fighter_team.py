@@ -26,7 +26,7 @@ def tick(bout: TeamBout, count: int = 1) -> None:
 
 def fighting(bout: TeamBout) -> TeamBout:
     """등장을 지나 겨루는 상태로."""
-    for _ in range(600):                              # 무대 변신 + 보스 말풍선(285틱) + 등장
+    for _ in range(600):                              # 무대 변신 + 보스 말풍선(305틱) + 등장
         if bout.match.phase == "fight":
             return bout
         tick(bout)
@@ -367,12 +367,12 @@ def _boss_bout(evolve: bool):
 
 def test_boss_talk_after_evolve_on_the_first_round():
     show = _boss_bout(evolve=True).match.prelude
-    assert show.kind == "evolve" and show.base.id == "budget" and show.speakers == BOSS_TALK and show.length == 285
+    assert show.kind == "evolve" and show.base.id == "budget" and show.speakers == BOSS_TALK and show.length == 305
 
 
 def test_boss_talk_without_evolve_on_retry():
     show = _boss_bout(evolve=False).match.prelude
-    assert show.kind == "talk" and show.speakers == BOSS_TALK and show.length == 180
+    assert show.kind == "talk" and show.speakers == BOSS_TALK and show.length == 200
 
 
 @pytest.mark.parametrize("evolve", [True, False])

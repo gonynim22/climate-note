@@ -1258,12 +1258,12 @@ def test_write_screens_covers_the_menu_screens(qapp, tmp_path):
 
 # ── 엔딩 그림 정리(엔딩 계획 과제 4) ──
 
-def test_placeholder_writes_twenty_four_webp_pictures(tmp_path):
+def test_placeholder_writes_twenty_five_webp_pictures(tmp_path):
     from ministry_fighter import ending
     from tools import dev_ministry_fighter_ending_art as ending_art
     assert ending_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
     made = sorted(path.stem for path in tmp_path.glob("*.webp"))
-    assert made == sorted(ending_art.NAMES) and len(made) == 24
+    assert made == sorted(ending_art.NAMES) and len(made) == 25          # 공통 넷(내민 손 2026-11-27)·주장 스물·예고
     assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {ending_art.SIZE}
 
 
@@ -1427,7 +1427,7 @@ def test_review_page_lists_every_text_and_picture(tmp_path, qapp):
     assert len(stories["엔딩·크레딧"]) > 60 and all(html.escape(text) in page for group in stories.values() for text in group)
     shown = review.pictures(data)
     assert len([item for item in shown if item[0] == "대표 일러스트"]) == 22
-    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 24
+    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 25
     assert all(f'alt="{html.escape(relative)}"' in page for _group, relative, _side in shown)
     assert page.count("<img ") == len(shown)
 

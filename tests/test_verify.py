@@ -934,7 +934,7 @@ def test_release_openssl_failure_has_exit_one_and_skips_smoke(runner, monkeypatc
 
 
 def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_path, monkeypatch):
-    """정부대전이 든 EXE: 글꼴·아이콘·고지·엔딩 WebP 스물넷·첫판 이야기 WebP 스물·Qt WebP 플러그인(없으면 EXE에서만
+    """정부대전이 든 EXE: 글꼴·아이콘·고지·엔딩 WebP 스물다섯·첫판 이야기 WebP 마흔·Qt WebP 플러그인(없으면 EXE에서만
     그림이 검다)과 게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7, 첫판 이야기 2026-11-26)."""
     root = tmp_path / "repo"
     (root / "ministry_fighter").mkdir(parents=True)

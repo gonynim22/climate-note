@@ -855,6 +855,24 @@ def _rivals(raw, roster: set, problems: list[str]) -> tuple:
     return tuple(found)
 
 
+def split_line(line: str) -> tuple:
+    """말풍선 줄 나누기(보스 말풍선 설계 5.3): RIVAL_LINE_MAX자 안이면 한 줄, 넘으면 '. ' 뒤에서 둘로, 그렇게 나눈 줄이
+    비었거나 RIVAL_LINE_MAX자를 넘으면 가운데에 가장 가까운 띄어쓰기에서 둘로(나눈 자리의 띄어쓰기는 버린다).
+    띄어쓰기가 없으면 한 줄. 자료 검사(_bosses)가 보스 대사를 두 줄 RIVAL_LINE_MAX자 안으로 묶는다."""
+    if len(line) <= RIVAL_LINE_MAX:
+        return (line,)
+    cut = line.find(". ")
+    if cut >= 0:
+        parts = line[:cut + 1], line[cut + 2:]
+        if all(part.strip() and len(part) <= RIVAL_LINE_MAX for part in parts):
+            return parts
+    spaces = [at for at, letter in enumerate(line) if letter == " " and line[:at].strip() and line[at + 1:].strip()]
+    if not spaces:                                   # 띄어쓰기가 없거나 끝에만 있으면 한 줄(빈 줄을 만들지 않는다)
+        return (line.strip(),)
+    cut = min(spaces, key=lambda at: (abs(at - len(line) / 2), at))
+    return line[:cut], line[cut + 1:]
+
+
 BOSS_KEYS = ("id", "base", "name", "short_name", "tag", "line")
 MAX_BOSSES = 2                                       # 중간 보스·최종 보스(진화 보스 설계 5절, 세 명 팀 회전 뒤)
 
@@ -885,6 +903,9 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
             problems.append(f"art/{ident}.png: 진화 보스 일러스트가 없습니다")
         if not image_file(base / "art" / f"{entry['base']}.png").is_file():
             problems.append(f"art/{entry['base']}.png: 진화 보스 {ident}의 바탕 캐릭터 일러스트가 없습니다")
+        rows = split_line(entry["line"])
+        if not all(row.strip() and len(row) <= RIVAL_LINE_MAX for row in rows):
+            problems.append(f"edition.json: 진화 보스 {ident}의 한마디는 말풍선 두 줄({RIVAL_LINE_MAX}자씩) 안이어야 합니다")
         if character is not None:
             bosses[ident] = replace(character, tag=entry["tag"])
             lines[ident] = entry["line"]

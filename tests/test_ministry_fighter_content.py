@@ -1539,3 +1539,10 @@ def test_bosses_without_replies_still_load(copy):
     _edit(copy, "edition.json", lambda raw: raw["bosses"][0].pop("replies"))
     edition = content.load_edition(copy)
     assert "boss_finance" not in edition.boss_replies and "boss_budget" in edition.boss_replies
+
+
+
+@pytest.mark.parametrize("line", ["가나다라마바사아자차카타파하거너더", "가나다라마바사아자 차카타파하거너더러머버서어저처커터퍼허"])
+def test_boss_lines_must_fit_two_bubble_rows(copy, line):
+    _edit(copy, "edition.json", lambda raw: raw["bosses"][0].update(line=line))
+    assert "두 줄" in _problems(copy)
