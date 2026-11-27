@@ -54,3 +54,15 @@ Keep the fighter exactly as in the first attached reference illustration: same o
 ## When finished
 
 Copy the generated image into the current directory as `{식별자}.png`, then reply with its file name and pixel size. Do not create or change any other files.
+
+---
+
+## 2컷 요청서(설계 6.7, 2026-11-27)
+
+`output/design/ministry-fighter-prologue/<식별자>_2/codex_prompt.md`로 쓴다(스무 장 요청서가 그 폴더들에 있다). 위 틀과 다른 점만:
+
+- 붙이는 그림은 기준 그림 사본 `<식별자>_reference.png`와 승인된 1컷 원본 `<식별자>_cut1.png` 둘이다(그림자 창·품질 기준은 붙이지 않는다).
+- 첫 문단은 "This is the SECOND shot of the opening story scene … The attached <id>_cut1.png is the FIRST shot of this same scene. This second shot is the same place, the same moment, the same outfit and the same lighting, but a much closer camera …"로 시작하고, 대사는 둘째·셋째 줄만 적는다.
+- 구도 네 줄(카메라·자세와 시선·빛·손)은 1컷과 다른 카메라로 주장마다 따로 정하고, 아래 25%는 조용하게 비워 둔다(그림이 가운데 기준으로 다가가므로 얼굴을 가장자리에 두지 않는다). 핵심 동작(소품·불꽃 등)은 아래 4분의 1 위에 둔다.
+- 화풍은 "Match the drawing style, pixel density, outlines and colors of <id>_cut1.png exactly"로 1컷에 맞춘다.
+- 끝나면 `{식별자}_2.png`로 복사하고, `tools/dev_ministry_fighter_prologue_art.py <원본> --name <식별자> --cut 2`로 자료를 만든다.
