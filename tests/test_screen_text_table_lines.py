@@ -298,10 +298,13 @@ def test_two_line_number_cells_are_split_when_labels_line_up():
     assert table[1:] == [["총지출", "22,168", "19,669"], ["증가율", "(24.4)", "(△9.6)"]]
 
 
-def test_value_and_share_stay_in_one_cell_beside_a_centered_label():
-    """값과 비율을 두 줄로 쓴 칸은 한 행이다. 왼쪽 글자가 가운데 놓이면 줄마다 나누면 안 된다(p501)."""
+def test_value_and_share_beside_a_centered_label_are_two_rows_under_the_label():
+    """값과 비율을 두 줄로 쓴 칸 옆에 왼쪽 글자가 가운데 놓이면 줄마다 세 행으로 나누면 안 된다(p501, 2026-11-07). 2026-11-27부터는 값 행과 비율 행
+    두 행이고 왼쪽 글자가 두 행에 걸친다(layout._value_pairs, 벤치 v2 tables 정답 꼴). 그 전에는 '2 (0.9%)'를 한 칸으로 이었다."""
     items = body([("", "2", "85"), ("", "(0.9%)", "(37.4%)")]) + [TextBox(10, 34, 60, 16, "관리과제", .99)]
-    assert cells_of(one_body_row(items, height=64))[1:] == [["관리과제", "2 (0.9%)", "85 (37.4%)"]]
+    table = build_blocks(one_body_row(items, height=64))[0]
+    assert [[cell.text for cell in row] for row in table.rows][1:] == [["관리과제", "2", "85"], ["", "(0.9%)", "(37.4%)"]]
+    assert table.rows[1][0].row_span == 2 and table.rows[2][0].covered
 
 
 def test_wrapped_text_cells_stay_in_one_row():

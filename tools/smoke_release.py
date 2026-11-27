@@ -16,9 +16,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -31,6 +33,8 @@ else:
 # 앱의 ui_main.UPGRADE_NOTICE_TITLE과 같아야 한다(tests/test_upgrade_notice.py가 대조한다).
 UPGRADE_NOTICE_TITLE = "기후노트 업데이트 안내"
 NOTICE_SETTLE_SECONDS = 2.0  # 안내창 지연(0.8초)보다 넉넉히 더 지켜보는 시간
+EXE_TEMP_PARENT_KEY = "CLIMATENOTE_HARNESS_EXE_TEMP_PARENT"  # data_env가 정하고 managed_launch가 그 아래 임시 자리를 만든다
+EXE_TEMP_REMOVE_SECONDS = 10.0  # 강제 종료 뒤 임시 자리가 지워지기를 기다리는 시간
 SCENARIOS = ("fresh", "existing", "blocked", "upgrade", "upgrade_v18", "update_check", "screen_text", "ministry_fighter")
 # 새 버전 확인: 실패가 화면에 보이지 않는 기능이라 EXE에서 안 돌아도 로그로만 알 수 있다.
 # 로컬 프록시가 터널 요청(CONNECT)에 407로 답한다. EXE가 프록시를 읽고 WinHTTP로 실제로 나가야만
@@ -159,12 +163,35 @@ class ProcessJob:
                 raise ctypes.WinError(ctypes.get_last_error())
 
 
+def _remove_exe_temp(folder):
+    """강제 종료 직후에는 DLL 잠금이 잠깐 남아 지워질 때까지 기다린다. 끝내 안 되면 알리고 둔다(검사 결과는 바꾸지 않는다)."""
+    deadline = time.monotonic() + EXE_TEMP_REMOVE_SECONDS
+    while True:
+        try:
+            shutil.rmtree(folder)
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                print(f"EXE 임시 폴더를 지우지 못했습니다: {folder} ({exc})", file=sys.stderr, flush=True)
+                return
+            time.sleep(0.2)
+
+
 @contextmanager
 def managed_launch(command, env, log_path):
-    """자식이 stdin GO를 기다리는 프로토콜. 할당 실패 시 실행하지 않는다."""
+    """자식이 stdin GO를 기다리는 프로토콜. 할당 실패 시 실행하지 않는다.
+
+    data_env로 만든 환경(합성 데이터 EXE 실행)이면 임시 자리를 검사 폴더에 새로 만들고 끝난 뒤 지운다. onefile EXE는
+    임시 자리에 약 200MB(_MEI*)를 풀고 정상 종료 때 지우는데, Job을 닫으면 부트로더까지 강제 종료돼 그대로 남는다
+    (2026-11-26 확인: C 드라이브 임시 폴더에 57개 11.3GB).
+    """
     job = ProcessJob()
     process = None
+    exe_temp = None
     try:
+        if env.get(EXE_TEMP_PARENT_KEY):
+            exe_temp = tempfile.mkdtemp(prefix="exe-temp-", dir=env[EXE_TEMP_PARENT_KEY])
+            env = {**env, "TEMP": exe_temp, "TMP": exe_temp}
         with open(log_path, "wb") as log:
             process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.PIPE,
                                        stdout=log, stderr=subprocess.STDOUT, shell=False)
@@ -185,6 +212,8 @@ def managed_launch(command, env, log_path):
                 except subprocess.TimeoutExpired:
                     process.kill()  # 할당 실패 시에도 우리가 만든 launcher 하나만 대상.
                     process.wait(timeout=10)
+            if exe_temp is not None:
+                _remove_exe_temp(exe_temp)  # 이 호출이 만든 폴더만 지운다.
 
 
 def windows_in_job(job):
@@ -255,6 +284,7 @@ def data_env(data_root):
     env = os.environ.copy()
     env.update(LOCALAPPDATA=str(directory), CLIMATENOTE_SKIP_STARTUP_REFRESH="1",
                PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    env[EXE_TEMP_PARENT_KEY] = str(directory.parent)  # EXE를 띄울 때(managed_launch) 임시 자리를 만들 곳
     env.pop("CLIMATENOTE_TEST_APPDATA", None)
     return env
 

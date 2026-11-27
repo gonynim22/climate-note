@@ -3,13 +3,15 @@
 모델 없이 표 선 격자(table_lines)와 표 조립(layout) 규칙만 검사한다.
 """
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from screen_text import layout
 from screen_text.layout import (
     SUB_COLUMN_SHARE, Grid, GridCell, RecognizedBoxes, Table, TextBox, _LIST_NUMBER, _is_number_line, _is_single_number, build_blocks,
-    to_html,
+    plain_with_spans, to_html,
 )
 from screen_text.table_lines import OPEN_SHAPE_SHARE, _merged_cells, _open_spread_cells, _rectangles, find_grids
 
@@ -279,7 +281,8 @@ def test_sub_header_of_a_neighbour_column_with_as_many_bands_counts():
 
 
 def test_boxes_that_do_not_line_up_keep_the_cell_whole():
-    """한 줄의 상자 둘이 한 띠에 들면(위치 찾기가 수 둘을 한 상자로 묶은 줄) 하위 열로 나누지 않는다."""
+    """수 둘을 한 상자로 묶은 줄('45 6')이 있어도 하위 열 머리글이 없으면(머리글이 '2023년' 한 상자) 칸을 쪼개지 않는다. 묶인 상자는 다른 줄의
+    띠 자리로 나뉘지만(_unbundle_numbers) 한 칸 안에서 공백으로 다시 이어진다."""
     items = [box(10, 2, "구분", w=40), box(160, 2, "2023년", w=60)]
     items += body([("1", "2", "3"), ("45 6",), ("7", "8", "9")], xs=(115, 175, 235), widths={"45 6": 80})
     table = table_of(items, sub_column_grid())
@@ -789,10 +792,11 @@ def contact_table(lines):
     return items, grid_of(rows, 4, cells)
 
 
-@pytest.mark.parametrize("rows", [2, 3, 4])
+@pytest.mark.parametrize("rows", [2])
 def test_left_aligned_text_without_a_sub_header_stays_in_one_cell(rows):
-    """머리글 없이 왼쪽 맞춤으로 같은 자리에 되풀이된 글자(보도자료 담당자 표의 직위·이름·전화)는 칸을 나누지 않는다(434e759와 같다).
-    나누던 시안은 공백 자르기에서 이름·부서를 잘못 가르고 감긴 끝말을 직위 칸에 붙였으며 상자 32개에 5초가 걸렸다(2026-11-27 2차 검토)."""
+    """머리글 없이 같은 자리에 되풀이된 글자(보도자료 담당자 표의 직위·이름·전화)가 두 줄뿐이면 우연히 맞은 자리일 수 있어 칸을 나누지 않는다
+    (OPEN_COLUMN_LINES 미만). 세 줄 이상이고 한 열이 연락처면 나눈다(아래 '머리글 없는 연락처 띠'). 공백 자르기로 나누던 지운 시안은 이름·부서를
+    잘못 가르고 감긴 끝말을 직위 칸에 붙였으며 상자 32개에 5초가 걸렸다(2026-11-27 2차 검토)."""
     items, grid = contact_table(STAFF[:rows])
     table = table_of(items, grid)
     assert [row[3:] for row in texts_of(table)] == [[" ".join(text for _, text, _ in line)] for line in STAFF[:rows]]
@@ -1410,3 +1414,640 @@ def test_first_body_row_with_two_words_is_not_a_sub_header():
     for r, (amount, share) in enumerate(rows, start=1):
         items += [box(10, 2 + 20 * r, "가나다라"[r - 1], w=12), box(100, 2 + 20 * r, amount, w=8 * len(amount)), box(200, 2 + 20 * r, share, w=8 * len(share))]
     assert texts_of(table_of(items, grid_of(5, 2, cells))) == [["구분", "금액(비중)"]] + [["가나다라"[r], f"{a} {b}"] for r, (a, b) in enumerate(rows)]
+
+
+# ---------- 이웃 칸의 수가 공백 낀 한 상자로 묶인 표(2026-11-27) ----------
+
+ROW_NAMES = "가나다라마"
+
+
+def bundle_rows(rows):
+    """'7월 8월 9월' 하위 열 머리글 아래 칸에 놓인 줄. rows는 줄마다 [(x, 글자, 폭)]이다. 묶인 상자('4 5')는 폭이 하위 열 띠 둘을 덮는다."""
+    items = list(SUB_HEADER)
+    for k, line in enumerate(rows):
+        items.append(box(10, 24 + 20 * k, ROW_NAMES[k]))
+        items += [box(x, 24 + 20 * k, text, w=w) for x, text, w in line]
+    return items
+
+
+def numbers_at(*texts):
+    """하위 열 띠마다(x 115·175·235) 수 하나짜리 상자."""
+    return [(115 + 60 * k, text, 20) for k, text in enumerate(texts)]
+
+
+def stacked_cell(lines):
+    """세로선만 있는 '구분 | 7월 8월 9월' 두 칸 격자. 본문 lines줄이 격자의 한 행에 쌓인다."""
+    bottom = 24 + 20 * lines
+    return grid_of(2, 2, [(0, 0, 1, 1, 0, 0, 100, 20), (0, 1, 1, 1, 100, 0, 280, 20), (1, 0, 1, 1, 0, 20, 100, bottom), (1, 1, 1, 1, 100, 20, 280, bottom)])
+
+
+BUNDLED = [numbers_at("1", "2", "3"), [(115, "4 5", 80), (235, "6", 20)], numbers_at("7", "8", "9")]
+SPLIT = [["구분", "7월", "8월", "9월"], ["가", "1", "2", "3"], ["나", "4", "5", "6"], ["다", "7", "8", "9"]]
+
+
+def test_bundled_numbers_are_split_into_the_sub_columns_of_other_lines():
+    """위치 찾기가 이웃 하위 열의 두 수를 한 상자('4 5')로 읽어도 다른 줄의 수 하나짜리 상자가 그 폭 안에 띠 둘을 만들면 그 띠 자리로 나눠
+    하위 열이 된다. 묶인 상자가 띠를 합쳐 열을 통째로 잃었다(벤치 v2 통계표 33쪽에 이런 상자 420개, 2026-11-27)."""
+    items = bundle_rows(BUNDLED)
+    table = table_of(items, stacked_cell(3))
+    assert texts_of(table) == SPLIT
+    assert_well_formed(table, items)
+
+
+def test_bundled_numbers_are_split_in_ruled_rows():
+    """행마다 가로선이 있는 표(_open_sub_columns)에서도 묶인 상자가 하위 열 둘을 하나로 합치지 않는다('7월 8월 | 9월'로 갈렸다)."""
+    items = bundle_rows(BUNDLED)
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 280))))
+    assert texts_of(table) == SPLIT
+    assert_well_formed(table, items)
+
+
+def test_bundled_numbers_keep_a_table_without_lines_in_one_piece():
+    """표 선이 없는 표에서 묶인 상자 하나가 두 열에 걸쳐 열 대응을 깨 표가 그 줄에서 끊겼다. 나누면 한 표다."""
+    items = HEADER + bundle_rows(BUNDLED)[len(SUB_HEADER):]
+    blocks = build_blocks(items)
+    assert len(blocks) == 1 and texts_of(blocks[0]) == [["구분", "2023", "2024", "2025"]] + SPLIT[1:]
+
+
+def test_split_pieces_keep_their_marks_and_score():
+    """나눈 토막은 제 글자의 확인 필요 표시를 가져가고(묶인 '4 56'의 '6'은 '56'의 둘째 글자), 점수가 낮은 상자의 토막은 모두 확인 필요다."""
+    rows = [numbers_at("1", "2", "3"), [(115, "4 56", 80), (235, "6", 20)], [(115, "7 8", 80), (235, "9", 20)], numbers_at("1", "2", "3")]
+    items = [replace(item, unsure_chars=(3,)) if item.text == "4 56" else replace(item, score=.5) if item.text == "7 8" else item
+             for item in bundle_rows(rows)]
+    table = table_of(items, stacked_cell(4))
+    assert texts_of(table)[2:4] == [["나", "4", "56", "6"], ["다", "7", "8", "9"]]
+    four, fifty_six = table.rows[2][1], table.rows[2][2]
+    assert not four.flagged and fifty_six.unsure_chars == (1,) and not fifty_six.unsure
+    assert table.rows[3][1].unsure and table.rows[3][2].unsure and not table.rows[3][3].unsure
+    assert [token for _, _, token in plain_with_spans([table])[1]] == ["6", "7", "8"]
+
+
+def evidence_lines(*lines):
+    """묶인 상자(y 24) 아래 줄(y 44·64·…)의 상자. lines는 줄마다 [(x, 글자, 폭)]이다."""
+    return [box(x, 44 + 20 * k, text, w=w) for k, line in enumerate(lines) for x, text, w in line]
+
+
+@pytest.mark.parametrize("text", ["2026. 11. 24.", "2026. 11. 24", "'25. 2.", "’25. 2.", "(2025. 11.)", "3 대 1", "총 12 34", "12 -", "- 12",
+                                  "1,234 원", "1회 2회"])
+def test_boxes_that_are_not_bundled_numbers_stay_whole(text):
+    """날짜('2026. 11. 24.', 연도를 줄인 "'25. 2.", 괄호 든 '(2025. 11.)'), 글 속의 수('3 대 1', '총 12 34'), 수 하나와 줄표, 단위 붙은 수 하나,
+    행 이름('1회')은 다른 줄의 띠가 토막 수만큼 있어도 나누지 않는다. 시안은 "'25. 2."를 날짜로 보지 않아, 아래 줄에서 따로 읽힌 "'25."와 '2.'를
+    증거로 추진 일정 표의 날짜를 두 열로 갈랐다(29종 web plan-p015, 2026-11-27)."""
+    count = len(text.split())
+    item = box(115, 24, text, w=60 * count - 40)
+    evidence = evidence_lines(numbers_at(*"123"[:count]), numbers_at(*"456"[:count]))
+    assert layout._unbundle_numbers([item] + evidence) == [item] + evidence
+
+
+def test_bundled_numbers_without_a_band_for_each_piece_stay_whole():
+    """토막마다 띠가 없으면 나누지 않는다(글자 폭으로 자리를 어림하지 않는다): 다른 줄이 한 상자로 읽힌 전화번호(띠 하나), 한 칸의 숫자 목록
+    ('1, 2, 3' 옆 줄의 수는 한 자리), 하위 열 하나에만 수가 있는 줄, 같은 줄의 상자(증거가 아니다)."""
+    cases = [(box(115, 24, "042 123 4567", w=100), evidence_lines([(115, "042-123-4500", 100)], [(115, "042-123-4501", 100)])),
+             (box(115, 24, "1, 2, 3", w=60), evidence_lines([(135, "4", 20)], [(135, "5", 20)])),
+             (box(115, 24, "4 5", w=80), evidence_lines([(115, "1", 20)], [(115, "7", 20)])),
+             (box(115, 24, "4 5", w=80), [box(115, 28, "1"), box(175, 20, "2")])]
+    for item, evidence in cases:
+        assert layout._unbundle_numbers([item] + evidence) == [item] + evidence
+
+
+def test_boxes_outside_grids_use_only_nearby_lines_as_evidence():
+    """표 선 밖에서는 세로로 상자 높이의 BUNDLE_REACH배 안의 상자만 증거다(멀리 있는 표의 수로 나누지 않는다). 격자 안은 격자 전체를 본다."""
+    item = box(115, 4, "4 5", w=80)
+
+    def numbers_below(lines):
+        return [box(115, 4 + 16 * lines, "1"), box(175, 4 + 16 * lines, "2")]
+    near, far = numbers_below(layout.BUNDLE_REACH - 1), numbers_below(layout.BUNDLE_REACH + 1)
+    split = layout._unbundle_numbers([item] + near, layout.BUNDLE_REACH)
+    assert [(b.text, b.x, b.w) for b in split[:2]] == [("4", 115, 20), ("5", 175, 20)] and split[2:] == near
+    assert layout._unbundle_numbers([item] + far, layout.BUNDLE_REACH) == [item] + far
+    assert [b.text for b in layout._unbundle_numbers([item] + far)] == ["4", "5", "1", "2"]
+
+
+def test_pieces_of_a_split_box_are_evidence_for_the_next_bundled_box():
+    """나눈 토막도 다음 묶인 상자의 증거다. 맨 위 묶인 줄은 수 줄과 BUNDLE_REACH보다 멀지만 가운데 묶인 줄과는 가깝다."""
+    top, middle = box(115, 0, "1 2", w=80), box(115, 16 * 20, "3 4", w=80)
+    bottom = [box(115, 16 * 40, "5"), box(175, 16 * 40, "6")]
+    assert [b.text for b in layout._unbundle_numbers([top, middle] + bottom, layout.BUNDLE_REACH)] == ["1", "2", "3", "4", "5", "6"]
+
+
+def test_glued_numbers_do_not_merge_the_sub_columns():
+    """공백 없이 두 수가 붙어 읽힌 상자('180.1161.2')는 나눌 수 없어도 하위 열 띠를 합치지 않는다. 띠는 수 하나짜리 상자로만 만든다."""
+    items = bundle_rows([numbers_at("1", "2", "3"), [(115, "180.1161.2", 80), (235, "6", 20)], numbers_at("7", "8", "9")])
+    table = table_of(items, stacked_cell(3))
+    assert texts_of(table) == [["구분", "7월", "8월", "9월"], ["가", "1", "2", "3"], ["나", "180.1161.2", "", "6"], ["다", "7", "8", "9"]]
+    assert_well_formed(table, items)
+
+
+SPACED_MINUS = [(113, "-", 6), (121, "5", 14), (175, "6", 20), (235, "7", 20)]   # 띠 하나에 상자 둘('- 5'의 줄표와 수)
+
+
+@pytest.mark.parametrize("doubled", [1, 2])
+def test_a_few_lines_with_two_boxes_in_one_band_still_split(doubled):
+    """한 띠에 상자 둘이 든 줄('- 5')이 SUB_DUPLICATE_SHARE(다섯 줄 중 한 줄)까지면 하위 열로 나누고 두 상자는 한 칸에 모인다. 넘으면(두 줄)
+    예전처럼 나누지 않는다. 그런 줄이 하나만 있어도 열을 통째로 포기했다(2026-11-27)."""
+    assert 1 / 5 <= layout.SUB_DUPLICATE_SHARE < 2 / 5
+    items = bundle_rows([SPACED_MINUS] * doubled + [numbers_at("1", "2", "3")] * (5 - doubled))
+    table = table_of(items, stacked_cell(5))
+    if doubled == 1:
+        assert texts_of(table)[1:] == [["가", "- 5", "6", "7"]] + [[name, "1", "2", "3"] for name in "나다라마"]
+    else:
+        assert texts_of(table)[1:] == [["가", "- 5 6 7"], ["나", "- 5 6 7"]] + [[name, "1 2 3"] for name in "다라마"]
+    assert_well_formed(table, items)
+
+
+def test_a_page_of_bundled_numbers_is_split_without_scanning_every_box():
+    """상자 1,024개(묶인 상자 256개의 폭 안에 수 하나짜리 상자 512개가 모두 든 최악 꼴)도 곧 나눈다. 증거는 가운데 x 차례의 이분 탐색으로 폭
+    안의 상자만 본다(이 꼴 약 60 ms, 2026-11-27). 공백 조합을 훑던 지운 시안은 상자 32개에 5초가 걸렸다."""
+    import time
+    items = []
+    for r in range(512):
+        y = 4 + 20 * r
+        items += [box(50, y, "1 2", w=60), box(4, y, "가")] if r % 2 else [box(50, y, "1"), box(90, y, "2")]
+    started = time.perf_counter()
+    out = layout._unbundle_numbers(items)
+    assert time.perf_counter() - started < 1.0
+    assert len(out) == 1280 and not any(" " in b.text for b in out)
+
+
+def ruled_bundles(tokens, lines, bundles):
+    """행마다 가로선이 있는 2열 격자(행 높이 20)의 오른쪽 칸에 수 하나짜리 상자 lines줄(줄마다 tokens개)과 tokens개가 묶인 상자 bundles줄(검토 재현 꼴)."""
+    right = 100 + 40 * tokens + 10
+    items = []
+    for r in range(lines + bundles):
+        y = 20 * r + 2
+        if r < lines:
+            items += [box(100 + 40 * k, y, str(k)) for k in range(tokens)]
+        else:
+            items.append(box(100, y, " ".join(str(k) for k in range(tokens)), w=40 * tokens - 20))
+    return items, ruled_rows(lines + bundles, ((0, 90), (90, right)))
+
+
+@pytest.mark.parametrize("tokens, lines", [(16, 32), (32, 16)])
+def test_bundles_with_too_many_pieces_stay_whole_and_the_page_stays_fast(tokens, lines):
+    """토막이 BUNDLE_PIECES보다 많은 묶인 상자는 나누지 않는다. 행마다 가로선이 있는 2열 격자에 상자 1,024개(묶인 상자 512줄)를 나누면 8,704·16,880상자가
+    되어 조립이 1.9·3.5초였다(2026-11-27 검토, 조립은 UI 스레드에서 돈다). 벤치 v2·29종·stat에서 실제로 나눈 묶인 상자는 10토막까지였다."""
+    import time
+    items, grid = ruled_bundles(tokens, lines, 512)
+    assert len(items) == 1024 and tokens > layout.BUNDLE_PIECES
+    assert layout._unbundle_numbers(items) is items
+    started = time.perf_counter()
+    table_of(items, grid)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_a_page_without_lines_full_of_wide_bundles_stays_fast():
+    """선 없는 97행에 행마다 32수가 묶인 상자 8개, 가운데 한 행만 낱개로 읽힌 1,024상자(Codex 검토)는 나누면 24,832상자가 되어 조립이 23 ms에서 4초가
+    되었다. 토막이 많은 묶음은 나누지 않는다."""
+    import time
+    items = []
+    for r in range(97):
+        for g in range(8):
+            x = 4 + 396 * g
+            if r == 48:
+                items += [box(x + 12 * c, 20 * r + 2, "1", w=8) for c in range(32)]
+            else:
+                items.append(box(x, 20 * r + 2, " ".join(["1"] * 32), w=380))
+    assert len(items) == 1024 and layout._unbundle_numbers(items, layout.BUNDLE_REACH) is items
+    started = time.perf_counter()
+    build_blocks(items)
+    assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize("tokens, lines, bundles, split", [(8, 64, 448, False), (4, 64, 300, True)])
+def test_bundles_split_only_while_the_page_grows_by_at_most_bundle_extra_boxes(tokens, lines, bundles, split):
+    """한 번 조립에서 나눠 늘어나는 상자는 BUNDLE_EXTRA까지다. 넘으면 그 칸의 묶인 상자를 하나도 나누지 않는다(8토막 448개는 3,136개가 는다). 실제 쪽에서
+    가장 많이 는 것은 143개였다(벤치 v2 통계표). 그 안이면 나누고 곧 조립한다(4토막 300개는 900개가 는다)."""
+    import time
+    items, grid = ruled_bundles(tokens, lines, bundles)
+    out = layout._unbundle_numbers(items)
+    assert (out is not items) == split and (len(out) - len(items) <= layout.BUNDLE_EXTRA)
+    started = time.perf_counter()
+    table_of(items, grid)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_slots_pick_the_same_cell_as_a_scan_of_every_cell():
+    """_slots는 칸 위아래 끝으로 나눈 띠의 칸만 보지만 모든 칸을 격자 차례로 훑을 때와 같은 칸을 고른다: 가운데가 칸 끝 위에 놓이면 격자 차례로 앞
+    칸, 어느 칸에도 들지 않으면 가장 가까운 칸이다. 모든 칸을 훑으면 상자 수 x 칸 수라 나눈 상자 8,704개 x 칸 1,088개에 1.9초가 걸렸다."""
+    cells = [(0, 0, 2, 1, 0, 0, 50, 40), (0, 1, 1, 1, 50, 0, 100, 20), (1, 1, 1, 1, 50, 20, 100, 40), (2, 0, 1, 2, 0, 40, 100, 60)]
+    grid = grid_of(3, 2, cells)
+    items = [TextBox(x - 4, y - 3, 8, 6, "1", .99) for x in (-10, 0, 25, 50, 75, 100, 130) for y in (-5, 0, 10, 20, 30, 40, 50, 60, 70)]
+
+    def scan(item):
+        cell = next((c for c in grid.cells if layout._inside(item, c)), None)
+        if cell is None:
+            x, y = item.x + item.w / 2, item.y + item.h / 2
+            cell = min(grid.cells, key=lambda c: abs((c.left + c.right) / 2 - x) + abs((c.top + c.bottom) / 2 - y))
+        return cell.row, cell.column
+    expected = {(cell.row, cell.column): [] for cell in grid.cells}
+    for item in items:
+        expected[scan(item)].append(item)
+    assert layout._slots(grid, items) == expected
+
+
+@pytest.mark.parametrize("neighbour", [True, False])
+def test_bundle_just_over_a_column_line_keeps_its_pieces_in_its_own_cell(neighbour):
+    """한 칸의 묶인 상자가 세로선을 조금 넘었으면 너머 칸의 수를 증거로 토막을 그 칸에 보내지 않는다(_over_line: 너머로 가는 토막은 글자 차례로 어림한
+    자리도 너머여야 한다). ㄱ자 머리글 표에서 '계' 칸의 '1,234 (5.6%)'가 세로선을 7px 넘자 '남' 칸이 '(5.6%) 77'이 되었다(Codex 검토)."""
+    image, coords, original = statistics_header()
+    items = [b for b in original if b.text not in ("1", "2", "4", "5")]
+    items += [box(102, 87, "1,234 (5.6%)", w=65), box(122, 117, "27", w=14), box(161, 117, "3", w=6)] + ([box(184, 87, "77", w=22)] if neighbour else [])
+    table = table_of(items, find_grids(image, coords)[0])
+    assert texts_of(table)[2:] == [["가", "1,234 (5.6%)", "77" if neighbour else "", "3"], ["나", "27", "3", "6"]]
+    assert_well_formed(table, items)
+
+
+def test_bundle_read_across_a_column_line_goes_to_both_cells():
+    """위치 찾기가 세로선을 가로질러 이웃 두 칸의 수를 한 상자로 읽었으면('2,233 106.8'이 두 칸에 반씩 걸침) 토막은 제 칸으로 간다. ㄱ자 머리글 격자는
+    상자를 칸에 맞춰 자르지 않아 벤치 v2 통계표에 이런 상자가 많다(토막을 원래 칸에 가두던 수정 시안은 통계표 5쪽이 나빠졌다)."""
+    image, coords, original = statistics_header()
+    items = [b for b in original if b.text not in ("1", "2")]
+    items += [box(115, 87, "1 2", w=95)]
+    table = table_of(items, find_grids(image, coords)[0])
+    assert texts_of(table)[2:] == [["가", "1", "2", "3"], ["나", "4", "5", "6"]]
+    assert_well_formed(table, items)
+
+
+@pytest.mark.parametrize("gap", [14, 20])
+def test_a_date_with_its_time_stays_one_field(gap):
+    """날짜가 든 상자('2026-11-24 09:30')는 묶인 수가 아니다. 네 줄 중 한 줄만 날짜와 시각이 두 상자로 읽히자 나머지 세 줄도 갈렸고, 2단 판정이 날짜
+    넷을 먼저, 시각 넷을 나중에 읽었다(Codex 검토)."""
+    items = [box(2, 20 * r + 2, f"2026-11-{24 + r} {9 + r:02d}:30", w=123 + gap) for r in range(3)]
+    items += [box(2, 62, "2026-11-27", w=77), box(79 + gap, 62, "12:30", w=46)]
+    assert layout._unbundle_numbers(items, layout.BUNDLE_REACH) is items
+    assert layout.to_plain(build_blocks(items)).split("\n") == ["2026-11-24 09:30", "2026-11-25 10:30", "2026-11-26 11:30", "2026-11-27 12:30"]
+
+
+def test_split_boxes_outside_grids_do_not_turn_lines_into_two_columns():
+    """표 선 밖에서 나눈 토막이 두 단 사이 빈 띠를 만들면(2단 판정 _gutter가 바뀌면) 나누지 않는다. 네 줄 중 한 줄만 두 상자로 읽힌 수 두 개를 줄마다
+    나누면 왼쪽 수 넷을 먼저, 오른쪽 수 넷을 나중에 읽었다(Codex 검토의 날짜·시각과 같은 길)."""
+    items = [box(2, 20 * r + 2, f"{r + 1}23,456,789 {r + 1}2,345", w=137) for r in range(3)]
+    items += [box(2, 62, "423,456,789", w=77), box(93, 62, "42,345", w=46)]
+    assert len(layout._unbundle_numbers(items, layout.BUNDLE_REACH)) == 8
+    assert layout.to_plain(build_blocks(items)).split("\n") == ["123,456,789 12,345", "223,456,789 22,345", "323,456,789 32,345", "423,456,789 42,345"]
+
+
+@pytest.mark.parametrize("text, pieces", [
+    ("044 200 1215", [(115, "044", 21), (145, "200", 21), (175, "1781", 28)]),    # 띄어 쓴 전화번호(staff hold-spaced-21)
+    ("02 2100 6295", [(115, "02", 14), (145, "2100", 28), (185, "1323", 28)]),
+    ("044 200", [(115, "044", 21), (145, "200", 21)]),
+    ("110 123 456789", [(115, "110", 21), (145, "234", 21), (175, "567890", 42)]),   # 띄어 쓴 계좌번호
+])
+def test_spaced_phone_and_account_numbers_stay_whole(text, pieces):
+    """맨 숫자 2~3토막이고 첫 토막이 0으로 시작하는 두 자리 이상이거나, 세 토막의 끝 토막이 4자리 이상인 번호 꼴은 나누지 않는다. 다른 줄에 따로 읽힌
+    '044 | 200 | 1781'을 증거로 '044 200 1215'를 세 칸으로 갈랐다(staff hold-spaced-21, 반례 필드 갈림 22→26)."""
+    item = box(115, 24, text, w=100)
+    evidence = evidence_lines(pieces, pieces)
+    assert layout._unbundle_numbers([item] + evidence) == [item] + evidence
+
+
+@pytest.mark.parametrize("text", ["2016 2017 2018", "2020 2021", "362 8271", "0 12", "12 345 6"])
+def test_years_and_plain_counts_are_still_split(text):
+    """모두 연도인 토막('2016 2017 2018', 벤치 v2 통계표 머리글)과 번호 꼴이 아닌 맨 숫자('362 8271', stat edge-dev-dot-041)는 그대로 나눈다."""
+    tokens = text.split()
+    item = box(115, 24, text, w=60 * len(tokens) - 20)
+    evidence = evidence_lines(numbers_at(*tokens), numbers_at(*tokens))
+    assert [b.text for b in layout._unbundle_numbers([item] + evidence)][:len(tokens)] == tokens
+
+
+def test_four_number_columns_without_a_sub_header_stay_in_one_cell():
+    """띠가 넷이어도 하위 열 머리글이 없으면 나누지 않는다. 머리글 없이 띠 넷 이상을 나누는 시안 규칙은 표 선 격자를 바꾸지 않는 지금 벤치·stat·
+    29종에서 바꾼 판독이 없어 넣지 않았다(2026-11-27)."""
+    items = [box(10, 2, "구분", w=40), box(160, 2, "2023년", w=60)]
+    for k in range(3):
+        items += [box(10, 24 + 20 * k, ROW_NAMES[k])] + [box(110 + 42 * c, 24 + 20 * k, str(4 * k + c)) for c in range(4)]
+    assert texts_of(table_of(items, stacked_cell(3))) == [["구분", "2023년"]] + [[ROW_NAMES[k], " ".join(str(4 * k + c) for c in range(4))] for k in range(3)]
+
+
+# ---------- 값 줄 아래 괄호 수 줄('1,315' / '(100.0%)')이 두 행인 표(2026-11-27) ----------
+
+PAIR_COLUMNS = ((0, 100), (100, 180), (180, 260), (260, 340))
+PAIR_HEADER = [box(10, 2, "구분", w=40), box(120, 2, "2023", w=40), box(200, 2, "2024", w=40), box(280, 2, "합계", w=40)]
+
+
+def paired_rows(rows):
+    """행마다 가로선이 있는 표(본문 행 높이 64). 행 이름과 한 줄짜리 칸은 첫 두 줄의 세로 가운데(행 위 끝 14)에, 여러 줄 칸은 행 위 끝 4부터 20px
+    간격으로 놓는다. rows는 행마다 (이름, 칸마다 줄 글자 튜플…)이다."""
+    cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(PAIR_COLUMNS)]
+    cells += [(r + 1, c, 1, 1, x0, 20 + 64 * r, x1, 84 + 64 * r) for r in range(len(rows)) for c, (x0, x1) in enumerate(PAIR_COLUMNS)]
+    items = list(PAIR_HEADER)
+    for r, (name, *values) in enumerate(rows):
+        top = 20 + 64 * r
+        items.append(box(10, top + 14, name, w=12 * len(name)))
+        for (x0, _), lines in zip(PAIR_COLUMNS[1:], values):
+            items += [box(x0 + 5, top + (14 if len(lines) == 1 else 4 + 20 * k), text, w=8 * len(text)) for k, text in enumerate(lines)]
+    return items, grid_of(len(rows) + 1, len(PAIR_COLUMNS), cells)
+
+
+def test_values_over_bracketed_numbers_are_two_rows():
+    """사방에 선이 있는 행에서 칸 둘 이상이 '값 / (괄호 수)' 두 줄이고 윗줄끼리·아랫줄끼리 높이가 맞으면 두 행이다. 행 이름과 한 줄짜리 칸은 두 행에
+    걸친다(벤치 v2 tables 156756008_p015 등, 정답은 두 행). 예전에는 '1,315 (100.0%)'를 한 칸으로 이었다."""
+    items, grid = paired_rows([("서울", ("1,315", "(100.0%)"), ("2,000", "(50.0%)"), ("3,315",)),
+                               ("부산", ("300", "(22.8%)"), ("40", "(△2.0)"), ("340",))])
+    table = table_of(items, grid)
+    assert spans_of(table) == [["구분", "2023", "2024", "합계"], ["서울<2x1>", "1,315", "2,000", "3,315<2x1>"], ["(100.0%)", "(50.0%)"],
+                               ["부산<2x1>", "300", "40", "340<2x1>"], ["(22.8%)", "(△2.0)"]]
+    assert_well_formed(table, items)
+
+
+@pytest.mark.parametrize("values", [
+    (("1,315", "(100.0%)", "(잠정)"), ("2,000", "(50.0%)")),   # 세 줄 칸이 있다
+    (("1,315", "(100.0%)"), ("2,000",)),                      # 두 줄 칸이 하나뿐이다
+    (("정비", "(예정)"), ("보수", "(완료)")),                   # 글자만 든 두 줄(감긴 글)
+    (("1,315", "100.0%"), ("2,000", "50.0%")),                # 아랫줄이 괄호 수가 아니다
+])
+def test_two_line_cells_that_are_not_values_over_brackets_stay_one_row(values):
+    """세 줄 넘는 칸이 있거나, 값 / 괄호 수 칸이 하나뿐이거나, 두 줄이 수 / 괄호 수가 아니면 예전처럼 칸 글자를 이은 한 행이다."""
+    items, grid = paired_rows([("서울", *values, ("3,315",))])
+    table = table_of(items, grid)
+    assert texts_of(table) == [["구분", "2023", "2024", "합계"], ["서울", *(" ".join(lines) for lines in values), "3,315"]]
+    assert_well_formed(table, items)
+
+
+def test_other_cells_of_a_value_and_share_row_follow_their_line_heights():
+    """값 / (괄호 수) 두 행으로 나눈 행의 나머지 칸도 줄 높이대로 놓는다: 아랫줄 높이의 '(10%)'만 든 칸은 아랫행, '20 / -'는 줄마다 제 행이다. 두 행에
+    걸친 한 칸으로 두면 '(10%)'가 윗행에 가고 '20 -'가 한 칸이 되었다(Codex 검토). 두 줄 가운데에 놓인 행 이름은 두 행에 걸친다."""
+    items, grid = paired_rows([("서울", ("100", "(50%)"), ("80", "(40%)"), ("20", "-"))])
+    table = table_of(items, grid)
+    assert spans_of(table)[1:] == [["서울<2x1>", "100", "80", "20"], ["(50%)", "(40%)", "-"]]
+    assert_well_formed(table, items)
+    items, grid = paired_rows([("서울", ("100", "(50%)"), ("80", "(40%)"), ("(10%)",))])
+    items = [replace(item, y=44) if item.text == "(10%)" else item for item in items]
+    table = table_of(items, grid)
+    assert spans_of(table)[1:] == [["서울<2x1>", "100", "80", ""], ["(50%)", "(40%)", "(10%)"]]
+    assert_well_formed(table, items)
+
+
+@pytest.mark.parametrize("bundled", [False, True])
+def test_value_and_share_rows_keep_the_sub_columns_of_their_cells(bundled):
+    """'1월 | 2월' 하위 열이 있는 칸의 값 / 괄호 수 두 줄도 하위 열대로 나눈다. 두 행 모두 두 하위 열에 걸친 한 칸('10 20' / '(33%) (67%)')이 되어 2월이
+    비었다(Codex 검토). 묶여 읽힌 상자('10 20')도 나눈 토막으로 같다."""
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate([(0, 20), (20, 90), (90, 146)])
+             for c, (x0, x1) in enumerate(((0, 100), (100, 260), (260, 360)))]
+    items = [box(10, 2, "구분", w=35), box(112, 2, "1월", w=30), box(198, 2, "2월", w=30), box(270, 2, "합계", w=43)]
+    for k, name in enumerate(["서울", "대전", "부산"]):
+        y = 24 + 20 * k
+        items += [box(10, y, name, w=35), box(112, y, "12"), box(198, y, "18"), box(270, y, "30")]
+    items += [box(10, 106, "인천", w=35), box(270, 96, "30"), box(270, 116, "(100%)", w=52)]
+    if bundled:
+        items += [box(112, 96, "10 20", w=110), box(112, 116, "(33%) (67%)", w=125)]
+    else:
+        items += [box(112, 96, "10"), box(198, 96, "20"), box(112, 116, "(33%)", w=45), box(198, 116, "(67%)", w=45)]
+    table = table_of(items, grid_of(3, 3, cells))
+    assert spans_of(table)[4:] == [["인천<2x1>", "10", "20", "30"], ["(33%)", "(67%)", "(100%)"]]
+    assert_well_formed(table, items)
+
+
+def test_names_level_with_the_value_line_still_span_the_share_row():
+    """행 이름·합계가 값 줄 높이에 놓여 쌓인 행 두 줄로 나뉠 때도 둘째 줄이 괄호 수 줄이면, 그 줄에 글자가 없는 칸은 두 행에 걸친다(Claude 검토). 걸치지
+    않으면 괄호 수 행의 이름 칸이 빈 칸으로 남아 행 이름이 가운데 놓인 같은 표와 모양이 달랐다."""
+    items, grid = paired_rows([("서울", ("1,315", "(100.0%)"), ("2,000", "(50.0%)"), ("3,315",)),
+                               ("부산", ("300", "(22.8%)"), ("40", "(△2.0)"), ("340",))])
+    items = [replace(item, y=item.y - 10) if item.text in ("서울", "부산", "3,315", "340") else item for item in items]
+    table = table_of(items, grid)
+    assert spans_of(table) == [["구분", "2023", "2024", "합계"], ["서울<2x1>", "1,315", "2,000", "3,315<2x1>"], ["(100.0%)", "(50.0%)"],
+                               ["부산<2x1>", "300", "40", "340<2x1>"], ["(22.8%)", "(△2.0)"]]
+    assert_well_formed(table, items)
+
+
+def test_bracketed_lines_at_different_heights_stay_one_row():
+    """괄호 수 줄끼리 높이가 맞지 않으면(줄 높이의 LINE_OVERLAP 넘게 어긋남) 두 행으로 나누지 않는다."""
+    items, grid = paired_rows([("서울", ("1,315", "(100.0%)"), ("2,000", "(50.0%)"), ("3,315",))])
+    items = [replace(item, y=item.y + 10) if item.text == "(50.0%)" else item for item in items]
+    assert texts_of(table_of(items, grid))[1] == ["서울", "1,315 (100.0%)", "2,000 (50.0%)", "3,315"]
+
+
+@pytest.mark.parametrize("offset", [10, 6])
+def test_numbers_beside_their_bracketed_shares_half_a_line_off_stay_one_row(offset):
+    """의약품 허가 표(분류 한 줄과 항목 세 줄 옆 숫자 세 줄)에서 값과 비율이 따로 읽힌 상자('13' '(13.1%)')여도 한 행이다(434e759와 같다)."""
+    items, grid = adverse_events_row(offset)
+    split = []
+    for item in items:
+        if " (" in item.text:
+            value, share = item.text.split(" ")
+            split += [replace(item, w=8 * len(value), text=value), replace(item, x=item.x + 8 * len(value) + 6, w=8 * len(share), text=share)]
+        else:
+            split.append(item)
+    assert texts_of(table_of(split, grid)) == [["이상반응", "투여군", "대조군"],
+                                               ["호흡기 기침 코피 호흡곤란", "13 (13.1%) 11 (11.1%) 10 (10.1%)", "11 (11.2%) 6 (6.1%) 11 (11.2%)"]]
+
+
+def stacked_pairs(plain, records):
+    """세로선과 머리글 선만 있는 '구분 | 2023 | 2024 | 합계' 표(본문 한 격자 행). plain은 이름과 값이 한 줄에 놓인 행 (이름, 값, 값, 합계)이고, 그 아래
+    records는 (이름, 값, 값, 합계, 괄호 수, 괄호 수)마다 두 값 열의 값 줄 / 이름·합계 줄 / 두 값 열의 괄호 수 줄을 12px(글자 높이의 0.75배)씩 어긋나게 놓는다."""
+    items = list(PAIR_HEADER)
+    xs = [x0 + 5 for x0, _ in PAIR_COLUMNS]
+    for k, line in enumerate(plain):
+        items += [box(x, 24 + 20 * k, text, w=8 * len(text)) for x, text in zip(xs, line)]
+    for k, (name, left, right, total, left_share, right_share) in enumerate(records):
+        y = 24 + 20 * len(plain) + 40 * k
+        items += [box(xs[1], y, left, w=8 * len(left)), box(xs[2], y, right, w=8 * len(right))]
+        items += [box(xs[0], y + 12, name, w=12 * len(name)), box(xs[3], y + 12, total, w=8 * len(total))]
+        items += [box(xs[1], y + 24, left_share, w=8 * len(left_share)), box(xs[2], y + 24, right_share, w=8 * len(right_share))]
+    bottom = 24 + 20 * len(plain) + 40 * len(records) + 4
+    cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(PAIR_COLUMNS)] + [(1, c, 1, 1, x0, 20, x1, bottom) for c, (x0, x1) in enumerate(PAIR_COLUMNS)]
+    return items, grid_of(2, len(PAIR_COLUMNS), cells)
+
+
+PAIR_RECORDS = [("부산", "1,315", "2,000", "3,315", "(100.0%)", "(50.0%)"), ("대구", "300", "40", "340", "(22.8%)", "(2.0%)")]
+
+
+def test_stacked_values_over_brackets_beside_centred_names_join_into_two_rows():
+    """본문이 격자의 한 행에 쌓인 표에서 일부 열의 값 줄 / 행 이름·나머지 열 줄 / 같은 열의 괄호 수 줄이 반 줄씩 어긋나 되풀이되면 앞 두 줄이 한 행이다.
+    괄호 수 줄에 글자가 없는 칸(행 이름·합계)은 두 행에 걸친다(벤치 v2 tables 156731572_p008). 예전에는 값·이름·괄호 수가 따로 세 행이었다."""
+    items, grid = stacked_pairs([("서울", "10", "20", "30")], PAIR_RECORDS)
+    table = table_of(items, grid)
+    assert spans_of(table) == [["구분", "2023", "2024", "합계"], ["서울", "10", "20", "30"],
+                               ["부산<2x1>", "1,315", "2,000", "3,315<2x1>"], ["(100.0%)", "(50.0%)"],
+                               ["대구<2x1>", "300", "40", "340<2x1>"], ["(22.8%)", "(2.0%)"]]
+    assert_well_formed(table, items)
+
+
+def test_one_stacked_value_over_brackets_keeps_its_three_rows():
+    """세 줄 묶음이 한 번뿐이면(PAIR_REPEATS 미만) 합치지 않고 예전처럼 줄마다 행이다. 행 이름은 두 글자다(한 글자 이름만 쌓이면 세로로 쓴 칸이다)."""
+    assert layout.PAIR_REPEATS == 2
+    items, grid = stacked_pairs([("서울", "10", "20", "30"), ("인천", "40", "50", "90")], PAIR_RECORDS[:1])
+    assert texts_of(table_of(items, grid))[1:] == [["서울", "10", "20", "30"], ["인천", "40", "50", "90"], ["", "1,315", "2,000", ""],
+                                                   ["부산", "", "", "3,315"], ["", "(100.0%)", "(50.0%)", ""]]
+
+
+# ---------- 머리글 없는 연락처 띠(보도자료 담당자 표, 2026-11-27) ----------
+# 직위·이름·연락처가 세로선 없이 한 칸에 놓이고 머리글이 없는 표. 상자를 자르지 않고 줄마다 k번째 상자를 한 열로 모아 열마다 한쪽 끝이나
+# 가운데가 맞고 한 열이 전화번호·메일일 때만 나눈다(layout._contact_cuts). 아래 반례는 모두 예전처럼 한 칸이다.
+
+def contact_texts(lines):
+    """contact_table(lines)의 연락처 칸 쪽 글자(행마다 넷째 열부터)."""
+    items, grid = contact_table(lines)
+    table = table_of(items, grid)
+    assert_well_formed(table, items)
+    return [row[3:] for row in texts_of(table)]
+
+
+def one_cell(lines):
+    return [[" ".join(text for _, text, _ in line)] for line in lines]
+
+
+def fields(lines):
+    return [[text for _, text, _ in line] for line in lines]
+
+
+@pytest.mark.parametrize("rows", [3, 4])
+def test_contact_fields_without_a_header_become_table_columns(rows):
+    """머리글 없는 담당자 표의 직위·이름·전화는 세 줄 이상 같은 자리에 되풀이되면 표의 열이다(벤치 v2 tables 담당자 표 11쪽)."""
+    assert contact_texts(STAFF[:rows]) == fields(STAFF[:rows])
+
+
+def test_mail_addresses_count_as_the_contact_column():
+    """연락처 열은 전화번호와 메일 주소가 섞여도 된다."""
+    lines = [STAFF[0], [(255, "사무관", 42), (310, "김민수", 42), (370, "minsu@korea.kr", 98)],
+             [(255, "주무관", 42), (310, "이서연", 42), (370, "seoyeon@korea.kr", 112)]]
+    assert contact_texts(lines) == fields(lines)
+
+
+def test_contact_fields_lined_up_by_their_centre_or_right_edge_are_columns():
+    """열마다 왼쪽 끝이 아니라 가운데(직위·이름)나 오른쪽 끝(전화)이 맞아도 열이다."""
+    lines = [[(269, "장", 14), (318, "한별", 28), (386, "02-2100-4338", 84)],
+             [(255, "사무관", 42), (311, "김민수", 42), (370, "044-215-4512", 100)],
+             [(255, "주무관", 42), (304, "제갈하은", 56), (370, "044-215-4513", 100)]]
+    assert contact_texts(lines) == fields(lines)
+
+
+def test_contact_line_read_as_one_box_stays_one_merged_cell():
+    """한 상자로 붙어 읽힌 줄은 자르지 않고 하위 열 모두에 걸친 병합 칸으로 둔다(상자를 공백에서 자르던 지운 시안은 이름·부서를 잘못 갈랐다)."""
+    lines = STAFF[:3] + [[(255, "주무관 박지훈 (044-215-4514)", 215)]]
+    items, grid = contact_table(lines)
+    table = table_of(items, grid)
+    assert [row[-3:] for row in spans_of(table)[:3]] == fields(STAFF[:3])
+    assert spans_of(table)[3][-1] == "주무관 박지훈 (044-215-4514)<1x3>"
+    assert_well_formed(table, items)
+
+
+def test_title_above_contact_fields_spans_all_of_them():
+    """연락처 줄 위의 제목은 한 하위 열 안에만 놓여도 하위 열 모두에 걸친다."""
+    items = [box(10, 2, "구분", w=30), box(230, 2, "연락처", w=42)]
+    for r, line in enumerate(STAFF[:3], start=1):
+        items += [box(10, 2 + 20 * r, "담당", w=28)] + [box(x - 150, 2 + 20 * r, text, w=w) for x, text, w in line]
+    table = table_of(items, ruled_rows(4, ((0, 80), (80, 400))))
+    assert spans_of(table) == [["구분", "연락처<1x3>"]] + [["담당", *line] for line in fields(STAFF[:3])]
+
+
+ADDRESSES = [[(255, "문연우", 42), (303, "세종시", 42), (351, "나래길", 42), (399, "42", 14), (419, "044-200-4000", 96)],
+             [(255, "홍지우", 42), (303, "경기도", 42), (351, "한누리대로", 70), (427, "7", 7), (440, "02-2100-4675", 72)],
+             [(255, "한별이", 42), (303, "대전시", 42), (351, "청사로", 42), (399, "189", 21), (426, "042-481-4114", 90)]]
+NOTES = [[(255, "044-200-7084", 96), (357, "인사", 28), (391, "발령", 28), (425, "대기", 28)],
+         [(255, "044-200-4338", 96), (357, "복귀", 28), (391, "예정일", 42), (439, "통보", 28)],
+         [(255, "044-200-1234", 96), (357, "교육", 28), (391, "파견", 28), (425, "예정", 28)]]
+FORM = [[(255, "성명", 28), (289, "윤봄", 28), (323, "(인)", 26)], [(255, "연락처", 42), (303, "010-5443-9187", 104)],
+        [(255, "소속", 28), (289, "부서", 28), (323, "정책기획과", 70)]] * 2
+APPROVALS = [[(255, "류담", 28), (289, "(서명)", 40)], [(255, "김솔", 28), (289, "(인)", 26)], [(255, "한별", 28), (289, "(인)", 26)]]
+SCHEDULE = [[(255, "09:30", 35), (296, "조사 대상 지역 점검", 110), (412, "교육장", 42)],
+            [(255, "10:30", 35), (296, "장비 사용 안내", 80), (412, "본관 회의실", 70)],
+            [(255, "11:30", 35), (296, "질의 응답", 56), (412, "본관 회의실", 70)]]
+SPACED_PHONES = [[(255, "윤봄", 28), (310, "044 200 6352", 84)], [(255, "정하람", 42), (310, "044 200 9429", 84)],
+                 [(255, "선우지안", 56), (310, "02 2100 8467", 84)]]
+SPACED_PIECES = [[(255, "윤봄", 28), (310, "044", 21), (337, "200", 21), (364, "6352", 28)],
+                 [(255, "정하람", 42), (310, "044", 21), (337, "200", 21), (364, "9429", 28)],
+                 [(255, "선우지안", 56), (310, "02", 14), (330, "2100", 28), (364, "8467", 28)]]
+GWANBO = [[(255, "증)", 20), (281, "269", 21)], [(255, "증)", 20), (281, "1,290", 35)], [(255, "감)", 20), (281, "57", 14)]]
+UNEVEN = [STAFF[0], [(310, "김민수", 42), (370, "(044-215-4512)", 100)], STAFF[2] + [(475, "(겸)", 26)], [(370, "(044-215-4514)", 100)],
+          [(255, "주무관", 42), (370, "(044-215-4515)", 100)]]
+EXTENSIONS = [[(255, phone, 100), (365, extension, 56)] for phone, extension in
+              (("044-215-4505", "(내선 24)"), ("044-215-4512", "(내선 31)"), ("044-215-4513", "(내선 47)"))]
+MAIL_PIECES = [[(255, name, 28), (305, f"{user}@", 40), (346, "korea.kr", 57)] for name, user in (("윤봄", "yoon"), ("김솔", "kims"), ("이준", "joon"))]
+ACCOUNTS = [[(255, bank, 28), (290, number, 105), (400, owner, 42)]
+            for bank, number, owner in (("국민", "1002-123-456789", "홍길동"), ("신한", "1101-234-567890", "김민수"), ("우리", "1005-345-678901", "이서연"))]
+ADDRESS_PHONES = [[(255, code, 49), (310, address, 200)] for code, address in
+                  (("(04524)", "서울 중구 세종대로 110 02-120-1234"), ("(30128)", "세종 한누리대로 2130 044-300-1234"), ("(34134)", "대전 서구 둔산로 100 042-270-1234"))]
+
+
+@pytest.mark.parametrize("lines", [ADDRESSES, NOTES, FORM, APPROVALS, SCHEDULE, SPACED_PHONES, SPACED_PIECES, GWANBO, UNEVEN, EXTENSIONS,
+                                   MAIL_PIECES, ACCOUNTS, ADDRESS_PHONES],
+                         ids=["address", "notes", "form", "approval", "schedule", "spaced-phone", "spaced-pieces", "gwanbo", "uneven", "extension",
+                              "mail-pieces", "accounts", "address-phone"])
+def test_lines_that_are_not_contact_fields_stay_in_one_cell(lines):
+    """연락처 띠가 아닌 줄은 같은 상자 수로 되풀이돼도 한 칸이다: 띄어 쓴 주소·비고 문장(낱말이 줄마다 다른 자리), 서식('성명 윤봄 (인)'),
+    결재란, 일정표, 띄어 쓴 전화번호(대시 없는 수는 전화번호로 보지 않는다), 관보의 '증) 269', 상자 수가 줄마다 다른 칸. 연락처 열을 요구하지
+    않던 넓은 시안은 관보의 '증) | 269'처럼 한 필드를 갈랐다. 줄마다 한 필드인 '전화번호 (내선 24)'는 증거 줄을 나눌 수 없어(_cuttable) 열을
+    늘리지 않는다(늘리면 모든 칸이 두 열에 걸친 병합 칸이 됐다). 두 상자로 읽힌 메일 주소('yoon@ | korea.kr'), 계좌번호('1002-123-456789'), 전화번호가 붙은
+    주소는 연락처 열이 아니다(상자 전체가 전화번호나 메일이어야 한다, Codex·Claude 검토)."""
+    assert contact_texts(lines) == one_cell(lines)
+
+
+@pytest.mark.parametrize("text, contact", [
+    ("044-215-4505", True), ("(044-215-4505)", True), ("02 - 2100 - 4675", True), ("044-200-9553 (내선 4776)", True), ("minsu@korea.kr", True),
+    ("(minsu@korea.kr)", True), ("김유미 (044-203-3291)", True), ("(044)200–6815", True), ("044–200–7992 (LH 선 3996)", True), ("연락처 010-5443-9187", True),
+    ("044–−200–6448", True),
+    ("office201 @example. kr", True), ("water 116@e×ample.kr", True), ("044–200-2013 (내선 1006) water481@example.kr", True),
+    ("yoon@", False), ("korea.kr", False), ("서울 중구 세종대로 110 02-120-1234", False), ("세종 한누리대로 2130 044-300-1234", False),
+    ("1002-123-456789", False), ("110-123-456789", False), ("044-215-45051", False), ("2 044-215-4505", False), ("2026-11-24", False),
+])
+def test_contact_box_holds_a_phone_number_or_mail_address_and_no_other_number(text, contact):
+    """연락처 상자는 전화번호(앞뒤에 숫자가 더 붙지 않는다)나 메일 주소가 들고, 그것과 괄호 속 글을 뺀 나머지에 숫자가 없다. 전화번호 꼴을 찾기만 하면
+    주소+전화와 계좌번호('110-123-456789'의 '110-123-4567')도 연락처였고, '@'만 보면 메일의 앞 조각 'yoon@'도 연락처였다(Codex 검토). 상자 전체가
+    전화번호나 메일이어야 하는 시안은 실제로 읽힌 '김유미 (044-203-3291)'·공백 낀 메일·잘못 읽은 내선을 잃어 담당자 표가 예전으로 돌아갔다."""
+    assert layout._is_contact(box(0, 0, text, w=100)) is contact
+
+
+def test_rows_without_a_contact_below_contact_rows_stay_one_cell():
+    """연락처 띠는 연락처 상자가 든 행만 나눈다. 담당자 세 줄 뒤 같은 자리에 놓인 비고 문장('문의는 | 담당 | 부서로')이 직위·이름·전화 세 칸에
+    흩어졌다(Codex 검토)."""
+    lines = STAFF[:3] + [[(255, "문의는", 42), (310, "담당", 28), (370, "부서로", 42)]]
+    items, grid = contact_table(lines)
+    table = table_of(items, grid)
+    assert [row[-3:] for row in spans_of(table)[:3]] == fields(STAFF[:3])
+    assert spans_of(table)[3][-1] == "문의는 담당 부서로<1x3>"
+    assert_well_formed(table, items)
+
+
+def contact_rows_with_two_lines(second):
+    """'담당' 칸과 직위·이름·전화 칸의 표에서 넷째 행 칸에 두 줄(STAFF[3] / second)이 든 꼴. second는 [(x, 글자, 폭)]이다."""
+    cells = [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(3) for c, (x0, x1) in enumerate(((0, 250), (250, 520)))]
+    cells += [(3, c, 1, 1, x0, 60, x1, 100) for c, (x0, x1) in enumerate(((0, 250), (250, 520)))]
+    items = []
+    for r, line in enumerate(STAFF[:3]):
+        items += [box(10, 2 + 20 * r, "담당", w=28)] + [box(x, 2 + 20 * r, text, w=w) for x, text, w in line]
+    items += [box(10, 72, "담당", w=28)] + [box(x, 62, text, w=w) for x, text, w in STAFF[3]] + [box(x, 82, text, w=w) for x, text, w in second]
+    return items, grid_of(4, 2, cells)
+
+
+def test_a_cell_with_a_contact_on_every_line_is_split_too():
+    """한 칸에 담당자 두 줄이 든 행도 줄마다 연락처가 있으면 나눈다(벤치 v2 tables 156766496_p003의 '사무관 전 연 진 (044-…)' / '주무관 이상백 (044-…)').
+    연락처가 든 한 줄짜리 칸만 나누던 수정 시안은 이 칸을 병합 칸으로 두었다. 둘째 줄이 비고 문장이면 예전처럼 병합 칸이다."""
+    items, grid = contact_rows_with_two_lines(STAFF[1])
+    table = table_of(items, grid)
+    assert spans_of(table)[3] == ["담당", "주무관 사무관", "박지훈 김민수", "(044-215-4514) (044-215-4512)"]
+    assert_well_formed(table, items)
+    items, grid = contact_rows_with_two_lines([(255, "문의는", 42), (310, "담당", 28), (370, "부서로", 42)])
+    table = table_of(items, grid)
+    assert spans_of(table)[3] == ["담당", "주무관 박지훈 (044-215-4514) 문의는 담당 부서로<1x3>"]
+    assert_well_formed(table, items)
+
+
+def test_a_long_contact_list_is_split_in_one_pass():
+    """상자 1,024개(256행 x 직위·이름·전화 + 번호)의 연락처 목록도 곧 나눈다. 줄과 상자를 한 번씩만 보고 자리 조합을 찾지 않는다(조합을 찾던
+    지운 시안은 상자 32개에 5초가 걸렸다)."""
+    import time
+    rows = 256
+    items = []
+    for r in range(rows):
+        y = 2 + 20 * r
+        items += [box(10, y, str(r + 1), w=24), box(110, y, "주무관", w=42), box(160, y, f"직원{r % 10}", w=42),
+                  box(210, y, f"044-215-{4000 + r}", w=100)]
+    started = time.perf_counter()
+    table = table_of(items, ruled_rows(rows, ((0, 100), (100, 420))))
+    assert time.perf_counter() - started < 1.0
+    assert texts_of(table)[7] == ["8", "주무관", "직원7", "044-215-4007"] and [len(row) for row in texts_of(table)] == [4] * rows
+
+
+def test_contact_rows_split_even_when_one_evidence_line_cannot_be():
+    """증거 줄 하나가 나눌 수 없어도(전화번호와 내선이 한 상자로 읽혀 메일 열 경계를 깊이 지난다) 나머지 줄은 나누고 그 줄만 병합 칸으로 둔다
+    (staff dev-staff-09). 증거 줄이 모두 나눌 수 없을 때만 열을 늘리지 않는다."""
+    lines = [[(90, "과장", 28), (140, "윤봄", 28), (210, "044-200-9553 (내선 4776)", 150), (370, "press725@korea.kr", 119)],
+             [(90, "주무관", 42), (140, "제갈하은", 56), (210, "(042-250-4058)", 98), (370, "water230@korea.kr", 119)],
+             [(90, "연구사", 42), (140, "오찬", 28), (210, "044-200-7930", 84), (370, "press135@korea.kr", 119)]]
+    items = []
+    for r, line in enumerate(lines):
+        items += [box(10, 2 + 20 * r, str(r + 1), w=10)] + [box(x, 2 + 20 * r, text, w=w) for x, text, w in line]
+    table = table_of(items, ruled_rows(3, ((0, 80), (80, 600))))
+    assert spans_of(table) == [["1", " ".join(fields(lines)[0]) + "<1x4>"], ["2", *fields(lines)[1]], ["3", *fields(lines)[2]]]
+    assert_well_formed(table, items)

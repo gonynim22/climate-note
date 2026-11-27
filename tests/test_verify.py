@@ -287,6 +287,20 @@ def test_profiles_select_expected_scope(tmp_path):
         assert "tests/test_ui.py" not in command
 
 
+def test_project_pytest_settings_keep_only_failed_test_folders(tmp_path):
+    # 통과한 시험의 tmp_path가 output/harness에 실행마다 쌓이지 않게 하고(2026-11-27, 274GB), 실패한 것은 남긴다.
+    sample = tmp_path / "test_sample.py"
+    verify.atomic_text(sample, "def test_ok(tmp_path):\n    (tmp_path / 'ok.bin').write_bytes(b'x')\n\n"
+                               "def test_bad(tmp_path):\n    (tmp_path / 'bad.bin').write_bytes(b'x')\n    assert False\n")
+    base = tmp_path / "base"
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-c", str(verify.ROOT / "pytest.ini"), "--rootdir", str(tmp_path),
+         str(sample), "-q", "-p", "no:cacheprovider", "--basetemp", str(base)],
+        cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=120)
+    assert "1 failed, 1 passed" in done.stdout, done.stdout + done.stderr
+    assert sorted(path.name for path in base.rglob("*.bin")) == ["bad.bin"]
+
+
 def test_data_tests_include_openssl_free_vectors():
     assert "tests/test_openssl_free.py" in verify.DATA_TESTS
     # 과거에 만든 암호문을 제품 경로로 읽는 고정 벡터도 OpenSSL을 막은 실행에 든다(설계 8절).
