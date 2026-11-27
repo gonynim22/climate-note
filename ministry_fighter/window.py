@@ -77,7 +77,6 @@ def _qt(key) -> int:
 _QT_TO_VK = {_qt(Qt.Key_Up): keymap.UP, _qt(Qt.Key_Down): keymap.DOWN, _qt(Qt.Key_Left): keymap.LEFT,
              _qt(Qt.Key_Right): keymap.RIGHT, _qt(Qt.Key_Return): keymap.ENTER, _qt(Qt.Key_Enter): keymap.ENTER,
              _qt(Qt.Key_Escape): keymap.ESC}
-_ARROW_KEYS = {keymap.UP: "up", keymap.DOWN: "down", keymap.LEFT: "left", keymap.RIGHT: "right"}   # 조작키 화면의 방향키
 
 STYLE = f"""
     QWidget#ministryFighterSurface {{ background:{FRAME_SURFACE}; border-radius:16px; }}
@@ -106,13 +105,7 @@ def event_key(event: QKeyEvent) -> int:
 
 def key_action(event: QKeyEvent, bindings=keymap.DEFAULT, keys_screen: bool = False) -> str | None:
     """키 → 동작: 고정 키(Esc·Enter·M) → 조작키 화면이면 방향키 → 지금 배치(bindings)."""
-    vk = event_key(event)
-    fixed = keymap.fixed_action(vk)
-    if fixed is not None:
-        return fixed
-    if keys_screen and vk in _ARROW_KEYS:
-        return _ARROW_KEYS[vk]
-    return keymap.action_for(bindings, vk)
+    return keymap.resolve(event_key(event), bindings, keys_screen)
 
 
 def motion_allowed() -> bool:

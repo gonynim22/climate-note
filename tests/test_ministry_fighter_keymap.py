@@ -45,6 +45,13 @@ def test_fixed_keys():
         "menu", "confirm", "music", None]
 
 
+def test_resolve_puts_fixed_keys_then_the_keys_screen_arrows_then_the_bindings():
+    wasd = _rebound(**WASD)
+    assert [keymap.resolve(vk, wasd) for vk in (keymap.ESC, keymap.ENTER, keymap.MUSIC, 0x57, keymap.UP)] == [
+        "menu", "confirm", "music", "up", None]
+    assert keymap.resolve(keymap.UP, wasd, keys_screen=True) == "up"
+
+
 def test_action_for_follows_the_bindings():
     wasd = _rebound(**WASD)
     assert keymap.action_for(wasd, 0x57) == "up" and keymap.action_for(wasd, 0x26) is None

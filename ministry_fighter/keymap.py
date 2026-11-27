@@ -33,6 +33,19 @@ def fixed_action(vk: int) -> str | None:
     return _FIXED.get(vk)
 
 
+_ARROW_ACTIONS = {UP: "up", DOWN: "down", LEFT: "left", RIGHT: "right"}
+
+
+def resolve(vk: int, bindings, keys_screen: bool = False) -> str | None:
+    """키 → 동작(앱 창과 웹 체험판이 같이 쓴다): 고정 키(Esc·Enter·M) → 조작키 화면이면 방향키 → 지금 배치."""
+    fixed = fixed_action(vk)
+    if fixed is not None:
+        return fixed
+    if keys_screen and vk in _ARROW_ACTIONS:
+        return _ARROW_ACTIONS[vk]
+    return action_for(bindings, vk)
+
+
 def assign(bindings, action: str, vk: int) -> tuple:
     """action의 키를 vk로. vk를 다른 동작이 쓰고 있으면 두 동작의 키를 서로 바꾼다. 쓸 수 없는 키면 그대로."""
     if vk not in ALLOWED or action not in ACTIONS:
