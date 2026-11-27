@@ -933,14 +933,16 @@ def test_title_start_never_plays_the_opening(make, tmp_path, moving):
 
 
 def test_hiding_mid_opening_drops_the_opening_pictures(make, tmp_path, moving):                 # 최종 검토 중요 3
-    """오프닝 도중에 숨기면 오프닝 그림(약 57MB)을 다시 열 때까지 들고 있지 않는다(제목 로고 둘만 남긴다)."""
+    """오프닝 도중에 숨기면 오프닝 그림(약 57MB)을 다시 열 때까지 들고 있지 않는다(제목 로고 둘과 제목 바탕·띠만 남긴다,
+    제목 명단 띠 2026-11-27)."""
+    from ministry_fighter import render
     win = shown(make(start="opening", save_folder=tmp_path / "save"))
     for tick in (0, 320, 1620):
         win.game.clock = tick
         win.frame_image()
-    assert win._painter.picture_cache_size() > 2
+    assert win._painter.picture_cache_size() > len(render.KEEP_AFTER_OPENING)
     win.hide()
-    assert win._painter.picture_cache_size() <= 2
+    assert win._painter.picture_cache_size() <= len(render.KEEP_AFTER_OPENING)
 
 
 # ── 엔딩 자료(엔딩 계획 과제 7) ──

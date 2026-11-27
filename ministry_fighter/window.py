@@ -718,7 +718,7 @@ class MinistryFighterWindow(QWidget):
         if not self._closed:
             self.cancel_work()
             self.game.hidden()
-            self._painter.forget_opening()      # 오프닝 도중에 숨겨도 그림(약 57MB)을 들고 있지 않는다(로고 둘만)
+            self._painter.forget_opening()      # 오프닝 도중에 숨겨도 그림(약 57MB)을 들고 있지 않는다(로고 둘·제목 바탕·띠만)
         self.music.stop()                       # 숨김·잠금·트레이: 장치를 닫는다(다시 보이면 지금 곡을 처음부터)
         self.effects.stop()
         super().hideEvent(event)
