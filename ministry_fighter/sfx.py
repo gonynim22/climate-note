@@ -10,9 +10,10 @@ Qt를 쓰지 않는다(앱 sound.Effects와 웹 체험판 music_web.py가 같이
 from ministry_fighter.synth import RATE, Pcm, SynthError, _bytes, _noise
 
 NAMES = ("hit_light", "hit_heavy", "block", "throw", "down", "counter", "shot", "special", "crash", "bell",
-         "taunt", "transform")             # 끝 둘은 겨루기 앞 연출(맞수 말풍선·무대 변신, 손질 다섯 2026-11-25)
+         "taunt", "transform", "speak")    # 끝 셋은 겨루기 앞 연출(맞수 말풍선·무대 변신, 손질 다섯 2026-11-25,
+                                           # 보스 말풍선 2026-11-27)
 PRIORITY = {"hit_light": 2, "hit_heavy": 3, "block": 1, "throw": 3, "down": 2, "counter": 4, "shot": 1,
-            "special": 4, "crash": 5, "bell": 5, "taunt": 2, "transform": 4}
+            "special": 4, "crash": 5, "bell": 5, "taunt": 2, "transform": 4, "speak": 2}
 _ATTACK, _FADE = 48, 320                 # 앞 어택·끝 사라짐(표본): 1.5ms, 10ms
 
 
@@ -114,6 +115,15 @@ def _taunt(np):
     return 0.5 * crackle + 0.3 * (first + second)
 
 
+def _speak(np):
+    """보스 말풍선(보스 말풍선 설계 5.3): 맞수 소리의 '톡톡' 두 음만(번개 잡음 없음)."""
+    t = _time(np, 0.2)
+    first = _square(np, 1175 * t % 1.0, 0.25) * np.exp(-t / 0.02)
+    late = np.maximum(0.0, t - 0.08)
+    second = _square(np, 1245 * late % 1.0, 0.25) * np.exp(-late / 0.025) * (t >= 0.08)
+    return 0.3 * (first + second)
+
+
 def _transform(np):
     """무대 변신: 낮은 곳에서 높은 곳으로 쓸어 올리는 소리와 끝의 반짝임."""
     t = _time(np, 0.6)
@@ -124,7 +134,7 @@ def _transform(np):
 
 _RECIPES = {"hit_light": _hit_light, "hit_heavy": _hit_heavy, "block": _block, "throw": _throw, "down": _down,
             "counter": _counter, "shot": _shot, "special": _special, "crash": _crash, "bell": _bell,
-            "taunt": _taunt, "transform": _transform}
+            "taunt": _taunt, "transform": _transform, "speak": _speak}
 
 
 def render(name: str, gain: float = 1.0) -> Pcm:

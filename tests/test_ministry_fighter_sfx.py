@@ -12,17 +12,19 @@ def _samples(data: bytes) -> np.ndarray:
 
 def test_priorities_follow_the_design_table():
     assert sfx.NAMES == ("hit_light", "hit_heavy", "block", "throw", "down", "counter", "shot", "special", "crash", "bell",
-                         "taunt", "transform")                       # 겨루기 앞 연출 둘(손질 다섯 2026-11-25)
+                         "taunt", "transform", "speak")              # 겨루기 앞 연출 셋(손질 다섯 2026-11-25, 보스 말풍선 11-27)
     assert sfx.PRIORITY == {"hit_light": 2, "hit_heavy": 3, "block": 1, "throw": 3, "down": 2, "counter": 4, "shot": 1,
-                            "special": 4, "crash": 5, "bell": 5, "taunt": 2, "transform": 4}
+                            "special": 4, "crash": 5, "bell": 5, "taunt": 2, "transform": 4,
+                            "speak": 2}
 
 
 def test_prelude_sounds_are_known_effects():
     """앞 연출이 내는 소리 이름(prelude.sounds)은 모두 굽는 효과음이다."""
     from ministry_fighter import prelude
-    heard = {name for show in (prelude.rival(((0, "가"), (1, "나"))), prelude.evolve(1, None))
+    heard = {name for show in (prelude.rival(((0, "가"), (1, "나"))), prelude.evolve(1, None, ((1, "가"), (0, "나"))),
+                               prelude.talk(((1, "가"),)))
              for tick in range(show.length) for name in prelude.sounds(show, tick)}
-    assert heard == {"taunt", "transform"} and heard <= set(sfx.NAMES)
+    assert heard == {"taunt", "transform", "speak"} and heard <= set(sfx.NAMES)
 
 
 @pytest.mark.parametrize("name", sfx.NAMES)
