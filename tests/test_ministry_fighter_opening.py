@@ -343,3 +343,10 @@ def test_short_scene_three_is_a_content_error(edition, tmp_path):
         scenes[3] = scenes[2] + len(edition.characters) - 1
     _edit_opening(folder, squeeze)
     assert "장면 3" in _problems(folder, edition)
+
+
+def test_opening_has_the_title_pictures(shipped):
+    """제목 명단 띠(2026-11-27): 사선 바탕과 얼굴 띠는 오프닝 그림이다(앱과 웹 체험판이 같은 이름으로 읽는다)."""
+    assert shipped.sizes["title_backdrop"] == (1344, 756)
+    assert shipped.sizes["title_band"] == (5760, 108)
+    assert {"title_backdrop", "title_band"} <= set(shipped.pictures)

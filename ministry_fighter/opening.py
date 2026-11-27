@@ -14,7 +14,8 @@ from pathlib import Path
 from ministry_fighter.content import ContentError, Edition, _is_color, _read, image_file, image_size
 
 PICTURES = ("logo_title", "logo_year", "hall", "eyes_climate", "eyes_defense", "clash", "bosses", "burst", "speed",
-            "wind", "spirit", "versus", "ink", "sparkle", "group")
+            "wind", "spirit", "versus", "ink", "sparkle", "group",
+            "title_backdrop", "title_band")       # 제목 화면 사선 바탕·얼굴 띠(제목 명단 띠 설계 2026-11-27, 오프닝 끝에도 쓴다)
 TEXT_KEYS = ("dawn_1", "dawn_2", "festival", "boss", "press")
 ARENA_KEYS = ("clash", "boss", "menu")
 SCENE_COUNT = 6

@@ -1706,3 +1706,46 @@ def test_reel_prelude_keeps_the_real_speed(qapp, tmp_path):
     _, phases = reel.write_prelude("climate", "industry", tmp_path, k=1)
     expected = prelude.RIVAL_TICKS * reel.FPS_REAL / flow.FIGHT_TICK_RATE
     assert abs(phases.count("prelude") - expected) <= 1, phases.count("prelude")
+
+
+# ── 제목 그림 두 장(제목 명단 띠 계획 과제 1) ──
+
+OPENING_DATA = ROOT / "ministry_fighter" / "data" / "2026" / "opening"
+
+
+def _build_title_art(out: Path):
+    from tools import dev_ministry_fighter_title_art as title_art
+    roll_call = tuple(json.loads((OPENING_DATA / "opening.json").read_text(encoding="utf-8"))["roll_call"])
+    return title_art, roll_call, title_art.build(out, roll_call, OPENING_DATA / "hall.png",
+                                                 ROOT / "ministry_fighter" / "data" / "2026" / "faces")
+
+
+def test_title_art_tool_builds_the_backdrop_and_band(tmp_path):
+    """사선 바탕(1344×756)과 얼굴 띠(스무 명 × 16도트 × 세 바퀴 × 6배, 높이 18도트 × 6): 띠는 한 바퀴(1920px)마다 같고,
+    위아래 6px는 금색, 그 사이 첫 96px는 출전 순서 첫 사람 얼굴이다. 바탕은 왼쪽 빨강·오른쪽 파랑에 대회장이 옅게 섞인다."""
+    from PIL import Image
+    title_art, roll_call, (backdrop, band) = _build_title_art(tmp_path)
+    with Image.open(backdrop) as opened:
+        back = opened.convert("RGB")
+    with Image.open(band) as opened:
+        strip = opened.convert("RGB")
+    assert back.size == (1344, 756) and strip.size == (5760, 108)
+    assert strip.crop((0, 0, 1920, 108)).tobytes() == strip.crop((1920, 0, 3840, 108)).tobytes()
+    gold = strip.getpixel((300, 2))
+    assert all(strip.getpixel((x, y)) == gold for x in (10, 2000, 5000) for y in (0, 5, 102, 107))
+    with Image.open(ROOT / "ministry_fighter" / "data" / "2026" / "faces" / f"{roll_call[0]}.png") as opened:
+        face = opened.convert("RGBA").resize((96, 96), Image.Resampling.NEAREST)
+    ground = Image.new("RGBA", (96, 96), title_art.BAND_GROUND + (255,))
+    ground.alpha_composite(face)
+    assert strip.crop((0, 6, 96, 102)).tobytes() == ground.convert("RGB").tobytes()
+    red, blue = back.getpixel((20, 600)), back.getpixel((1300, 100))
+    assert all(abs(a - b) <= 40 for a, b in zip(red, title_art.RED))
+    assert all(abs(a - b) <= 40 for a, b in zip(blue, title_art.BLUE))
+
+
+def test_shipped_title_art_matches_the_tool(tmp_path):
+    from PIL import Image
+    _, _, made = _build_title_art(tmp_path)
+    for path in made:
+        with Image.open(path) as fresh, Image.open(OPENING_DATA / path.name) as shipped:
+            assert fresh.convert("RGB").tobytes() == shipped.convert("RGB").tobytes(), path.name
