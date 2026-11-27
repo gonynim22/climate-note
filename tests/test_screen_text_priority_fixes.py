@@ -18,6 +18,34 @@ def test_ocr_extreme_width_and_box_count_rejected_before_resize(monkeypatch):
     assert not resize.called
 
 
+def test_ocr_reads_exactly_max_boxes_and_rejects_one_more():
+    """상자 한도 경계: 1,024개까지는 모두 읽고, 1,025개부터 영역 재선택 안내(docs/SCREEN_TEXT.md v4.3 자원 제한)."""
+    import screen_text.engine as engine
+    assert engine.MAX_REC_BOXES == 1024
+    instance = engine.OcrEngine.__new__(engine.OcrEngine)
+    sizes = []
+
+    def run(_, inputs):
+        batch = inputs["x"]
+        sizes.append(len(batch))
+        assert len(batch) <= engine.REC_BATCH and len(batch) * batch.shape[3] <= engine.MAX_REC_BATCH_WIDTH
+        probs = np.zeros((len(batch), 1, 2), dtype=np.float32)
+        probs[:, 0, 1] = 1
+        return [probs]
+
+    instance._rec = SimpleNamespace(run=run)
+    instance._charset = ["가"]
+    image = np.full((48, 48, 3), 255, dtype=np.uint8)
+    boxes = [(0, 0, 48, 48)] * engine.MAX_REC_BOXES
+    result = instance._read(image, boxes, lambda: False)
+    assert [text for text, _ in result] == ["가"] * engine.MAX_REC_BOXES
+    assert sum(sizes) == engine.MAX_REC_BOXES
+    sizes.clear()
+    with pytest.raises(engine.RecognitionLimitError):
+        instance._read(image, boxes + [(0, 0, 48, 48)], lambda: False)
+    assert not sizes
+
+
 def test_ocr_batches_bounded_and_results_kept_in_original_order():
     import screen_text.engine as engine
     instance = engine.OcrEngine.__new__(engine.OcrEngine)
