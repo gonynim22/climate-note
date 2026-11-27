@@ -257,10 +257,10 @@ def test_every_prologue_tick_stays_on_screen(shipped):
 
 
 def test_prologue_art_table_covers_the_roll_call(roll_call):
-    """배포 전 지킴(최종 검토 2026-11-26): 그림 스물이 모두 Codex 원본에서 만든 것이다(임시 그림이 남지 않는다).
-    그림 정리 도구가 원본 해시를 적는 표(prologue_art.json)에 출전 순서 스무 명이 모두 있어야 한다."""
+    """배포 전 지킴(최종 검토 2026-11-26): 그림 마흔이 모두 Codex 원본에서 만든 것이다(임시 그림이 남지 않는다).
+    그림 정리 도구가 원본 해시를 적는 표(prologue_art.json)에 출전 순서 스무 명의 1컷·2컷(설계 6.7) 열쇠가 모두 있어야 한다."""
     table = json.loads((DATA.parent.parent / "tools" / "ministry_fighter_art" / "prologue_art.json").read_text(encoding="utf-8"))
-    assert set(table) == {entry.id for entry in roll_call}
+    assert set(table) == {key for entry in roll_call for key in (entry.id, f"{entry.id}_2")}
     assert all(len(item["source"]) == 16 for item in table.values())
 
 
