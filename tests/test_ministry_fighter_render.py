@@ -2194,7 +2194,20 @@ def test_prologue_frame_paints_with_and_without_the_picture(edition, shipped, sh
                 assert (image.width(), image.height()) == (VIEW_W * 2, VIEW_H * 2)
         game.clock = 100
         frames[label] = painter.frame(game, 2)
+        game.clock = 450
+        frames[label + "_cut2"] = painter.frame(game, 2)
     assert np.abs(rgb(frames["with"]).astype(int) - rgb(frames["without"]).astype(int)).mean() > 5
+    assert np.abs(rgb(frames["with_cut2"]).astype(int) - rgb(frames["with"]).astype(int)).mean() > 5     # 셋째 대사 틱엔 2컷(설계 6.7)
+
+
+def test_prologue_preloads_both_cuts(edition, shipped, shipped_prologue):
+    """두 컷(설계 6.7): 이야기 첫 틱에 1컷을 그리면서 2컷도 다른 스레드에서 미리 푼다(둘째 대사 틱에 풀면 16ms를 넘는다)."""
+    painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
+    game = _prologue_game(edition, shipped, shipped_prologue)
+    game.clock = 0
+    painter.frame(game, 1)
+    held = set(painter.loading()) | set(painter._pictures)
+    assert {"prologue:climate", "prologue:climate_2"} <= held
 
 
 def test_every_prologue_line_fits_at_scales_3_to_6(shipped_prologue):
@@ -2213,10 +2226,12 @@ def test_every_prologue_line_fits_at_scales_3_to_6(shipped_prologue):
 def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prologue):
     painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
     game = _prologue_game(edition, shipped, shipped_prologue)
-    for tick in range(3):
+    from ministry_fighter import prologue
+    for tick in (0, 1, 2, prologue.CUT_AT + 6):                                   # 끝 틱은 두 컷이 겹쳐 보이는 때
         game.clock = tick
         painter.frame(game, 1)
-    assert painter.picture_cache_size() == 1                                      # 주장 그림 한 장만 미리 푼다
+    assert painter.picture_cache_size() == 2                                      # 주장 그림 두 컷만 둔다(설계 6.7)
     game._go("title")
     painter.frame(game, 2)
     assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만(이야기 그림은 버림)
+    assert not [name for name in painter.loading() if name.startswith("prologue:")]
