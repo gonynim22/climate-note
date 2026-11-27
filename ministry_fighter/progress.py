@@ -13,6 +13,7 @@
   저장 전체를 틀린 저장으로 돌리지 않는다: 소리 설정 하나 때문에 진행을 새로 시작하라고 묻지 않는다). 옛 판은 모르는 키를
   읽지 않으므로 새 저장을 읽어도 깨지지 않는다.
 - sfx(효과음 설계 4.1절, 2026-11-20): 효과음 켬. music과 같은 규칙이다(없으면 켬, 참·거짓이 아니면 켬, 나머지는 그대로 읽는다).
+- keys(조작키 바꾸기 설계 5절, 2026-11-27): 동작 → Windows 가상 키 코드. 없거나 하나라도 틀리면 여덟 모두 기본 배치(keymap.normalize).
 - endings(엔딩 설계 7.2): 엔딩을 본 주장 식별자들(본 차례). 지금 명단·엔딩 자료에 없는 식별자도 읽는다(엔딩 모음이
   세지 않을 뿐). home(우리 기관)은 명단 식별자이거나 None(고르지 않음)이다. 게임은 2026-11-18부터 이 값을 쓰지 않지만
   (우리 기관 고르기를 없앴다) 저장에서 지우지 않는다: 명단 식별자는 읽은 대로 다시 쓴다(옛 판으로 돌아가도 그대로).
@@ -27,7 +28,7 @@
 """
 from dataclasses import dataclass, replace
 
-from ministry_fighter import tournament
+from ministry_fighter import keymap, tournament
 from ministry_fighter.cpu import LEVELS
 from ministry_fighter.tournament import Tournament, TournamentError
 
@@ -49,11 +50,12 @@ class Progress:
     unlock_notice: bool = False
     music: bool = True
     sfx: bool = True
+    keys: tuple = keymap.DEFAULT             # 조작키(조작키 바꾸기 설계 5절, 없거나 틀리면 기본 배치)
 
 
 def to_dict(p: Progress, year: int) -> dict:
     return {"edition": year, "level": p.level, "home": p.home, "endings": list(p.endings), "bosses_open": p.bosses_open,
-            "unlock_notice": p.unlock_notice, "music": p.music, "sfx": p.sfx,
+            "unlock_notice": p.unlock_notice, "music": p.music, "sfx": p.sfx, "keys": keymap.as_dict(p.keys),
             "tournament": None if p.tournament is None else tournament.to_dict(p.tournament)}
 
 
@@ -100,4 +102,5 @@ def from_dict(raw, roster: tuple, year: int, bosses: tuple = ()) -> tuple:
     sfx = raw.get("sfx", True)
     if not isinstance(sfx, bool):
         sfx = True                           # 효과음 값만 틀렸으면 켬으로 본다(진행은 그대로, 효과음 설계 4.1절)
-    return Progress(level, home, endings, saved, opened, notice, music, sfx), dropped
+    keys = keymap.normalize(raw.get("keys"))   # 없거나 틀리면 여덟 모두 기본 배치(진행은 그대로, 조작키 설계 5절)
+    return Progress(level, home, endings, saved, opened, notice, music, sfx, keys), dropped
