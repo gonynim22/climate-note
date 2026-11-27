@@ -268,7 +268,7 @@ def _title(opening, edition, local: int, length: int) -> Scene:
     dim = round(120 * (1 - (local - leave) / (length - 1 - leave))) if local >= leave else 120
     group, logo = _Layer(), _Layer()
     # 단체 그림: 번쩍과 함께 화면을 꽉 채운 채 노을 해 쪽을 당겨 보였다가 로고가 박히는 순간(60틱) 전체가 되고,
-    # 끝에 옅어지며 메뉴 무대가 드러난다. 올라오게 하면 그 위로 메뉴 무대가 비쳐 어색했다(사용자 2026-11-15).
+    # 끝에 옅어지며 제목 바탕(명단 띠, 2026-11-27)이 드러난다. 올라오게 하면 그 위로 메뉴 무대가 비쳐 어색했다(사용자 2026-11-15).
     zoom = _lerp(GROUP_ZOOM, 1.0, _ease(local / 60))
     focus_x, focus_y = VIEW_W * GROUP_FOCUS[0], VIEW_H * GROUP_FOCUS[1]
     fade = round(255 * (1 - (local - leave) / (length - 1 - leave))) if local >= leave else 255
@@ -298,7 +298,9 @@ def _title(opening, edition, local: int, length: int) -> Scene:
     start, blink = opening_data.PROMPT_FROM, opening_data.PROMPT_BLINK
     if start <= local < leave and (local - start) // blink % 2 == 0:     # 키를 기다리는 동안 flow가 되감는다
         logo.text(VIEW_W // 2, 117, opening.texts["press"], 7)
-    return Scene(Stage(opening.arenas["menu"], MENU_CAMERA, dim), (group.done(), logo.done()))
+    back = _Layer()                                    # 제목 바탕·띠(제목 첫 틱과 같은 자리): 단체 그림이 옅어지면 드러난다
+    screens.title_backdrop(back, 0, False)
+    return Scene(Stage(opening.arenas["menu"], MENU_CAMERA, dim), (back.done(), group.done(), logo.done()))
 
 
 _SCENES = (_dawn, _festival, _roll, _face_off, _bosses, _title)

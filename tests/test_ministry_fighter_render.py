@@ -749,8 +749,8 @@ def test_forgetting_the_opening_keeps_only_the_logos(edition, shipped):
         painter.picture(f"art:{entry.id}")
     assert painter.picture_cache_size() >= len(opening.PICTURES)
     painter.forget_opening()
-    assert painter.picture_cache_size() == 2
-    assert painter.picture("logo_title") is not None
+    assert painter.picture_cache_size() == 4                                    # 로고 둘·제목 바탕·띠(제목 명단 띠)
+    assert all(painter.picture(name) is not None for name in render.KEEP_AFTER_OPENING)
 
 
 # ── 오프닝 화면 그리기(오프닝 설계 8절) ──
@@ -806,7 +806,32 @@ def test_leaving_the_opening_forgets_its_pictures(edition, shipped):
     game.click()
     assert game.mode == "title"
     painter.frame(game, 2)
-    assert painter.picture_cache_size() == 2                                    # 제목 화면 로고 둘만
+    assert painter.picture_cache_size() == 4                                    # 제목 화면 로고 둘·바탕·띠만
+
+
+def test_title_bands_move_in_the_painted_frame(edition, shipped):
+    """제목의 얼굴 띠가 앱 그리기에서도 흐르고(위 띠 자리의 화소가 바뀐다), 움직임 끄기면 그대로다."""
+    from ministry_fighter.flow import Game
+    painter, game = render.GamePainter(edition, shipped), Game(edition, opening=shipped)
+    game._go("title")
+    frames = {}
+    for motion in (True, False):
+        game._motion = motion
+        for clock in (0, 600):
+            game.clock = clock
+            frames[motion, clock] = rgb(painter.frame(game, 2))[:24].astype(int)
+    assert np.abs(frames[True, 0] - frames[True, 600]).mean() > 3
+    assert np.array_equal(frames[False, 0], frames[False, 600])
+
+
+def test_opening_hands_over_to_the_title_without_a_jump(edition, shipped):
+    """오프닝 마지막 틱과 제목 첫 틱의 위 띠 자리(위 20도트)가 거의 같다(단체 그림은 거의 다 옅어졌다)."""
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    game.clock = 1799
+    last = rgb(painter.frame(game, 2))[:40].astype(int)
+    game._go("title")
+    first = rgb(painter.frame(game, 2))[:40].astype(int)
+    assert np.abs(last - first).mean() < 8
 
 
 # ── 번쩍임(오프닝 설계 5절, WCAG 2.3.1) ──
@@ -985,7 +1010,7 @@ def test_evolution_draws_within_a_tick_at_zoom_six(edition, shipped):
         game.tick()
     assert game.mode == "versus"
     painter.frame(game, 2)
-    assert painter.picture_cache_size() <= 2                           # 제목 로고 둘만 남긴다
+    assert painter.picture_cache_size() <= len(render.KEEP_AFTER_OPENING)   # 제목 로고 둘·바탕·띠만 남긴다
 
 
 def test_a_boss_bout_draws_every_screen(edition, shipped):
@@ -1246,7 +1271,7 @@ def test_ending_pictures_are_dropped_after_the_ending(edition, shipped, shipped_
     assert painter.picture_cache_size() > 2
     game._go("title")
     painter.frame(game, 2)
-    assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만
+    assert painter.picture_cache_size() == 4                                      # 제목 화면 로고 둘·바탕·띠만
 
 
 def test_ending_frame_paints_the_scene_picture(edition, shipped, shipped_ending):
@@ -1762,15 +1787,22 @@ def test_game_painter_uses_menu_sprites_only_with_hd(edition):
     assert isinstance(render.GamePainter(edition, hd=True).sprites, render.MenuSprites)
 
 
-def test_title_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edition):
+def test_menu_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edition):
+    """메뉴 화면(대진 소개, 제목에는 2026-11-27부터 캐릭터가 없다)은 세밀 그림 시트로 그리고, 판 화면이 되면 놓는다."""
     from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
     from tools.dev_ministry_fighter_balance import SeededDice
 
-    game = Game(edition, dice=SeededDice(0))
+    team = ("climate", "defense", "climate")
+    game = Game(edition, Progress(tournament=Tournament(team, (("defense", "climate", "defense"),) * 4, 0)),
+                dice=SeededDice(0))
     game.show(True)
+    game._versus()
+    assert game.mode == "versus"
     fine, dots = render.GamePainter(edition, hd=True), render.GamePainter(edition)
     assert not np.array_equal(rgb(fine.frame(game, 3)), rgb(dots.frame(game, 3)))
-    assert fine.sprites.menu_count() == 2                                           # 제목 양옆 두 사람
+    assert fine.sprites.menu_count() == 2                                           # 대진 소개의 두 사람
     game.free_match("climate", "defense", "cpu", "normal")
     fine.frame(game, 3)
     assert fine.sprites.menu_count() == 0                                           # 판 화면에서는 놓는다
@@ -2233,5 +2265,5 @@ def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prol
     assert painter.picture_cache_size() == 2                                      # 주장 그림 두 컷만 둔다(설계 6.7)
     game._go("title")
     painter.frame(game, 2)
-    assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만(이야기 그림은 버림)
+    assert painter.picture_cache_size() == 4                                      # 제목 화면 로고 둘·바탕·띠만(이야기 그림은 버림)
     assert not [name for name in painter.loading() if name.startswith("prologue:")]

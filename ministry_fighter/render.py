@@ -990,7 +990,8 @@ def _warm_text() -> None:
 
 
 RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스트 캐릭터 수(선택 화면에서 커서로 훑는 동안)
-LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
+# 오프닝이 끝나도 남기는 그림: 제목 화면 로고 둘과 제목 바탕·얼굴 띠(제목 명단 띠 2026-11-27)
+KEEP_AFTER_OPENING = ("logo_title", "logo_year", "title_backdrop", "title_band")
 
 
 _UNDECODABLE: set = set()                # app_error에 이미 남긴, 파일은 있는데 풀지 못한 그림
@@ -1118,8 +1119,8 @@ class GamePainter:
         return self.opening.pictures.get(name) if self.opening is not None else None
 
     def forget_opening(self) -> None:
-        """오프닝 그림을 버린다(제목 화면이 쓰는 로고 둘만 남긴다)."""
-        self._pictures = {name: image for name, image in self._pictures.items() if name in LOGOS}
+        """오프닝 그림을 버린다(제목 화면이 쓰는 KEEP_AFTER_OPENING만 남긴다)."""
+        self._pictures = {name: image for name, image in self._pictures.items() if name in KEEP_AFTER_OPENING}
         for future in self._loading.values():
             future.cancel()                                          # 이미 풀고 있는 것은 끝난 뒤 버려진다
         self._loading = {}
@@ -1176,7 +1177,7 @@ class GamePainter:
                 self.picture(wanted[game.clock])
             elif game.clock < len(wanted) + len(shaded):         # 그림자 둘도 그림자 단계 전에 한 틱에 하나씩 만든다
                 self.picture(shaded[game.clock - len(wanted)], screens.EVOLVE_SHADE)
-        elif game.mode != "endings" and self.picture_cache_size() > len(LOGOS):   # 엔딩 모음에서는 다시 볼 그림을 둔다
+        elif game.mode != "endings" and self.picture_cache_size() > len(KEEP_AFTER_OPENING):   # 엔딩 모음은 다시 볼 그림을 둔다
             self.forget_opening()
         match = game.match
         on_stage = self.scene is not None and match is not None and game.mode in _ON_STAGE
