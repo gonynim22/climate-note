@@ -7,9 +7,12 @@
   화면은 이 그림을 -8° 돌려 그리고 `source` 창을 틱마다 옮겨 흐르게 한다(`screens.title_backdrop`). 한 도트는 6px.
 - 두 그림은 오프닝 그림(`data/2026/opening/`, `opening.json`의 pictures)이라 앱과 웹 체험판이 같은 이름으로 읽는다.
   기본 출력 폴더가 그 자리다. 같은 입력이면 같은 그림이 나온다(`tests/test_ministry_fighter_tools.py`가 저장소 그림과 맞춰 본다).
+- 기본 폴더에 쓰면 오프닝 그림 표(`ministry_fighter_art/opening_art.json`)에 만든 그림의 SHA-256 앞 16자와 이 도구 이름을 적는다
+  (Codex 원본이 없는 그림이라 원본 해시 대신 결과 해시).
 - 개발 도구라 `build.spec`·`build_app.py`에 넣지 않는다(tests/test_source_layout.py가 막는다).
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -19,6 +22,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 OPENING = ROOT / "ministry_fighter" / "data" / "2026" / "opening"
 FACES = ROOT / "ministry_fighter" / "data" / "2026" / "faces"
+TABLE = Path(__file__).resolve().parent / "ministry_fighter_art" / "opening_art.json"
 
 SCALE = 6                                   # 그림 1도트 = 6px(배율 6 화면과 같다)
 VIEW = (224, 126)                           # 게임 화면 도트
@@ -74,14 +78,28 @@ def build(out: Path, roll_call: tuple, hall: Path, faces: Path) -> tuple:
     return backdrop, band
 
 
+def _record(paths: tuple) -> None:
+    """오프닝 그림 표에 만든 그림의 해시를 적는다(다른 줄은 그대로)."""
+    with open(TABLE, encoding="utf-8") as handle:
+        table = json.load(handle)
+    for path in paths:
+        table[path.stem] = {"crop": None, "made_by": "tools/dev_ministry_fighter_title_art.py",
+                            "source": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+    with open(TABLE, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(table, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default=str(OPENING), help="쓸 폴더(기본: 연도판 opening 폴더).")
     args = parser.parse_args(argv)
     with open(OPENING / "opening.json", encoding="utf-8") as handle:
         roll_call = tuple(json.load(handle)["roll_call"])
-    for path in build(Path(args.out), roll_call, OPENING / "hall.png", FACES):
+    made = build(Path(args.out), roll_call, OPENING / "hall.png", FACES)
+    for path in made:
         print(f"썼습니다: {path} ({path.stat().st_size // 1024}KB)")
+    if Path(args.out).resolve() == OPENING.resolve():
+        _record(made)
     return 0
 
 
