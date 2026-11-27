@@ -35,3 +35,15 @@ def test_points_are_whole_numbers():
     point = throws.carry_point(2, 18, (100 * SUB + 3, 7), (121 * SUB, throws.CARRY_LIFT), center=110 * SUB,
                                swing=True, top=40 * SUB, back=-6 * SUB)
     assert all(isinstance(value, int) for value in point)
+
+
+def test_mirrored_paths_are_exact_mirrors():
+    """좌우를 바꾼 판이 같은 결과를 내도록(겨루기 거울 시험) 경로도 화소까지 거울이다."""
+    width = 320 * SUB
+    for tick in range(19):
+        for swing in (False, True):
+            one = throws.carry_point(tick, 18, (101 * SUB + 3, 5), (117 * SUB + 1, throws.CARRY_LIFT),
+                                     center=106 * SUB + 7, swing=swing, top=41 * SUB, back=-6 * SUB)
+            two = throws.carry_point(tick, 18, (width - 101 * SUB - 3, 5), (width - 117 * SUB - 1, throws.CARRY_LIFT),
+                                     center=width - 106 * SUB - 7, swing=swing, top=41 * SUB, back=6 * SUB)
+            assert (width - one[0], one[1]) == two, (tick, swing)

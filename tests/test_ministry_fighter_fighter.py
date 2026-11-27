@@ -441,6 +441,19 @@ def test_thrown_fall_lands_where_the_old_throw_landed(me, climate):
     assert peak > fighter_module.FALL_RISE
 
 
+def test_thrown_fall_is_an_exact_mirror_left_and_right(climate):
+    """좌우를 바꾼 판이 같은 결과를 내도록 던져진 넘어지기의 x도 화소까지 거울이다(음수 나눗셈 내림 차이 없이)."""
+    width = 320 * SUB
+    one, two = Fighter(climate, START, 1), Fighter(climate, width - START, -1)
+    for fighter, toward in ((one, 1), (two, -1)):
+        fighter.take_throw(5, toward=toward, hold=1)
+        fighter.x += toward * (13 * SUB + 5)                   # 붙는 자리로 옮겨진 셈(나누어떨어지지 않는 거리)
+    for _ in range(fighter_module.FALL_TICKS + 1):
+        run(one, hold(5))
+        run(two, hold(5))
+        assert width - one.x == two.x and one.y == two.y
+
+
 def test_a_knockdown_hit_still_falls_the_old_way(me, climate):
     """잡기가 아닌 넘어지기는 지금 그대로(놓은 자리에서 FALL_SPEED씩, 솟는 높이 FALL_RISE 이하)."""
     run(me, hold(8), 10)

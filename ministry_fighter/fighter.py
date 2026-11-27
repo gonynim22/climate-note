@@ -274,8 +274,9 @@ class Fighter:
         left = FALL_TICKS - self._fall_tick
         if self._fall_land is None:
             self.x += self._fall_dir * FALL_SPEED
-        else:                                    # 던져진 넘어지기: 놓은 자리에서 떨어지는 x까지 고르게
-            self.x = self._fall_x0 + (self._fall_land - self._fall_x0) * self._fall_tick // FALL_TICKS
+        else:                                    # 던져진 넘어지기: 놓은 자리에서 떨어지는 x까지 고르게(좌우 대칭으로 내림)
+            span = self._fall_land - self._fall_x0
+            self.x = self._fall_x0 + (1 if span >= 0 else -1) * (abs(span) * self._fall_tick // FALL_TICKS)
         self.y = (self._fall_from * left // FALL_TICKS
                   + 4 * self._fall_rise * self._fall_tick * left // (FALL_TICKS * FALL_TICKS))
         self.state_tick += 1

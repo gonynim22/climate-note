@@ -2809,9 +2809,10 @@ def test_justice_super_strike_at_the_wall_stays_on_stage(climate, justice):
     assert result["tossed"] and result["target"] == FULL - 30
     low, high = match_module.WALL * SUB, (STAGE_W - match_module.WALL) * SUB
     assert all(low <= x <= high for pair in result["xs_seen"] for x in pair)
-    # 무대 안은 _keep_apart가 늘 지키므로, 넘기는 쪽을 따로 본다(검토 사소): 상대는 벽 쪽(법무부가 보는 쪽)으로 넘어가
-    # 벽에 붙은 채이고, 법무부를 넘어 반대편으로 가지 않는다
-    assert all(left < right == high for left, right in result["xs_seen"])
+    # 무대 안은 _keep_apart가 늘 지키므로, 넘기는 쪽을 따로 본다(검토 사소): 상대는 법무부를 넘어 반대편으로 가지 않고
+    # 벽 쪽(법무부가 보는 쪽)에 떨어진다. 붙든 동안은 법무부 손 앞으로 끌려온다(잡기가 진짜 붙잡아 던지게 2026-11-27)
+    assert all(left < right for left, right in result["xs_seen"])
+    assert result["xs_seen"][-1][1] == high
 
 
 def test_justice_super_strike_on_a_jumper_lands_them(climate, justice):
@@ -3559,3 +3560,147 @@ def test_the_fight_after_a_prelude_matches_a_fight_without_one(climate):
         for left, right in zip(plain.fighters, shown.fighters):
             assert _seen(left, False) == _seen(right, False), tick
         assert (plain.phase, plain.clock) == (shown.phase, shown.clock), tick
+
+
+# ── 잡기가 진짜 붙잡아 던지게(2026-11-27): 붙든 동안 손 앞에 끌려와 들리고, 놓으면 높이 날아가 지금 자리에 떨어진다 ──
+
+from ministry_fighter import fighter as fighter_module, throws  # noqa: E402
+from ministry_fighter.match import WALL  # noqa: E402
+
+
+def _grab(game: Match) -> None:
+    """왼쪽이 붙어서 → + 장비 강으로 잡는다(오른쪽은 막고 서 있다)."""
+    game.step(tap(6, "main_heavy"), hold(4))
+    until(game, lambda: game.fighters[1].state == "held", limit=20, right=hold(4))
+
+
+def _moving(game: Match, ticks: int) -> list:
+    """화면이 멈추지 않은 틱을 ticks번 지나간다(맞은 순간 멈춘 틱은 세지 않는다). 지날 때마다 오른쪽 사람 x를 모은다."""
+    xs = []
+    while ticks:
+        ticks -= game.freeze == 0
+        game.step(NEUTRAL, NEUTRAL)
+        xs.append(game.fighters[1].x)
+    return xs
+
+
+def _landing(x0: int, toward: int) -> int:
+    x = x0 + toward * fighter_module.FALL_TICKS * fighter_module.FALL_SPEED
+    return min(max(x, WALL * SUB), (STAGE_W - WALL) * SUB)
+
+
+def test_thrown_fighter_is_pulled_to_the_grip_and_lifted(game):
+    left, right = game.fighters
+    place(game, 16)
+    _grab(game)
+    grip = left.x + left.facing * throws.grip_distance(left.stats.width, right.stats.width)
+    xs = [right.x] + _moving(game, throws.CARRY_PULL)
+    assert abs(right.x - grip) <= SUB and right.y == throws.CARRY_LIFT
+    assert all(abs(b - a) <= 10 * SUB for a, b in zip(xs, xs[1:]))
+
+
+@pytest.mark.parametrize("ident", sorted(content.load_edition(DATA).fighters))
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_thrown_fighter_lands_where_it_did_before(climate, ident, mirrored):
+    """22명 일반 잡기: 떨어지는 x와 땅에 닿는 틱이 지금과 같다(잡힌 순간 자리 x0에서 FALL_TICKS × FALL_SPEED 앞)."""
+    thrower = content.load_edition(DATA).fighters[ident]
+    game = Match(climate, thrower, intro=False) if mirrored else Match(thrower, climate, intro=False)
+    attacker, defender = (game.fighters[1], game.fighters[0]) if mirrored else game.fighters
+    place(game, 14)
+    if mirrored:
+        game.step(hold(6), tap(6, "main_heavy"))
+        until(game, lambda: defender.state == "held", limit=20, left=hold(6))
+    else:
+        _grab(game)
+    x0, toward = defender.thrown_from, attacker.facing
+    moving = 0                                            # 화면이 멈춘 틱(맞은 순간 멈춤)은 세지 않는다
+    for _ in range(120):
+        if defender.state not in ("held", "fall"):
+            break
+        moving += game.freeze == 0
+        game.step(NEUTRAL, NEUTRAL)
+    assert defender.x == _landing(x0, toward) and defender.y == 0
+    assert moving == fighter_module.HELD_TICKS + fighter_module.FALL_TICKS
+
+
+def test_carry_stays_inside_the_walls(game):
+    left, right = game.fighters
+    place(game, 14, at=STAGE_W - WALL - 14)                 # 오른쪽 사람이 벽에 붙어 있다
+    _grab(game)
+    for _ in range(fighter_module.HELD_TICKS):
+        assert WALL * SUB <= right.x <= (STAGE_W - WALL) * SUB
+        game.step(NEUTRAL, NEUTRAL)
+
+
+def test_carry_stops_when_the_thrower_is_hit(game, climate):
+    left, right = game.fighters
+    place(game, 16)
+    _grab(game)
+    game.step(NEUTRAL, NEUTRAL)
+    left.take_hit(climate.moves["stand_main_light"].hits[0], blocked=False, toward=-1)
+    stopped, x0 = right.x, right.thrown_from
+    while right.state == "held":
+        game.step(NEUTRAL, NEUTRAL)
+        if right.state == "held":
+            assert right.x == stopped                                  # 더 끌려가지 않는다
+    until(game, lambda: right.state not in ("held", "fall"), limit=60)
+    assert right.x == _landing(x0, 1)                                  # 떨어지는 자리는 그대로
+
+
+def test_airborne_catch_comes_down_slowly(game):
+    """공중에서 받힌 쪽(받아넘기기): 붙든 동안 한 틱에 CARRY_DROP보다 내려가지 않는다."""
+    left, right = game.fighters
+    place(game, 16)
+    right.y = 30 * SUB
+    right.take_throw(5, toward=1, hold=16)
+    left.begin_toss("throw_toss")
+    game._begin_carry(left, right, 16)
+    heights = [right.y]
+    while right.state == "held":
+        game.step(NEUTRAL, NEUTRAL)
+        if right.state == "held":
+            heights.append(right.y)
+    assert all(0 <= a - b <= throws.CARRY_DROP for a, b in zip(heights, heights[1:]))
+    assert heights[-1] < heights[0]
+
+
+def test_counter_from_behind_carries_in_front_after_turning(climate, defense):
+    game, keeper, striker = _from_behind(climate, defense)
+    until(game, lambda: striker.state == "held", limit=20)
+    for _ in range(throws.CARRY_PULL):
+        while game.freeze:
+            game.step(NEUTRAL, NEUTRAL)
+        game.step(NEUTRAL, NEUTRAL)
+    grip = keeper.x + keeper.facing * throws.grip_distance(keeper.stats.width, striker.stats.width)
+    assert keeper.facing == -1 and abs(striker.x - grip) <= SUB
+
+
+def test_ko_during_a_carried_throw_still_ends_the_round(game):
+    left, right = game.fighters
+    place(game, 16)
+    right.health = 1
+    _grab(game)
+    assert right.health == 0
+    until(game, lambda: right.state == "exhausted", limit=120)
+    until(game, lambda: game.phase == "over", limit=300)
+    assert game.phase == "over"
+
+
+def test_foreign_handshake_swings_over_the_head_and_slams_in_front(climate, foreign):
+    game = Match(foreign, climate, intro=False)
+    left, right = game.fighters
+    place(game, 16)
+    _command(game, QCF_HEAVY, hold(4))
+    until(game, lambda: right.state == "held", limit=20, right=hold(4))
+    x0 = right.thrown_from
+    head = left.stats.hurt_stand[3] * SUB
+    lofted, last = [], None
+    while right.state == "held":
+        game.step(NEUTRAL, NEUTRAL)
+        if right.state == "held":
+            lofted.append(right.lofted and right.y > head)
+            last = right.x
+    assert any(lofted)
+    assert (last - left.x) * left.facing > 0                           # 앞에서 놓였다(자리 바뀜 없음)
+    until(game, lambda: right.state not in ("held", "fall"), limit=60)
+    assert right.x == _landing(x0, left.facing)
