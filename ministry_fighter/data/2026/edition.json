@@ -25,8 +25,8 @@
   {"id": "sme", "name": "중소벤처기업부", "short_name": "중기부", "gear": "노트북·로켓 운동화", "lineage": []}
  ],
  "bosses": [
-  {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다."},
-  {"id": "boss_budget", "base": "budget", "name": "기획예산처", "short_name": "기획처", "tag": "진화", "line": "이 대회의 마지막 결재는 제가 합니다."}
+  {"id": "boss_finance", "base": "finance", "name": "재정경제부", "short_name": "재경부", "tag": "진화", "line": "여기까지 오셨군요. 이제 제대로 셈해 봅시다.", "replies": {"budget": "셈이라면 저도 자신 있죠!", "finance": "제 주판이 더 빠릅니다!", "science": "계산은 컴퓨터가 빠르죠!", "education": "검산까지 해 보시죠!", "foreign": "환율까지 셈하셨나요?", "unification": "셈보다 마음이 먼저죠!", "justice": "셈도 법대로 하시죠!", "defense": "국방비는 넉넉히요!", "interior": "지방 몫도 셈하셨나요?", "veterans": "그 은혜는 셈 못 하죠!", "culture": "문화의 값은 못 매기죠!", "agriculture": "쌀값부터 셈하시죠!", "industry": "수출로 갚아 드리죠!", "welfare": "복지는 투자입니다!", "climate": "탄소 값도 셈하시죠!", "labor": "임금은 제때 주시죠!", "family": "돌봄도 셈에 넣으시죠!", "land": "길부터 놓고 셈하시죠!", "ocean": "바다 몫도 셈하시죠!", "sme": "자금 회전이 먼저죠!"}},
+  {"id": "boss_budget", "base": "budget", "name": "기획예산처", "short_name": "기획처", "tag": "진화", "line": "이 대회의 마지막 결재는 제가 합니다.", "replies": {"budget": "그 결재, 제가 올렸죠!", "finance": "결재 전에 셈부터죠!", "science": "전자 결재로 하시죠!", "education": "채점은 제가 합니다!", "foreign": "협정문도 결재하시죠!", "unification": "평화도 결재해 주시죠!", "justice": "결재도 법대로 하시죠!", "defense": "결재 전에 대비부터죠!", "interior": "공문은 제가 돌리죠!", "veterans": "예우부터 갖추시죠!", "culture": "결재 전에 한 판 하죠!", "agriculture": "농번기엔 결재 빨리요!", "industry": "결재는 현장에서 하죠!", "welfare": "복지 예산부터 결재요!", "climate": "탄소 예산부터 챙기시죠!", "labor": "결재는 퇴근 전에요!", "family": "돌봄 예산도 부탁해요!", "land": "도로 공사부터 결재요!", "ocean": "만선이면 결재해 주시죠!", "sme": "결재 늦으면 납기 놓쳐요!"}}
  ],
  "rivals": [
   {"pair": ["climate", "industry"], "lines": {"climate": "굴뚝 연기부터 줄이시죠!", "industry": "공장은 돌아가야죠!"}},

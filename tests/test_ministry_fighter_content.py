@@ -1498,3 +1498,44 @@ def _rivals(change):
 def test_bad_rivals_are_reported(copy, change, needle):
     _edit(copy, "edition.json", _rivals(change))
     assert needle in _problems(copy)
+
+
+# ── 보스 받아치기(보스 말풍선 설계 6절, 2026-11-27) ──
+
+def test_shipped_bosses_have_a_reply_from_every_fighter(edition):
+    for boss in ("boss_finance", "boss_budget"):
+        replies = edition.boss_replies[boss]
+        assert set(replies) == set(edition.characters)
+        assert all(line.strip() and len(line) <= content.RIVAL_LINE_MAX for line in replies.values())
+    assert edition.boss_replies["boss_finance"]["finance"] == "제 주판이 더 빠릅니다!"
+    assert edition.boss_replies["boss_budget"]["sme"] == "결재 늦으면 납기 놓쳐요!"
+
+
+def _replies(change):
+    def edit(raw):
+        change(raw["bosses"][0]["replies"])
+    return edit
+
+
+@pytest.mark.parametrize("change, needle", [
+    (lambda replies: replies.pop("climate"), "climate"),                    # 한 명 빠짐
+    (lambda replies: replies.update(nobody="안녕하세요!"), "nobody"),         # 명단 밖
+    (lambda replies: replies.update(climate="가" * 15), "climate"),          # 15자
+    (lambda replies: replies.update(climate="  "), "climate"),               # 빈 글
+    (lambda replies: replies.update(climate=3), "climate"),                  # 글이 아님
+])
+def test_bad_boss_replies_are_reported(copy, change, needle):
+    _edit(copy, "edition.json", _replies(change))
+    problems = _problems(copy)
+    assert "받아치기" in problems and needle in problems
+
+
+def test_boss_replies_must_be_a_mapping(copy):
+    _edit(copy, "edition.json", lambda raw: raw["bosses"][0].update(replies=["climate"]))
+    assert "받아치기" in _problems(copy)
+
+
+def test_bosses_without_replies_still_load(copy):
+    _edit(copy, "edition.json", lambda raw: raw["bosses"][0].pop("replies"))
+    edition = content.load_edition(copy)
+    assert "boss_finance" not in edition.boss_replies and "boss_budget" in edition.boss_replies

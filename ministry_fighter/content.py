@@ -236,6 +236,7 @@ class Edition:
     boss_bases: dict = field(default_factory=dict)   # 진화 보스 식별자 → 바탕 캐릭터(진화 장면의 보통 모습)
     portraits: Sheet | None = None       # 얼굴 칸용 새 그림 모음(sprites_hd/menu/portraits, 2026-11-18). 없으면 None(옛 도트)
     rivals: tuple = ()                   # 맞수(Rival) 쌍들(손질 다섯 2026-11-25). 없으면 맞수 연출 없음
+    boss_replies: dict = field(default_factory=dict)  # 진화 보스 식별자 → {캐릭터 → 받아치기}(보스 말풍선 2026-11-27, 없으면 빠짐)
 
     @property
     def fighters(self) -> dict:
@@ -806,7 +807,7 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
         character = _character(base, entry, effects, problems)
         if character is not None:
             characters[entry["id"]] = character
-    bosses, boss_lines, boss_bases = _bosses(base, raw.get("bosses", []), seen, effects, problems)
+    bosses, boss_lines, boss_bases, boss_replies = _bosses(base, raw.get("bosses", []), seen, effects, problems)
     rivals = _rivals(raw.get("rivals", []), seen, problems)
     portraits = _portraits(base, {**characters, **bosses}, problems)
     for ident, character in {**characters, **bosses}.items():
@@ -815,7 +816,7 @@ def load_edition(folder: Path, year: int = 2026) -> Edition:
     if problems or effects is None:
         raise ContentError(problems or ["effects.json: 읽지 못했습니다"])
     return Edition(year, raw["title"], characters, effects, arenas, regular_arenas, final_arena, menu_arena,
-                   bosses, boss_lines, boss_bases, portraits, rivals)
+                   bosses, boss_lines, boss_bases, portraits, rivals, boss_replies)
 
 
 RIVAL_LINE_MAX = 14                                  # 맞수 한마디 글자 수 상한(말풍선 한 줄, 손질 다섯 6.1)
@@ -860,11 +861,12 @@ MAX_BOSSES = 2                                       # 중간 보스·최종 보
 
 def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[str]) -> tuple:
     """edition.json의 bosses(진화 보스 설계 6.1): 명단과 겹치지 않는 id, 명단에 있는 base, 비지 않은 글 칸. 캐릭터 자료는
-    명단과 같은 검사를 거친다. (보스 사전, 한마디 사전, 바탕 캐릭터 사전)."""
-    bosses, lines, bases = {}, {}, {}
+    명단과 같은 검사를 거친다. replies(있으면)는 명단 모두의 받아치기(보스 말풍선 설계 6절). (보스 사전, 한마디 사전,
+    바탕 캐릭터 사전, 받아치기 사전)."""
+    bosses, lines, bases, replies = {}, {}, {}, {}
     if not isinstance(raw, list):
         problems.append("edition.json: 진화 보스 목록(bosses)이 맞지 않습니다")
-        return bosses, lines, bases
+        return bosses, lines, bases, replies
     if len(raw) > MAX_BOSSES:                       # 항목마다의 문제도 함께 알리도록 멈추지 않는다
         problems.append(f"edition.json: 진화 보스는 둘까지입니다(중간·최종 보스, 지금 {len(raw)})")
     for entry in raw:
@@ -887,4 +889,24 @@ def _bosses(base: Path, raw, roster: set, effects: Sheet | None, problems: list[
             bosses[ident] = replace(character, tag=entry["tag"])
             lines[ident] = entry["line"]
             bases[ident] = entry["base"]
-    return bosses, lines, bases
+            if "replies" in entry:
+                found = _replies(ident, entry["replies"], roster, problems)
+                if found is not None:
+                    replies[ident] = found
+    return bosses, lines, bases, replies
+
+
+def _replies(ident: str, raw, roster: set, problems: list[str]) -> dict | None:
+    """진화 보스 하나의 replies: 명단 모두(빠지거나 남는 식별자 없음)의 비지 않은 RIVAL_LINE_MAX자 안 한 줄. 틀리면 None."""
+    if not isinstance(raw, dict):
+        problems.append(f"edition.json: 진화 보스 {ident}의 받아치기(replies)가 맞지 않습니다")
+        return None
+    missing, extra = sorted(roster - set(raw)), sorted(set(raw) - roster)
+    bad = sorted(who for who, line in raw.items() if who in roster
+                 and not (isinstance(line, str) and line.strip() and len(line) <= RIVAL_LINE_MAX))
+    if missing or extra or bad:
+        parts = [f"빠짐 {', '.join(missing)}" if missing else "", f"명단 밖 {', '.join(extra)}" if extra else "",
+                 f"비었거나 {RIVAL_LINE_MAX}자를 넘음 {', '.join(bad)}" if bad else ""]
+        problems.append(f"edition.json: 진화 보스 {ident}의 받아치기가 맞지 않습니다({'; '.join(x for x in parts if x)})")
+        return None
+    return dict(raw)
