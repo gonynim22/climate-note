@@ -200,6 +200,9 @@ CTC 출력 진단은 `tests/test_screen_text_lab_ctc.py`의 작은 분포 완전
 
 - `result.json`, `summary.md`: 상태·실제 검사 수·환경·명령·단계별 코드·입력 해시·수동 미검증 범위.
 - `pytest.log`, `pytest.xml`, `pytest-tmp/`, `pytest-cache/`, `appdata/`: 검사 로그와 격리 데이터.
+  `pytest-tmp/`에는 실패한 시험의 `tmp_path`만 남는다(`pytest.ini`의 `tmp_path_retention_policy = failed`,
+  2026-11-27: 통과한 시험의 파일까지 남아 274GB가 쌓였다). 직접 `pytest`를 돌려도 같다. 통과한 시험의 산출물을
+  증거로 남기려면 `tmp_path`가 아니라 실행 폴더에 쓴다.
 - `release`는 추가로 `build.log`, `build/`의 TOC, `dist/`의 신규 EXE,
   `smoke.log`, `smoke.json`, `smoke/<시나리오>/`의 합성 데이터·전후 해시를 보존한다.
 
@@ -259,6 +262,13 @@ EXE 구성을 바꾼 작업은 `tools/exe_handoff_check.py --old <이전 배포 
 **격리된 EXE 창이 잠시 표시된다.** 각 시나리오는 60초 안에 창 응답과 백업 상태를 확인한다.
 Windows Job Object에 대기 중인 launcher를 먼저 배정한 뒤 실행을 허용하고, 실패/중단 시에도
 그 실행의 프로세스 트리만 정리한다. 배정 실패 시 EXE를 실행하지 않는다.
+
+**EXE 임시 파일은 검사 폴더에 만들고 지운다(2026-11-26).** onefile EXE는 임시 자리에 약 200MB(`_MEI*`)를 풀고
+정상 종료 때 지우는데, 검사는 Job을 닫아 부트로더까지 강제 종료하므로 그대로 남는다(C 드라이브에 57개 11.3GB가
+쌓인 것을 확인했다). `data_env`로 만든 환경을 `managed_launch`에 넘기면 합성 데이터 폴더 옆에 `exe-temp-*`를 만들어
+`TEMP`·`TMP`로 주고, 끝나면(실패해도) 지운다. 10초 안에 지워지지 않으면 경로를 알리고 두며 검사 결과는 바꾸지
+않는다. EXE를 띄우는 확인 스크립트를 새로 만들 때도 이 두 함수를 쓴다. 데이터 단계 프로세스와 pytest·빌드 단계의
+임시 자리는 바꾸지 않는다.
 이 방식은 [Microsoft의 자식 프로세스 소속·Job 종료 계약](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)을 사용한다.
 테스트·빌드 단계의 자식 프로세스도 같은 소유권 범위로 관리한다.
 이름 기반 전체 프로세스 종료나 실사용 데이터 검사는 하지 않는다.

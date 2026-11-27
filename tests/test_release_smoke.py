@@ -1,10 +1,12 @@
 """EXE를 빌드하지 않고 경로 제한·프로세스 소유권·합성 데이터 도구 검증."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
+import ctypes
 from ctypes import wintypes as W
 import copy
 import http.client
 import os
+from pathlib import Path
 import sqlite3
 import subprocess
 import sys
@@ -92,6 +94,100 @@ def test_assignment_failure_never_releases_launcher(tmp_path, monkeypatch):
         with smoke.managed_launch(command, os.environ.copy(), tmp_path / "denied.log"):
             pytest.fail("must not launch without ownership")
     assert not marker.exists()
+
+
+def _system_temp():
+    """onefile EXE 부트로더가 _MEI 폴더를 만드는 자리(Windows GetTempPathW)."""
+    buffer = ctypes.create_unicode_buffer(32768)
+    ctypes.windll.kernel32.GetTempPathW(len(buffer), buffer)
+    return buffer.value
+
+
+def _temp_probe(report, *, unpack=True):
+    """EXE처럼 임시 자리를 알아내 파일을 풀어 놓고, 강제 종료될 때까지 기다리는 자식."""
+    pending = str(report) + ".tmp"
+    code = (
+        "import ctypes, os, time\n"
+        "buffer = ctypes.create_unicode_buffer(32768)\n"
+        "ctypes.windll.kernel32.GetTempPathW(len(buffer), buffer)\n"
+        + ("os.makedirs(os.path.join(buffer.value, '_MEI-probe'))\n"
+           "with open(os.path.join(buffer.value, '_MEI-probe', 'payload.bin'), 'wb') as stream:\n"
+           "    stream.write(b'x' * 1024)\n" if unpack else "")
+        + f"with open({pending!r}, 'w', encoding='utf-8') as stream:\n"
+        "    stream.write(buffer.value)\n"
+        f"os.replace({pending!r}, {str(report)!r})\n"
+        "time.sleep(30)\n"
+    )
+    return [sys.executable, str(verify.ROOT / "tools/smoke_release.py"), "_launch", sys.executable, "-c", code]
+
+
+def _reported_temp(report):
+    deadline = time.monotonic() + 10
+    while not report.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return Path(report.read_text(encoding="utf-8"))
+
+
+def _synthetic_exe_run(tmp_path):
+    """합성 EXE 실행 환경. 시스템 임시 자리는 tmp_path의 가짜 폴더라 실제 C 드라이브에는 아무것도 남지 않는다."""
+    folder = verify.create_run_dir() / "scenario"
+    data_root = folder / "appdata"
+    data_root.mkdir(parents=True)
+    system = tmp_path / "system-temp"
+    system.mkdir()
+    env = {**smoke.data_env(data_root), "TEMP": str(system), "TMP": str(system)}
+    return folder, data_root, system, env
+
+
+def test_exe_temp_goes_to_the_run_folder_and_is_removed_after_forced_close(tmp_path):
+    folder, data_root, system, env = _synthetic_exe_run(tmp_path)
+    report = tmp_path / "temp.txt"
+    with smoke.managed_launch(_temp_probe(report), env, folder / "exe.log"):
+        used = _reported_temp(report)
+        assert used.resolve().is_relative_to(folder.resolve())
+        assert (used / "_MEI-probe" / "payload.bin").is_file()
+    assert not used.exists()
+    assert list(system.iterdir()) == []
+    assert data_root.is_dir()
+    assert env["TEMP"] == str(system)  # 넘겨받은 환경은 고치지 않는다
+
+
+def test_data_steps_keep_the_system_temp():
+    data_root = verify.create_run_dir() / "appdata"
+    data_root.mkdir()
+    env = smoke.data_env(data_root)
+    assert (env.get("TEMP"), env.get("TMP")) == (os.environ.get("TEMP"), os.environ.get("TMP"))
+
+
+def test_exe_temp_is_removed_when_the_check_fails(tmp_path):
+    folder, _data_root, _system, env = _synthetic_exe_run(tmp_path)
+    report = tmp_path / "temp.txt"
+    with pytest.raises(RuntimeError, match="검사 실패"):
+        with smoke.managed_launch(_temp_probe(report), env, folder / "exe.log"):
+            used = _reported_temp(report)
+            assert used.resolve().is_relative_to(folder.resolve())
+            raise RuntimeError("검사 실패")
+    assert not used.exists()
+
+
+def test_locked_exe_temp_is_reported_without_failing_the_check(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(smoke, "EXE_TEMP_REMOVE_SECONDS", 0.3, raising=False)
+    folder, _data_root, _system, env = _synthetic_exe_run(tmp_path)
+    report = tmp_path / "temp.txt"
+    with ExitStack() as held:
+        with smoke.managed_launch(_temp_probe(report), env, folder / "exe.log"):
+            used = _reported_temp(report)
+            assert used.resolve().is_relative_to(folder.resolve())
+            held.enter_context(open(used / "held.bin", "wb"))  # 열어 둔 파일은 Windows에서 지워지지 않는다
+        assert (used / "held.bin").is_file()
+    assert "임시 폴더를 지우지 못했습니다" in capsys.readouterr().err
+
+
+def test_launch_without_synthetic_data_keeps_the_system_temp(tmp_path):
+    report = tmp_path / "temp.txt"
+    with smoke.managed_launch(_temp_probe(report, unpack=False), os.environ.copy(), tmp_path / "plain.log"):
+        used = _reported_temp(report)
+    assert used.resolve() == Path(_system_temp()).resolve()
 
 
 def test_seed_is_isolated_and_cannot_overwrite_existing_dataset():
