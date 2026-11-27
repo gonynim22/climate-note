@@ -304,6 +304,262 @@ def test_single_column_is_untouched():
     assert to_plain(build_blocks(lines)).split("\n") == [box.text for box in lines]
 
 
+def _choice_column(x, name, shift_from=None, long_width=280, short_width=50):
+    """문제 글 5줄 뒤에 짧은 선지 7줄이 붙은 단 하나(수능 시험지 꼴). 상자 폭 중앙값은 선지 폭이다.
+    shift_from 번 줄부터 반 줄 내려간다(그림·수식 뒤에서 두 단의 줄 높이가 어긋난다)."""
+    widths = [long_width] * 5 + [short_width] * 7
+    return [TextBox(x, 40 + k * 24 + (12 if shift_from is not None and k >= shift_from else 0), width, 16, f"{name} {k}번 줄", .99)
+            for k, width in enumerate(widths)]
+
+
+def test_two_columns_with_many_short_choice_lines_read_left_column_first():
+    """선지·짧은 줄이 많아 폭 중앙값이 낮아도 단을 채운 줄이 충분하면 2단이다(수능 87쪽 중 51쪽이 두 단의 줄이 한 줄로 붙었다)."""
+    left, right = _choice_column(10, "왼쪽"), _choice_column(320, "오른쪽", shift_from=8)
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [box.text for box in left] + [box.text for box in right]
+
+
+def test_two_columns_with_rare_long_lines_but_offset_rows_read_left_column_first():
+    """긴 줄이 줄 수의 30%에 못 미쳐도 두 단의 줄 높이가 서로 맞지 않으면(반 줄 어긋남) 표의 행이 아니라 2단이다."""
+    widths = [280 if k % 4 == 0 else 50 for k in range(16)]
+    left = [TextBox(10, 40 + k * 24, width, 16, f"왼쪽 {k}번 줄", .99) for k, width in enumerate(widths)]
+    right = [TextBox(320, 52 + k * 24, width, 16, f"오른쪽 {k}번 줄", .99) for k, width in enumerate(widths)]
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [box.text for box in left] + [box.text for box in right]
+
+
+def _fragment_rows(rows, left_widths, right_widths, left_x=10, right_x=320, names=("왼쪽 조각", "오른쪽 조각"), shift=0):
+    """줄마다 왼쪽·오른쪽 상자 하나씩이 같은 높이에 놓인다(손글씨의 조각난 줄, 선 없는 2열 표). 오른쪽 상자는 shift 화소 아래다."""
+    left = [TextBox(left_x, 40 + k * 24, left_widths[k], 16, f"{names[0]} {k}", .99) for k in range(rows)]
+    right = [TextBox(right_x, 40 + k * 24 + shift, right_widths[k], 16, f"{names[1]} {k}", .99) for k in range(rows)]
+    return left, right
+
+
+def test_fragmented_handwriting_lines_keep_their_rows():
+    """손글씨 편지는 한 줄이 가운데 틈에서 두 조각으로 갈린다. 긴 조각이 드물고 두 조각이 같은 높이면 2단이 아니다
+    (보호 없는 시안은 벤치 손글씨 쪽 하나를 2단으로 갈라 글자 오류 0.413→0.601)."""
+    wide_rows = {1, 5, 9, 13}
+    left, right = _fragment_rows(16, [200 if k in wide_rows else 90 for k in range(16)],
+                                 [200 if k in wide_rows else 90 for k in range(16)])
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [f"{a.text} {b.text}" for a, b in zip(left, right)]
+
+
+def test_borderless_two_column_list_with_few_long_entries_keeps_rows():
+    """이름·값 2열 목록에 긴 항목이 몇 개 있어도 행이 같은 높이에 맞으면 표의 행을 유지한다."""
+    long_names, long_values = {0, 6, 12, 18}, {3, 9, 15, 19}
+    left, right = _fragment_rows(20, [190 if k in long_names else 60 for k in range(20)],
+                                 [220 if k in long_values else 70 for k in range(20)], names=("항목", "값"))
+    blocks = build_blocks(left + right)
+    assert to_plain(blocks).split("\n") == [f"{a.text} {b.text}" for a, b in zip(left, right)]
+
+
+def test_paired_rows_of_long_sentences_keep_their_rows():
+    """긴 줄이 많아도 두 단의 줄이 거의 모두 같은 높이에 짝이 있으면 행이 짝지어진 목록이다(공문서의 '보기/수정' 비교,
+    '항목 : 금액' 목록, 숫자가 한 상자로 묶인 선 없는 통계표를 2단으로 읽어 짝이 떨어졌다)."""
+    long_rows = {0, 2, 4, 6, 8}
+    left, right = _fragment_rows(12, [200 if k in long_rows else 100 for k in range(12)],
+                                 [220 if k in long_rows else 120 for k in range(12)], names=("보기", "수정"))
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [f"{a.text} {b.text}" for a, b in zip(left, right)]
+
+
+def _two_cell_rows_grid(left, top, right, bottom, names="가나다라"):
+    """2행 2열 격자와 칸마다 상자 하나('가 나' / '다 라')."""
+    middle_x, middle_y = (left + right) / 2, (top + bottom) / 2
+    cells = (GridCell(0, 0, 1, 1, left, top, middle_x, middle_y), GridCell(0, 1, 1, 1, middle_x, top, right, middle_y),
+             GridCell(1, 0, 1, 1, left, middle_y, middle_x, bottom), GridCell(1, 1, 1, 1, middle_x, middle_y, right, bottom))
+    boxes = [box(left + 10, top + 10, names[0], w=20), box(middle_x + 10, top + 10, names[1], w=20),
+             box(left + 10, middle_y + 10, names[2], w=20), box(middle_x + 10, middle_y + 10, names[3], w=20)]
+    return Grid(2, 2, cells, left, top, right, bottom), boxes
+
+
+def test_table_inside_left_column_is_read_in_column_order():
+    """한쪽 단 안의 표는 그 단의 흐름에서 읽는다. 표 위 끝에서 쪽을 가로로 자르면 왼쪽 단이 표 앞뒤로 끊긴다."""
+    grid, cells = _two_cell_rows_grid(10, 140, 290, 220)
+    above = [TextBox(10, 40 + k * 24, 280, 16, f"왼쪽 위 {k}", .99) for k in range(4)]
+    below = [TextBox(10, 230 + k * 24, 280, 16, f"왼쪽 아래 {k}", .99) for k in range(4)]
+    right = [TextBox(320, 40 + k * 24, 280, 16, f"오른쪽 {k}", .99) for k in range(12)]
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells, [grid]))
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + ["가 나", "다 라"] + [b.text for b in below]
+                                            + [b.text for b in right])
+
+
+def test_table_across_both_columns_is_read_where_it_stands():
+    """두 단을 가로지른 표는 그 자리에서 읽고, 표 위와 아래의 글을 따로 2단으로 읽는다."""
+    grid, cells = _two_cell_rows_grid(10, 140, 600, 220)
+    up_left = [TextBox(10, 40 + k * 24, 280, 16, f"위 왼쪽 {k}", .99) for k in range(4)]
+    up_right = [TextBox(320, 40 + k * 24, 280, 16, f"위 오른쪽 {k}", .99) for k in range(4)]
+    down_left = [TextBox(10, 230 + k * 24, 280, 16, f"아래 왼쪽 {k}", .99) for k in range(4)]
+    down_right = [TextBox(320, 230 + k * 24, 280, 16, f"아래 오른쪽 {k}", .99) for k in range(4)]
+    blocks = build_blocks(RecognizedBoxes(up_left + up_right + down_left + down_right + cells, [grid]))
+    assert to_plain(blocks).split("\n") == ([b.text for b in up_left + up_right] + ["가 나", "다 라"]
+                                            + [b.text for b in down_left + down_right])
+
+
+def _left_table_page(table_right=290):
+    """왼쪽 단 가운데에 작은 표가 든 2단 쪽: 왼쪽 위 4줄, 표, 왼쪽 아래 4줄, 오른쪽 12줄(320부터). 빈 띠 가운데는 296.4다."""
+    grid, cells = _two_cell_rows_grid(10, 140, table_right, 220)
+    above = [TextBox(10, 40 + k * 24, 280, 16, f"왼쪽 위 {k}", .99) for k in range(4)]
+    below = [TextBox(10, 230 + k * 24, 280, 16, f"왼쪽 아래 {k}", .99) for k in range(4)]
+    right = [TextBox(320, 40 + k * 24, 280, 16, f"오른쪽 {k}", .99) for k in range(12)]
+    return grid, cells, above, below, right
+
+
+def test_full_width_table_below_does_not_cut_a_column_table_out_of_its_column():
+    """쪽 아래에 두 단을 가로지른 표가 더 있어도 그 표만 쪽을 나눈다. 왼쪽 단의 작은 표는 단의 흐름에서 읽는다
+    (표가 하나라도 단을 가로지르면 모든 표로 쪽을 나눠 '왼쪽 위 → 오른쪽 위 → 작은 표 → 왼쪽 아래'가 되었다)."""
+    grid, cells, above, below, right = _left_table_page()
+    wide_grid, wide_cells = _two_cell_rows_grid(10, 340, 600, 420, names="마바사아")
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells + wide_cells, [grid, wide_grid]))
+    assert [texts(block.rows) for block in blocks if isinstance(block, Table)] == [[["가", "나"], ["다", "라"]],
+                                                                                   [["마", "바"], ["사", "아"]]]
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + ["가 나", "다 라"] + [b.text for b in below]
+                                            + [b.text for b in right] + ["마 바", "사 아"])
+
+
+@pytest.mark.parametrize("notes", [3, 4, 8])
+def test_full_width_notes_below_a_full_width_table_keep_the_column_order_above(notes):
+    """전폭 표 아래의 전폭 설명 줄이 많아 쪽 전체로는 2단이 아니어도, 전폭 표 위 구간은 따로 2단으로 읽는다. 쪽 전체 판정만 보면 설명이
+    네 줄일 때부터 모든 표가 쪽을 나눠 '왼쪽 위 → 오른쪽 위 → 작은 표'가 되었다(Codex 2차 검토 5)."""
+    grid, cells, above, below, right = _left_table_page()
+    wide_grid, wide_cells = _two_cell_rows_grid(10, 340, 600, 420, names="마바사아")
+    note_lines = [TextBox(10, 430 + 24 * k, 590, 16, f"설명 {k}", .99) for k in range(notes)]
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells + wide_cells + note_lines, [grid, wide_grid]))
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + ["가 나", "다 라"] + [b.text for b in below]
+                                            + [b.text for b in right] + ["마 바", "사 아"] + [b.text for b in note_lines])
+
+
+def test_column_table_reaching_past_the_gutter_middle_stays_in_its_column():
+    """표 오른쪽 끝(300)이 빈 띠 가운데(296.4)를 몇 화소 넘어도 오른쪽 단 글자(320부터)에 닿지 않으면 왼쪽 단의 표다."""
+    grid, cells, above, below, right = _left_table_page(table_right=300)
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells, [grid]))
+    assert sum(isinstance(block, Table) for block in blocks) == 1
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + ["가 나", "다 라"] + [b.text for b in below]
+                                            + [b.text for b in right])
+
+
+def test_overlapping_titles_of_different_height_read_a_column_table_once():
+    """두 단을 가로지른 상자 둘의 윗변 순서와 가운데 순서가 다르면(키 큰 상자 안의 작은 상자) 구간이 겹쳐, 그 겹친 곳에
+    가운데가 든 표가 두 번 나왔다. 구간은 가운데 높이로 정렬해 나누고 표와 상자는 한 구간에만 든다."""
+    grid, cells = _two_cell_rows_grid(10, 111, 290, 191)   # 표 가운데 높이 151
+    tall, short = TextBox(10, 120, 590, 76, "키 큰 상자", .99), TextBox(10, 136, 590, 14, "작은 상자", .99)   # 가운데 158, 143
+    above = [TextBox(10, 40 + k * 24, 280, 16, f"왼쪽 위 {k}", .99) for k in range(3)]
+    below = [TextBox(10, 200 + k * 24, 280, 16, f"왼쪽 아래 {k}", .99) for k in range(4)]
+    right = [TextBox(320, 40 + k * 24, 280, 16, f"오른쪽 {k}", .99) for k in range(12)]
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells + [tall, short], [grid]))
+    assert sum(isinstance(block, Table) for block in blocks) == 1
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + [b.text for b in right[:4]]
+                                            + [short.text, "가 나", "다 라", right[4].text, tall.text]
+                                            + [b.text for b in below] + [b.text for b in right[5:]])
+
+
+def _chat(pairs=12, times=False):
+    """메신저 화면: 왼쪽(상대)과 오른쪽(나) 말풍선이 번갈아 놓이고 내 말풍선은 오른쪽 끝을 맞춘다. 세 쌍마다 긴 말풍선이다.
+    times면 말풍선 옆에 시각이 붙는다. 돌려주는 것은 (상자 목록, 시간 순서의 줄 글자)."""
+    items, lines, y = [], [], 40
+    for k in range(pairs):
+        width = 220 if k % 3 == 0 else 70
+        items.append(TextBox(10, y, width, 16, f"말 {2 * k}", .99))
+        lines.append(f"말 {2 * k}")
+        if times:
+            items.append(TextBox(10 + width + 5, y + 4, 40, 12, f"3:{2 * k:02d}", .99))
+            lines[-1] += f" 3:{2 * k:02d}"
+        y += 30
+        items.append(TextBox(590 - width, y, width, 16, f"말 {2 * k + 1}", .99))
+        lines.append(f"말 {2 * k + 1}")
+        if times:
+            items.append(TextBox(590 - width - 45, y + 4, 40, 12, f"3:{2 * k + 1:02d}", .99))
+            lines[-1] = f"3:{2 * k + 1:02d} " + lines[-1]
+        y += 30
+    return items, lines
+
+
+@pytest.mark.parametrize("times", [False, True])
+def test_alternating_chat_bubbles_keep_their_order(times):
+    """말풍선 대화는 두 사람의 말이 서로 다른 높이에 번갈아 놓인다. 2단으로 읽으면 상대의 말을 다 읽은 뒤 내 말을 읽는다."""
+    items, lines = _chat(times=times)
+    assert to_plain(build_blocks(items)).split("\n") == lines
+
+
+@pytest.mark.parametrize("pitch", [32, 36, 40, 48])
+def test_two_columns_with_wide_line_spacing_read_left_column_first(pitch):
+    """줄 간격이 글자 높이의 2배 이상인 2단(발표 자료의 두 글상자, 오른쪽 단은 반 줄 아래에서 시작)은 두 단의 줄이 세로로 겹치지 않아도
+    줄이 단을 채우면 왼쪽 단을 끝까지 읽는다. 말풍선 검사는 폭 중앙값이 단을 채우지 못한 쪽에만 쓴다(Claude 2차 검토 4, Codex 2차 5)."""
+    left = [TextBox(10, 40 + k * pitch, 270, 16, f"왼쪽 {k}", .99) for k in range(8)]
+    right = [TextBox(320, 40 + pitch // 2 + k * pitch, 270, 16, f"오른쪽 {k}", .99) for k in range(8)]
+    assert to_plain(build_blocks(left + right)).split("\n") == [b.text for b in left + right]
+
+
+@pytest.mark.parametrize("names", [("왼쪽 조각", "오른쪽 조각"), ("항목", "값")])
+def test_rows_with_right_pieces_evenly_a_little_lower_keep_their_rows(names):
+    """기운 손글씨처럼 오른쪽 조각이 줄마다 고르게 5화소(글자 높이의 0.31배) 아래여도 한 줄의 조각이다. 같은 높이 허용
+    폭(0.25배)만 보면 모든 줄이 짝 없는 줄이 되어 2단으로 갈렸다."""
+    wide_rows = {1, 5, 9, 13}
+    left, right = _fragment_rows(16, [200 if k in wide_rows else 90 for k in range(16)],
+                                 [200 if k in wide_rows else 90 for k in range(16)], names=names, shift=5)
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [f"{a.text} {b.text}" for a, b in zip(left, right)]
+
+
+def test_rows_with_right_pieces_jittered_within_a_line_keep_their_rows():
+    """오른쪽 조각이 줄마다 -5~+5화소(글자 높이의 0.31배까지) 들쭉날쭉해도 group_lines가 한 줄로 묶는 조각이면 짝지어진 행이다.
+    짝 판정을 쌓인 행의 허용 폭(ROW_ALIGN, 0.25배)으로 재면 짝 없는 줄이 많아져 왼쪽 조각 16개를 다 읽은 뒤 오른쪽을 읽었다
+    (Claude 3차 검토, 16px 글자 ±5px 흔들림의 84~98%)."""
+    offsets = [0, 5, -4, 3, -5, 2, 5, -3, 4, -5, 1, 5, -2, 4, -5, 3]
+    wide_rows = {1, 4, 7, 10, 13}
+    left = [TextBox(10, 40 + 24 * k, 200 if k in wide_rows else 90, 16, f"왼쪽 조각 {k}", .99) for k in range(16)]
+    right = [TextBox(320, 40 + 24 * k + dy, 200 if k in wide_rows else 90, 16, f"오른쪽 조각 {k}", .99) for k, dy in enumerate(offsets)]
+    text = to_plain(build_blocks(left + right)).split("\n")
+    assert text == [f"{a.text} {b.text}" for a, b in zip(left, right)]
+
+
+@pytest.mark.parametrize("gap", [30, 24])
+def test_sent_messages_above_received_messages_keep_their_order(gap):
+    """오른쪽에 보낸 말 8개, 그 아래 왼쪽에 받은 말 8개는 두 단이 같은 높이에 함께 놓인 적이 없다. 번갈아 놓인 줄을 셀 높이가 없어
+    말풍선 검사가 0을 내고 2단으로 읽어 받은 말을 먼저 읽었다(Codex 3차 검토 4)."""
+    items, lines, y = [], [], 40
+    for name, x_of in (("보냄", lambda width: 590 - width), ("받음", lambda width: 10)):
+        for k in range(8):
+            width = 230 if k % 2 == 0 else 80
+            items.append(TextBox(x_of(width), y, width, 16, f"{name} {k}", .99))
+            lines.append(f"{name} {k}")
+            y += gap
+    assert to_plain(build_blocks(items)).split("\n") == lines
+
+
+@pytest.mark.parametrize("start", [320, 300, 299])
+@pytest.mark.parametrize("line", [11, 5])
+def test_one_right_line_starting_inside_a_column_table_edge_does_not_make_it_cross(start, line):
+    """오른쪽 단 줄 하나(표 아래 멀리 있는 11번이나 표 옆 5번)의 시작이 표 오른쪽 끝(300)보다 1화소 왼쪽이어도 글자 높이에 비례한 여유 안이라
+    왼쪽 단의 표다. 여유 없이 재면 1화소 차이로 표가 쪽을 가로질러 오른쪽 위 본문이 표보다 먼저 나왔다(Codex 3차 검토 5)."""
+    grid, cells, above, below, right = _left_table_page(table_right=300)
+    right = right[:line] + [TextBox(start, right[line].y, 600 - start, 16, right[line].text, .99)] + right[line + 1:]
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells, [grid]))
+    assert to_plain(blocks).split("\n") == ([b.text for b in above] + ["가 나", "다 라"] + [b.text for b in below]
+                                            + [b.text for b in right])
+
+
+def test_table_reaching_into_the_right_column_beside_it_crosses_both_columns():
+    """오른쪽 단 글자 자리까지 글자 높이보다 깊이 들어간 표는 두 단을 가로지른다."""
+    grid, cells, above, below, right = _left_table_page(table_right=360)
+    blocks = build_blocks(RecognizedBoxes(above + below + right + cells, [grid]))
+    assert to_plain(blocks).split("\n")[:8] == [b.text for b in above] + [b.text for b in right[:4]]
+
+
+def test_table_beside_short_lines_of_the_left_column_still_crosses_into_it():
+    """왼쪽 단 글 오른쪽에 놓여 빈 띠 가운데를 넘은 표(시험지의 표준정규분포표)는 그 높이의 왼쪽 단 글이 표 왼쪽에서 끝나도 왼쪽 단의 글자 자리
+    (단 전체의 오른쪽 끝)를 차지하므로 두 단을 가로지른다. 표 높이 근처의 글로만 재면 오른쪽 단의 표가 되어 문항 순서가 바뀌었다(벤치 v2
+    suneung2026/math_p32)."""
+    grid, cells = _two_cell_rows_grid(200, 140, 420, 220)   # 가운데 310 > 빈 띠 가운데
+    left = [TextBox(10, 40 + k * 24, 280 if k < 3 or k > 8 else 150, 16, f"왼쪽 {k}", .99) for k in range(12)]   # 표 높이 근처 줄은 표 왼쪽에서 끝난다
+    right = [TextBox(320, 40 + k * 24, 280, 16, f"오른쪽 {k}", .99) for k in range(12)]
+    right = [b for b in right if not 136 <= b.y <= 224]   # 표 높이의 오른쪽 단은 표가 차지한다
+    blocks = build_blocks(RecognizedBoxes(left + right + cells, [grid]))
+    lines = to_plain(blocks).split("\n")
+    assert lines.index("가 나") > lines.index("오른쪽 3") and lines.index("가 나") < lines.index("왼쪽 4")
+
+
 def grid_of_one_tall_cell():
     return Grid(1, 2, (GridCell(0, 0, 1, 1, 0, 0, 30, 110), GridCell(0, 1, 1, 1, 30, 0, 200, 110)), 0, 0, 200, 110)
 

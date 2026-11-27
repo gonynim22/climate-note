@@ -1,4 +1,4 @@
-"""열린 통계표: ㄱ자로 열린 칸 나누기, 공백 낀 숫자 줄, 쌓인 행의 병합 칸과 칸 안 하위 열(2026-11-26).
+"""열린 통계표: ㄱ자로 열린 칸 나누기, 공백 낀 숫자 줄, 쌓인 행의 병합 칸과 칸 안 하위 열(2026-11-26, 쌓이지 않은 행·단위 붙은 수 2026-11-27).
 
 모델 없이 표 선 격자(table_lines)와 표 조립(layout) 규칙만 검사한다.
 """
@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from screen_text.layout import (
-    SUB_COLUMN_SHARE, Grid, GridCell, RecognizedBoxes, Table, TextBox, _is_number_line, _is_single_number, build_blocks, to_html,
+    SUB_COLUMN_SHARE, Grid, GridCell, RecognizedBoxes, Table, TextBox, _LIST_NUMBER, _is_number_line, _is_single_number, build_blocks,
+    to_html,
 )
 from screen_text.table_lines import OPEN_SHAPE_SHARE, _merged_cells, _open_spread_cells, _rectangles, find_grids
 
@@ -691,13 +692,13 @@ def test_one_line_across_the_column_edge_does_not_spread_the_merged_cell():
     assert_well_formed(table, items)
 
 
-def adverse_events_row(offset):
+def adverse_events_row(offset, labels=("호흡기", "기침", "코피", "호흡곤란")):
     """의약품 허가 표의 한 행: 왼쪽 칸은 분류 한 줄과 항목 세 줄, 숫자 두 칸은 세 줄이 세로 가운데 맞춤이라 항목 줄과 어긋난다.
-    offset은 숫자 줄이 항목 줄(둘째 줄부터)보다 위에 놓인 화소 수다(글자 높이 16)."""
+    offset은 숫자 줄이 항목 줄(둘째 줄부터)보다 위에 놓인 화소 수다(글자 높이 16). labels는 왼쪽 칸의 네 줄이다."""
     cells = [(0, c, 1, 1, x0, 0, x1, 20) for c, (x0, x1) in enumerate(((0, 120), (120, 220), (220, 320)))]
     cells += [(1, c, 1, 1, x0, 20, x1, 110) for c, (x0, x1) in enumerate(((0, 120), (120, 220), (220, 320)))]
     items = [box(10, 2, "이상반응", w=60), box(130, 2, "투여군", w=50), box(230, 2, "대조군", w=50)]
-    items += [box(10, 24 + 20 * k, text, w=80) for k, text in enumerate(("호흡기", "기침", "코피", "호흡곤란"))]
+    items += [box(10, 24 + 20 * k, text, w=80) for k, text in enumerate(labels)]
     for k, (left, right) in enumerate((("13 (13.1%)", "11 (11.2%)"), ("11 (11.1%)", "6 (6.1%)"), ("10 (10.1%)", "11 (11.2%)"))):
         y = 44 + 20 * k - offset
         items += [box(125, y, left, w=80), box(225, y, right, w=80)]
@@ -741,6 +742,7 @@ def test_number_only_lines_between_aligned_names_still_split():
 
 @pytest.mark.parametrize("parts", [
     [["1,234", "(5.6%)"], ["2,345", "(7.8%)"], ["3,456", "(9.0%)"]],
+    [["1,234원", "(5.6%)"], ["2,345원", "(7.8%)"], ["3,456원", "(9.0%)"]],
     [["2026.", "11.", "24."], ["2026.", "11.", "25."], ["2026.", "12.", "01."]],
     [["042-", "123-", "4567"], ["042-", "234-", "5678"], ["042-", "345-", "6789"]],
 ])
@@ -759,3 +761,652 @@ def test_pieces_of_one_field_are_not_sub_columns(parts):
         items.append(box(250, 24 + 20 * k, "완료", w=30))
     table = table_of(items, grid_of(2, 3, cells))
     assert texts_of(table) == [["구분", "값", "상태"]] + [[LABELS[k], " ".join(line), "완료"] for k, line in enumerate(parts)]
+
+
+# ---------- 행마다 가로선이 있는 표의 칸 안 선 없는 하위 열(2026-11-27) ----------
+
+def ruled_rows(rows, columns):
+    """행마다 가로선이 있는 격자(행 높이 20). columns는 열마다 (왼쪽, 오른쪽)이다."""
+    return grid_of(rows, len(columns), [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(rows) for c, (x0, x1) in enumerate(columns)])
+
+
+STAFF = [[(255, "과 장", 36), (310, "조현준", 42), (370, "(044-215-4505)", 100)],
+         [(255, "사무관", 42), (310, "김민수", 42), (370, "(044-215-4512)", 100)],
+         [(255, "주무관", 42), (310, "이서연", 42), (370, "(044-215-4513)", 100)],
+         [(255, "주무관", 42), (310, "박지훈", 42), (370, "(044-215-4514)", 100)]]
+
+
+def contact_table(lines):
+    """보도자료 담당자 표: 담당 부서(행 병합) | 부서 | 구분 | 직위·이름·전화가 세로선 없이 놓인 칸. lines는 행마다 [(x, 글자, 폭)]이다."""
+    rows = len(lines)
+    cells = [(0, 0, rows, 1, 0, 0, 90, 20 * rows)]
+    cells += [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(rows) for c, (x0, x1) in ((1, (90, 190)), (2, (190, 250)), (3, (250, 520)))]
+    items = [box(10, 2 + 10 * (rows - 1), "기획재정부", w=70)]
+    for r, line in enumerate(lines):
+        y = 2 + 20 * r
+        items += [box(100, y, "예산총괄과", w=70), box(200, y, "책임자" if r == 0 else "담당자", w=42)]
+        items += [box(x, y, text, w=w) for x, text, w in line]
+    return items, grid_of(rows, 4, cells)
+
+
+@pytest.mark.parametrize("rows", [2, 3, 4])
+def test_left_aligned_text_without_a_sub_header_stays_in_one_cell(rows):
+    """머리글 없이 왼쪽 맞춤으로 같은 자리에 되풀이된 글자(보도자료 담당자 표의 직위·이름·전화)는 칸을 나누지 않는다(434e759와 같다).
+    나누던 시안은 공백 자르기에서 이름·부서를 잘못 가르고 감긴 끝말을 직위 칸에 붙였으며 상자 32개에 5초가 걸렸다(2026-11-27 2차 검토)."""
+    items, grid = contact_table(STAFF[:rows])
+    table = table_of(items, grid)
+    assert [row[3:] for row in texts_of(table)] == [[" ".join(text for _, text, _ in line)] for line in STAFF[:rows]]
+    assert_well_formed(table, items)
+
+
+def test_number_columns_under_a_sub_header_in_ruled_rows_become_table_columns():
+    """행마다 가로선이 있어 쌓인 행이 아니어도, 띠마다 하나씩 놓인 하위 열 머리글 아래 숫자 열은 표의 열이다."""
+    items = SUB_HEADER + body([("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9")])
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 280))))
+    assert texts_of(table) == [["구분", "7월", "8월", "9월"], ["가", "1", "2", "3"], ["나", "4", "5", "6"], ["다", "7", "8", "9"]]
+    assert_well_formed(table, items)
+
+
+def test_number_columns_in_ruled_rows_without_a_sub_header_stay_in_one_cell():
+    """하위 열 머리글이 없으면 행마다 가로선이 있는 표에서도 숫자 자리가 맞는 칸을 쪼개지 않는다."""
+    items = [box(10, 2, "구분", w=40), box(160, 2, "2023년", w=60)] + body([("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9")])
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 280))))
+    assert texts_of(table) == [["구분", "2023년"], ["가", "1 2 3"], ["나", "4 5 6"], ["다", "7 8 9"]]
+
+
+def account_rows(names):
+    """회계표의 과목 칸(글머리 번호 + 과목명, 또는 자간 벌린 글자)과 금액 칸. names는 행마다 [(x, 글자, 폭)]이다."""
+    items = [box(80, 2, "과목", w=40), box(230, 2, "금액", w=40)]
+    for r, line in enumerate(names, start=1):
+        items += [box(x, 2 + 20 * r, text, w=w) for x, text, w in line]
+        items.append(box(230, 2 + 20 * r, f"{r},000", w=40))
+    return items, ruled_rows(len(names) + 1, ((0, 200), (200, 300)))
+
+
+@pytest.mark.parametrize("names", [
+    [[(10, "I.", 14), (40, "유동자산", 60)], [(10, "1.", 14), (40, "현금및현금성자산", 120)], [(10, "2.", 14), (40, "매출채권", 60)],
+     [(10, "3.", 14), (40, "재고자산", 60)], [(10, "II.", 18), (40, "비유동자산", 76)]],
+    [[(10, "가.", 18), (40, "인건비", 44)], [(10, "나.", 18), (40, "운영비", 44)], [(10, "다.", 18), (40, "여비", 30)], [(10, "라.", 18), (40, "업무추진비", 76)]],
+    [[(10, "(1)", 20), (40, "보통예금", 60)], [(10, "(2)", 20), (40, "정기예금", 60)], [(10, "(3)", 20), (40, "외화예금", 60)]],
+    [[(20, "자", 16), (90, "산", 16)], [(20, "부", 16), (90, "채", 16)], [(20, "자", 16), (90, "본", 16)], [(20, "합", 16), (90, "계", 16)]],
+    [[(10, "- 2016 예", 70), (90, "산", 16)], [(10, "- 2017 예", 70), (90, "산", 16)], [(10, "- 2018 예", 70), (90, "산", 16)]],
+])
+def test_list_markers_and_spaced_letters_are_not_sub_columns(names):
+    """과목 칸의 글머리 번호('I.' '1.' '가.' '(1)')와 과목명, 자간 벌린 한 글자('자 산', 관보 계속비 표의 '- 2016 예 산')는 같은 자리에
+    되풀이돼도 열이 아니다."""
+    items, grid = account_rows(names)
+    table = table_of(items, grid)
+    assert texts_of(table) == [["과목", "금액"]] + [[" ".join(text for _, text, _ in line), f"{r},000"] for r, line in enumerate(names, start=1)]
+
+
+@pytest.mark.parametrize("parts", [
+    [["1,234", "(5.6%)"], ["2,345", "(7.8%)"], ["3,456", "(9.0%)"]],
+    [["1,234원", "(5.6%)"], ["2,345원", "(7.8%)"], ["3,456원", "(9.0%)"]],
+    [["2026.", "11.", "24."], ["2026.", "11.", "25."], ["2026.", "12.", "01."]],
+    [["042-", "123-", "4567"], ["042-", "234-", "5678"], ["042-", "345-", "6789"]],
+])
+def test_pieces_of_one_field_in_ruled_rows_are_not_sub_columns(parts):
+    """행마다 가로선이 있는 표에서도 한 필드의 조각(금액·비율, 날짜, 전화번호)은 머리글이 없으면 열로 쪼개지 않는다. 단위 붙은 금액
+    ('1,234원 (5.6%)')도 숫자 조각이다. 하위 열의 숫자 판정이 단위를 몰라 글자 열로 보고 '1,234원 | (5.6%)'로 갈랐다(Codex 검토 6)."""
+    items = [box(10, 2, "구분", w=40), box(120, 2, "값", w=40), box(250, 2, "상태", w=40)]
+    for k, line in enumerate(parts, start=1):
+        items.append(box(10, 2 + 20 * k, LABELS[k - 1], w=30))
+        x = 90
+        for part in line:
+            items.append(box(x, 2 + 20 * k, part, w=8 * len(part)))
+            x += 8 * len(part) + 10
+        items.append(box(250, 2 + 20 * k, "완료", w=30))
+    table = table_of(items, ruled_rows(4, ((0, 80), (80, 240), (240, 320))))
+    assert texts_of(table) == [["구분", "값", "상태"]] + [[LABELS[k], " ".join(line), "완료"] for k, line in enumerate(parts)]
+
+
+# ---------- 칸 안 하위 열의 오판 막기(2026-11-27 코드 검토 지적) ----------
+# assert_well_formed는 글자 수만 견주어 어순 뒤집힘·칸 옮김을 놓친다. 아래 시험은 행·열마다의 글자와 병합 범위(spans_of)를 본다.
+
+def note_table(rows, heights=None, header=("번호", "담당"), right=400):
+    """번호 칸(0~80)과 내용 칸(80~right)의 표. 맨 위는 머리글 행이고 rows는 본문 행마다 [(x, 행 위에서의 y, 글자, 폭)]이다."""
+    heights = heights or [20] * (len(rows) + 1)
+    tops = [sum(heights[:k]) for k in range(len(heights) + 1)]
+    cells = [(r, c, 1, 1, x0, tops[r], x1, tops[r + 1]) for r in range(len(heights)) for c, (x0, x1) in enumerate(((0, 80), (80, right)))]
+    items = [box(10, 2, header[0], w=40), box(200, 2, header[1], w=12 * len(header[1]))]
+    for r, line in enumerate(rows, start=1):
+        items.append(box(10, tops[r] + 2, str(r), w=10))
+        items += [box(x, tops[r] + 2 + dy, text, w=w) for x, dy, text, w in line]
+    return items, grid_of(len(heights), 2, cells)
+
+
+MONTH_ROWS = [["구분", "7월", "8월", "9월"], ["가", "1", "2", "3"], ["나", "4", "5", "6"], ["다", "7", "8", "9"]]
+
+
+def monthly_rows(extra, height=20):
+    """행마다 가로선이 있는 '7월 8월 9월' 하위 열 표(하위 열 경계 155, 215) 아래에 '라' 행 하나를 더한다. extra는 그 행의 [(x, 행 위에서의 y,
+    글자, 폭)], height는 그 행의 높이다."""
+    heights = [20, 20, 20, 20, height]
+    tops = [sum(heights[:k]) for k in range(len(heights) + 1)]
+    cells = [(r, c, 1, 1, x0, tops[r], x1, tops[r + 1]) for r in range(len(heights)) for c, (x0, x1) in enumerate(((0, 100), (100, 280)))]
+    items = SUB_HEADER + body([("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9")]) + [box(10, 82, "라")]
+    items += [box(x, 82 + dy, text, w=w) for x, dy, text, w in extra]
+    return items, grid_of(len(heights), 2, cells)
+
+
+def test_multi_line_cell_keeps_its_reading_order_under_sub_columns():
+    """다른 행에서 찾은 하위 열 경계는 한 조각이 다른 조각 아래에만 놓인 여러 줄 칸을 나누지 않는다. 첫 줄 오른쪽 '승인은', 둘째 줄
+    왼쪽 '추후 공지'를 열로 나누면 '추후 공지 | 승인은'으로 뒤집혔다(Codex 검토 4)."""
+    items, grid = monthly_rows([(235, 0, "승인은", 36), (110, 20, "추후 공지", 40)], height=40)
+    assert spans_of(table_of(items, grid)) == MONTH_ROWS + [["라", "승인은 추후 공지<1x3>"]]
+
+
+def test_three_line_note_zigzagging_across_sub_columns_keeps_its_reading_order():
+    """오른쪽 '승인은', 왼쪽 '별도로', 오른쪽 '안내한다'로 감긴 세 줄 칸은 조각마다의 글자가 같은 높이에 함께 놓인 적이 없다. 조각의 맨
+    윗변~맨 아랫변 구간으로 재면 오른쪽 조각이 둘째 줄 높이까지 덮어 나란하다고 보고 '별도로 | 승인은 안내한다'로 뒤집었다(Codex 2차 검토 3)."""
+    items, grid = monthly_rows([(235, 0, "승인은", 36), (110, 20, "별도로", 36), (235, 40, "안내한다", 48)], height=60)
+    assert spans_of(table_of(items, grid)) == MONTH_ROWS + [["라", "승인은 별도로 안내한다<1x3>"]]
+
+
+def test_sentence_across_sub_columns_keeps_its_cell_merged():
+    """하위 열 경계를 깊이 지나는 문장 상자가 든 칸은 세 열에 걸친 병합 칸으로 남는다."""
+    items, grid = monthly_rows([(105, 0, "※ 9월 자료는 잠정치입니다", 150)])
+    table = table_of(items, grid)
+    assert spans_of(table) == MONTH_ROWS + [["라", "※ 9월 자료는 잠정치입니다<1x3>"]]
+    assert_well_formed(table, items)
+
+
+def test_two_line_header_cell_with_bands_side_by_side_is_split():
+    """여러 줄 칸이어도 조각마다의 글자가 나란하면 나눈다. '7월' 아래에만 감긴 '(잠정)'이 있는 머리글은 '8월 9월'과 첫 줄에 함께 놓인다."""
+    cells = [(0, 0, 1, 1, 0, 0, 100, 40), (0, 1, 1, 1, 100, 0, 280, 40)]
+    cells += [(r, c, 1, 1, x0, 20 + 20 * r, x1, 40 + 20 * r) for r in range(1, 4) for c, (x0, x1) in enumerate(((0, 100), (100, 280)))]
+    items = SUB_HEADER + [box(110, 22, "(잠정)", w=30)]
+    for k, line in enumerate((("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9"))):
+        items += [box(10, 42 + 20 * k, LABELS[k])] + [box(x, 42 + 20 * k, text) for x, text in zip((115, 175, 235), line)]
+    assert spans_of(table_of(items, grid_of(4, 2, cells))) == [["구분", "7월 (잠정)", "8월", "9월"]] + MONTH_ROWS[1:]
+
+
+def monthly_table(title):
+    """'7월 8월 9월' 하위 열 머리글과 숫자 세 행. title이면 그 위 행에 넓은 상위 제목 상자 하나가 있다."""
+    cells = [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(5) for c, (x0, x1) in enumerate(((0, 100), (100, 280)))]
+    items = [box(10, 22, "구분", w=40), box(115, 22, "7월"), box(175, 22, "8월"), box(235, 22, "9월")]
+    items += [box(130, 2, "월별 처리 건수 집계", w=120)] if title else []
+    for k, line in enumerate((("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9"))):
+        items += [box(10, 42 + 20 * k, LABELS[k])] + [box(x, 42 + 20 * k, text) for x, text in zip((115, 175, 235), line)]
+    return items, grid_of(5, 2, cells)
+
+
+def test_empty_cell_under_sub_columns_stays_one_merged_cell():
+    """하위 열로 나눈 열의 빈 칸은 나누지 않고 하위 열 모두에 걸친 병합 칸으로 둔다."""
+    items, grid = monthly_rows([])
+    table = table_of(items, grid)
+    assert spans_of(table) == MONTH_ROWS + [["라", "<1x3>"]]
+    assert_well_formed(table, items)
+
+
+def test_long_grid_with_sub_columns_in_a_few_rows_keeps_its_empty_rows_whole():
+    """긴 격자의 첫 네 행에만 하위 열이 있으면 빈 아래 행은 나누지 않는다. 모두 나누면 500행 x 2열이 출력 6만여 칸이 되어 상자 1,024개에
+    수 초가 걸렸다(Codex 2차 검토 계산량)."""
+    rows, subs = 60, 10
+    cells = [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(rows) for c, (x0, x1) in enumerate(((0, 100), (100, 420)))]
+    items = [box(10, 20 * r + 2, f"행{r}", w=40) for r in range(rows)]
+    items += [box(110 + 30 * k, 20 * r + 2, f"{k}월" if r == 0 else str(r * 7 + k)) for r in range(4) for k in range(subs)]
+    table = table_of(items, grid_of(rows, 2, cells))
+    assert [len(row) for row in spans_of(table)] == [1 + subs] * 4 + [2] * (rows - 4)
+    assert_well_formed(table, items)
+
+
+def test_wide_title_above_a_sub_header_keeps_the_sub_columns():
+    """하위 열 머리글 위의 넓은 상위 제목은 띠를 합치지 않고 병합 칸으로 남는다. 제목이 띠를 합치면 '8월 9월'이 한 칸이 됐다(Codex 7)."""
+    assert spans_of(table_of(*monthly_table(True))) == [["", "월별 처리 건수 집계<1x3>"]] + MONTH_ROWS
+    assert texts_of(table_of(*monthly_table(False)))[1:] == MONTH_ROWS
+
+
+def test_note_wrapped_over_two_lines_is_not_a_sub_header():
+    """다른 줄에 감긴 설명('금액은' / '잠정치')은 띠마다 상자가 하나씩이어도 한 줄의 머리글이 아니다. 머리글로 보면 아래 '1,234 (5.6%)'가
+    열로 갈렸다(Codex 7)."""
+    cells = [(0, 0, 1, 1, 0, 0, 80, 40), (0, 1, 1, 1, 80, 0, 300, 40)]
+    cells += [(r, c, 1, 1, x0, 20 + 20 * r, x1, 40 + 20 * r) for r in range(1, 4) for c, (x0, x1) in enumerate(((0, 80), (80, 300)))]
+    items = [box(10, 2, "구분", w=40), box(100, 2, "금액은", w=40), box(200, 22, "잠정치", w=40)]
+    for k, (amount, share) in enumerate((("1,234", "(5.6%)"), ("2,345", "(7.8%)"), ("3,456", "(9.0%)"))):
+        items += [box(10, 42 + 20 * k, LABELS[k]), box(100, 42 + 20 * k, amount, w=40), box(200, 42 + 20 * k, share, w=48)]
+    assert spans_of(table_of(items, grid_of(4, 2, cells))) == [["구분", "금액은 잠정치"], ["가", "1,234 (5.6%)"], ["나", "2,345 (7.8%)"],
+                                                               ["다", "3,456 (9.0%)"]]
+
+
+def test_note_zigzagging_over_three_lines_is_not_a_sub_header():
+    """오른쪽 '금액은', 왼쪽 '잠정치', 오른쪽 '입니다'로 감긴 세 줄 설명은 띠마다의 글자가 같은 높이에 함께 놓인 적이 없어 머리글이 아니다.
+    띠마다 맨 윗변~맨 아랫변 한 구간으로 재면 오른쪽 띠가 둘째 줄 높이까지 덮어 나란하다고 보고 아래 '1,234 (5.6%)'를 갈랐다(Codex 2차 검토 3)."""
+    cells = [(0, 0, 1, 1, 0, 0, 80, 60), (0, 1, 1, 1, 80, 0, 300, 60)]
+    cells += [(r, c, 1, 1, x0, 40 + 20 * r, x1, 60 + 20 * r) for r in range(1, 4) for c, (x0, x1) in enumerate(((0, 80), (80, 300)))]
+    items = [box(10, 2, "구분", w=40), box(200, 2, "금액은", w=40), box(100, 22, "잠정치", w=40), box(200, 42, "입니다", w=40)]
+    for k, (amount, share) in enumerate((("1,234", "(5.6%)"), ("2,345", "(7.8%)"), ("3,456", "(9.0%)"))):
+        items += [box(10, 62 + 20 * k, LABELS[k]), box(100, 62 + 20 * k, amount, w=40), box(200, 62 + 20 * k, share, w=48)]
+    assert spans_of(table_of(items, grid_of(4, 2, cells))) == [["구분", "금액은 잠정치 입니다"], ["가", "1,234 (5.6%)"], ["나", "2,345 (7.8%)"],
+                                                               ["다", "3,456 (9.0%)"]]
+
+
+def test_sub_header_half_a_line_higher_still_counts():
+    """한 칸 머리글의 글자가 반 줄 어긋나도('7월'이 '8월 9월'보다 반 줄 위) 띠마다 나란하면 한 줄 머리글이다(벤치 v2 tables 156728866_p046의
+    '전 체' / '남자 여자'). 아래위로 놓인 감긴 설명과 달리 띠마다의 글자가 함께 걸치는 높이가 있다."""
+    cells = [(0, 0, 1, 1, 0, 0, 100, 30), (0, 1, 1, 1, 100, 0, 280, 30)]
+    cells += [(r, c, 1, 1, x0, 10 + 20 * r, x1, 30 + 20 * r) for r in range(1, 4) for c, (x0, x1) in enumerate(((0, 100), (100, 280)))]
+    items = [box(10, 6, "구분", w=40), box(115, 2, "7월"), box(175, 12, "8월"), box(235, 12, "9월")]
+    for k, line in enumerate((("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9"))):
+        items += [box(10, 32 + 20 * k, LABELS[k])] + [box(x, 32 + 20 * k, text) for x, text in zip((115, 175, 235), line)]
+    assert spans_of(table_of(items, grid_of(4, 2, cells))) == [["구분", "7월", "8월", "9월"], ["가", "1", "2", "3"], ["나", "4", "5", "6"],
+                                                               ["다", "7", "8", "9"]]
+
+
+def test_few_rows_with_a_second_box_do_not_split_the_column():
+    """12행 가운데 3행만 '보류 (예산 부족)'처럼 둘째 상자가 같은 자리에서 시작해도 열이 아니다(머리글 없는 글자 열은 나누지 않는다)."""
+    rows = [[(100, 0, "보류", 28), (150, 0, "(예산 부족)", 70)] if k in (3, 7, 11) else [(100, 0, ("완료", "진행 중", "예정")[k % 3], 40)]
+            for k in range(1, 13)]
+    items, grid = note_table(rows, header=("번호", "비고"))
+    assert spans_of(table_of(items, grid)) == [["번호", "비고"]] + [[str(k), " ".join(text for _, _, text, _ in line)] for k, line in enumerate(rows, start=1)]
+
+
+@pytest.mark.parametrize("rows", [
+    [[(100, 0, "성명", 28), (150, 0, name, 42), (210, 0, "(인)", 26)] for name in ("홍길동", "김민수", "이서연")],
+    [[(100, 0, f"제{k}호", 36), (150, 0, "검토 사항", 60)] for k in (1, 2, 3)],
+    [[(100, 0, f"제{k}조", 36), (150, 0, title, 60)] for k, title in ((1, "목적"), (2, "정의"), (3, "적용 범위"))],
+    [[(100, 0, "2026년", 42), (150, 0, month, 28), (190, 0, day, 28)] for month, day in (("11월", "24일"), ("12월", "1일"), ("1월", "15일"))],
+    [[(100, 0, phone, 90), (200, 0, extension, 56)] for phone, extension in
+     (("042-123-4567", "(내선 24)"), ("042-234-5678", "(내선 31)"), ("042-345-6789", "(내선 47)"))],
+    [[(100, 0, "□ 예", 30), (180, 0, "□ 아니오", 50)] for _ in range(4)],
+    [[(100, 0, name, 42), (220, 0, mark, 26)] for name, mark in (("홍길동", "(합)"), ("김민수", "(인)"), ("이서연", "서명"), ("박지훈", "(서명)"))],
+])
+def test_one_field_of_a_form_is_not_split_into_sub_columns(rows):
+    """서식의 한 필드(같은 이름표 '성명', 서명·날인 표시, 조항·호 번호와 제목, 날짜, 전화와 내선, 행마다 같은 선택지)는 같은 자리에 되풀이돼도
+    열이 아니다(Codex 8, Claude 검토 재현)."""
+    items, grid = note_table(rows)
+    assert spans_of(table_of(items, grid)) == [["번호", "담당"]] + [[str(k), " ".join(text for _, _, text, _ in line)]
+                                                                for k, line in enumerate(rows, start=1)]
+
+
+@pytest.mark.parametrize("text, marker", [("가.", True), ("하)", True), ("(나)", True), ("(12)", True), ("I.", True),
+                                          ("합.", False), ("(합)", False), ("한)", False), ("(인)", False), ("(서명)", False)])
+def test_list_markers_are_the_fourteen_letters_only(text, marker):
+    """글머리 번호의 한글은 '가 나 다 … 하' 14자다. '[가-하]'는 그 사이 한글 음절 1만여 자라 '(인)'·'(서명)'은 번호, '(합)'은 값이 됐다(Claude 6)."""
+    assert (_LIST_NUMBER.fullmatch(text) is not None) == marker
+
+
+# ---------- 단위가 붙은 수의 쌓인 행(2026-11-27) ----------
+
+FUND = [("○ 자체수입", "23,943,000,000 원", "○ 사업비", "20,940,000,000 원"), ("○ 정부내부수입", "- 원", "○ 기금운영비", "- 원"),
+        ("○ 차입금", "- 원", "○ 정부내부지출", "- 원"), ("○ 여유자금회수 등", "14,537,000,000 원", "○ 여유자금운용 등", "17,540,000,000 원")]
+
+
+def test_amounts_with_a_unit_split_the_budget_rows():
+    """관보 기금 운용계획표: 조달·운용 항목과 금액('23,943,000,000 원', 값 없는 '- 원')이 행 사이 가로선 없이 한 칸씩 쌓였다.
+    단위가 붙었다고 숫자 줄로 보지 않으면 한 칸이 되어 항목을 다 읽은 뒤 금액을 읽었다(벤치 v2 관보 p157, 2026-11-27)."""
+    cells = [(0, 0, 1, 2, 0, 0, 440, 20), (0, 2, 1, 2, 440, 0, 880, 20)]
+    cells += [(1, c, 1, 1, 220 * c, 20, 220 * c + 220, 110) for c in range(4)]
+    items = [box(160, 2, "자 금 조 달", w=100), box(600, 2, "자 금 운 용", w=100)]
+    for k, (source, money, use, spent) in enumerate(FUND):
+        y = 24 + 20 * k
+        items += [box(10, y, source, w=12 * len(source)), box(430 - 9 * len(money), y, money, w=9 * len(money)),
+                  box(450, y, use, w=12 * len(use)), box(870 - 9 * len(spent), y, spent, w=9 * len(spent))]
+    table = table_of(items, grid_of(2, 4, cells))
+    assert texts_of(table) == [["자 금 조 달", "", "자 금 운 용", ""]] + [list(line) for line in FUND]
+    assert_well_formed(table, items)
+
+
+def test_counts_with_a_unit_split_the_rows():
+    """'795건'처럼 단위가 붙은 건수가 쌓인 칸도 숫자 줄이다(벤치 v2 표 156755999_p002, 2026-11-27)."""
+    rows = [("LG에너지솔루션", "배터리 교환 아이디어", "795건"), ("주성엔지니어링", "에너지 부족 아이디어", "577건"),
+            ("싸이노스", "부품 세정 아이디어", "519건"), ("과기정통부", "AI 에이전트 아이디어", "1,315건")]
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 110)))
+             for c, (x0, x1) in enumerate(((0, 120), (120, 320), (320, 400)))]
+    items = [box(30, 2, "소관", w=40), box(200, 2, "주제", w=40), box(340, 2, "건수", w=40)]
+    for k, line in enumerate(rows):
+        items += [box(x, 24 + 20 * k, text, w=w) for x, text, w in zip((10, 130, 340), line, (100, 150, 50))]
+    table = table_of(items, grid_of(2, 3, cells))
+    assert texts_of(table) == [["소관", "주제", "건수"]] + [list(line) for line in rows]
+
+
+@pytest.mark.parametrize("texts", [["795건"], ["23,943,000,000 원"], ["- 원"], ["- 건"], ["1,234천원", "56 백만원"], ["3 매", "12가구"],
+                                   ["9,494 1,390 원"], ["(12) 명"]])
+def test_number_line_allows_a_unit_after_each_number(texts):
+    assert _is_number_line([box(10 + 30 * k, 0, text) for k, text in enumerate(texts)])
+
+
+@pytest.mark.parametrize("texts", [["3명이 5개를"], ["원"], ["원", "원"], ["-", "원"], ["가구"], ["1개 시·도"], ["795건수"], ["합계 12건"],
+                                   ["(  ) 명"], ["... 명"], ["()명"],
+                                   ["20대"], ["1회"], ["101호"], ["1세대"], ["3 대 1"], ["100 대 200"]])
+def test_number_line_rejects_units_without_a_number_and_numbers_in_words(texts):
+    """단위만 있는 줄('원')과 글 속의 수('3명이 5개를')는 숫자 줄이 아니다. 단위는 수와 같은 상자에서 수 바로 뒤에만 온다. 단위 앞에는
+    숫자가 있어야 하고 숫자 없이는 값 없는 '- 원'만 받는다(서식 빈칸 '(  ) 명'은 수가 아니다, Codex 검토 9). '20대' '1회' '101호'
+    '1세대'는 행·열 이름이라 단위로 받지 않는다(Claude 검토 5·9, 띄어 쓴 '3 대 1'은 비율이다)."""
+    items = [box(10 + 30 * k, 0, text) for k, text in enumerate(texts)]
+    assert not _is_number_line(items) and not _is_single_number(items)
+
+
+@pytest.mark.parametrize("labels", [("20대", "30대", "40대", "50대"), ("1회", "2회", "3회", "4회"), ("101호", "102호", "103호", "104호"),
+                                    ("1세대", "2세대", "3세대", "4세대"), ("1명", "2명", "3명", "4명"), ("1개", "2개", "3개", "4개"),
+                                    ("구분", "1명", "2명", "3명 이상")])
+@pytest.mark.parametrize("offset", [10, 6])
+def test_row_names_like_age_groups_keep_the_half_line_guard(labels, offset):
+    """행 이름이 '20대'·'1회'·'101호'·'1세대'여도 숫자가 반 줄 어긋난 한 행은 나누지 않는다. 이런 낱말을 단위 붙은 수로 받으면 행 이름이
+    숫자 줄이 되어 글자 칸이 없어지고 높이 맞춤 판단(ROW_ALIGN)을 건너뛰어, 숫자가 다른 나이대와 짝지어진 7행이 됐다(Claude 검토 5).
+    단위로 받는 '1명'·'2개'가 행 이름이어도(가구원 수별 표) 칸마다 줄 수가 다르면 줄 수가 다른 칸끼리 높이가 맞는 줄이 있어야 나눈다
+    (Codex 2차 검토 4)."""
+    items, grid = adverse_events_row(offset, labels)
+    assert texts_of(table_of(items, grid)) == [["이상반응", "투여군", "대조군"],
+                                               [" ".join(labels), "13 (13.1%) 11 (11.1%) 10 (10.1%)", "11 (11.2%) 6 (6.1%) 11 (11.2%)"]]
+
+
+def test_unit_row_names_level_with_their_counts_still_split():
+    """행 이름이 '1명'처럼 숫자 줄이고 칸마다 줄 수가 달라도, 줄 수가 다른 칸끼리 높이가 맞는 줄이 있으면 쌓인 행으로 나눈다."""
+    items, grid = adverse_events_row(0, ("1명", "2명", "3명", "4명"))
+    assert texts_of(table_of(items, grid))[1:] == [["1명", "", ""], ["2명", "13 (13.1%)", "11 (11.2%)"], ["3명", "11 (11.1%)", "6 (6.1%)"],
+                                                   ["4명", "10 (10.1%)", "11 (11.2%)"]]
+
+
+def test_age_group_rows_level_with_their_counts_still_split():
+    """나이대 행 이름('30대')이 건수('54명')와 같은 높이에 놓이면 쌓인 행으로 나눈다(벤치 v2 tables 156760717_p001의 연령별 칸 꼴)."""
+    rows = [("20대 이하", "29명", "(22.3%)"), ("30대", "54명", "(41.5%)"), ("40대", "29명", "(22.3%)")]
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 90)))
+             for c, (x0, x1) in enumerate(((0, 100), (100, 180), (180, 260)))]
+    items = [box(10, 2, "연령", w=40), box(120, 2, "인원", w=40), box(200, 2, "비율", w=40)]
+    for k, line in enumerate(rows):
+        items += [box(x, 24 + 20 * k, text, w=8 * len(text)) for x, text in zip((10, 120, 190), line)]
+    assert texts_of(table_of(items, grid_of(2, 3, cells))) == [["연령", "인원", "비율"]] + [list(line) for line in rows]
+
+
+def test_blank_count_fields_beside_a_wrapped_note_stay_one_row():
+    """숫자 없는 서식 빈칸 '(  ) 명' 세 줄은 쌓인 숫자 줄이 아니다. 옆에 감긴 설명('예상 인원은 / 추후 조사해 / 기입합니다')과 함께 한
+    행이다(Codex 검토 9)."""
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 90)))
+             for c, (x0, x1) in enumerate(((0, 100), (100, 220), (220, 300)))]
+    items = [box(10, 2, "구분", w=40), box(140, 2, "설명", w=40), box(240, 2, "인원", w=40), box(10, 44, "참석자", w=40)]
+    items += [box(110, 24 + 20 * k, text, w=80) for k, text in enumerate(("예상 인원은", "추후 조사해", "기입합니다"))]
+    items += [box(240, 24 + 20 * k, "(  ) 명", w=50) for k in range(3)]
+    assert texts_of(table_of(items, grid_of(2, 3, cells))) == [["구분", "설명", "인원"],
+                                                               ["참석자", "예상 인원은 추후 조사해 기입합니다", "(  ) 명 (  ) 명 (  ) 명"]]
+
+
+@pytest.mark.parametrize("unit", ["", "건"])
+def test_counts_with_a_unit_under_a_sub_header_in_ruled_rows_become_table_columns(unit):
+    """행마다 가로선이 있는 표에서 '1월 | 2월' 머리글 아래 오른쪽 맞춤 수는 단위('12건')가 붙어도 표의 열이다. 하위 열의 숫자 판정이 단위를
+    몰라 본문 줄까지 머리글로 보고 한 열로 합쳤다(Codex 검토 6)."""
+    values = [("12", "5"), ("1,234", "12,345"), ("123", "678")]
+    items = [box(10, 2, "구분", w=40), box(140, 2, "1월"), box(220, 2, "2월")]
+    for k, line in enumerate(values, start=1):
+        left, right = (text + unit for text in line)
+        items += [box(10, 2 + 20 * k, LABELS[k - 1]), box(170 - 8 * len(left), 2 + 20 * k, left, w=8 * len(left)),
+                  box(250 - 8 * len(right), 2 + 20 * k, right, w=8 * len(right))]
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 280))))
+    assert texts_of(table) == [["구분", "1월", "2월"]] + [[LABELS[k], line[0] + unit, line[1] + unit] for k, line in enumerate(values)]
+
+
+@pytest.mark.parametrize("unit", ["원", ""])
+def test_missing_values_under_a_sub_header_are_not_a_header(unit):
+    """값 없는 '- 원'·'-'만 든 행은 하위 열 머리글이 아니다. 숫자 줄(_is_number_line)은 '- 원'을 값으로 보는데 하위 열 판정은 숫자를 요구해
+    그 행을 머리글로 보았고, 본문 증거가 세 줄에서 두 줄로 줄어 '1월 2월'과 금액이 한 칸에 모였다(Codex 2차 검토 6)."""
+    values = [("1,234", "12,345"), ("-", "-"), ("123", "678")]
+    values = [tuple(f"{text} {unit}" if text == "-" and unit else text + unit for text in line) for line in values]
+    items = [box(10, 2, "구분", w=40), box(140, 2, "1월"), box(220, 2, "2월")]
+    for k, (left, right) in enumerate(values, start=1):
+        items += [box(10, 2 + 20 * k, LABELS[k - 1]), box(170 - 8 * len(left), 2 + 20 * k, left, w=8 * len(left)),
+                  box(250 - 8 * len(right), 2 + 20 * k, right, w=8 * len(right))]
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 280))))
+    assert texts_of(table) == [["구분", "1월", "2월"]] + [[LABELS[k], *line] for k, line in enumerate(values)]
+
+
+def test_two_line_cells_count_a_number_with_its_unit_as_one_number():
+    """두 줄만 쌓인 칸은 상자마다 수 하나여야 한다. 단위가 붙은 수 하나는 수 하나이고, 수 둘에 단위가 붙은 상자는 아니다."""
+    assert _is_single_number([box(0, 0, "23,943,000,000 원", w=120)]) and _is_single_number([box(0, 0, "795건")])
+    assert _is_single_number([box(0, 0, "- 원")])
+    assert not _is_single_number([box(0, 0, "9,494 1,390 원", w=90)])
+
+
+def test_counts_with_a_unit_are_numbers_for_split_bands_and_sub_columns():
+    """단위 붙은 수는 가짜 행 경계 걷기(_without_split_bands)와 쌓인 행의 하위 열(_sub_bands)에서도 숫자 줄이다. 쌓인 행 판단만
+    단위를 받으면 한 열에만 선 가짜 경계 때문에 쌓인 행을 찾고도 묶음을 합치지 못하고, 하위 열 머리글 아래 건수를 한 칸에 둔다."""
+    counts = [("가", "1건", "2건", "3건"), ("나", "4건", "5건", "6건"), ("다", "7건", "8건", "9건")]
+    banded = table_of(HEADER4 + lines_at(counts), band_grid(4, {2: (46,)}))
+    assert texts_of(banded) == [["구분", "2023", "2024", "2025"]] + [list(line) for line in counts]
+    table = table_of(SUB_HEADER + body([line[1:] for line in counts]), sub_column_grid())
+    assert texts_of(table) == [["구분", "7월", "8월", "9월"]] + [list(line) for line in counts]
+
+
+def test_text_with_counts_inside_a_cell_stays_one_row():
+    """글 속에 수가 든 줄('3명이 5개를 만들었다')이 쌓인 칸은 감긴 문장일 수 있어 나누지 않는다."""
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 90)))
+             for c, (x0, x1) in enumerate(((0, 100), (100, 340)))]
+    labels, lines = ["만들기", "고치기", "검사"], ["3명이 5개를 만들고", "2명이 4개를 고쳐", "1명이 검사했다"]
+    items = [box(10, 2, "구분", w=40), box(200, 2, "내용", w=40)]
+    items += [box(10, 24 + 20 * k, label, w=40) for k, label in enumerate(labels)]
+    items += [box(110, 24 + 20 * k, text, w=12 * len(text)) for k, text in enumerate(lines)]
+    assert texts_of(table_of(items, grid_of(2, 2, cells))) == [["구분", "내용"], [" ".join(labels), " ".join(lines)]]
+
+
+# ---------- 3차 검토 지적(2026-11-27, 수정 5) ----------
+
+STAFF_HEAD = [(100, "직위", 28), (160, "성명", 28), (220, "전화", 28), (330, "담당 업무", 60)]
+STAFF_ROWS = [("과 장", "조현준", "4505", "예산 총괄"), ("사무관", "김민수", "4512", "기금 운용 계획"), ("주무관", "이서연", "4513", "성과 평가")]
+
+
+def staff_table(last, tail):
+    """번호 칸과 직위·성명·전화·담당 업무가 세로선 없이 놓인 칸의 표. 마지막 행은 두 줄이고, 담당 업무 끝말 tail이 칸 왼쪽 끝으로 감긴다."""
+    heights = [20] * (len(STAFF_ROWS) + 1) + [40]
+    tops = [sum(heights[:k]) for k in range(len(heights) + 1)]
+    cells = [(r, c, 1, 1, x0, tops[r], x1, tops[r + 1]) for r in range(len(heights)) for c, (x0, x1) in enumerate(((0, 80), (80, 460)))]
+    widths = [w for _, _, w in STAFF_HEAD]
+    items = [box(10, 2, "번호", w=30)] + [box(x, 2, text, w=w) for x, text, w in STAFF_HEAD]
+    for r, line in enumerate(STAFF_ROWS + [last], start=1):
+        items.append(box(10, tops[r] + 2, str(r), w=10))
+        items += [box(x, tops[r] + 2, text, w=w) for (x, _, _), text, w in zip(STAFF_HEAD, line, widths[:3] + [125 if r > len(STAFF_ROWS) else 60])]
+    items.append(box(100, tops[-2] + 22, tail, w=11 * len(tail)))
+    return items, grid_of(len(heights), 2, cells)
+
+
+@pytest.mark.parametrize("tail", ["총괄", "관리 총괄"])
+def test_wrapped_last_words_under_sub_columns_keep_the_row_merged(tail):
+    """머리글 있는 하위 열(직위·성명·전화·담당 업무) 아래 본문 칸에서 담당 업무의 끝말이 칸 왼쪽 끝으로 감기면 그 칸은 나누지 않는다.
+    나누면 끝말이 첫 하위 열(직위)에 붙어 '주무관 총괄'이 되었다(Claude 3차 검토). 본문의 여러 줄 칸은 줄마다 모든 조각을 채울 때만 나눈다."""
+    items, grid = staff_table(("주무관", "박지훈", "4514", "예산 편성 및 집행"), tail)
+    table = table_of(items, grid)
+    assert spans_of(table) == ([["번호", "직위", "성명", "전화", "담당 업무"]] + [[str(r), *line] for r, line in enumerate(STAFF_ROWS, start=1)]
+                               + [["4", f"주무관 박지훈 4514 예산 편성 및 집행 {tail}<1x4>"]])
+    assert_well_formed(table, items)
+
+
+@pytest.mark.parametrize("extra, text", [
+    ([(235, 0, "승인은", 36), (110, 15, "별도로", 36), (235, 30, "안내한다", 48)], "승인은 별도로 안내한다"),
+    ([(105, 0, "※", 12), (235, 0, "승인은", 36), (110, 20, "별도 안내", 48)], "※ 승인은 별도 안내"),
+])
+def test_wrapped_note_in_a_body_row_keeps_its_reading_order(extra, text):
+    """감긴 설명은 줄 상자가 1화소 겹쳐도(15화소 간격의 16화소 상자) 문장 순서대로 한 칸이다. 첫 줄이 '※'와 '승인은' 두 상자여도 같다.
+    어느 한 높이에서만 겹쳐도 칸 전체를 하위 열로 나누면 '별도로 | 빈칸 | 승인은 안내한다', '※ 별도 안내 | 승인은'이 되었다(Codex 3차 검토 3)."""
+    items, grid = monthly_rows(extra, height=60)
+    assert spans_of(table_of(items, grid)) == MONTH_ROWS + [["라", f"{text}<1x3>"]]
+
+
+def test_first_body_row_with_a_wrapped_word_follows_the_body_rule():
+    """머리글 바로 아래 첫 본문 행이 두 줄 칸이어도 본문 행이다. 첫 한 줄짜리 본문 줄을 맨 위 본문 행으로 삼으면 그 위의 두 줄 칸이 머리글
+    쪽이 되어 감긴 '(겸)'이 8월 열로 갔다(3차 검토 뒤 무작위 시험)."""
+    cells = [(0, 0, 1, 1, 0, 0, 100, 20), (0, 1, 1, 1, 100, 0, 280, 20), (1, 0, 1, 1, 0, 20, 100, 60), (1, 1, 1, 1, 100, 20, 280, 60)]
+    cells += [(r, c, 1, 1, x0, 20 + 20 * r, x1, 40 + 20 * r) for r in range(2, 5) for c, (x0, x1) in enumerate(((0, 100), (100, 280)))]
+    items = SUB_HEADER + [box(10, 22, "가"), box(115, 22, "1"), box(175, 22, "2"), box(235, 22, "3"), box(175, 42, "(겸)", w=24)]
+    for k, line in enumerate((("4", "5", "6"), ("7", "8", "9"), ("10", "11", "12"))):
+        items += [box(10, 62 + 20 * k, "나다라"[k])] + [box(x, 62 + 20 * k, text) for x, text in zip((115, 175, 235), line)]
+    assert spans_of(table_of(items, grid_of(5, 2, cells))) == [["구분", "7월", "8월", "9월"], ["가", "1 2 3 (겸)<1x3>"], ["나", "4", "5", "6"],
+                                                               ["다", "7", "8", "9"], ["라", "10", "11", "12"]]
+
+
+def test_two_line_body_cell_filling_every_sub_column_is_split():
+    """본문의 두 줄 칸도 줄마다 모든 하위 열을 채우면 나눈다(값 아래 '잠정'·'확정' 표시)."""
+    extra = [(115, 0, "10", 20), (175, 0, "11", 20), (235, 0, "12", 20), (113, 20, "잠정", 24), (173, 20, "잠정", 24), (233, 20, "확정", 24)]
+    items, grid = monthly_rows(extra, height=40)
+    assert spans_of(table_of(items, grid)) == MONTH_ROWS + [["라", "10 잠정", "11 잠정", "12 확정"]]
+
+
+@pytest.mark.parametrize("title", [
+    [(112, "※", 12), (130, "월별 처리 건수 집계", 120)],
+    [(120, "월별 처리", 60), (185, "건수 집계", 60)],
+    [(110, "처리", 30), (200, "(단위: 건)", 70)],
+])
+def test_title_in_two_boxes_above_a_sub_header_keeps_the_sub_columns(title):
+    """하위 열 머리글 위 제목이 '※'와 제목, 두 낱말, '(단위: 건)'처럼 두 상자로 읽혀도 띠를 합치지 않는다. 띠는 숫자 토막이 든 본문 후보
+    줄로만 만들고 머리글은 그 띠에 맞춘다. 제목 상자가 띠를 합치면 '7월 | 8월 9월'이 되었다(Codex 2차 검토 6b, Claude 3차 검토)."""
+    items, grid = monthly_table(False)
+    items = [box(x, 2, text, w=w) for x, text, w in title] + items
+    assert spans_of(table_of(items, grid)) == [["", " ".join(text for _, text, _ in title) + "<1x3>"]] + MONTH_ROWS
+
+
+def test_header_box_over_two_sub_columns_still_finds_the_sub_columns():
+    """하위 열 머리글 상자 하나가 하위 열 둘에 걸쳐 읽혀도('0~9세 : 10~19세', 점선 통계표) 머리글 줄로 띠를 합쳐 나머지 하위 열은 나눈다. 숫자
+    줄로만 띠를 만들면 머리글이 띠를 채우지 못해 하위 열을 모두 잃었다(stat edge-dev-dot-044)."""
+    items = [box(10, 2, "구분", w=40), box(105, 2, "0~9세 : 10~19세", w=95), box(225, 2, "20~29세", w=42), box(285, 2, "30~39세", w=42)]
+    values = [("1", "2", "3", "4"), ("5", "6", "7", "8"), ("9", "10", "11", "12")]
+    for k, line in enumerate(values, start=1):
+        items += [box(10, 2 + 20 * k, LABELS[k - 1])] + [box(x, 2 + 20 * k, text, w=30) for x, text in zip((110, 170, 230, 290), line)]
+    table = table_of(items, ruled_rows(4, ((0, 100), (100, 400))))
+    assert spans_of(table) == [["구분", "0~9세 : 10~19세", "20~29세", "30~39세"]] + [[LABELS[k], f"{a} {b}", c, d] for k, (a, b, c, d) in enumerate(values)]
+
+
+def test_group_title_inside_one_sub_column_spans_all_of_them():
+    """하위 열 머리글 위의 묶음 제목('2023년')이 가운데 하위 열 안에만 놓여도 세 하위 열에 걸친 병합 칸이다. 증거 줄 위의 칸은 상자가 모두
+    한 조각에 들면 나누지 않는다(나누면 '2023년'이 8월 열에만 붙는다)."""
+    items, grid = monthly_table(False)
+    items = [box(170, 2, "2023년", w=40)] + items
+    assert spans_of(table_of(items, grid)) == [["", "2023년<1x3>"]] + MONTH_ROWS
+
+
+def test_two_number_rows_under_a_sub_header_stay_in_one_cell():
+    """하위 열 머리글 아래 숫자 줄이 둘뿐이면 우연히 맞은 자리일 수 있어 나누지 않는다(OPEN_COLUMN_LINES 이상이어야 한다)."""
+    items = SUB_HEADER + body([("1", "2", "3"), ("4", "5", "6")])
+    assert texts_of(table_of(items, ruled_rows(3, ((0, 100), (100, 280))))) == [["구분", "7월 8월 9월"], ["가", "1 2 3"], ["나", "4 5 6"]]
+
+
+def two_column_staff(header, rows):
+    """번호 칸(0~80)과 세로선 없이 두 필드가 놓인 칸(80~300). header는 머리글 두 상자, rows는 행마다 [(x, 글자, 폭)]이다."""
+    cells = [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(len(rows) + 1) for c, (x0, x1) in enumerate(((0, 80), (80, 300)))]
+    items = [box(10, 2, "번호", w=30)] + [box(x, 2, text, w=w) for x, text, w in header]
+    for r, line in enumerate(rows, start=1):
+        items += [box(10, 2 + 20 * r, str(r), w=10)] + [box(x, 2 + 20 * r, text, w=w) for x, text, w in line]
+    return items, grid_of(len(rows) + 1, 2, cells)
+
+
+def test_name_and_extension_header_words_are_two_columns():
+    """머리글 '성명 | 내선'은 한 필드가 아니라 두 열의 머리글이다. 숫자 없는 '내선'까지 앞 토막과 한 필드로 보아 머리글만 '성명 내선' 병합 칸이
+    되고 본문은 나뉘었다(Codex 3차 검토 사소). 한 필드인 내선 표시는 번호가 붙은 '(내선 24)'다."""
+    rows = [[(100, name, 42), (200, extension, 32)] for name, extension in (("홍길동", "4512"), ("김민수", "4513"), ("이서연", "4514"))]
+    items, grid = two_column_staff([(100, "성명", 28), (200, "내선", 28)], rows)
+    assert spans_of(table_of(items, grid)) == [["번호", "성명", "내선"]] + [[str(r), line[0][1], line[1][1]] for r, line in enumerate(rows, start=1)]
+
+
+def test_extension_after_a_phone_number_is_not_cut_by_a_sub_column():
+    """'전화 | 비고' 하위 열 아래에서 전화번호 뒤의 '(내선 24)'가 비고 열 자리까지 뻗어도 전화번호와 한 필드다. 나누면 '(내선 24)'가 비고 열로
+    갔다(서식의 한 필드, _one_field)."""
+    rows = [[(100, phone, 100), (240, "완료", 28)] for phone in ("042-123-4567", "042-234-5678", "042-345-6789")]
+    rows.append([(100, "042-456-7890", 100), (205, "(내선 24)", 56)])
+    items, grid = two_column_staff([(100, "전화", 28), (240, "비고", 28)], rows)
+    assert spans_of(table_of(items, grid)) == ([["번호", "전화", "비고"]] + [[str(r), line[0][1], "완료"] for r, line in enumerate(rows[:3], start=1)]
+                                               + [["4", "042-456-7890 (내선 24)<1x2>"]])
+
+
+def wide_unit_table(subs):
+    """3행 x 2열 격자의 둘째 열에 세로선 없는 하위 열 subs개: 하위 열 머리글 행, 한 줄짜리 소계 행, '1건'처럼 단위 붙은 값이 세 줄 쌓인 행."""
+    width = 100 + 24 * subs + 20
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 40), (40, 110)))
+             for c, (x0, x1) in enumerate(((0, 100), (100, width)))]
+    items = [box(10, 2, "구분", w=40), box(10, 22, "소계", w=40)] + [box(10, 44 + 20 * line, LABELS[line], w=12) for line in range(3)]
+    items += [box(104 + 24 * k, 2, f"{k % 12 + 1}월", w=18) for k in range(subs)] + [box(104 + 24 * k, 22, f"{k + 3}건", w=18) for k in range(subs)]
+    items += [box(104 + 24 * k, 44 + 20 * line, f"{line + 1}건", w=18) for line in range(3) for k in range(subs)]
+    return items, grid_of(3, 2, cells)
+
+
+def test_wide_table_with_unit_counts_finds_each_box_column_once(monkeypatch):
+    """하위 열 220개의 넓은 표에서 상자마다 소속 하위 열을 한 번씩만 찾는다. 한 줄짜리 머리글·소계 행을 내보낼 때 하위 열마다 모든 상자의
+    열을 다시 찾아 상자 1,105개에 _column_of가 9만 8천 번 불리고 2.2초가 걸렸다(Codex 3차 검토 1)."""
+    import screen_text.layout as layout
+    lookups = [0]
+    real_column_of, real_finder = layout._column_of, layout._band_finder
+
+    def column_of(*args):
+        lookups[0] += 1
+        return real_column_of(*args)
+
+    def band_finder(bands):
+        find = real_finder(bands)
+
+        def counted(item):
+            lookups[0] += 1
+            return find(item)
+        return counted
+    monkeypatch.setattr(layout, "_column_of", column_of)
+    monkeypatch.setattr(layout, "_band_finder", band_finder)
+    items, grid = wide_unit_table(220)
+    table = table_of(items, grid)
+    assert [len(row) for row in spans_of(table)] == [221] * 5
+    assert texts_of(table)[2][:3] == ["가", "1건", "1건"]
+    assert lookups[0] <= 5 * len(items)
+
+
+@pytest.mark.parametrize("offset", [10, 6])
+def test_one_missing_value_does_not_release_the_half_line_guard(offset):
+    """행 이름이 '1명'(숫자 줄)인 칸 옆에서 대조군 값 하나가 빠져 숫자 칸끼리 줄 수가 달라도, 숫자 줄이 행 이름과 반 줄 어긋나면 한 행이다.
+    줄 수가 다른 숫자 칸끼리 높이가 맞는 것만 보면 나눠 '1명'이 값 없는 행, 다음 행이 이름 없는 '13 (13.1%)'가 되었다(Codex 3차 검토 2)."""
+    items, grid = adverse_events_row(offset, ("1명", "2명", "3명", "4명"))
+    items = [item for item in items if not (item.x == 225 and item.y == 84 - offset)]
+    assert texts_of(table_of(items, grid)) == [["이상반응", "투여군", "대조군"],
+                                               ["1명 2명 3명 4명", "13 (13.1%) 11 (11.1%) 10 (10.1%)", "11 (11.2%) 6 (6.1%)"]]
+
+
+def household_row(offset):
+    """가구원 수별 표의 한 행: '1명' '2명' '3명' 세 줄 옆에 가구 수·비율 세 줄이 offset 화소 위에 놓인다(줄 수가 같다)."""
+    cells = [(r, c, 1, 1, x0, top, x1, bottom) for r, (top, bottom) in enumerate(((0, 20), (20, 90)))
+             for c, (x0, x1) in enumerate(((0, 120), (120, 220), (220, 320)))]
+    items = [box(10, 2, "가구원", w=60), box(130, 2, "가구", w=50), box(230, 2, "비율", w=50)]
+    items += [box(10, 24 + 20 * k, f"{k + 1}명", w=30) for k in range(3)]
+    for k, (count, share) in enumerate((("1,234", "12.3%"), ("2,345", "23.4%"), ("3,456", "34.5%"))):
+        items += [box(130, 24 + 20 * k - offset, count, w=50), box(230, 24 + 20 * k - offset, share, w=50)]
+    return items, grid_of(2, 3, cells)
+
+
+def test_numbers_more_than_half_a_line_above_same_count_row_names_stay_one_row():
+    """줄 수가 같아도 숫자 줄이 행 이름('1명')보다 반 줄 넘게 위에 놓여 한 줄로 묶이지 않으면 짝지을 수 없어 한 행으로 둔다. 나누면 행 이름
+    줄과 숫자 줄이 번갈아 놓인 여섯 행이 되었다(Claude 3차 검토)."""
+    items, grid = household_row(10)
+    assert texts_of(table_of(items, grid)) == [["가구원", "가구", "비율"], ["1명 2명 3명", "1,234 2,345 3,456", "12.3% 23.4% 34.5%"]]
+
+
+def test_numbers_slightly_above_same_count_row_names_still_split():
+    """줄 수가 같은 칸의 숫자 줄이 행 이름과 한 줄로 묶이는 만큼(6화소) 위면 차례대로 짝지어 나눈다."""
+    items, grid = household_row(6)
+    assert texts_of(table_of(items, grid))[1:] == [["1명", "1,234", "12.3%"], ["2명", "2,345", "23.4%"], ["3명", "3,456", "34.5%"]]
+
+
+def test_one_missing_value_beside_level_row_names_still_splits():
+    """값 하나가 빠져도 숫자 줄이 행 이름('2명' '3명' '4명')과 같은 높이면 쌓인 행으로 나눈다."""
+    items, grid = adverse_events_row(0, ("1명", "2명", "3명", "4명"))
+    items = [item for item in items if not (item.x == 225 and item.y == 84)]
+    assert texts_of(table_of(items, grid))[1:] == [["1명", "", ""], ["2명", "13 (13.1%)", "11 (11.2%)"], ["3명", "11 (11.1%)", "6 (6.1%)"],
+                                                   ["4명", "10 (10.1%)", ""]]
+
+
+def test_sub_headers_of_two_neighbour_groups_are_both_headers():
+    """이웃한 두 하위 열 묶음('증감' | '증감률')의 머리글 '전 체 | 남자 | 여자'는 서로의 행 이름이 아니다. 숫자 열을 이름 열로 보면 오른쪽 묶음의
+    머리글 때문에 왼쪽 묶음의 머리글이 본문 행이 되어 하위 열을 잃었다(벤치 v2 tables 156728866_p046)."""
+    columns = ((0, 180), (180, 360), (360, 440))
+    cells = [(0, 0, 1, 1, 0, 0, 180, 20), (0, 1, 1, 1, 180, 0, 360, 20), (0, 2, 2, 1, 360, 0, 440, 40)]
+    cells += [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(1, 5) for c, (x0, x1) in enumerate(columns[:2])]
+    cells += [(r, 2, 1, 1, 360, 20 * r, 440, 20 * r + 20) for r in range(2, 5)]
+    items = [box(40, 2, "증감", w=40), box(220, 2, "증감률", w=50), box(380, 12, "산업", w=40)]
+    for left in (0, 180):
+        items += [box(left + 10, 22, "전 체", w=30), box(left + 70, 22, "남자", w=30), box(left + 130, 22, "여자", w=30)]
+    rows = [("11.1", "-6.6", "17.7", "0.5", "-0.6", "1.9", "전체"), ("0.3", "0.2", "0.1", "3.1", "3.1", "3.1", "A"),
+            ("-0.1", "-0.1", "0.0", "-6.9", "-7.8", "-1.3", "B")]
+    for r, line in enumerate(rows, start=2):
+        items += [box(x, 20 * r + 2, text, w=28) for x, text in zip((10, 70, 130, 190, 250, 310), line[:6])] + [box(380, 20 * r + 2, line[6], w=28)]
+    assert spans_of(table_of(items, grid_of(5, 3, cells))) == [["증감<1x3>", "증감률<1x3>", "산업<2x1>"], ["전 체", "남자", "여자"] * 2,
+                                                               *[list(line) for line in rows]]
+
+
+def test_first_body_row_with_two_words_is_not_a_sub_header():
+    """머리글이 한 상자('금액(비중)')인 칸에서 첫 본문 행만 '미집계 | (잠정)' 두 글자 상자여도 그 행은 하위 열 머리글이 아니다. 행 이름 칸의
+    머리글('구분')이 이미 위에 있는 행은 본문 행이다. 머리글로 보면 모든 행의 금액과 비중이 열로 갈렸다(Codex 3차 검토 6)."""
+    cells = [(r, c, 1, 1, x0, 20 * r, x1, 20 * r + 20) for r in range(5) for c, (x0, x1) in enumerate(((0, 80), (80, 300)))]
+    items = [box(10, 2, "구분", w=40), box(130, 2, "금액(비중)", w=80)]
+    rows = [("미집계", "(잠정)"), ("1,234", "(5.6%)"), ("2,345", "(7.8%)"), ("3,456", "(9.0%)")]
+    for r, (amount, share) in enumerate(rows, start=1):
+        items += [box(10, 2 + 20 * r, "가나다라"[r - 1], w=12), box(100, 2 + 20 * r, amount, w=8 * len(amount)), box(200, 2 + 20 * r, share, w=8 * len(share))]
+    assert texts_of(table_of(items, grid_of(5, 2, cells))) == [["구분", "금액(비중)"]] + [["가나다라"[r], f"{a} {b}"] for r, (a, b) in enumerate(rows)]
