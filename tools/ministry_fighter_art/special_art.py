@@ -44,6 +44,7 @@ class Redraw:
     guide: str
     feet: str
     woman: bool = False
+    character: str = ""                  # 시트의 캐릭터(비우면 키와 같다. 한 캐릭터의 두 번째 일은 키를 따로: foreign_toss)
 
 
 REDRAWS = {
@@ -122,7 +123,38 @@ REDRAWS = {
         feet="Never jump. Both feet stay flat on the ground; steps are small, feet at most shoulder width apart.",
         woman=True,
     ),
+    # 잡기가 진짜 붙잡아 던지게(2026-11-27): 반갑게 악수가 잡은 뒤 이어 가는 넘기기. 상대는 게임이 그린다
+    "foreign_toss": Redraw(
+        character="foreign",
+        anim="special_handshake_toss",
+        title="friendly handshake throw (spin and slam)",
+        summary=("after catching the opponent's hand in a handshake she keeps hold of it, pulls, swings the clasped "
+                 "hand in a big circle over her head and slams it down in front of her. The opponent is NOT drawn "
+                 "(the game draws the opponent being carried): draw only her, with her throwing hand clearly "
+                 "gripping an invisible hand."),
+        poses=(
+            ("ht_grip", "her right hand reaching forward at chest height in a firm handshake grip, smiling, upright"),
+            ("ht_pull", "pulling the clasped hand back toward her shoulder while turning her body a little, "
+                        "the other hand coming to the same wrist"),
+            ("ht_swing", "both hands together raised high above her head, swinging the clasped hand over her head in "
+                         "a big circle, body upright"),
+            ("ht_slam", "both hands brought down in front of her to hip height as if slamming someone to the floor "
+                        "in front of her, upper body upright, knees slightly bent"),
+            ("ht_settle", "standing upright again, smoothing her jacket with both hands, calm smile"),
+        ),
+        hands=("The throwing hand is closed in a handshake grip around an invisible hand (fingers curled, thumb over "
+               "the top); in ht_pull, ht_swing and ht_slam her other hand holds the same wrist."),
+        effect="No effects at all.",
+        guide="there is no red outline: this move has no hit box.",
+        feet="Never jump. Both feet stay flat on the ground; she pivots on her feet, feet at most shoulder width apart.",
+        woman=True,
+    ),
 }
+
+
+def who(key: str) -> str:
+    """다시 그릴 일(키)의 시트 캐릭터."""
+    return REDRAWS[key].character or key
 
 
 @dataclass(frozen=True)
@@ -141,12 +173,12 @@ class Measured:
     heights: tuple                       # 장마다 그림 키 ÷ 대기 키
 
 
-def _pose_ids(character: str) -> tuple:
-    return tuple(pose for pose, _text in REDRAWS[character].poses)
+def _pose_ids(key: str) -> tuple:
+    return tuple(pose for pose, _text in REDRAWS[key].poses)
 
 
-def _check_count(character: str, manifest: dict) -> list:
-    redraw = REDRAWS[character]
+def _check_count(key: str, manifest: dict) -> list:
+    redraw, character = REDRAWS[key], key
     cells = list(manifest["animations"][redraw.anim])
     if len(cells) != len(redraw.poses):
         raise ValueError(f"{character} {redraw.anim}: 시트 {len(cells)}장, 동작안 {len(redraw.poses)}장")
@@ -166,9 +198,10 @@ def replace_special(character: str, strip: Path, *, source: Path = FINE, out: Pa
     strip = Path(strip)
     if strip.parent.name != "generated":
         raise ValueError(f"{strip}: Codex 그림은 <후보 폴더>/generated/ 안에 있어야 합니다")
-    redraw = REDRAWS[character]
+    key, character = character, who(character)
+    redraw = REDRAWS[key]
     image, manifest = hd_align._load(Path(source), character)
-    cells = _check_count(character, manifest)
+    cells = _check_count(key, manifest)
     px = hd_align.rgba(image)
     solid = px[:, :, 3] >= OPAQUE
     if len(np.unique(px[solid][:, :3], axis=0)) > 256:
@@ -176,7 +209,7 @@ def replace_special(character: str, strip: Path, *, source: Path = FINE, out: Pa
     idle = hd_align.cell_pixels(px, manifest, manifest["animations"]["idle"][0])
     box = hd_pilot._box(idle)
     data = {"target_height": box[3] - box[1], "cell": manifest["cell"], "origin": manifest["origin"]}
-    ids = _pose_ids(character)
+    ids = _pose_ids(key)
     spec = {"file": strip.name, "columns": COLUMNS, "rows": ROWS, "reference_cell": 0,
             "poses": [{"id": pose} for pose in ids]}
     poses = hd_pilot._sheet_poses(strip.parent.parent, spec, data, hd_pilot._palette(px),
@@ -210,7 +243,7 @@ def measure(character: str, fine: Path, *, edition=None) -> Measured:
     """fine/<id> 새 그림 시트의 그 동작을 잰다."""
     if edition is None:
         edition = content.load_edition(content.data_folder())
-    anim = REDRAWS[character].anim
+    anim, character = REDRAWS[character].anim, who(character)
     fighter = edition.fighters[character]
     fine_sheet = hd_align.fine_sheet(Path(fine), character)
     probe = replace(fighter, sheet_hd=fine_sheet)
@@ -229,10 +262,11 @@ def measure(character: str, fine: Path, *, edition=None) -> Measured:
 
 
 # ── 준비물 ──
-def _heavy(character: str, edition) -> content.Move:
-    anim = REDRAWS[character].anim
-    moves = edition.fighters[character].moves
-    return next(move for name, move in moves.items() if move.anim == anim and name.endswith("_heavy"))
+def _heavy(key: str, edition) -> content.Move:
+    """그 동작을 쓰는 기술: 강 판이 있으면 강 판, 없으면(넘기기 동작) 그 하나."""
+    anim = REDRAWS[key].anim
+    moves = [(name, move) for name, move in edition.fighters[who(key)].moves.items() if move.anim == anim]
+    return next((move for name, move in moves if name.endswith("_heavy")), moves[0][1])
 
 
 def request(character: str, k: int) -> str:
@@ -253,7 +287,7 @@ def prepare(character: str, folder: Path, *, edition=None) -> Path:
     """Codex 후보 폴더 하나: canon·idle·walk·guide 그림, codex_prompt.md, 빈 generated/."""
     if edition is None:
         edition = content.load_edition(content.data_folder())
-    folder = Path(folder)
+    folder, key, character = Path(folder), character, who(character)
     (folder / "generated").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(CANON / f"{character}.png", folder / "canon.png")
     image, manifest = hd_align._load(FINE, character)
@@ -276,24 +310,25 @@ def prepare(character: str, folder: Path, *, edition=None) -> Path:
         b = to_board(ox + hit_right * scale, oy - bottom * scale)
         ImageDraw.Draw(idle_board).rectangle((*a, *b), outline=GUIDE_COLOR + (255,), width=k)
 
-    move = _heavy(character, edition)
+    move = _heavy(key, edition)
     for hit in move.hits:
         rectangle(hit.box)
     if move.projectile is not None:
         p = move.projectile
         rectangle((p.x + p.box[0], p.y + p.box[1], p.x + p.box[2], p.y + p.box[3]))
     idle_board.save(folder / "guide.png")
-    (folder / "codex_prompt.md").write_text(request(character, k), encoding="utf-8", newline="\n")
+    (folder / "codex_prompt.md").write_text(request(key, k), encoding="utf-8", newline="\n")
     return folder
 
 
 # ── 비교판 ──
-def _cells(folder: Path, character: str) -> tuple[list[np.ndarray], dict]:
+def _cells(folder: Path, key: str) -> tuple[list[np.ndarray], dict]:
+    character = who(key)
     with open(Path(folder) / f"{character}.json", encoding="utf-8") as handle:
         manifest = json.load(handle)
     with Image.open(Path(folder) / f"{character}.png") as image:
         px = np.asarray(image.convert("RGBA"))
-    return [hd_align.cell_pixels(px, manifest, cell) for cell in manifest["animations"][REDRAWS[character].anim]], \
+    return [hd_align.cell_pixels(px, manifest, cell) for cell in manifest["animations"][REDRAWS[key].anim]], \
         manifest
 
 
@@ -345,7 +380,7 @@ def board(rows: list, path: Path, *, edition=None) -> None:
     draw = ImageDraw.Draw(image)
     y = 0
     for character, lines, (cx0, cy0, cx1, cy1), marks in blocks:
-        draw.text((6, y + 2), f"{sheet.CHARACTERS[character].label} ({character}) {REDRAWS[character].anim}",
+        draw.text((6, y + 2), f"{sheet.CHARACTERS[who(character)].label} ({character}) {REDRAWS[character].anim}",
                   font=launch_art._font(18, True), fill=(32, 40, 59, 255))
         y += text_h
         for title, frames, manifest, numbers in lines:

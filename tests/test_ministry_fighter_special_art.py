@@ -60,14 +60,14 @@ def _strip(character: str, folder: Path, tall: int | None = None) -> Path:
     return path
 
 
-@pytest.mark.parametrize("character", sorted(special_art.REDRAWS))
-def test_redraw_plan_matches_the_sheet(character):
+@pytest.mark.parametrize("key", sorted(special_art.REDRAWS))
+def test_redraw_plan_matches_the_sheet(key):
     """동작안의 장 수가 새 그림·도트 시트의 그 동작 장 수와 같고(그래서 자료·도트 시트를 바꾸지 않는다), 그 칸을 다른
-    동작이 같이 쓰지 않는다."""
-    redraw = special_art.REDRAWS[character]
+    동작이 같이 쓰지 않는다. 다시 그릴 일의 키는 캐릭터와 다를 수 있다(외교부 넘기기 foreign_toss)."""
+    redraw, character = special_art.REDRAWS[key], special_art.who(key)
     fine, dot = _listing(DATA / "sprites_hd", character), _listing(DATA / "sprites", character)
     assert len(redraw.poses) == len(fine["animations"][redraw.anim]) == len(dot["animations"][redraw.anim])
-    assert special_art._check_count(character, fine) == fine["animations"][redraw.anim]
+    assert special_art._check_count(key, fine) == fine["animations"][redraw.anim]
     assert len({pose for pose, _text in redraw.poses}) == len(redraw.poses)
 
 
@@ -113,10 +113,10 @@ def test_measure_reads_every_version_of_the_move(qapp, tmp_path, edition):
     assert isinstance(measured.walls, int) and isinstance(measured.worse, tuple)
 
 
-@pytest.mark.parametrize("character", sorted(special_art.REDRAWS))
-def test_request_lists_every_pose_then_idle_fillers(character):
-    redraw = special_art.REDRAWS[character]
-    text = special_art.request(character, 4)
+@pytest.mark.parametrize("key", sorted(special_art.REDRAWS))
+def test_request_lists_every_pose_then_idle_fillers(key):
+    redraw = special_art.REDRAWS[key]
+    text = special_art.request(key, 4)
     assert "{" not in text and "}" not in text
     assert "Keep each fighter exactly as in the attached reference illustration" in text
     numbered = [line for line in text.splitlines() if line[:2].rstrip(".").isdigit() and ". " in line[:4]]
@@ -139,6 +139,28 @@ def test_prepare_writes_the_codex_inputs(qapp, tmp_path, edition):
     guide = _png(folder / "guide.png")
     assert np.all(guide[:, :, :3] == special_art.GUIDE_COLOR, axis=2).any()   # 소리 탄 나오는 자리
     assert "ev_kneel" in (folder / "codex_prompt.md").read_text(encoding="utf-8")
+
+
+def test_foreign_toss_is_its_own_job_on_the_foreign_sheet():
+    redraw = special_art.REDRAWS["foreign_toss"]
+    assert special_art.who("foreign_toss") == "foreign" and special_art.who("culture") == "culture"
+    assert redraw.anim == "special_handshake_toss" and redraw.woman and len(redraw.poses) == 5
+
+
+def test_prepare_draws_no_box_for_a_move_without_hits(qapp, tmp_path, edition):
+    folder = special_art.prepare("foreign_toss", tmp_path / "a", edition=edition)
+    guide = _png(folder / "guide.png")
+    assert not np.all(guide[:, :, :3] == special_art.GUIDE_COLOR, axis=2).any()   # 판정 상자 없음
+    canon = ROOT / "tools" / "ministry_fighter_art" / "reference" / "foreign.png"
+    assert (folder / "canon.png").read_bytes() == canon.read_bytes()
+    assert "ht_swing" in (folder / "codex_prompt.md").read_text(encoding="utf-8")
+
+
+def test_replace_and_measure_a_toss_job(qapp, tmp_path, edition):
+    done = special_art.replace_special("foreign_toss", _strip("foreign", tmp_path / "cand"), out=tmp_path / "out")
+    assert done.cells == tuple(_listing(DATA / "sprites_hd", "foreign")["animations"]["special_handshake_toss"])
+    measured = special_art.measure("foreign_toss", tmp_path / "out", edition=edition)
+    assert measured.reach == () and len(measured.heights) == 5
 
 
 def test_board_draws_one_block_per_character(qapp, tmp_path, edition):
@@ -166,8 +188,11 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
 REDRAWN = ("culture", "interior", "foreign")       # 다시 그린 그림을 넣은 캐릭터
 
 
+PENDING = ("foreign_toss",)                         # 동작안은 있으나 아직 고르지 않은 일(넣으면 REDRAWN으로 옮긴다)
+
+
 def test_redrawn_list_is_the_plan():
-    assert set(REDRAWN) == set(special_art.REDRAWS)
+    assert set(REDRAWN) | set(PENDING) == set(special_art.REDRAWS) and not set(REDRAWN) & set(PENDING)
 
 
 @pytest.mark.parametrize("character", REDRAWN)
