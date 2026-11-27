@@ -17,9 +17,9 @@ from pathlib import Path
 from ministry_fighter.content import ContentError, Edition, _read
 from ministry_fighter.content import webp_size as image_size   # WebP 머리의 (폭, 높이), 풀지 않는다
 
-SCENE_KEYS = ("wake", "dusk", "night", "captain", "spring", "credits")
-LINE_KEYS = ("wake", "dusk", "night", "spring")          # 글 띠가 있는 장면(주장 장면은 captains, 크레딧은 credits)
-COMMON = ("dusk", "night", "spring")
+SCENE_KEYS = ("wake", "dusk", "night", "comfort", "captain", "spring", "credits")   # comfort: '내민 손'(2026-11-27)
+LINE_KEYS = ("wake", "dusk", "night", "comfort", "spring")   # 글 띠가 있는 장면(주장 장면은 captains, 크레딧은 credits)
+COMMON = ("dusk", "night", "comfort", "spring")
 PICTURE_SIZE = (1344, 756)                               # 배율 6 화면(엔딩 설계 6.2)
 LIMIT_BYTES = 8 * 1024 * 1024                            # 엔딩 그림 전체 상한
 MIN_CREDITS = 4

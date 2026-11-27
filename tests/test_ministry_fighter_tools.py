@@ -1330,15 +1330,15 @@ def test_reel_writes_prologue_frames(qapp, tmp_path, capsys):
 
 
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
-    """엔딩 녹화는 86.5초(5190틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    """엔딩 녹화는 96.5초(5790틱, 내민 손 2026-11-27)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
-    assert len(list(folder.glob("*.png"))) == 5190 // reel.OPENING_STEP == 2595
+    assert len(list(folder.glob("*.png"))) == 5790 // reel.OPENING_STEP == 2895
 
 
 def test_ending_paint_times_cover_every_tick(qapp):
-    """그리기 시간은 엔딩 틱마다 하나씩(5190개), 모두 0 이상이다."""
+    """그리기 시간은 엔딩 틱마다 하나씩(5790개), 모두 0 이상이다."""
     times = reel.ending_paint_times("climate", k=1)
-    assert len(times) == 5190 and min(times) >= 0
+    assert len(times) == 5790 and min(times) >= 0
 
 
 def test_preview_can_start_at_the_ending():

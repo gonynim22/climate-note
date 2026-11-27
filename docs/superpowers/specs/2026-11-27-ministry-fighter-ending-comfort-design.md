@@ -21,7 +21,7 @@
 ## 4. 만드는 것
 
 - 자료: `ending.json` `scenes` 일곱(0, 540, 1440, 2100, 2700, 3300, 3960), `length` 5790, `lines.comfort` 두 줄. `ending.SCENE_KEYS`·`LINE_KEYS`·`COMMON`에 `comfort`.
-- 그림: `comfort.webp`·새 `night.webp`(1344×756, WebP 품질 90, `tools/dev_ministry_fighter_ending_art.py`), 엔딩 그림 전체 8MB 상한 안. 원본·요청서는 `output/design/ministry-fighter-ending/comfort/`·`night-fill/`.
+- 그림: `comfort.webp`·새 `night.webp`(1344×756, 지금 도구 값 WebP 품질 75, `tools/dev_ministry_fighter_ending_art.py`), 엔딩 그림 전체 8MB 상한 안. 원본·요청서는 `output/design/ministry-fighter-ending/comfort/`·`night-fill/`.
 - 장면: 그림이 아주 천천히 다가온다(1.0 → 1.05, 내 판단), 눈송이는 밤 장면보다 옅게(내 판단), 글 색은 밤 장면과 같은 `NIGHT`(내 판단). 움직임 끄기·겹쳐 바뀜·건너뛰기 규칙은 다른 그림 장면과 같다.
 - 곡: 겨울밤(11~14마디) 뒤 15~18마디에 위로 구간(받침·느린 반짝임, 마지막 마디에 밝은 화음으로 올라감), 주장·봄·크레딧은 네 마디씩 뒤로, 처음 한 번 30마디(75초). 곡을 다시 굽고 사용자는 영상으로 듣는다.
 

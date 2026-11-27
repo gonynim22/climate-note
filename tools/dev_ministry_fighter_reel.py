@@ -23,7 +23,7 @@
 - `--prelude LEFT:RIGHT [--boss]`: 겨루기 앞 연출(손질 다섯 2026-11-25). 맞수 짝이면 대진 소개 뒤 첫 판의 맞수
   말풍선부터, `--boss`면(RIGHT는 보스) 진화 장면 → 대진 소개 → 무대 변신부터 등장이 끝나고 1초까지를 게임 창과 같은
   그림으로 `<out>/prelude_frames/`와 `prelude.mp4`(초당 30장)에 낸다.
-- `--ending <주장>`: 그 주장의 엔딩 86.5초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
+- `--ending <주장>`: 그 주장의 엔딩 96.5초를 게임 창과 같은 그림으로 `<out>/ending_frames/`와 `ending.mp4`(초당 30장)에
   낸다. `--still`이면 움직임 끄기로, `--time`이면 배율 6에서 틱마다 그리는 시간도 잰다.
 - `--prologue <주장>`: 그 주장의 첫판 이야기 11.5초(4판 대회·첫판 이야기 설계 2026-11-26)를 게임 창과 같은 그림으로
   `<out>/prologue_frames/`와 `prologue.mp4`(초당 30장)에 낸다(견본 승인 영상). `--still`이면 움직임 끄기로.
@@ -87,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--prelude", metavar="LEFT:RIGHT",
                         help="겨루기 앞 연출을 녹화한다(맞수 짝, --boss면 RIGHT는 보스: 진화 장면부터, prelude_frames/).")
     parser.add_argument("--boss", action="store_true", help="--prelude: 보스 회전(진화 장면·무대 변신)으로.")
-    parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 86.5초를 녹화한다(ending_frames/, ending.mp4).")
+    parser.add_argument("--ending", metavar="ID", help="그 주장의 엔딩 96.5초를 녹화한다(ending_frames/, ending.mp4).")
     parser.add_argument("--prologue", metavar="ID", help="그 주장의 첫판 이야기를 녹화한다(prologue_frames/, prologue.mp4).")
     parser.add_argument("--still", action="store_true",
                         help="--ending·--prologue: 움직임 끄기(Windows '애니메이션 효과' 끔)로 그린다.")
@@ -623,7 +623,7 @@ def tour_game(seed: int = 0, stage: int | None = None):
 def write_tour(out: Path, seconds: int | None = None, seed: int = 0, clip: int | None = None,
                stage: int | None = None) -> Path:
     """대회 흐름을 녹화하고 장 폴더를 돌려준다: 제목 → 새 대회 → 기후부·국방부·기후부 → 대진 소개 → 겨루기 → 결과.
-    stage를 주면 그 회전에 저장된 대회를 이어 해 우승(최종 보스를 이기면 주장의 엔딩 86.5초를 거쳐)과 보스 열림
+    stage를 주면 그 회전에 저장된 대회를 이어 해 우승(최종 보스를 이기면 주장의 엔딩 96.5초를 거쳐)과 보스 열림
     알림까지."""
     painter, game = tour_game(seed, stage)                   # 앱 모듈 경로(src)를 여기서 넣는다
     from ministry_fighter.flow import RESULT_DELAY
@@ -902,7 +902,7 @@ def _ending_game(captain: str):
 
 
 def write_ending(captain: str, out: Path, k: int = 4, motion: bool = True) -> Path:
-    """엔딩 86.5초(엔딩 설계 5절)를 OPENING_STEP 틱마다 앱 그리기(k배)로 ending_frames/에 쓴다."""
+    """엔딩 96.5초(엔딩 설계 5절)를 OPENING_STEP 틱마다 앱 그리기(k배)로 ending_frames/에 쓴다."""
     painter, game, story = _ending_game(captain)
     folder = out / "ending_frames"
     folder.mkdir(parents=True, exist_ok=True)
