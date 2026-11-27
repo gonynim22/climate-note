@@ -1291,7 +1291,8 @@ def test_prologue_placeholder_writes_twenty_webp_pictures(tmp_path):
     from tools import dev_ministry_fighter_prologue_art as prologue_art
     assert prologue_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
     made = sorted(path.stem for path in tmp_path.glob("*.webp"))
-    assert made == sorted(f"prologue_{ident}" for ident in prologue_art.ROLL_CALL) and len(made) == 20
+    wanted = [f"prologue_{ident}" for ident in prologue_art.ROLL_CALL] + [f"prologue_{ident}_2" for ident in prologue_art.ROLL_CALL]
+    assert made == sorted(wanted) and len(made) == 40                    # 두 컷(설계 6.7)
     assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {(1344, 756)}
 
 
@@ -1312,6 +1313,11 @@ def test_prologue_prepare_crops_and_records(tmp_path, monkeypatch):
     assert recorded["climate"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
     with pytest.raises(ValueError):
         prologue_art.prepare(source, tmp_path / "out", "nobody")
+    second = prologue_art.prepare(source, tmp_path / "out", "climate", cut=2)          # 2컷(설계 6.7)
+    assert second == tmp_path / "out" / "prologue_climate_2.webp" and ending.image_size(second) == (1344, 756)
+    assert "climate_2" in json.loads(table.read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        prologue_art.prepare(source, tmp_path / "out", "climate", cut=3)
 
 
 def test_reel_writes_prologue_frames(qapp, tmp_path, capsys):

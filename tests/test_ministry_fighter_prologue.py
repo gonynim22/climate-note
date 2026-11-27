@@ -28,8 +28,8 @@ def _shipped_lines() -> dict:
 
 
 def _folder(tmp_path: Path, roll_call, *, size=(1344, 756), skip: str | None = None, pad: int = 0,
-            change=None) -> Path:
-    """실제 대사(prologue.json 사본)와 Pillow로 만든 그림 스물이 든 임시 data 폴더."""
+            change=None, skip_cut2: str | None = None) -> Path:
+    """실제 대사(prologue.json 사본)와 Pillow로 만든 그림 마흔(주장마다 1컷·2컷)이 든 임시 data 폴더."""
     base = tmp_path / "data" / "2026" / "prologue"
     base.mkdir(parents=True)
     raw = json.loads(LINES_JSON.read_text(encoding="utf-8"))
@@ -39,8 +39,9 @@ def _folder(tmp_path: Path, roll_call, *, size=(1344, 756), skip: str | None = N
     for entry in roll_call:
         if entry.id == skip:
             continue
-        path = base / f"prologue_{entry.id}.webp"
-        Image.new("RGB", size, (20, 30, 60)).save(path, "WEBP", quality=50)
+        Image.new("RGB", size, (20, 30, 60)).save(base / f"prologue_{entry.id}.webp", "WEBP", quality=50)
+        if entry.id != skip_cut2:
+            Image.new("RGB", size, (60, 30, 20)).save(base / f"prologue_{entry.id}_2.webp", "WEBP", quality=50)
     if pad:
         first = base / f"prologue_{roll_call[0].id}.webp"
         with open(first, "ab") as handle:
@@ -71,18 +72,23 @@ def test_each_line_fits_the_band(roll_call):
 
 def test_loads_with_pictures(tmp_path, roll_call):
     loaded = prologue.load_prologue(_folder(tmp_path, roll_call), roll_call)
-    assert set(loaded.lines) == set(loaded.pictures) == set(loaded.names) == {entry.id for entry in roll_call}
+    ids = {entry.id for entry in roll_call}
+    assert set(loaded.lines) == set(loaded.names) == ids
+    assert set(loaded.pictures) == ids | {f"{ident}_2" for ident in ids}          # 주장마다 1컷·2컷(설계 6.7)
     assert loaded.lines["climate"] == tuple(_shipped_lines()["climate"]["lines"])
     climate = next(entry for entry in roll_call if entry.id == "climate")
     assert loaded.names["climate"] == (climate.short_name, climate.accent)
     assert loaded.pictures["climate"].name == "prologue_climate.webp"
-    assert prologue.picture_name("climate") == "prologue:climate"
+    assert loaded.pictures["climate_2"].name == "prologue_climate_2.webp"
+    assert prologue.picture_name("climate") == prologue.picture_name("climate", 1) == "prologue:climate"
+    assert prologue.picture_name("climate", 2) == "prologue:climate_2"
+    assert prologue.CUTS == 2 and prologue.LIMIT_BYTES == 6 * 1024 * 1024
 
 
 def test_shipped_prologue_loads(roll_call):
     """실제 자료(대사와 그림 스물)가 읽힌다."""
     loaded = prologue.load_prologue(DATA, roll_call)
-    assert set(loaded.pictures) == {entry.id for entry in roll_call} and len(loaded.lines) == 20
+    assert len(loaded.pictures) == 40 and len(loaded.lines) == 20
 
 
 def _drop(ident):
@@ -101,6 +107,7 @@ def _set_lines(ident, lines):
     {"change": lambda raw: raw["captains"].update(nobody={"scene": "x", "lines": ["a", "b", "c"]})},   # 출전 순서 밖
     {"change": lambda raw: raw.update(captains=[1, 2])},                  # 형식
     {"skip": "budget"},                                                  # 그림 하나 없음
+    {"skip_cut2": "labor"},                                              # 2컷 하나 없음
     {"size": (1280, 720)},                                               # 그림 크기
     {"pad": prologue.LIMIT_BYTES},                                       # 그림 합계가 상한을 넘음
 ])

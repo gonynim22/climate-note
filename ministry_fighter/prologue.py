@@ -1,6 +1,7 @@
 """첫판 이야기 자료(4판 대회·첫판 이야기 설계 2026-11-26 6.5절). Qt·시계를 쓰지 않는다.
 
-data/<연도>/prologue/prologue.json과 그림 스물(prologue_<식별자>.webp)을 읽는다. 문제가 하나라도 있으면 ContentError를
+data/<연도>/prologue/prologue.json과 그림 마흔(주장마다 1컷 prologue_<식별자>.webp·2컷 prologue_<식별자>_2.webp, 두 컷 설계
+6.7 2026-11-27)을 읽는다. 문제가 하나라도 있으면 ContentError를
 내고, 창은 첫판 이야기 없이 대진 소개로 간다(게임은 그대로 열린다).
 
 - captains는 오프닝 출전 순서 스무 명 모두의 {scene(그림 설명, 개발용), lines(LINES줄)}이다. 말하는 사람은 늘 주장이라
@@ -19,7 +20,8 @@ from ministry_fighter.content import webp_size as image_size   # WebP 머리의 
 from ministry_fighter.ending import PICTURE_SIZE
 
 LINES = 3                                    # 주장마다 대사 줄 수(설계 6.5절, 늘리려면 설계를 고친다)
-LIMIT_BYTES = 5 * 1024 * 1024                # 첫판 이야기 그림 전체 상한(설계 6.5절)
+CUTS = 2                                     # 주장마다 그림 수(1컷·2컷, 설계 6.7절)
+LIMIT_BYTES = 6 * 1024 * 1024                # 첫판 이야기 그림 전체 상한(설계 6.5절 5MB → 6.7절 두 컷 6MB)
 PREFIX = "prologue:"                         # 그리기(render)가 푸는 그림 이름의 머리
 FADE_IN = 30                                 # 그림이 검은 화면에서 떠오르는 틱(0.5초, 화면 흐름 60틱/초)
 LINE_TICKS = 210                             # 대사 한 줄이 머무는 틱(3.5초)
@@ -31,7 +33,7 @@ LENGTH = FADE_IN + LINES * LINE_TICKS + FADE_OUT  # 690틱(11.5초)
 class Prologue:
     lines: dict                              # 식별자 → 대사 LINES줄(tuple)
     names: dict                              # 식별자 → (약칭, 대표색)
-    pictures: dict                           # 식별자 → 그림 Path
+    pictures: dict                           # 그림 열쇠(picture_key: `<식별자>`·`<식별자>_2`) → 그림 Path
 
 
 def line_start(index: int) -> int:
@@ -45,9 +47,14 @@ def skip_to(clock: int) -> int:
     return LENGTH if index + 1 >= LINES else line_start(index + 1)
 
 
-def picture_name(captain: str) -> str:
-    """그 주장의 첫판 이야기 그림 이름(render._picture_path가 pictures에서 찾는다)."""
-    return PREFIX + captain
+def picture_key(captain: str, cut: int) -> str:
+    """그림 열쇠: 1컷은 식별자 그대로, 2컷은 `<식별자>_2`(파일 prologue_<열쇠>.webp, 원본 해시 표의 열쇠도 같다)."""
+    return captain if cut == 1 else f"{captain}_{cut}"
+
+
+def picture_name(captain: str, cut: int = 1) -> str:
+    """그 주장의 cut번째 첫판 이야기 그림 이름(render._picture_path가 pictures에서 열쇠로 찾는다)."""
+    return PREFIX + picture_key(captain, cut)
 
 
 def _lines(captains: dict, names: dict, problems: list) -> dict:
@@ -71,15 +78,15 @@ def _lines(captains: dict, names: dict, problems: list) -> dict:
 
 def _pictures(base: Path, names: dict, problems: list) -> dict:
     found, total = {}, 0
-    for ident in names:
-        path = base / f"prologue_{ident}.webp"
+    for key in (picture_key(ident, cut) for ident in names for cut in range(1, CUTS + 1)):
+        path = base / f"prologue_{key}.webp"
         size = image_size(path) if path.is_file() else None
         if size is None:
             problems.append(f"prologue/{path.name}이 없거나 읽지 못했습니다")
         elif size != PICTURE_SIZE:
             problems.append(f"prologue/{path.name}은 {PICTURE_SIZE[0]}×{PICTURE_SIZE[1]}이어야 합니다({size[0]}×{size[1]})")
         else:
-            found[ident] = path
+            found[key] = path
             total += path.stat().st_size
     if total > LIMIT_BYTES:
         problems.append(f"첫판 이야기 그림이 모두 {total}바이트입니다({LIMIT_BYTES}바이트 이하여야 합니다)")

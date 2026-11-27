@@ -569,7 +569,7 @@ MINISTRY_FIGHTER_FILES = (
     "PySide6/plugins/imageformats/qwebp.dll",
 )
 MINISTRY_FIGHTER_ENDING_PICTURES = 24
-MINISTRY_FIGHTER_PROLOGUE_PICTURES = 20      # 첫판 이야기 그림(주장마다 한 장, 4판 대회·첫판 이야기 설계 2026-11-26)
+MINISTRY_FIGHTER_PROLOGUE_PICTURES = 40      # 첫판 이야기 그림(주장마다 1컷·2컷, 첫판 이야기 설계 6.7 2026-11-27)
 
 
 def _embedded_names(exe):
