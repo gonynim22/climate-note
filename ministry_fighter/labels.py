@@ -8,8 +8,9 @@ ROWS = {"equipped": ("장비", "몸"), "bare": ("손", "발")}             # 자
 STRENGTHS = {"light": "약", "heavy": "강"}
 VERSIONS = {"light": "약", "heavy": "강", "ex": "강화"}
 POSTURES = {"stand": "서서", "crouch": "앉아", "jump": "점프"}
-KEY_NAMES = {"main_light": "Z", "main_heavy": "X", "sub_light": "A", "sub_heavy": "S"}
-KEYS_HINT = "방향키 이동 · A S Z X 공격 · Esc 멈춤"
+# 키 이름이 든 문구는 틀이다(조작키 바꾸기 설계 2026-11-27 4절): Game.key_text가 {up}…{sub_heavy}·{dirs}를 지금 키 이름으로
+# 채운다(keymap.fill). 기본 배치에서는 바꾸기 전 글과 글자 하나 다르지 않다.
+KEYS_HINT = "{dirs} 이동 · {sub_light} {sub_heavy} {main_light} {main_heavy} 공격 · Esc 멈춤"
 LEVEL_NAMES = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}     # 컴퓨터 상대 난이도(cpu.LEVELS 순서)
 
 
@@ -28,23 +29,23 @@ PICK_TEAM = "세 명을 고르세요 · 첫째가 주장"
 PICK_ORDER = "나가는 순서를 고르세요"
 PICK_PRACTICE = "연습할 캐릭터를 고르세요"
 CAPTAIN = "주장"
-RESULT_NEXT = "Z: 다음 상대"                # 이김·짐·무승부 글은 hud.TEXT_WIN·TEXT_LOSE·TEXT_DRAW를 쓴다
+RESULT_NEXT = "{main_light}: 다음 상대"                # 이김·짐·무승부 글은 hud.TEXT_WIN·TEXT_LOSE·TEXT_DRAW를 쓴다
 RESULT_RETRY, RESULT_REORDER, RESULT_QUIT = "다시 겨루기", "순서 바꾸기", "그만두기"
 # 보스에게 지면 난이도를 낮추라는 안내(사용자 결정 2026-11-17). 줄은 `난이도 낮추기 · 쉬움`처럼 한 단계 아래 이름을 붙인다
 RESULT_EASIER = "난이도 낮추기"
 HINT_EASIER = "보스가 버거우면 난이도를 한 단계 낮춰 보세요"
 CHAMPION = "우승!"
-TO_TITLE = "Z: 제목으로"
+TO_TITLE = "{main_light}: 제목으로"
 NOTICE_NEWER = "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
-NOTICE_UNREADABLE = "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
+NOTICE_UNREADABLE = "저장한 대회를 읽지 못했습니다. {main_light}: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
 NOTICE_KEEP_FAILED = "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
-NOTICE_LOCKED = "다른 프로그램이 저장 파일을 쓰고 있어 읽지 못했습니다. Z: 이번에는 저장하지 않고 하기"
+NOTICE_LOCKED = "다른 프로그램이 저장 파일을 쓰고 있어 읽지 못했습니다. {main_light}: 이번에는 저장하지 않고 하기"
 STATUS_SAVE_FAILED = "저장하지 못했습니다"     # 창 아래 띠(쓰기가 실패해도 게임은 이어지고 다음 저장 시점에 다시 쓴다)
 
 # ── 멈춤 메뉴·기술표·안내(창에서 옮겼다. 글은 그대로) ──
 MENU_TITLE, MENU_RESUME, MENU_MOVES, MENU_RESTART = "멈춤", "계속하기", "기술표", "다시 겨루기"
-MENU_HINT = "↑↓ 고르기 · Z 확인 · Esc 계속"
-MOVES_HINT = "Z · X · Esc 돌아가기"
+MENU_HINT = "{up}{down} 고르기 · {main_light} 확인 · Esc 계속"
+MOVES_HINT = "{main_light} · {main_heavy} · Esc 돌아가기"
 NOTICE_CONTENT = "게임 자료를 읽지 못했습니다."
 MENU_DUMMY, MENU_TO_TITLE, MENU_QUIT = "상대", "제목으로", "그만두기"     # 연습 방의 상대 줄·대회 겨루기를 그만두기
 MENU_ARENA = "무대"                        # 연습 방의 무대 줄. 고르면 무대가 차례로 바뀐다(무대 설계 9절)
@@ -52,7 +53,13 @@ MENU_MUSIC, MUSIC_STATES = "음악", {True: "켬", False: "끔"}   # 설정의 �
 # 설정(효과음 설계 4.2절, 2026-11-20 사용자 "M 키 모르는 사람 있을 수도 있으니 설정에서"): 제목 메뉴 끝·멈춤 메뉴의 줄,
 # 열면 메뉴 자리에 음악·효과음·돌아가기 세 줄. 멈춤 쪽 머리글도 MENU_SETTINGS다
 MENU_SETTINGS, MENU_SFX, MENU_BACK = "설정", "효과음", "돌아가기"
-HINT_SETTINGS = "↑↓ 고르기 · Z 바꾸기 · X 돌아가기"
+# 조작키 화면(조작키 바꾸기 설계 2026-11-27 4절). 설정 줄 `조작키`(돌아가기 앞, 휴대폰 체험판에는 없다)
+MENU_KEYS, KEYS_TITLE, KEY_DEFAULTS = "조작키", "조작키 바꾸기", "기본값으로"
+KEY_ACTION_NAMES = {"up": "위", "down": "아래", "left": "왼쪽", "right": "오른쪽", "main_light": "장비 약",
+                    "main_heavy": "장비 강", "sub_light": "몸 약", "sub_heavy": "몸 강"}
+KEYS_HINT_SCREEN = "방향키 고르기 · Enter 바꾸기 · Esc 돌아가기"     # 조작키 화면은 방향키·Enter·Esc가 언제나 먹는다
+KEYS_WAITING, KEYS_REFUSED = "새 키를 누르세요 · Esc 그만두기", "쓸 수 없는 키입니다"
+HINT_SETTINGS = "{up}{down} 고르기 · {main_light} 바꾸기 · {main_heavy} 돌아가기"
 DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프", "attack": "번갈아 치기"}
 MOVES_FACING = "오른쪽 볼 때"                # 기술표 왼쪽 판 제목 줄 오른쪽(방향은 오른쪽을 볼 때 기준)
 MOVES_BASICS, MOVES_PICK = "기본 조작", "고르기"     # 기술표 첫 줄·↑↓ 키 옆 안내
@@ -78,11 +85,11 @@ DEMO_STANCE, DEMO_CAUGHT = "받는 자세", "닿으면 되받아침"     # 받�
 
 # ── 화면 배치(screens, A안 '층진 금속 틀')의 글 ──
 GAME_NAME = "정부대전"                       # 제목 판(연도는 연도판에서 붙인다)
-HINT_MENU = "↑↓ 고르기 · Z 확인"
-HINT_TITLE = "↑↓ 고르기 · Z 확인 · M 음악"     # 제목 화면 아래(제목 메뉴에는 음악 줄을 두지 않는다, 사용자 2026-11-18 '가')
+HINT_MENU = "{up}{down} 고르기 · {main_light} 확인"
+HINT_TITLE = "{up}{down} 고르기 · {main_light} 확인 · M 음악"     # 제목 화면 아래(제목 메뉴에는 음악 줄을 두지 않는다, 사용자 2026-11-18 '가')
 PICK_HEADINGS = {"team": "팀 짜기", "order": "순서 바꾸기", "practice": "연습"}
-PICK_HINT = "방향키 고르기 · Z 넣기 · X 빼기"
-PICK_HINT_FULL = "Z 확정 · X 빼기"
+PICK_HINT = "{dirs} 고르기 · {main_light} 넣기 · {main_heavy} 빼기"
+PICK_HINT_FULL = "{main_light} 확정 · {main_heavy} 빼기"
 STANCE_NAMES = {"equipped": "장비형", "bare": "맨몸형"}
 EMPTY_SEAT = "?"
 VERSUS = "VS"
@@ -104,10 +111,10 @@ ENDING_PARTNER = "함께한 부처"                # 본 칸 아래 띠: '기후
 ENDING_UNSEEN = "아직 보지 못한 엔딩"
 ENDING_SKIP_TEXT = "Esc: 건너뛰기"                 # 엔딩에서 Esc 아닌 키를 누르면 오른쪽 아래에
 PROLOGUE_TAG = "대회 전날 밤"                     # 첫판 이야기 위 왼쪽 판(`대회 전날 밤 · 기후부`, 4판 대회·첫판 이야기 설계 6.2)
-PROLOGUE_SKIP_TEXT = "Z: 다음 · Esc: 건너뛰기"     # 첫판 이야기에서 Z·Esc 아닌 키를 누르면 오른쪽 아래에(설계 6.3)
+PROLOGUE_SKIP_TEXT = "{main_light}: 다음 · Esc: 건너뛰기"     # 첫판 이야기에서 Z·Esc 아닌 키를 누르면 오른쪽 아래에(설계 6.3)
 ENDING_ASK = "엔딩을 건너뛸까요?"                   # 엔딩에서 Esc를 누르면 묻는 창(손질 다섯 설계 10절)
 ENDING_KEEP, ENDING_LEAVE = "계속 보기", "건너뛰기"
-GALLERY_HINT = "방향키 고르기 · Z 보기 · X 돌아가기"
+GALLERY_HINT = "{dirs} 고르기 · {main_light} 보기 · {main_heavy} 돌아가기"
 
 
 def fighter_name(character) -> str:

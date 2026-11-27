@@ -22,7 +22,7 @@
 from dataclasses import dataclass, field, replace
 import logging
 
-from ministry_fighter import evolution, inputs, labels, movelist, opening as opening_data, progress as progress_store, tournament
+from ministry_fighter import evolution, inputs, keymap, labels, movelist, opening as opening_data, progress as progress_store, tournament
 from ministry_fighter import prologue as prologue_data
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
@@ -52,7 +52,8 @@ HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
-_TITLE_MODES = ("title", "confirm_new")          # 제목 시계(title_ticks)가 가는 화면
+_TITLE_MODES = ("title", "confirm_new")
+KEY_REFUSED_TICKS = 90                           # '쓸 수 없는 키입니다'를 보이는 틱(1.5초)          # 제목 시계(title_ticks)가 가는 화면
 _FIGHTING = ("fight", "paused", "movelist")
 SOUND_KEEP = 16                         # 꺼내지 않은 효과음은 최근 이만큼만 남긴다(효과음 설계 4.4절)
 
@@ -93,7 +94,7 @@ class Pick:
 class Game:
     def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
                  notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False,
-                 ending=None, prologue=None):
+                 ending=None, prologue=None, keyboard: bool = True):
         """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
 
         save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
@@ -138,6 +139,11 @@ class Game:
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
         self.menu_turn = (0, 0, 0, False)        # (줄을 옮긴 틱, 방향 ±1, 옮긴 뒤 줄, 설정 중): 제목 회전식 메뉴(저장 안 함)
+        self.keyboard = keyboard                 # 키보드가 있는가(휴대폰 체험판은 거짓: 설정에 조작키 줄이 없다)
+        self.keys_open = False                   # 설정 위에 조작키 화면(조작키 바꾸기 설계 2026-11-27 4절)
+        self.key_cursor = 0                      # 0~7 동작(두 열 네 줄, keymap.ACTIONS 차례), 8 기본값으로, 9 돌아가기
+        self.binding: str | None = None          # 새 키를 기다리는 동작
+        self.key_refused_until = 0               # 이 틱까지 '쓸 수 없는 키입니다'
         self.title_ticks = 0                     # 제목 시계: 제목·'새 대회 확인'에서만 가고 다른 화면에서 제목으로 올 때 0(띠가 흐른다)
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self.ending = ending if edition is not None else None
@@ -266,8 +272,9 @@ class Game:
     def settings_lines(self) -> list:
         """설정의 세 줄(효과음 설계 4.2절): 음악·효과음 켬끔과 돌아가기."""
         states = labels.MUSIC_STATES
+        keys = [labels.MENU_KEYS] if self.keyboard else []          # 조작키(조작키 설계 4절, 휴대폰 체험판에는 없다)
         return [f"{labels.MENU_MUSIC} {states[self.progress.music]}", f"{labels.MENU_SFX} {states[self.progress.sfx]}",
-                labels.MENU_BACK]
+                *keys, labels.MENU_BACK]
 
     def toggle_music(self) -> None:
         """음악 켬·끔을 바꾸고 저장한다(M 키·설정, 음악 설계 8절). 소리는 창이 progress.music을 보고 낸다."""
@@ -297,8 +304,62 @@ class Game:
             self.toggle_music()
         elif line.startswith(labels.MENU_SFX):
             self.toggle_sfx()
+        elif line == labels.MENU_KEYS:
+            self.keys_open, self.key_cursor, self.binding = True, 0, None
         elif line == labels.MENU_BACK:
             self._close_settings()
+
+    # ── 조작키(조작키 바꾸기 설계 2026-11-27) ──
+    def key_text(self, template: str) -> str:
+        """문구 틀의 키 자리를 지금 키 이름으로(labels의 틀, 기본 배치면 바꾸기 전 글 그대로)."""
+        return keymap.fill(template, self.progress.keys)
+
+    def key_name(self, action: str) -> str:
+        return keymap.key_name(keymap.key_of(self.progress.keys, action))
+
+    def _close_keys(self) -> None:
+        """조작키 화면을 닫고 설정의 조작키 줄에 커서."""
+        self.keys_open, self.binding = False, None
+        self.menu_index = self.menu_labels().index(labels.MENU_KEYS)
+
+    def _key_keys(self, action: str) -> None:
+        """조작키 화면: 두 열 다섯 줄 격자(넷째 줄 밑은 기본값으로·돌아가기). 확인이면 동작 칸은 새 키를 기다리고, 뒤로는 닫는다.
+        새 키를 기다리는 동안 키보드 키는 창이 capture_key로 보낸다. 여기로 오는 메뉴 동작(⏸·Esc)은 그만두기다."""
+        if self.binding is not None:
+            if action == "menu":
+                self.binding = None
+            return
+        row, column = divmod(self.key_cursor, 2)
+        if action in ("up", "down"):
+            row = min(4, max(0, row + (1 if action == "down" else -1)))
+            self.key_cursor = row * 2 + column
+        elif action in ("left", "right"):
+            self.key_cursor = row * 2 + (1 - column)
+        elif action in _CONFIRM:
+            if self.key_cursor < len(keymap.ACTIONS):
+                self.binding, self.key_refused_until = keymap.ACTIONS[self.key_cursor], 0
+            elif self.key_cursor == len(keymap.ACTIONS):
+                self.progress = replace(self.progress, keys=keymap.DEFAULT)
+                self.save_now()
+            else:
+                self._close_keys()
+        elif action in _BACK:
+            self._close_keys()
+
+    def capture_key(self, vk: int) -> bool:
+        """새 키를 기다리면 vk를 받는다(참): Esc는 그만두기, 쓸 수 있는 키면 그 동작의 키(겹치면 서로 바꿈)로 바로 저장, 그 밖은
+        잠깐 '쓸 수 없는 키입니다'. 기다리지 않으면 거짓(창이 보통 키로 처리한다)."""
+        if self.binding is None:
+            return False
+        if vk == keymap.ESC:
+            self.binding = None
+        elif vk in keymap.ALLOWED:
+            self.progress = replace(self.progress, keys=keymap.assign(self.progress.keys, self.binding, vk))
+            self.binding = None
+            self.save_now()
+        else:
+            self.key_refused_until = self.clock + KEY_REFUSED_TICKS
+        return True
 
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
@@ -365,7 +426,8 @@ class Game:
         self._held.pop(action, None)
         self._held[action] = None
         self._idle = 0
-        handler = self._key_settings if self.settings_open else getattr(self, f"_key_{self.mode}", None)
+        handler = (self._key_keys if self.keys_open else self._key_settings if self.settings_open
+                   else getattr(self, f"_key_{self.mode}", None))
         if handler is not None:
             handler(action)
 
@@ -400,6 +462,8 @@ class Game:
         """
         self._held.clear()
         self.keys.clear()
+        if self.keys_open:                       # 새 키를 기다리던 중이면 바꾸지 않고 조작키 화면을 닫는다
+            self._close_keys()
         if self.mode == "fight" and self.match is not None and (self.kind == "tour" or self.match.phase != "over"):
             self._go("paused")
 
@@ -708,6 +772,7 @@ class Game:
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
         self.menu_turn = (0, 0, 0, False)        # 화면을 옮기면 메뉴가 옮겨 가던 것을 잊는다(돌아와서 저절로 돌지 않게)
         self.settings_open = False               # 다른 화면으로 가면 설정은 닫힌다
+        self.keys_open, self.binding = False, None   # 조작키 화면도
         self.ending_asking = False               # 엔딩을 떠나면(건너뛰기·숨김 뒤 오프닝) 묻는 창도 닫힌다
         self._idle = 0
         self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다

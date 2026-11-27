@@ -931,13 +931,13 @@ def test_settings_toggle_music_and_sfx_and_save(edition):
     game, saves = make(edition)
     choose(game, labels.MENU_SETTINGS)
     assert game.mode == "title" and game.settings_open
-    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_BACK] and game.menu_index == 0
+    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_KEYS, labels.MENU_BACK] and game.menu_index == 0
     press(game, "main_light")
     assert game.progress.music is False and saves.last["music"] is False
     assert game.menu_labels()[game.menu_index] == "음악 끔"            # 줄에 남는다
     press(game, "down", "main_light")
     assert game.progress.sfx is False and saves.last["sfx"] is False and saves.last["music"] is False
-    assert game.menu_labels() == ["음악 끔", "효과음 끔", labels.MENU_BACK] and game.menu_index == 1
+    assert game.menu_labels() == ["음악 끔", "효과음 끔", labels.MENU_KEYS, labels.MENU_BACK] and game.menu_index == 1
     press(game, "main_light")
     assert game.progress.sfx is True and [call["sfx"] for call in saves.calls] == [True, False, True]
 
@@ -2496,3 +2496,130 @@ def test_hidden_during_prologue_resumes_without_it(edition, shipped, shipped_pro
     skip(game)
     choose(game, labels.TITLE_CONTINUE)
     assert game.mode == "versus" and game.progress.tournament.stage == 0
+
+
+# ── 조작키 바꾸기(조작키 설계 2026-11-27) ──
+
+from ministry_fighter import keymap  # noqa: E402
+
+TODAY_TEXTS = {        # 키 이름이 든 문구: 기본 배치에서는 바꾸기 전과 글자 하나 다르지 않다
+    "KEYS_HINT": "방향키 이동 · A S Z X 공격 · Esc 멈춤",
+    "RESULT_NEXT": "Z: 다음 상대",
+    "TO_TITLE": "Z: 제목으로",
+    "NOTICE_UNREADABLE": "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)",
+    "NOTICE_LOCKED": "다른 프로그램이 저장 파일을 쓰고 있어 읽지 못했습니다. Z: 이번에는 저장하지 않고 하기",
+    "MENU_HINT": "↑↓ 고르기 · Z 확인 · Esc 계속",
+    "MOVES_HINT": "Z · X · Esc 돌아가기",
+    "HINT_SETTINGS": "↑↓ 고르기 · Z 바꾸기 · X 돌아가기",
+    "HINT_MENU": "↑↓ 고르기 · Z 확인",
+    "HINT_TITLE": "↑↓ 고르기 · Z 확인 · M 음악",
+    "PICK_HINT": "방향키 고르기 · Z 넣기 · X 빼기",
+    "PICK_HINT_FULL": "Z 확정 · X 빼기",
+    "PROLOGUE_SKIP_TEXT": "Z: 다음 · Esc: 건너뛰기",
+    "GALLERY_HINT": "방향키 고르기 · Z 보기 · X 돌아가기",
+}
+
+
+def _keys_game(edition, start: Progress | None = None, **options):
+    game, saves = make(edition, start, **options)
+    settle_title(game)
+    choose(game, labels.MENU_SETTINGS)
+    return game, saves
+
+
+def _open_keys(edition, start: Progress | None = None, **options):
+    game, saves = _keys_game(edition, start, **options)
+    choose(game, labels.MENU_KEYS)
+    assert game.keys_open and game.key_cursor == 0 and game.binding is None
+    return game, saves
+
+
+def test_default_keys_keep_todays_texts(edition):
+    game, _ = make(edition)
+    assert {name: game.key_text(getattr(labels, name)) for name in TODAY_TEXTS} == TODAY_TEXTS
+    assert not hasattr(labels, "KEY_NAMES")
+    assert [game.key_name(action) for action in keymap.ACTIONS] == ["↑", "↓", "←", "→", "Z", "X", "A", "S"]
+
+
+def test_settings_have_a_keys_line_on_the_title_and_the_pause(edition):
+    game, _ = _keys_game(edition)
+    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_KEYS, labels.MENU_BACK]
+
+
+def test_touch_trial_has_no_keys_line(edition):
+    game, _ = _keys_game(edition, keyboard=False)
+    assert labels.MENU_KEYS not in game.menu_labels() and game.menu_labels()[-1] == labels.MENU_BACK
+
+
+def test_keys_screen_moves_in_two_columns_and_closes_to_the_keys_line(edition):
+    game, _ = _open_keys(edition)
+    press(game, "right")
+    assert game.key_cursor == 1                                    # 아래(오른쪽 열)
+    press(game, "down", "down", "down")
+    assert game.key_cursor == 7                                    # 몸 강
+    press(game, "down")
+    assert game.key_cursor == 9                                    # 오른쪽 열 밑은 돌아가기
+    press(game, "left")
+    assert game.key_cursor == 8                                    # 기본값으로
+    press(game, "up")
+    assert game.key_cursor == 6                                    # 몸 약
+    press(game, "main_heavy")                                      # 기다리지 않을 때 X는 돌아가기
+    assert not game.keys_open and game.settings_open and game.menu_labels()[game.menu_index] == labels.MENU_KEYS
+
+
+def test_capturing_a_key_rebinds_and_saves(edition):
+    game, saves = _open_keys(edition)
+    point = keymap.ACTIONS.index("main_light")
+    game.key_cursor = point
+    press(game, "main_light")
+    assert game.binding == "main_light"
+    assert game.capture_key(0x4A) is True                          # J
+    assert game.binding is None and game.key_name("main_light") == "J"
+    assert saves.calls[-1]["keys"]["main_light"] == 0x4A
+    assert game.capture_key(0x4A) is False                         # 기다리지 않으면 먹지 않는다
+
+
+def test_capturing_a_key_in_use_swaps(edition):
+    game, _ = _open_keys(edition)
+    game.key_cursor = keymap.ACTIONS.index("main_light")
+    press(game, "main_light")
+    game.capture_key(0x58)                                         # X(장비 강의 키)
+    assert game.key_name("main_light") == "X" and game.key_name("main_heavy") == "Z"
+
+
+def test_escape_cancels_and_fixed_keys_are_refused(edition):
+    game, saves = _open_keys(edition)
+    calls = len(saves.calls)
+    press(game, "main_light")
+    for vk in (keymap.ENTER, keymap.MUSIC, 0x70):
+        assert game.capture_key(vk) is True and game.binding == "up" and game.key_refused_until > game.clock
+    assert game.capture_key(keymap.ESC) is True and game.binding is None
+    press(game, "main_light")
+    press(game, "menu")                                            # 휴대폰 ⏸(메뉴 동작)도 그만두기
+    assert game.binding is None and game.keys_open
+    assert game.progress.keys == keymap.DEFAULT and len(saves.calls) == calls
+
+
+def test_defaults_line_resets_and_saves(edition):
+    start = Progress(home=ANSWERED, keys=keymap.assign(keymap.DEFAULT, "main_light", 0x4A))
+    game, saves = _open_keys(edition, start)
+    game.key_cursor = 8
+    press(game, "confirm")
+    assert game.progress.keys == keymap.DEFAULT and saves.calls[-1]["keys"] == keymap.as_dict(keymap.DEFAULT)
+
+
+def test_losing_focus_cancels_waiting_for_a_key(edition):
+    game, _ = _open_keys(edition)
+    press(game, "main_light")
+    game.lose_focus()
+    assert game.binding is None and not game.keys_open
+    assert game.progress.keys == keymap.DEFAULT
+
+
+def test_rebound_keys_drive_the_menus(edition):
+    """바꾼 장비 약(J)으로 제목 확인이 되고 Z는 이제 장비 약이 아니다(창이 Z를 보내지 않는다).
+    flow는 동작 이름을 받으므로 메뉴는 바꾼 키의 동작을 그대로 따른다. 문구는 바꾼 이름을 쓴다."""
+    keys = keymap.assign(keymap.assign(keymap.DEFAULT, "main_light", 0x4A), "up", 0x57)
+    game, _ = make(edition, Progress(home=ANSWERED, keys=keys))
+    assert game.key_text(labels.HINT_TITLE) == "W↓ 고르기 · J 확인 · M 음악"
+    assert game.key_text(labels.PICK_HINT) == "W ← ↓ → 고르기 · J 넣기 · X 빼기"
