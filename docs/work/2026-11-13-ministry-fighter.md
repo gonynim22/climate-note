@@ -2560,3 +2560,8 @@
 - **웹 체험판**: 로컬만(`template.html` 키 표를 `e.code` → 가상 키로, `glue.py` `set_keyboard`·`waiting_key`·`capture_key`·`key_action`, `build_web.py`에 `keymap.py`). 미리보기에서 설정 → 조작키 → 장비 약을 J로 → 제목 안내 `J 확인`, 페이지가 부른 파일 모두 200, 파이썬 오류 0. 게시 안 함.
 - **검증**: quick `20261127-133027-6c47dda6c5` / `output/harness/20261127-133027-6c47dda6c5/summary.md` 통과(시험 15파일).
 - **남은 것**: main 합치기(main `a5c88a7`을 먼저 받고 full), v5.0 release·v4.9 교대 실행, 체험판 게시·push(요청 때), 한글 입력 상태 실기 확인(가상 키).
+
+## 2026-11-27 main 받기·full(합치기는 보류)
+
+- 브랜치에 main(`a5c88a7`, 글자 따기 두 커밋)을 받음: merge `1e6bd2b`, 겹침 없음. full `20261127-141810-83e4d27d3a` / `output/harness/20261127-141810-83e4d27d3a/summary.md` 9,538 중 9,531 통과·7 건너뜀·실패 0.
+- **main 앞으로 감기는 하지 않음**: 사용자 "철저히 익명으로 가자. 기후노트와는 다른 개발자로"(12-01 공개 예정). 원격 기후노트(origin·github `fdb9625`)에는 게임 흔적이 없고, 로컬 main은 origin보다 567커밋 앞서 그중 278개가 게임이다 → 기후노트를 다시 push하기 전에 main에서 게임을 기록째 빼야 한다. 다음 일: 기후노트 main에서 게임 분리, 익명 새 저장소(새 기록·새 이름)·공개본 정리·호스팅.
