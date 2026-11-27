@@ -444,6 +444,21 @@ def test_a_throw_move_may_set_its_toss_and_hold(copy):
     assert (throw.toss, throw.hold) == ("throw_toss", 12)
 
 
+def test_swing_flag_is_read_and_checked(copy):
+    """휘돌림 표시(잡기 붙잡아 던지기 2026-11-27): 참·거짓만 받는다."""
+    def swing(value):
+        return lambda data: data["moves"]["special_handshake_toss"].update({"swing": value})
+    _edit(copy, "characters/foreign.json", swing(True))
+    assert content.load_edition(copy).characters["foreign"].moves["special_handshake_toss"].swing is True
+    _edit(copy, "characters/foreign.json", swing("yes"))
+    assert "휘돌림(swing)은 참·거짓입니다" in _problems(copy)
+
+
+def test_only_the_foreign_handshake_toss_swings(edition):
+    swinging = {(c.id, n) for c in edition.fighters.values() for n, m in c.moves.items() if m.swing}
+    assert swinging == {("foreign", "special_handshake_toss")}
+
+
 def test_moves_toss_to_the_normal_throw_by_default(edition):
     throw = edition.characters["climate"].moves["throw"]
     assert (throw.toss, throw.hold) == ("throw_toss", 0)

@@ -423,6 +423,45 @@ def test_being_thrown_holds_then_launches(me, climate):
     assert me.x > START                                   # 던진 쪽이 보는 방향으로 날아간다
 
 
+def test_thrown_fall_lands_where_the_old_throw_landed(me, climate):
+    """잡기가 진짜 붙잡아 던지게(2026-11-27): 붙든 동안 match가 옮겨 두어도 떨어지는 x는 잡힌 순간 자리에서 지금처럼
+    FALL_TICKS × FALL_SPEED 앞이고, 놓은 뒤 FALL_TICKS틱에 땅에 닿는다. 보통 넘어지기보다 높이 솟는다."""
+    me.take_throw(10, toward=1, hold=8)
+    assert me.thrown_from == START
+    me.x, me.y = START + 12 * SUB, 6 * SUB                 # match가 붙는 자리로 옮겨 둔 셈
+    run(me, hold(5), 8)
+    assert me.state == "fall"
+    peak = 0
+    for _ in range(fighter_module.FALL_TICKS):
+        assert me.state == "fall"
+        run(me, hold(5))
+        peak = max(peak, me.y)
+    assert me.x == START + fighter_module.FALL_TICKS * fighter_module.FALL_SPEED and me.y == 0
+    assert me.state != "fall"
+    assert peak > fighter_module.FALL_RISE
+
+
+def test_a_knockdown_hit_still_falls_the_old_way(me, climate):
+    """잡기가 아닌 넘어지기는 지금 그대로(놓은 자리에서 FALL_SPEED씩, 솟는 높이 FALL_RISE 이하)."""
+    run(me, hold(8), 10)
+    me.take_hit(climate.moves["stand_main_light"].hits[0], blocked=False, toward=-1)
+    peak, before = 0, me.x
+    for _ in range(fighter_module.FALL_TICKS):
+        run(me, hold(5))
+        peak = max(peak, me.y)
+    assert me.x == before - fighter_module.FALL_TICKS * fighter_module.FALL_SPEED
+    assert peak <= fighter_module.FALL_RISE + me.stats.jump_height * SUB
+
+
+def test_lofted_held_fighter_shows_the_air_pose(me):
+    me.take_throw(5, toward=1)
+    assert (me.anim, me.anim_frame) == ("hit_high", 1)
+    me.lofted = True
+    assert (me.anim, me.anim_frame) == ("fall", 0)
+    me.take_throw(5, toward=1)                               # 새로 잡히면 표시를 내린다
+    assert me.lofted is False
+
+
 def test_a_longer_hold_keeps_the_thrown_fighter_longer(me):
     """붙잡기 특수기·받아넘기기는 붙드는 틱(hold)을 따로 정한다(4단계)."""
     me.take_throw(20, toward=1, hold=20)

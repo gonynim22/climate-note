@@ -130,6 +130,7 @@ class Move:
     hold: int = 0                        # 잡힌 상대를 붙드는 틱(0이면 fighter.HELD_TICKS)
     counter: Counter | None = None       # 받는 자세(받아넘기기)
     frames: tuple | None = None          # 그림의 몇 번째 장을 차례로 쓸지(없으면 0, 1, 2 …)
+    swing: bool = False                  # 넘기기 동작: 붙든 상대를 머리 위로 휘돌려 앞에 메친다(외교부 반갑게 악수, 2026-11-27)
 
     @property
     def total(self) -> int:
@@ -643,6 +644,8 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     if raw.get("throw") and not raw_hits:                 # 잡는 상자가 없으면 잡지 못하고 컴퓨터가 닿는 거리를 재지 못한다
         problems.append(f"{where}: 잡기 동작에는 잡는 타격(hits)이 있어야 합니다")
     _amounts(raw, ("hold",), where, problems)
+    if not isinstance(raw.get("swing", False), bool):
+        problems.append(f"{where}: 휘돌림(swing)은 참·거짓입니다")
     counter = None
     if raw.get("counter") is not None:
         counter = _counter(raw["counter"], total, where, problems)
@@ -656,7 +659,8 @@ def _move(name: str, raw, sheet: Sheet | None, effects: Sheet | None, problems: 
     return Move(name, raw["anim"], tuple(ticks), hits, tuple(tuple(item) for item in advance),
                 None if invulnerable is None else tuple(invulnerable), raw.get("cost", 0), raw.get("freeze", 0),
                 bool(raw.get("throw", False)), projectile, raw.get("cancel", 0), spark, toss=toss,
-                hold=raw.get("hold", 0), counter=counter, frames=None if frames is None else tuple(frames))
+                hold=raw.get("hold", 0), counter=counter, frames=None if frames is None else tuple(frames),
+                swing=raw.get("swing", False) is True)
 
 
 def _stats(raw, problems: list[str]) -> Stats | None:

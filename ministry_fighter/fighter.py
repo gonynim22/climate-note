@@ -22,6 +22,7 @@ HELD_TICKS = 8          # 잡혀 있는 틱
 BACKSTEP_RECOVERY = 4   # 뒤로 빠지기 끝의 멈춰 있는 틱
 RUN_FRAME_TICKS = 4     # 달리기 그림 한 장의 틱
 FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
+THROW_RISE = 22 * SUB   # 던져진 넘어지기가 솟는 높이(잡기가 진짜 붙잡아 던지게 2026-11-27). 떨어지는 x·틱은 보통과 같다
 DOWN_TICKS, GETUP_TICKS = 30, 20
 GRAB_GUARD_TICKS = 8    # 경직(맞음·막음)·일어서기가 끝난 뒤 잡히지 않는 틱(설계 4절 '직후', 4묶음 최종 검토 I1)
 SPECIAL_METER = 4       # 특수기를 쓰면 차는 기력(최대 체력 100일 때. 최대 체력에 대한 비율로 번다)
@@ -77,6 +78,11 @@ class Fighter:
         self._held_left = 0
         self._grab_guard = 0                     # 경직·일어서기 직후 잡히지 않는 남은 틱(grab_safe)
         self._fall_tick = self._fall_from = self._fall_dir = 0
+        self._fall_x0 = 0
+        self._fall_land: int | None = None       # 던져진 넘어지기: 떨어지는 x(없으면 FALL_SPEED씩)
+        self._fall_rise = FALL_RISE
+        self.thrown_from = 0                     # 잡힌 순간의 x(떨어지는 x를 지금 규칙대로 정한다)
+        self.lofted = False                      # 붙든 채 잡은 쪽 머리 위로 들림(match가 정한다, 그림이 공중 자세)
         self._vy = self._launch_speed = self._float_dir = 0     # 뜬 상태: 위아래 속도, 띄운 속도, 흐르는 쪽
         self._hover = 0                          # 뜬 채 그 자리에 붙들린 남은 틱(여러 번 치는 동작의 앞 타격)
         self.juggles = 0                         # 이번에 뜬 뒤 받아치기 수(동작 단위)
@@ -257,16 +263,21 @@ class Fighter:
     def _in_held(self, frame, throwable, projectile_free) -> None:
         self._held_left -= 1
         if self._held_left <= 0:
-            self._launch(self._fall_dir)
+            self.lofted = False
+            self._launch(self._fall_dir, land=self.thrown_from + self._fall_dir * FALL_TICKS * FALL_SPEED,
+                         rise=THROW_RISE)
         else:
             self.state_tick += 1
 
     def _in_fall(self, frame, throwable, projectile_free) -> None:
         self._fall_tick += 1
         left = FALL_TICKS - self._fall_tick
-        self.x += self._fall_dir * FALL_SPEED
+        if self._fall_land is None:
+            self.x += self._fall_dir * FALL_SPEED
+        else:                                    # 던져진 넘어지기: 놓은 자리에서 떨어지는 x까지 고르게
+            self.x = self._fall_x0 + (self._fall_land - self._fall_x0) * self._fall_tick // FALL_TICKS
         self.y = (self._fall_from * left // FALL_TICKS
-                  + 4 * FALL_RISE * self._fall_tick * left // (FALL_TICKS * FALL_TICKS))
+                  + 4 * self._fall_rise * self._fall_tick * left // (FALL_TICKS * FALL_TICKS))
         self.state_tick += 1
         if left <= 0:
             self.y = 0
@@ -614,6 +625,7 @@ class Fighter:
         self.move, self._projectile = None, None
         self.state, self.state_tick = "held", 0
         self._held_left, self._fall_dir = hold, toward
+        self.thrown_from, self.lofted = self.x, False
         self._push_ticks = 0
 
     def _juggle(self, hit, toward: int, source, final: bool) -> None:
@@ -637,10 +649,12 @@ class Fighter:
         else:
             self._vy = self._launch_speed * JUGGLE_POP[self.juggles - 1] // 100
 
-    def _launch(self, toward: int) -> None:
-        """넘어지는 중(fall)으로 보낸다. 다시 맞지 않는다(뜬 상태 launched와 다르다)."""
+    def _launch(self, toward: int, *, land: int | None = None, rise: int = FALL_RISE) -> None:
+        """넘어지는 중(fall)으로 보낸다. 다시 맞지 않는다(뜬 상태 launched와 다르다). land를 주면(던져진 넘어지기) x가
+        지금 자리에서 land까지 FALL_TICKS틱에 고르게 가고, 높이는 rise만큼 솟는다."""
         self.state, self.state_tick = "fall", 0
         self._fall_tick, self._fall_from, self._fall_dir = 0, self.y, toward
+        self._fall_x0, self._fall_land, self._fall_rise = self.x, land, rise
         self._push_ticks = 0
 
     def exhaust(self) -> None:
@@ -697,8 +711,8 @@ class Fighter:
             return state, min(STATE_FRAMES[state] - 1, tick // 4)
         if state in ("hit_high", "hit_low"):
             return state, min(STATE_FRAMES[state] - 1, tick // 5)
-        if state == "held":
-            return "hit_high", 1
+        if state == "held":                      # 머리 위로 들리면 공중 자세
+            return ("fall", 0) if self.lofted else ("hit_high", 1)
         if state == "launched":                  # 뜬 상태: 넘어지는 그림 두 장(오를 때·내려올 때)
             return "fall", 0 if self._vy > 0 else 1
         if state == "fall":                      # 넘어지는 2장 뒤 앉아 있는 3장
