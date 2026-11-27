@@ -180,6 +180,7 @@ class MinistryFighterWindow(QWidget):
         self.show_input = show_input                # 개발 미리보기 전용: 최근 입력과 인식된 기술을 아래 띠에 보인다
         self._hd = hd                               # 대전 캐릭터를 새 그림 시트로(기본, 2026-11-18). 거짓이면 옛 도트(미리보기 --dots)
         self._down: dict = {}                    # 동작 → 지금 눌린 물리 키(방향키와 숫자판 화살표처럼 둘일 수 있다)
+        self._pressed_as: dict = {}           # 물리 키 → 누를 때의 동작(뗄 때 그 동작으로)
         self.dot_scale = 3
         self.fit_dpr = 1.0                          # dot_scale을 정할 때 쓴 화면 배율(그릴 때도 이 값을 쓴다)
         self._trail: list[str] = []
@@ -524,6 +525,7 @@ class MinistryFighterWindow(QWidget):
             event.accept()
             if not event.isAutoRepeat():
                 self.game.capture_key(event_key(event))
+                self._refresh()                     # 멈춤 화면은 타이머가 서 있다: 바꾼 키·안내를 바로 그린다
             return
         action = self._key_action(event)
         if action is None:
@@ -532,10 +534,13 @@ class MinistryFighterWindow(QWidget):
         event.accept()
         if not event.isAutoRepeat():                # 누르고 있을 때 오는 자동 반복은 새 입력이 아니다
             self._down.setdefault(action, set()).add(_key_id(event))
+            self._pressed_as[_key_id(event)] = action
             self.press(action)
 
     def keyReleaseEvent(self, event):
-        action = self._key_action(event)
+        # 누를 때의 동작으로 뗀다(그새 조작키를 바꿨거나 조작키 화면을 열고 닫아도 단추가 눌린 채 남지 않게)
+        action = self._pressed_as.pop(_key_id(event), None) if not event.isAutoRepeat() else None
+        action = action or self._key_action(event)
         if action is None:
             super().keyReleaseEvent(event)
             return
@@ -549,6 +554,7 @@ class MinistryFighterWindow(QWidget):
     def _lose_focus(self) -> None:
         """뗌 이벤트가 오지 않으니 누른 키를 모두 잊는다(겨루는 중이면 멈춤 메뉴)."""
         self._down.clear()
+        self._pressed_as.clear()
         if not self._closed:
             self.game.lose_focus()
         self.timer.stop()

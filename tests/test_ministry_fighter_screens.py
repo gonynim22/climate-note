@@ -629,7 +629,7 @@ def test_hud_team_faces_follow_the_bout(edition):
 
 
 def test_free_match_alone_says_press_z_again(states, edition):
-    assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True, "outcome": None}
+    assert screens.scene_options(states["free"]) == {"marks": None, "again": hud.TEXT_AGAIN, "final": True, "outcome": None}
     tour = screens.scene_options(states["fight"])
     lineups = tuple(tuple(zip(team, ("now", "wait", "wait"))) for team in states["fight"].bout.teams)   # 팀 얼굴 칸
     assert tour == {"marks": lineups, "again": False, "final": False, "outcome": None}
@@ -1560,3 +1560,14 @@ def test_rebound_keys_name_the_hints_and_the_movelist(states):
     moves = words(screens.layers(states["movelist_rebound"]))
     assert {"J", "K", "U", "I"} <= set(moves) and not {"Z", "X"} & set(moves)
     assert "J · K · Esc 돌아가기" in moves
+
+
+def test_free_match_again_hint_names_the_bound_key(states):
+    """자유 대전 끝 '다시 겨루기' 안내도 바꾼 장비 약 키를 말한다(조작키 최종 검토 중요 3). 기본 배치면 hud.TEXT_AGAIN 그대로."""
+    from dataclasses import replace
+    game = states["free"]
+    assert screens.scene_options(game)["again"] == hud.TEXT_AGAIN
+    keep = game.progress
+    game.progress = replace(keep, keys=REBOUND)
+    assert screens.scene_options(game)["again"] == "J: 다시 겨루기"
+    game.progress = keep

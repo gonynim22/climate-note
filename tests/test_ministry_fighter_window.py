@@ -1370,3 +1370,26 @@ def test_fixed_keys_cannot_be_taken(make):
     assert win.game.progress.music is True                          # M이 음악을 끄지 않았다(기다리는 중)
     win.keyPressEvent(key(Qt.Key_Escape))
     assert win.game.binding is None and win.game.progress.keys == keymap.DEFAULT
+
+
+def test_a_key_releases_the_action_it_pressed_even_after_the_layout_changes(make):
+    """누를 때의 동작으로 뗀다(조작키 최종 검토 중요 1): J로 장비 약을 누른 사이 배치가 기본으로 돌아가도 J를 떼면 장비 약이
+    떼어져, 그 뒤 Z가 다시 먹는다."""
+    from dataclasses import replace
+    win = shown(make(start="title"))
+    win.game.progress = replace(win.game.progress, keys=keymap.assign(keymap.DEFAULT, "main_light", 0x4A))
+    win.keyPressEvent(key(Qt.Key_J))
+    assert "main_light" in win.game._held
+    win.game.progress = replace(win.game.progress, keys=keymap.DEFAULT)
+    win.keyReleaseEvent(key(Qt.Key_J, kind=QEvent.KeyRelease))
+    assert "main_light" not in win.game._held and not win._down.get("main_light")
+
+
+def test_capturing_a_key_redraws_at_once(make, monkeypatch):
+    """멈춤 화면은 타이머가 서 있어서, 새 키를 받으면 바로 다시 그린다(조작키 최종 검토 중요 2)."""
+    win = _keys_window(make)
+    win.keyPressEvent(key(Qt.Key_Return))
+    drawn = []
+    monkeypatch.setattr(win, "_refresh", lambda: drawn.append(1))
+    win.keyPressEvent(key(Qt.Key_J))
+    assert drawn and win.game.key_name("up") == "J"

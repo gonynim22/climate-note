@@ -52,8 +52,8 @@ HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
-_TITLE_MODES = ("title", "confirm_new")
-KEY_REFUSED_TICKS = 90                           # '쓸 수 없는 키입니다'를 보이는 틱(1.5초)          # 제목 시계(title_ticks)가 가는 화면
+_TITLE_MODES = ("title", "confirm_new")          # 제목 시계(title_ticks)가 가는 화면
+KEY_REFUSED_TICKS = 90                           # '쓸 수 없는 키입니다'를 보이는 틱(1.5초)
 _FIGHTING = ("fight", "paused", "movelist")
 SOUND_KEEP = 16                         # 꺼내지 않은 효과음은 최근 이만큼만 남긴다(효과음 설계 4.4절)
 

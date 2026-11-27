@@ -118,7 +118,8 @@ def scene_options(game) -> dict:
     결과를 보인다. 1대1은 None). TeamBout.decided는 끝내는 판이 끝난 그 틱에 정해진다."""
     bout = game.bout
     decided = bout.decided if bout is not None else None
-    return {"marks": game.hud_marks(), "again": game.kind == "free", "final": bout is None or decided is not None,
+    again = _named(game, hud.TEXT_AGAIN_KEYS) if game.kind == "free" else False     # 바꾼 장비 약 키 이름
+    return {"marks": game.hud_marks(), "again": again, "final": bout is None or decided is not None,
             "outcome": decided}
 
 

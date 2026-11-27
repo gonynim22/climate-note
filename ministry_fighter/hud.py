@@ -33,6 +33,7 @@ GAUGE_BG, GAUGE, GAUGE_HALF, GAUGE_FULL = "#20253d", "#3aa0e8", "#5ad17a", "#ffd
 GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
+TEXT_AGAIN_KEYS = "{main_light}: 다시 겨루기"     # 조작키 바꾸기(2026-11-27): screens.scene_options가 지금 키로 채워 again에 넘긴다
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
 TEXT_SUPER = "초필살기"                           # 초필살기 컷인 띠의 작은 금색 글
 TEXT_CAUGHT = "회수!"                            # 받아넘기기로 받은 순간 받은 쪽 머리 위(사용자 2026-11-19 '반려 아니라 회수')
@@ -857,6 +858,7 @@ def _result_texts(match, again: bool = True, final: bool = True, outcome: str | 
     line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])[2]
     shifted = middle + RESULT_SHIFT                       # 큰 글자와 같은 가운데(오른쪽은 도장 자리)
     result.append(Text(shifted, 63, line, 14, "center", WHITE, outline=INK))
-    if again:
-        result.append(Text(shifted, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))
+    if again:                                             # again이 글이면 그 글(바꾼 키 이름), 참이면 기본 글
+        words = again if isinstance(again, str) else TEXT_AGAIN
+        result.append(Text(shifted, 82, words, 7, "center", WHITE, bold=False, outline=INK))
     return result
