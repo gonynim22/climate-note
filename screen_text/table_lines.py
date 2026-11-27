@@ -5,6 +5,7 @@
 바탕색이나 글자 획은 선이 되지 않는다. 선이 없는 표는 격자를 내지 않고 기존 글자 위치 규칙이 맡는다.
 글자는 읽지도 바꾸지도 않는다. 계약은 docs/SCREEN_TEXT.md를 따른다.
 """
+from bisect import bisect_left, bisect_right
 from dataclasses import replace
 
 import numpy as np
@@ -33,8 +34,15 @@ END_TOLERANCE = 3          # 세로선 끝과 가로선의 거리. 교차점 옆
 CLUSTER_GAP = 7            # 이보다 가까운 평행선은 한 선이다(이중선)
 MIN_COVER = 0.6            # 칸 경계의 이 비율 이상을 선이 덮어야 경계가 있다고 본다
 OPEN_SHAPE_SHARE = 0.3     # ㄱ자로 열린 칸 묶음에 든 칸의 상한(격자 칸 수 대비). 넘으면 그래프·그림의 선이다(막대 그래프 0.75~0.85)
-HEADER_MIN_COLUMNS = 3     # 받는 ㄱ자 머리글의 제목 칸 폭 하한(열). 실제 통계표 ㄱ자 격자 30개가 모두 3열 이상이다
-HEADER_MIN_ROWS = 4        # ㄱ자 머리글을 받는 격자의 행 수 하한. 머리글 두 행 아래 본문이 두 행 이상 있다
+OPEN_SHAPE_PARTS = 2       # 받는 ㄱ자 묶음의 직사각형 조각 수. 통계표 머리글·계단 꼴(들여쓴 하위 항목)·ㄴ자는 둘이다. 2026-11-26에
+                           # 흐린 스캔·엑셀 띠 그림에서 표 모양을 망친 가짜 묶음은 조각이 3~8개였거나(지금도 버린다) 두 조각이라도 머리글
+                           # 꼴이 아니었다(그때는 버렸다). 그 두 조각 꼴은 2026-11-27부터 받고, 성기거나(_sparse) 놓친 선 자리가 보이거나
+                           # (_lost_line) 안에 다른 격자를 품으면(_holds_grid) 버린다(시안 kg4 벤치 0.830→0.838, 29종 엑셀 머리 띠 6장은 버림)
+HEADER_MIN_COLUMNS = 3     # 머리글 꼴(_header_shape)의 제목 칸 폭 하한(열). 실제 통계표 ㄱ자 격자 30개가 모두 3열 이상이다
+HEADER_MIN_ROWS = 4        # ㄱ자 칸을 받는 격자의 행 수 하한(머리글 꼴도 그 밖의 두 조각 꼴도). 머리글 두 행 아래 본문이 두 행 이상 있다
+SCATTER_PIECES = 3         # 머리글 꼴이 아닌 ㄱ자 묶음이 든 격자에서 한 칸의 한 줄이 이만큼 서로 떨어진 상자 토막이면 성긴 격자라 버린다
+                           # (엑셀 열 머리 띠 'A B C D E'가 한 칸이 된 꼴). 떨어졌다 = 틈이 그 줄 상자 높이의 중앙값 이상이다
+SCATTER_LINE = 0.5         # 칸 안 상자가 줄 첫 상자의 가운데 높이에서 제 높이의 이 비율 안에 있으면 같은 줄이다
 MIN_ROWS, MIN_COLUMNS = 2, 2
 MIN_FILLED_CELLS = 0.3     # 글자가 든 칸의 하한(칸 수 대비). 실측 표 0.77 이상, 그래프 틀 0.25 이하
 MIN_INKED_CELLS = 0.7      # 상자가 모자랄 때 글자 픽셀이 든 칸의 하한. 표시만 든 표는 칸이 찼고 그래프 틀은 비어 있다
@@ -49,7 +57,7 @@ GRID_MIN_LINES = 1.8       # 표 높이는 글자 상자 높이의 이 배수 �
 EVEN_SHARE = 0.75          # 진짜 선은 길이의 이 비율 이상이 같은 밝기다. 글자 행은 획과 틈이 번갈아 나온다
 EVEN_RANGE = 24            # 같은 밝기로 보는 차이(0~255)
 MAX_BREAK = 1              # 글자 상자 안을 지나는 긴 선분이 표 선이려면 이보다 긴(행) 끊김이 없어야 한다
-CROSS_SHARE = 0.25         # 표 위 끝 아래로 글자 상자 높이의 이 비율 이상 내려온 상자는 그 끝이 가로지른 것이다
+CROSS_SHARE = 0.25         # 표 위 끝 아래로 글자 상자 높이의 이 비율 이상 내려온 상자는 그 끝이 가로지른 것이다(칸 경계 양쪽도 같다, _straddles)
 TEXT_SHARE = 0.02          # 밝기 계단 선의 행에 행 밝기와 다른 픽셀이 이 비율 이상이면 글자가 든 행이다
 TEXT_RUNS = 3              # 그 픽셀이 이만큼의 토막 이상이어야 글자다(비스듬한 경계는 한 덩어리다)
 LINE_CONTRAST = 10         # 행의 다수 밝기가 둘레와 이만큼 달라야 선이다
@@ -324,15 +332,23 @@ def _edges(positions, lines, cross):
     return table
 
 
-def _merged_cells(rows, columns, right_open, down_open):
+def _merged_cells(rows, columns, right_open, down_open, straddled=None):
     """경계가 없는 이웃 칸을 묶어 직사각형 칸 (위, 왼쪽, 행 수, 열 수, 묶음)으로. right_open[r][c]: (r,c)와 (r,c+1) 사이가 열려 있다.
 
-    ㄱ자로 열린 칸 묶음은 대개 표가 아니라 그래프나 그림의 선, 또는 흐린 스캔에서 글자 획이 만든 가짜 경계라 None이다(격자를 버린다).
-    통계표 머리글 꼴(_header_shape)만은 받는다. 통계표는 '2023년' 아래 가로선을 '남 여 성비' 위에만 긋고 '계'는 제목과 터 놓아
-    실제로 ㄱ자 칸이다. 이 칸 하나 때문에 격자를 버리면 글자 위치 규칙이 표를 여럿으로 쪼갰다(2026-11-26, 실제 Edge·한글 통계표
-    TEDS 0.666→0.721). 받은 묶음은 직사각형 조각으로 나누고 조각마다 묶음 번호(0부터)를 붙인다. 직사각형 칸의 묶음은 -1이다.
-    모든 ㄱ자 묶음을 받으면 흐린 스캔 공문서·엑셀 띠 그림에서 표 중간의 가짜 묶음까지 받아 표 모양이 틀렸다(25종 53장 중 나빠짐
-    34). ㄱ자 칸에 든 칸이 격자의 OPEN_SHAPE_SHARE를 넘어도 None이다.
+    직사각형이 아닌(ㄱ자로 열린) 칸 묶음은 직사각형 조각(_rectangles)이 OPEN_SHAPE_PARTS(둘)일 때만 받는다. 받은 묶음은 그 조각들로
+    나누고 조각마다 묶음 번호(0부터, 묶음마다 하나)를 붙인다. 직사각형 칸의 묶음은 -1이다. 조각이 셋 이상이면 대개 그래프·그림의
+    선이나 흐린 스캔에서 글자 획이 만든 가짜 경계라 None이다(격자를 버린다). ㄱ자 칸에 든 칸이 격자의 OPEN_SHAPE_SHARE를 넘거나
+    격자가 HEADER_MIN_ROWS행보다 적어도 None이다.
+
+    두 조각 묶음은 통계표 머리글('2023년' 아래 가로선을 '남 여 성비' 위에만 긋고 '계'를 터 놓은 꼴, _header_shape), 계단 꼴(위 항목
+    칸 아래로 왼쪽 열이 비고 하위 항목만 들여 쓴 꼴), ㄴ자(두 행 병합 칸 옆 한 행이 터진 꼴)다. 이 칸 하나 때문에 격자를 버리면 글자
+    위치 규칙이 표를 여럿으로 쪼갰다. 처음(2026-11-26)에는 머리글 꼴만 받았고(실제 Edge·한글 통계표 TEDS 0.666→0.721), 모든 ㄱ자
+    묶음을 받은 시안은 흐린 스캔 공문서·엑셀 띠 그림에서 표 중간의 가짜 묶음까지 받아 표 모양이 틀렸다(25종 53장 중 나빠짐 34).
+    2026-11-27부터 두 조각 묶음을 모두 받고, 머리글 꼴이 아닌 묶음이 든 격자는 find_grids가 상자로 다시 봐 성기거나(_sparse) 놓친
+    선 자리가 보이거나(_lost_line) 안에 다른 격자를 품으면(_holds_grid) 버린다. 벤치 v2 0.830→0.838(나빠짐 통계표 1쪽 −0.009), 29종에서
+    글자 상자 다름 0·주머니 ±0, HTML이 바뀐 19장 중 나아짐 17(시안 kg4). 머리글 꼴이 아닌 묶음은 자를 자리를 글자 상자로 고른다
+    (_cut_along_text, straddled는 _straddles가 만든 함수, 없으면 행부터 묶은 그대로). 받은 묶음이 든 격자는 engine._reading_grids가
+    글자 읽기에서 빼고 표 모양(행·열·병합)에만 쓴다.
     """
     label = [[r * columns + c for c in range(columns)] for r in range(rows)]
     parent = list(range(rows * columns))
@@ -361,13 +377,69 @@ def _merged_cells(rows, columns, right_open, down_open):
         if len(members) != (bottom - top + 1) * (right - left + 1):  # ㄱ자로 열린 칸
             parts = _rectangles(members, right_open, down_open)
             opened += len(members)
-            if opened > OPEN_SHAPE_SHARE * rows * columns or rows < HEADER_MIN_ROWS or not _header_shape(parts):
+            if opened > OPEN_SHAPE_SHARE * rows * columns or rows < HEADER_MIN_ROWS or len(parts) != OPEN_SHAPE_PARTS:
                 return None
+            if straddled is not None and not _header_shape(parts):
+                parts = _cut_along_text(parts, members, right_open, down_open, straddled)
             cells.extend(part + (pieces,) for part in parts)
             pieces += 1
             continue
         cells.append((top, left, bottom - top + 1, right - left + 1, -1))
     return cells
+
+
+def _cut_along_text(parts, members, right_open, down_open, straddled):
+    """두 조각 묶음(머리글 꼴 아님)을 어디서 자를지 고른다. 행부터 묶은 조각(_rectangles)과 열부터 묶은 조각이 다르면, 글자 상자가
+    행부터 자른 자리를 가로지르고 열부터 자른 자리는 가로지르지 않을 때만 열부터 묶은 조각을 쓴다. 아니면 행부터 그대로다.
+
+    두 행 병합 칸('인건비') 옆 세로선이 한 행에서만 끊기면 묶음은 ㄴ자다. 행부터 묶으면 '인건비'를 윗행 한 칸으로 자르고 끊긴 행의
+    두 칸을 한 칸으로 묶어 '수당'이 '인건비' 열로 갔다(필드 섞임, Claude 검토 2026-11-28). 두 행 병합 칸의 글자는 두 행 가운데에
+    놓여 그 자른 자리에 걸친다. 계단 꼴은 위 항목이 두 열에 걸친 행이라 열부터 자르면 그 글자를 가로지르거나, 짧으면 어느 쪽도
+    가로지르지 않는다. 자른 자리 양쪽에 선이 이어지는가로 고른 첫 판은 계단 꼴의 위 항목 행(그 위아래로 세로선이 이어진다)을 끊긴
+    선으로 잘못 보아 벤치 표·통계표 4쪽이 조금 나빠졌고(나아짐 1), 이 판은 나아짐 2·나빠짐 0이다(2026-11-28). 열부터 고를 자리에서
+    격자를 버리는 안은 그 2쪽의 이득을 잃었다. 머리글 꼴(_header_shape)은 2026-11-26 계약대로 행부터다.
+    열부터 묶을 때는 묶음을 둘러싼 직사각형만 행·열을 바꿔 _rectangles에 넣는다(작은 묶음이 많은 큰 격자에서도 묶음 크기만큼).
+    """
+    top, left = min(r for r, _ in members), min(c for _, c in members)
+    bottom, right = max(r for r, _ in members), max(c for _, c in members)
+    across = [[down_open[r][c] for r in range(top, bottom)] for c in range(left, right + 1)]    # 바꾼 판의 right_open
+    down = [[right_open[r][c] for r in range(top, bottom + 1)] for c in range(left, right)]     # 바꾼 판의 down_open
+    flipped = _rectangles({(c - left, r - top) for r, c in members}, across, down)
+    other = sorted((top + row, left + column, height, width) for column, row, width, height in flipped)
+    if len(other) != OPEN_SHAPE_PARTS or other == sorted(parts):
+        return parts
+    if straddled(_shared_edge(parts)) and not straddled(_shared_edge(other)):
+        return other
+    return parts
+
+
+def _shared_edge(parts):
+    """맞닿은 두 조각 사이 경계 (가로인가, k, 처음, 끝). 가로면 행 k와 k+1 사이의 열 처음~끝, 세로면 열 k와 k+1 사이의 행 처음~끝."""
+    (top, left, height, width), (top2, left2, height2, width2) = sorted(parts)
+    if top + height == top2:
+        return True, top2 - 1, max(left, left2), min(left + width, left2 + width2) - 1
+    return False, min(left + width, left2 + width2) - 1, max(top, top2), min(top + height, top2 + height2) - 1
+
+
+def _straddles(boxes, xs, ys):
+    """칸 경계 edge(_shared_edge)를 글자 상자가 가로지르는가를 돌려주는 함수. xs·ys는 _grid의 경계 위치 (가운데, 낮은 끝, 높은 끝)다.
+    상자가 경계 양쪽으로 제 높이(세로 경계면 폭)의 CROSS_SHARE 이상씩 걸치고, 가운데가 그 경계 토막의 범위 안에 있어야 한다.
+    가운데 색인(_middle_index)은 처음 부를 때 한 번 만든다. 경계를 가로지른 상자의 가운데는 경계에서 가장 큰 상자 높이(폭)의 절반 안이다."""
+    index = []
+
+    def straddled(edge):
+        if not index:
+            index.extend((_middle_index(boxes), max((y1 - y0 for _, y0, _, y1 in boxes), default=0), max((x1 - x0 for x0, _, x1, _ in boxes), default=0)))
+        within, tallest, widest = index
+        across, k, first, last = edge
+        if across:
+            y, low, high = ys[k + 1][0], xs[first][0], xs[last + 1][0]
+            near = (boxes[i] for i in within(low, y - tallest / 2, high, y + tallest / 2))
+            return any(min(y - y0, y1 - y) >= CROSS_SHARE * (y1 - y0) and low < (x0 + x1) / 2 < high for x0, y0, x1, y1 in near)
+        x, low, high = xs[k + 1][0], ys[first][0], ys[last + 1][0]
+        near = (boxes[i] for i in within(x - widest / 2, low, x + widest / 2, high))
+        return any(min(x - x0, x1 - x) >= CROSS_SHARE * (x1 - x0) and low < (y0 + y1) / 2 < high for x0, y0, x1, y1 in near)
+    return straddled
 
 
 def _rectangles(members, right_open, down_open):
@@ -401,8 +473,9 @@ def _header_shape(parts):
     """ㄱ자 묶음의 조각(_rectangles)이 통계표 머리글 꼴인가. 맨 윗행 한 행 높이에 HEADER_MIN_COLUMNS열 이상 걸친 제목과,
     둘째 행에서 제목 열 범위의 왼쪽 끝이나 오른쪽 끝에 놓인 한 칸('계'), 이렇게 두 조각뿐이어야 한다.
 
-    실제 통계표 자료의 ㄱ자 격자 30개가 모두 이 꼴이었고, 흐린 스캔·엑셀 띠 그림에서 나빠진 격자의 묶음은 표 중간에 있거나
-    조각이 3~8개였다(2026-11-26). 나머지 자료에서 이 꼴로 받는 격자는 흐린 스캔 하나였고 그 그림은 나아졌다.
+    이 꼴만 든 격자에는 새 꼴 판정(_sparse·_lost_line·_holds_grid)을 걸지 않고 조각도 행부터 묶은 그대로다. 2026-11-26부터 받아 온
+    꼴이고(실제 통계표 자료의 ㄱ자 격자 30개가 모두 이 꼴이었다), 그 결과는 통계표 자료(stat)로 이미 쟀다. 그 밖의 두 조각 묶음은
+    2026-11-27부터 받되 그 판정에 걸리면 버린다.
     """
     if len(parts) != 2:
         return False
@@ -411,7 +484,161 @@ def _header_shape(parts):
             and corner[0] == 1 and corner[2:] == (1, 1) and corner[1] in (left, left + width - 1))
 
 
-def _grid(horizontal, vertical):
+def _open_groups(grid):
+    """격자의 ㄱ자 묶음별 조각 {묶음 번호: [(행, 열, 행 수, 열 수)]}. _grid가 만든 그대로의 격자면 _merged_cells의 조각과 같다."""
+    groups = {}
+    for cell in grid.cells:
+        if cell.piece >= 0:
+            groups.setdefault(cell.piece, []).append((cell.row, cell.column, cell.row_span, cell.column_span))
+    return groups
+
+
+def _new_open_shape(grid):
+    """머리글 꼴(_header_shape)이 아닌 ㄱ자 묶음이 든 격자인가(2026-11-27부터 받는 꼴). _grid가 만든 칸 그대로 보아야 한다."""
+    return not all(_header_shape(parts) for parts in _open_groups(grid).values())
+
+
+def _sparse(grid, boxes):
+    """머리글 꼴(_header_shape)이 아닌 ㄱ자 묶음이 든 격자가 성긴가(_scattered). 그런 격자는 진짜 표가 아니라 버린다.
+
+    엑셀 화면은 행·열 머리 띠의 구분선이 옅어 잡히지 않으므로, 맨 윗행 'A B C D E'와 맨 왼쪽 열 '1 2 …'가 큰 ㄱ자 묶음 하나가
+    된다. 두 조각이라 _merged_cells는 받지만 그 격자로 조립하면 표 모양과 순서가 틀렸다. 이 판정 없이 두 조각 묶음을 모두 받은
+    시안은 29종의 엑셀 행·열 머리 띠 그림 6장과 벤치 통계표 3쪽(2026-11-26에 나빠졌던 4쪽 중)을 크게 나쁘게 했다. 열 머리 글자처럼
+    한 칸의 한 줄에 상자가 띄엄띄엄 놓인 것이 표지이고, 29종에서는 이 판정으로 7장의 격자를 버린다(2026-11-27 시안 kg4).
+    열이 좁아 글자 틈이 상자 높이보다 작은 머리 띠는 이 판정을 빠져나가고 _lost_line이 잡는다.
+    격자의 칸은 _grid가 만든 그대로여야 한다(_open_spread_cells가 칸을 나누면 묶음의 조각이 달라진다). 위 끝만 _clear_top으로 올린
+    격자를 본다. 엑셀 열 머리 띠는 위 끝 선이 잡히지 않아 세로선 끝이 머리 글자 아래에서 시작하기도 하고, 그 글자는 올린 뒤에야
+    칸에 든다(Claude 검토, 2026-11-28). find_grids는 _clear_top 뒤, _open_spread_cells 전에 부른다.
+    """
+    return _new_open_shape(grid) and _scattered(grid, boxes)
+
+
+def _middle_index(boxes):
+    """상자 가운데의 색인. 돌려준 함수 (왼, 위, 오른, 아래, at_least)는 가운데가 그 안(경계 포함)에 든 상자의 번호를 원래 순서로 낸다.
+    x 범위나 y 범위에 든 상자가 at_least보다 적으면 빈 목록이다(그 범위에 그만한 상자가 없다).
+
+    칸마다 모든 상자를 훑으면 칸 수 × 상자 수다. 상자 가운데를 x 순·y 순으로 한 번씩 정렬해 두고, 이분 탐색으로 x 범위와 y 범위의
+    상자 수를 센 뒤 적은 쪽 범위의 상자만 다른 축으로 견준다.
+    """
+    middles = [((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) for box in boxes]
+    by_x = sorted(range(len(boxes)), key=lambda index: middles[index][0])
+    by_y = sorted(range(len(boxes)), key=lambda index: middles[index][1])
+    xs, ys = [middles[index][0] for index in by_x], [middles[index][1] for index in by_y]
+
+    def within(left, top, right, bottom, at_least=0):
+        x_start, x_stop = bisect_left(xs, left), bisect_right(xs, right)
+        y_start, y_stop = bisect_left(ys, top), bisect_right(ys, bottom)
+        if min(x_stop - x_start, y_stop - y_start) < at_least:
+            return []
+        if x_stop - x_start <= y_stop - y_start:
+            return sorted(index for index in by_x[x_start:x_stop] if top <= middles[index][1] <= bottom)
+        return sorted(index for index in by_y[y_start:y_stop] if left <= middles[index][0] <= right)
+    return within
+
+
+def _scattered(grid, boxes):
+    """어느 칸의 한 줄에 서로 떨어진 상자 토막이 SCATTER_PIECES 이상인가. 상자는 가운데가 든 칸(경계 포함)의 것이다.
+
+    칸마다 모든 상자를 훑으면 칸 수 × 상자 수다(상자 약 1,000개에 칸 1,000개면 0.08~0.11초, 5,000칸이면 0.37초. 색인 판
+    _middle_index는 1~8ms, 2026-11-27 합성 최악 꼴. 칸마다 상자 하나인 5,000칸 × 1,024개는 약 11ms, 2026-11-28). x 범위나 y 범위의
+    상자가 SCATTER_PIECES보다 적은 칸에는 그만한 줄이 없어 건너뛴다. 칸에 든 상자는 원래 순서대로 (가운데 높이, 왼쪽)으로 안정
+    정렬하므로 줄 묶기가 칸마다 다 훑을 때와 같다.
+    """
+    within = _middle_index(boxes)
+    for cell in grid.cells:
+        hit = within(cell.left, cell.top, cell.right, cell.bottom, SCATTER_PIECES)
+        inside = sorted((boxes[index] for index in hit), key=lambda box: ((box[1] + box[3]) / 2, box[0]))
+        if any(_line_pieces(line) >= SCATTER_PIECES for line in _cell_lines(inside)):
+            return True
+    return False
+
+
+def _lost_line(grid, boxes):
+    """머리글 꼴이 아닌 ㄱ자 묶음의 조각 안에 표 선이 있어야 할 자리가 보이는가. 그런 격자는 받지 않는다(2026-11-26까지처럼 버린다).
+
+    흐린 선 하나를 놓치면 서로 다른 칸이 두 조각 묶음이 되어 한 칸으로 합쳐졌다(일정표 '오전'·'교육'이 colspan=2 한 칸, Codex 검토
+    2026-11-28). 열 폭이 30px 안팎으로 좁은 엑셀 머리 띠는 열 머리 글자의 틈이 상자 높이보다 작아 _sparse를 빠져나갔다(Claude 검토).
+    표지는 둘이다. 조각의 한 행 토막이 두 열 이상이고 글자 상자가 밑 열마다 하나씩 놓였다(_one_each). 조각의 한 열 토막이 두 행
+    이상이고 글줄이 밑 행마다 하나씩 놓였다. 다른 조각과 맞닿은 모서리 칸 하나는 비어도 된다(엑셀 왼쪽 위 빈 칸). 모서리를 빼면
+    하나만 남는 두 칸 토막('합계' 한 상자)은 표지가 아니다.
+    넓은 병합 칸 나누기(_open_spread_cells)와 같은 표지지만 거기는 SPREAD_MIN_COLUMNS(3열)부터다. 거기서는 진짜 두 칸 병합에 든
+    낱말 둘을 갈라 맞는 표를 틀리게 만들고, 여기서는 새로 받던 격자를 예전처럼 버릴 뿐이라 두 칸부터 본다.
+    """
+    groups = [parts for parts in _open_groups(grid).values() if not _header_shape(parts)]
+    if not groups:
+        return False
+    xs, ys = {}, {}   # 열·행마다 (왼, 오)·(위, 아래). _grid의 칸은 같은 열에서 시작하는 칸의 왼쪽 끝이 같다
+    for cell in grid.cells:
+        xs.setdefault(cell.column, [None, None])[0] = cell.left
+        xs.setdefault(cell.column + cell.column_span - 1, [None, None])[1] = cell.right
+        ys.setdefault(cell.row, [None, None])[0] = cell.top
+        ys.setdefault(cell.row + cell.row_span - 1, [None, None])[1] = cell.bottom
+    within = _middle_index(boxes)
+    for parts in groups:
+        for part in parts:
+            row, column, height, width = part
+            other = {(r, c) for piece in parts if piece != part
+                     for r in range(piece[0], piece[0] + piece[2]) for c in range(piece[1], piece[1] + piece[3])}
+            columns = [tuple(xs.get(c, (None, None))) for c in range(column, column + width)]
+            rows = [tuple(ys.get(r, (None, None))) for r in range(row, row + height)]
+            if None in (value for band in columns + rows for value in band):
+                continue   # 칸 끝이 없는 열·행(병합 칸 속에서만 닫힌 경계)은 볼 수 없다
+            if width >= 2:   # 행 토막마다: 글자 상자가 밑 열마다 하나씩
+                for r, (y0, y1) in enumerate(rows, row):
+                    found = [boxes[index] for index in within(columns[0][0], y0, columns[-1][1], y1)]
+                    corners = {k for k, c in ((0, column), (width - 1, column + width - 1)) if (r - 1, c) in other or (r + 1, c) in other}
+                    if all(y0 <= box[1] and box[3] <= y1 for box in found) and _one_each([(box[0], box[2]) for box in found], columns, corners):
+                        return True
+            if height >= 2:  # 열 토막마다: 글줄이 밑 행마다 하나씩
+                for c, (x0, x1) in enumerate(columns, column):
+                    found = sorted((boxes[index] for index in within(x0, rows[0][0], x1, rows[-1][1])), key=lambda box: ((box[1] + box[3]) / 2, box[0]))
+                    corners = {k for k, r in ((0, row), (height - 1, row + height - 1)) if (r, c - 1) in other or (r, c + 1) in other}
+                    lines = [(min(box[1] for box in line), max(box[3] for box in line)) for line in _cell_lines(found)]
+                    if all(x0 <= box[0] and box[2] <= x1 for box in found) and _one_each(lines, rows, corners):
+                        return True
+    return False
+
+
+def _one_each(spans, bands, corners=()):
+    """구간 spans(낮은 끝, 높은 끝)가 띠 bands마다 하나씩 놓였는가. 구간마다 한 띠 안에 들어야 하고, corners의 띠(번호)는 비어도
+    되며, 구간이 둘 이상이어야 한다. 넓은 병합 칸 나누기(_spread_over_columns)와 표 선을 놓친 자리 찾기(_lost_line)가 같이 쓴다."""
+    counts = [0] * len(bands)
+    for low, high in spans:
+        band = next((k for k, (start, stop) in enumerate(bands) if start <= low and high <= stop), None)
+        if band is None:
+            return False
+        counts[band] += 1
+    return len(spans) >= 2 and all(count == 1 or count == 0 and k in corners for k, count in enumerate(counts))
+
+
+def _cell_lines(inside):
+    """(가운데 높이, 왼쪽) 순으로 놓인 칸 안 상자를 줄로 묶는다. 줄 첫 상자의 가운데에서 제 높이의 SCATTER_LINE 안이면 같은 줄이다."""
+    lines = []
+    for box in inside:
+        middle, height = (box[1] + box[3]) / 2, box[3] - box[1]
+        if lines and abs(middle - lines[-1][0]) <= SCATTER_LINE * height:
+            lines[-1][1].append(box)
+        else:
+            lines.append((middle, [box]))
+    return [line for _, line in lines]
+
+
+def _line_pieces(line):
+    """한 줄의 상자를 왼쪽부터 놓고, 틈이 그 줄 상자 높이의 중앙값(짝수 개면 위쪽) 이상인 곳에서 가른 토막 수.
+
+    틈은 다음 상자의 왼쪽 끝과 지금까지 놓인 상자들의 오른쪽 끝 최댓값 사이다. 바로 앞 상자의 오른쪽 끝만 보면 긴 상자 안에
+    겹쳐 든 작은 상자 사이를 틈으로 세어, 이어진 토막 하나를 셋으로 보고 진짜 표를 버렸다(Codex 검토, 2026-11-28).
+    """
+    line = sorted(line)
+    height = sorted(box[3] - box[1] for box in line)[len(line) // 2]
+    pieces, reach = 1, line[0][2]
+    for box in line[1:]:
+        pieces += box[0] - reach >= height
+        reach = max(reach, box[2])
+    return pieces
+
+
+def _grid(horizontal, vertical, boxes=()):
     h_lines = [((top + bottom) / 2, left, right) for top, bottom, left, right in horizontal]
     v_lines = [((left + right) / 2, top, bottom) for left, right, top, bottom in vertical]
     left, right = min(line[1] for line in h_lines), max(line[2] for line in h_lines)
@@ -442,7 +669,7 @@ def _grid(horizontal, vertical):
         return None
     right_open = [[not across[c][r] for c in range(columns - 1)] for r in range(rows)]
     down_open = [[not down[r][c] for c in range(columns)] for r in range(rows - 1)]
-    merged = _merged_cells(rows, columns, right_open, down_open)
+    merged = _merged_cells(rows, columns, right_open, down_open, _straddles(boxes, xs, ys))
     if merged is None or len(merged) < 2:
         return None
     # 칸의 네 변은 표 선 바로 안쪽이다. 글자가 표 선에 붙은 표가 있어 한 픽셀도 더 먹어 들어가지 않는다
@@ -489,11 +716,10 @@ def _holds_text(grid, boxes, image):
 
 
 def _spread_over_columns(cell, edges, boxes):
-    """병합 칸의 글자 상자가 아래 열마다 하나씩 놓였는가."""
+    """병합 칸의 글자 상자가 아래 열마다 하나씩 놓였는가(_one_each, 비어도 되는 열은 없다)."""
     columns = range(cell.column, cell.column + cell.column_span)
     inside = [box for box in boxes if cell.left <= (box[0] + box[2]) / 2 <= cell.right and cell.top <= (box[1] + box[3]) / 2 <= cell.bottom]
-    return (len(inside) == cell.column_span and all(column in edges for column in columns)
-            and all(sum(edges[column][0] <= x0 and x1 <= edges[column][1] for x0, _, x1, _ in inside) == 1 for column in columns))
+    return all(column in edges for column in columns) and _one_each([(box[0], box[2]) for box in inside], [edges[column] for column in columns])
 
 
 def _open_spread_cells(grid, boxes):
@@ -674,12 +900,30 @@ def find_grids(image, boxes, margin=0, lines=None):
                 solid.add(vertical[-1])
     grids = []
     for lines, columns in _groups(horizontal, vertical, area, solid):
-        grid = _grid(lines, columns)
+        grid = _grid(lines, columns, boxes)
         if grid is not None:
             grids.append(grid)
-    found = (_to_area_edge(_open_spread_cells(_clear_top(grid, boxes, horizontal, margin), boxes), margin, vertical)
-             for grid in _keep_real(grids, boxes, image))
+    kept = []
+    for grid in _keep_real(grids, boxes, image):
+        grid = _clear_top(grid, boxes, horizontal, margin)
+        # 새로 받는 ㄱ자 꼴 판정은 _grid가 만든 칸 나눔 그대로(위 끝만 올린 격자) 본다. _open_spread_cells가 칸을 나누면 조각이 달라진다
+        new_shape = _new_open_shape(grid)
+        if new_shape and (_sparse(grid, boxes) or _lost_line(grid, boxes)):
+            continue
+        kept.append((_to_area_edge(_open_spread_cells(grid, boxes), margin, vertical), new_shape))
+    found = [grid for grid, new_shape in kept if not (new_shape and _holds_grid(grid, [other for other, _ in kept]))]
     return sorted((_with_outer_labels(grid, boxes, margin) for grid in found), key=lambda grid: grid.top)
+
+
+def _holds_grid(grid, grids):
+    """grid 안에 다른 격자가 들었는가. 머리글 꼴이 아닌 ㄱ자 묶음이 든 격자는 안에 다른 격자가 있으면 받지 않는다.
+
+    layout.build_blocks는 상자를 먼저 만난(위 끝이 위인) 격자에 넣으므로, 새로 받은 바깥 격자가 칸 안의 통계표 머리글·결재란을
+    한 칸으로 뭉갰다(Codex 검토, 2026-11-28). 예전에는 바깥 격자를 버려 안쪽 격자가 쓰였다. 직사각형 칸이나 머리글 꼴만 든 바깥
+    격자는 예전에도 받았고 같은 일이 있지만(안쪽 표가 바깥 한 칸에 든다) 이번에 바꾸지 않는다.
+    """
+    return any(other is not grid and grid.left - CLUSTER_GAP <= other.left and other.right <= grid.right + CLUSTER_GAP
+               and grid.top - CLUSTER_GAP <= other.top and other.bottom <= grid.bottom + CLUSTER_GAP for other in grids)
 
 
 def fit_boxes(image, boxes, grids, factor=1):

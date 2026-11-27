@@ -809,9 +809,9 @@ def _out_of_memory(error):
 
 
 def _reading_grids(grids):
-    """글자를 읽는 단계(칸 맞춤 자르기·빈 칸 표시·글머리·칸 표시)에 넘길 격자. ㄱ자 머리글 조각이 든 격자는 뺀다.
+    """글자를 읽는 단계(칸 맞춤 자르기·빈 칸 표시·글머리·칸 표시)에 넘길 격자. ㄱ자 칸 조각이 든 격자는 뺀다.
 
-    ㄱ자 머리글 칸을 받은 격자(table_lines._header_shape)는 표 모양(행·열·병합)만 정하고 반환 격자로만 내보낸다. 그래서 글자
+    ㄱ자 칸을 받은 격자(table_lines._merged_cells, 머리글 꼴과 그 밖의 두 조각 꼴)는 표 모양(행·열·병합)만 정하고 반환 격자로만 내보낸다. 그래서 글자
     읽기는 그 격자를 버리던 때와 비트 단위로 같다. 받은 ㄱ자 격자로 상자를 칸에 맞춰 자르면 흐린 스캔 공문서에서 순서 포함
     글자 오류가 늘었다(2026-11-26).
     """
@@ -953,7 +953,7 @@ class OcrEngine:
         self._waiting = ()
         boxes = [fit_to_ink(work, box) for box in boxes]
         grids = find_grids(sharp, _shrunk_boxes(boxes, factor), DET_MARGIN, lines.result())
-        reading = _reading_grids(grids)   # 반환은 grids 전부, 읽기에는 ㄱ자 머리글 격자를 뺀 것만
+        reading = _reading_grids(grids)   # 반환은 grids 전부, 읽기에는 ㄱ자 칸 격자를 뺀 것만
         if reading:
             boxes = fit_boxes(work, boxes, [_scaled_grid(grid, factor, 0) for grid in reading], factor)
             if cancelled():

@@ -1,4 +1,5 @@
 """열린 통계표: ㄱ자로 열린 칸 나누기, 공백 낀 숫자 줄, 쌓인 행의 병합 칸과 칸 안 하위 열(2026-11-26, 쌓이지 않은 행·단위 붙은 수 2026-11-27).
+두 조각 ㄱ자 묶음 받기와 성긴 격자 버림(2026-11-27, 시안 kg4)도 여기서 본다.
 
 모델 없이 표 선 격자(table_lines)와 표 조립(layout) 규칙만 검사한다.
 """
@@ -8,12 +9,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from screen_text import layout
+from screen_text import layout, table_lines
 from screen_text.layout import (
     SUB_COLUMN_SHARE, Grid, GridCell, RecognizedBoxes, Table, TextBox, _LIST_NUMBER, _is_number_line, _is_single_number, build_blocks,
     plain_with_spans, to_html,
 )
-from screen_text.table_lines import OPEN_SHAPE_SHARE, _merged_cells, _open_spread_cells, _rectangles, find_grids
+from screen_text.table_lines import OPEN_SHAPE_SHARE, _header_shape, _merged_cells, _open_spread_cells, _rectangles, find_grids
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -100,26 +101,45 @@ def test_each_header_group_gets_its_own_piece_number():
     assert sum(cell[4] >= 0 for cell in cells) == 4
 
 
-@pytest.mark.parametrize("labels", [
-    ["abcde", "fAAAg", "hAijk", "lmnop"],         # 머리글 꼴이어도 표 중간에 있다
-    ["AAAA", "AbcA", "defg", "hijk", "lmno"],     # 조각이 셋이다(제목 아래 양쪽 끝이 다 터졌다)
-    ["AAbc", "Adef", "ghij", "klmn"],             # 제목이 두 열뿐이다
-    ["AAAb", "cAde", "fghi", "jklm"],             # 터진 칸이 제목의 가운데 아래에 있다
-    ["AAAb", "Acde", "Afgh", "ijkl", "mnop"],     # 터진 칸이 두 행에 걸친다
-    ["AAAbc", "Adefg", "hijkl"],                  # 격자가 세 행뿐이다
+@pytest.mark.parametrize("labels, parts", [
+    (["abcde", "fAAAg", "hAijk", "lmnop"], [(1, 1, 1, 3), (2, 1, 1, 1)]),       # 머리글 꼴이지만 표 중간에 있다
+    (["AAbc", "Adef", "ghij", "klmn"], [(0, 0, 1, 2), (1, 0, 1, 1)]),           # 제목이 두 열뿐이다
+    (["AAAb", "cAde", "fghi", "jklm"], [(0, 0, 1, 3), (1, 1, 1, 1)]),           # 터진 칸이 제목의 가운데 아래에 있다
+    (["AAAb", "Acde", "Afgh", "ijkl", "mnop"], [(0, 0, 1, 3), (1, 0, 2, 1)]),   # 터진 칸이 두 행에 걸친다(계단 꼴)
 ])
-def test_open_cells_other_than_the_statistics_header_drop_the_grid(labels):
-    """흐린 스캔·엑셀 띠 그림에서 글자 획이 만든 표 중간의 ㄱ자 묶음을 받으면 표 모양이 틀렸다. 예전처럼 격자를 버린다.
-    모두 ㄱ자 칸이 OPEN_SHAPE_SHARE 안이라 꼴 판정만으로 버린다."""
+def test_two_piece_open_cells_other_than_the_statistics_header_are_split(labels, parts):
+    """머리글 꼴이 아닌 두 조각 ㄱ자 묶음도 받는다(2026-11-27, 시안 kg4. 2026-11-26에는 꼴 판정만으로 격자를 버렸다).
+    기대: 격자를 버리지 않고(None 아님), 묶음은 두 조각으로 나뉘어 같은 묶음 번호 0을 달며, 나머지 칸은 -1이고 칸이 격자를
+    빈틈없이 덮는다. 이 격자가 진짜 표인지(성긴지)는 상자가 있어야 알 수 있어 find_grids가 _sparse로 따로 본다."""
+    rows, columns = len(labels), len(labels[0])
+    assert len(members_of(labels, "A")) <= OPEN_SHAPE_SHARE * rows * columns
+    assert not _header_shape(parts)
+    cells = _merged_cells(rows, columns, *open_maps(labels))
+    assert cells is not None
+    assert sorted(cell[:4] for cell in cells if cell[4] >= 0) == parts
+    assert {cell[4] for cell in cells if cell[4] >= 0} == {0}
+    assert sorted(cell[:4] for cell in cells if cell[4] < 0) == sorted((r, c, 1, 1) for r, row in enumerate(labels) for c, name in enumerate(row) if name != "A")
+
+
+@pytest.mark.parametrize("labels", [
+    ["AAAA", "AbcA", "defg", "hijk", "lmno"],       # 조각이 셋이다(제목 아래 양쪽 끝이 다 터졌다)
+    ["Abcde", "AAfgh", "iAAjk", "lmnop", "qrstu"],  # 계단이 두 번 꺾여 조각이 셋이다
+    ["AAAbc", "Adefg", "hijkl"],                    # 두 조각이어도 격자가 세 행뿐이다(HEADER_MIN_ROWS)
+])
+def test_open_cells_in_three_pieces_or_in_a_short_grid_still_drop_the_grid(labels):
+    """흐린 스캔·그래프에서 표 모양을 망친 가짜 묶음은 조각이 3~8개였다. 조각이 셋 이상이거나 격자가 HEADER_MIN_ROWS행보다 낮으면
+    예전처럼 격자를 버린다(None). 모두 ㄱ자 칸이 OPEN_SHAPE_SHARE 안이라 꼴 판정만으로 버린다."""
     rows, columns = len(labels), len(labels[0])
     assert len(members_of(labels, "A")) <= OPEN_SHAPE_SHARE * rows * columns
     assert _merged_cells(rows, columns, *open_maps(labels)) is None
 
 
 def test_open_cells_over_the_share_are_still_a_graph():
-    """ㄱ자 칸이 격자의 큰 부분이면 그래프·그림의 선이라 예전처럼 격자를 버린다."""
+    """ㄱ자 칸이 격자의 큰 부분이면 그래프·그림의 선이라 예전처럼 격자를 버린다. 두 조각 묶음(맨 윗행 + 맨 왼쪽 열)도 같다."""
     assert 4 / 9 > OPEN_SHAPE_SHARE
     assert _merged_cells(3, 3, *open_maps(["AAA", "BCA", "DEF"])) is None
+    assert 7 / 16 > OPEN_SHAPE_SHARE
+    assert _merged_cells(4, 4, *open_maps(["AAAA", "Abcd", "Aefg", "Ahij"])) is None
 
 
 def test_open_share_at_the_limit_still_splits():
@@ -493,14 +513,23 @@ def open_label_table(line_under_label=False):
     return image, boxes
 
 
-def test_open_cells_that_are_not_a_header_drop_the_grid_from_an_image():
-    """두 행 병합 '구분' 옆이 한 행에서만 터진 ㄴ자 묶음은 머리글 꼴이 아니라 예전처럼 격자를 버린다. 같은 자리에 선을 그으면
-    직사각형 칸만 남아 격자가 생기고 묶음 번호는 모두 -1이다."""
+def test_open_label_cells_that_are_not_a_header_keep_the_grid_from_an_image():
+    """'구분' 칸 아래가 터지고 그 아래 행에서 0·1열 사이도 터진 ㄴ자 묶음은 머리글 꼴이 아니지만 두 조각이라 받는다(2026-11-27.
+    예전에는 격자를 버렸다). 칸마다 상자가 하나씩이라 성기지 않다. '구분' 상자는 두 행 가운데(y=50)에 걸쳐 행부터 자른 자리를
+    가로지르므로 열부터 자른다(2026-11-28, _cut_along_text). 기대: 4행 4열 격자, '구분'이 두 행 병합 칸(0,0, 2행)이고 1행 1열이
+    따로인 두 조각이 같은 묶음 번호 0, 나머지는 -1, 이 격자는 글자 읽기에 넘기지 않는다(engine._reading_grids). 같은 자리에 선을
+    그으면 직사각형 칸만 남아 묶음 번호는 모두 -1이고 읽기에도 넘긴다."""
+    from screen_text import engine
     image, boxes = open_label_table()
-    assert find_grids(image, boxes) == []
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(4, 4)]
+    pieces = {(cell.row, cell.column, cell.row_span, cell.column_span): cell.piece for cell in grids[0].cells}
+    assert pieces[0, 0, 2, 1] == pieces[1, 1, 1, 1] == 0 and sum(piece >= 0 for piece in pieces.values()) == 2
+    assert engine._reading_grids(grids) == []
     image, boxes = open_label_table(line_under_label=True)
     grids = find_grids(image, boxes)
     assert [(grid.rows, grid.columns) for grid in grids] == [(4, 4)] and all(cell.piece == -1 for cell in grids[0].cells)
+    assert engine._reading_grids(grids) == grids
 
 
 def header_grid(piece):
@@ -606,6 +635,561 @@ def test_old_and_new_grid_cell_records_both_load():
     cell = GridCell(1, 2, 1, 1, 3.0, 4.0, 5.0, 6.0, 0)
     assert GridCell(*astuple(cell)) == cell
     assert GridCell(*astuple(cell)[:8]).piece == -1
+
+
+# ---------- 두 조각 ㄱ자 받기와 성긴 격자 버림(2026-11-27, 시안 kg4) ----------
+
+def boxes_and_items(image, cells):
+    """[((왼, 오), (위, 아래), 글자)] 칸 안 가운데에 글자 상자를 놓고 상자 왼쪽에 글자 획 하나를 그린다."""
+    boxes, items = [], []
+    for (x0, x1), (y0, y1), text in cells:
+        width = 12 * len(text)
+        left = (x0 + x1) // 2 - width // 2
+        box = (left, y0 + 8, left + width, y1 - 8)
+        boxes.append(box)
+        items.append(TextBox(box[0], box[1], box[2] - box[0], box[3] - box[1], text, .99))
+        image[box[1] + 2:box[3] - 2, box[0] + 2:box[0] + 4] = 0
+    return boxes, items
+
+
+def step_table():
+    """계단 꼴(들여쓴 하위 항목) 5행 4열 표의 그림, 상자, 글자 상자. '합계' 칸(0·1열) 아래로 0열이 비고 하위 항목 둘은 1열에 들여 썼다.
+
+    하위 항목 위 가로선은 1열부터 긋고 0·1열 사이 세로선은 하위 항목 두 행에만 있어 '합계' 칸과 그 아래 빈 0열이 두 조각 ㄱ자
+    묶음이 된다(맨 윗행이 아니라 머리글 꼴이 아니다)."""
+    image = np.full((200, 340, 3), 255, np.uint8)
+    for y in (20, 50, 140, 170):
+        image[y, 20:321] = 0
+    for y in (80, 110):
+        image[y, 60:321] = 0
+    for x in (20, 160, 240, 320):
+        image[20:171, x] = 0
+    image[80:141, 60] = 0
+    boxes, items = boxes_and_items(image, [
+        ((20, 160), (20, 50), "구분"), ((160, 240), (20, 50), "2023"), ((240, 320), (20, 50), "2024"),
+        ((20, 160), (50, 80), "합계"), ((160, 240), (50, 80), "10"), ((240, 320), (50, 80), "20"),
+        ((60, 160), (80, 110), "가 사업"), ((160, 240), (80, 110), "4"), ((240, 320), (80, 110), "8"),
+        ((60, 160), (110, 140), "나 사업"), ((160, 240), (110, 140), "6"), ((240, 320), (110, 140), "12"),
+        ((20, 160), (140, 170), "기타"), ((160, 240), (140, 170), "1"), ((240, 320), (140, 170), "2")])
+    return image, boxes, items
+
+
+def test_step_shaped_sub_items_keep_the_grid():
+    """계단 꼴 표는 예전에 ㄱ자 칸 하나로 격자를 버려 글자 위치 규칙이 표를 맡았다. 이제 격자를 받는다.
+    기대: 5행 4열 격자, '합계'(1행 0~1열)와 그 아래 빈 0열(2~3행)이 묶음 번호 0의 두 조각이고 나머지는 -1이다.
+    HTML은 '합계'가 두 열에 걸치고 빈 0열이 하위 항목 두 행에 걸치며 모든 글자가 정확히 한 번 나온다."""
+    image, boxes, items = step_table()
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(5, 4)]
+    spans = {(cell.row, cell.column): (cell.row_span, cell.column_span, cell.piece) for cell in grids[0].cells}
+    assert spans[1, 0] == (1, 2, 0) and spans[2, 0] == (2, 1, 0)
+    assert spans[0, 0] == spans[4, 0] == (1, 2, -1)
+    assert sum(piece >= 0 for _, _, piece in spans.values()) == 2
+    table = table_of(items, grids[0])
+    assert_well_formed(table, items)
+    assert to_html([table]) == ('<html><body><table border="1" cellspacing="0" cellpadding="2">'
+                                '<tr><td colspan="2">구분</td><td>2023</td><td>2024</td></tr>'
+                                '<tr><td colspan="2">합계</td><td>10</td><td>20</td></tr>'
+                                '<tr><td rowspan="2"></td><td>가 사업</td><td>4</td><td>8</td></tr><tr><td>나 사업</td><td>6</td><td>12</td></tr>'
+                                '<tr><td colspan="2">기타</td><td>1</td><td>2</td></tr></table></body></html>')
+
+
+def test_new_open_shape_grids_are_left_out_of_the_reading():
+    """새로 받은 두 조각 ㄱ자 격자도 머리글 꼴 격자처럼 표 모양에만 쓰고 글자 읽기에는 넘기지 않는다(engine._reading_grids).
+    그래서 글자 읽기(칸 맞춤 자르기·빈 칸 표시·글머리·칸 표시)는 그 격자를 버리던 때와 같다. 같은 그림에서 하위 항목 위 가로선을
+    0열까지 그으면 직사각형 칸만 남아 읽기에 넘긴다."""
+    from screen_text import engine
+    image, boxes, _ = step_table()
+    grids = find_grids(image, boxes)
+    assert grids and any(cell.piece >= 0 for cell in grids[0].cells)
+    assert not _header_shape(list(table_lines._open_groups(grids[0]).values())[0])
+    assert engine._reading_grids(grids) == []
+    for y in (80, 110):
+        image[y, 20:61] = 0
+    image[50:141, 60] = 0
+    closed = find_grids(image, boxes)
+    assert closed and all(cell.piece == -1 for cell in closed[0].cells)
+    assert engine._reading_grids(closed) == closed
+
+
+def excel_sheet(letters=True, columns=5, rows=7, width=64, letter=(10, 5), cut_top=0):
+    """엑셀 화면 꼴 (rows+1)행 (columns+1)열 그림, 상자, 글자 상자. 열 머리 띠(맨 윗행)와 행 머리 띠(맨 왼쪽 열)는 구분선이 잡히지
+    않아 둘이 두 조각 ㄱ자 묶음 하나(맨 윗행 + 맨 왼쪽 열)가 된다. letters면 열 머리 칸에 'A B C …'를 한 칸씩 띄어 놓고(상자 폭·
+    위아래 여백 letter), 아니면 제목 한 덩어리를 놓는다. 행 머리 칸에는 '1'~, 본문 칸마다 수 하나다(좁은 열에서도 칸 안).
+    cut_top이면 위 끝 가로선이 없고 바깥 세로선이 열 머리 띠 위에서 cut_top 아래부터 잡힌다(_clear_top이 맡는 꼴)."""
+    left, top, label, height = 20, 20, 40, 24
+    xs = [left] + [left + label + width * k for k in range(columns + 1)]
+    ys = [top + height * k for k in range(rows + 2)]
+    image = np.full((ys[-1] + 30, xs[-1] + 30, 3), 255, np.uint8)
+    if not cut_top:
+        image[ys[0], xs[0]:xs[-1] + 1] = 0
+    image[ys[-1], xs[0]:xs[-1] + 1] = 0
+    for y in ys[1:-1]:
+        image[y, xs[1]:xs[-1] + 1] = 0     # 행 머리 띠 안에는 가로선이 없다
+    for x in (xs[0], xs[-1]):
+        image[ys[0] + cut_top:ys[-1] + 1, x] = 0
+    for x in xs[1:-1]:
+        image[ys[1]:ys[-1] + 1, x] = 0     # 열 머리 띠 안에는 세로선이 없다
+    boxes, items = [], []
+
+    def put(x0, y0, x1, y1, text):
+        boxes.append((x0, y0, x1, y1))
+        items.append(TextBox(x0, y0, x1 - x0, y1 - y0, text, .99))
+        image[y0 + 2:y1 - 2, x0 + 2:x0 + 4] = 0
+
+    if letters:
+        for k, name in enumerate("ABCDEFGHIJKL"[:columns]):
+            middle = (xs[k + 1] + xs[k + 2]) // 2
+            put(middle - letter[0] // 2, ys[0] + letter[1], middle + letter[0] // 2, ys[1] - letter[1], name)
+    else:
+        put(xs[1] + 40, ys[0] + 5, xs[1] + 200, ys[1] - 5, "2024년 시도별 현황")
+    for r in range(rows):
+        y0, y1 = ys[r + 1] + 5, ys[r + 2] - 5
+        put(xs[0] + 14, y0, xs[0] + 26, y1, str(r + 1))
+        for c in range(columns):
+            put(xs[c + 1] + min(8, width // 6), y0, xs[c + 1] + min(40, width - 6), y1, str(10 * r + c))
+    return image, boxes, items
+
+
+def test_excel_row_and_column_header_bands_are_a_sparse_grid(monkeypatch):
+    """엑셀 행·열 머리 띠가 만든 두 조각 ㄱ자 격자는 진짜 표가 아니다(시안에서 29종 엑셀 머리 띠 그림 6장이 나빠졌다).
+    기대: 열 머리 칸 한 줄에 상자 다섯이 상자 높이보다 넓게 떨어져 성긴 격자라 버린다(격자 없음). 놓친 선 자리 판정(_lost_line,
+    2026-11-28)만 꺼도 버리고, 성긴 판정만 꺼도 버리며(열 머리 글자가 열마다 하나, 행 번호가 행마다 하나), 둘 다 끄면 8행 6열 격자가
+    생기므로 버린 까닭은 그 둘이다. 맨 윗행이 제목 한 덩어리면 성기지 않지만 행 번호가 행마다 하나라 _lost_line이 버린다."""
+    sparse, lost = table_lines._sparse, table_lines._lost_line
+    image, boxes, _ = excel_sheet()
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    assert find_grids(image, boxes) == []
+    monkeypatch.undo()
+    monkeypatch.setattr(table_lines, "_sparse", lambda grid, boxes: False)
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(8, 6)]
+    assert sorted((cell.row, cell.column, cell.row_span, cell.column_span) for cell in grids[0].cells if cell.piece >= 0) == [(0, 0, 1, 6), (1, 0, 7, 1)]
+    assert sparse(grids[0], boxes) and lost(grids[0], boxes)
+    image, boxes, _ = excel_sheet(letters=False)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(8, 6)]
+    assert sum(cell.piece >= 0 for cell in grids[0].cells) == 2
+    assert not sparse(grids[0], boxes) and lost(grids[0], boxes)
+    monkeypatch.undo()
+    assert find_grids(image, boxes) == []
+
+
+def test_statistics_header_grids_are_not_checked_for_sparse_lines():
+    """머리글 꼴 ㄱ자 묶음만 든 격자에는 성긴 판정을 걸지 않는다(2026-11-26부터 받던 대로, 결과를 바꾸지 않는다).
+    기대: 본문 '가' 칸에 서로 떨어진 상자 셋을 넣어 그 칸이 성겨도(_scattered) 4행 4열 격자를 받고 머리글 묶음 번호도 그대로다."""
+    image, boxes, _ = statistics_header()
+    assert (28, 87, 92, 103) in boxes
+    boxes = [box for box in boxes if box != (28, 87, 92, 103)] + [(26, 87, 36, 103), (54, 87, 64, 103), (82, 87, 92, 103)]
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(4, 4)]
+    assert table_lines._scattered(grids[0], boxes) and not table_lines._sparse(grids[0], boxes)
+    pieces = {(cell.row, cell.column): cell.piece for cell in grids[0].cells}
+    assert pieces[0, 1] == pieces[1, 1] == 0 and sum(piece >= 0 for piece in pieces.values()) == 2
+
+
+def lattice_grid(labels, width=60, height=30):
+    """묶음 이름을 쓴 행 목록으로 _grid와 같은 꼴의 격자를 만든다(칸 왼·위는 선 다음 화소, 오른·아래는 다음 선)."""
+    rows, columns = len(labels), len(labels[0])
+    merged = _merged_cells(rows, columns, *open_maps(labels))
+    cells = tuple(GridCell(r, c, rs, cs, c * width + 1, r * height + 1, (c + cs) * width, (r + rs) * height, piece) for r, c, rs, cs, piece in sorted(merged))
+    return Grid(rows, columns, cells, 0, 0, columns * width, rows * height)
+
+
+SCATTERED = [(2, 8, 8, 24), (26, 8, 32, 24), (50, 8, 56, 24)]   # 한 칸(60×30) 안의 한 줄 상자 셋, 틈 18·18(높이 16) → 세 토막
+SPACED = [(4, 8, 14, 24), (34, 8, 44, 24), (52, 8, 58, 24)]      # 같은 칸 한 줄 상자 셋, 틈 20·8 → 두 토막
+
+
+def test_sparse_needs_an_open_group_other_than_the_statistics_header():
+    """성긴 판정은 머리글 꼴이 아닌 ㄱ자 묶음이 든 격자에만 건다. 기대: 묶음 없는 격자·머리글 꼴만 든 격자는 성긴 칸이 있어도
+    False, 새로 받은 꼴(계단)이 든 격자는 성긴 칸이 있을 때만 True다. 성김: 틈이 그 줄 상자 높이(16) 이상인 토막이 셋 이상."""
+    plain = lattice_grid(["abcd", "efgh", "ijkl", "mnop"])
+    header = lattice_grid(["aBBB", "aBcd", "efgh", "ijkl"])
+    step = lattice_grid(["abcd", "EEfg", "Ehij", "Eklm"])
+    sparse = [(x0, y0 + 90, x1, y1 + 90) for x0, y0, x1, y1 in SCATTERED]   # 3행 0열 칸
+    dense = [(x0, y0 + 90, x1, y1 + 90) for x0, y0, x1, y1 in SPACED]
+    assert all(table_lines._scattered(grid, sparse) for grid in (plain, header, step))
+    assert not table_lines._sparse(plain, sparse) and not table_lines._sparse(header, sparse)
+    assert table_lines._sparse(step, sparse) and not table_lines._sparse(step, dense)
+    assert not table_lines._sparse(step, sparse[:2]) and not table_lines._sparse(step, [])
+
+
+def scattered_by_scanning(grid, boxes):
+    """색인 없이 칸마다 모든 상자를 훑는 판(시안 kg4의 _sparse 본문에 틈 재기만 고친 것). table_lines._scattered와 결과가 같아야 한다.
+    틈은 다음 상자 왼쪽 끝과 지금까지 놓인 상자들의 오른쪽 끝 최댓값 사이다(2026-11-28, 긴 상자 안에 겹친 작은 상자는 틈이 아니다)."""
+    for cell in grid.cells:
+        inside = sorted((box for box in boxes if cell.left <= (box[0] + box[2]) / 2 <= cell.right and cell.top <= (box[1] + box[3]) / 2 <= cell.bottom),
+                        key=lambda box: ((box[1] + box[3]) / 2, box[0]))
+        lines = []
+        for box in inside:
+            middle, height = (box[1] + box[3]) / 2, box[3] - box[1]
+            if lines and abs(middle - lines[-1][0]) <= 0.5 * height:
+                lines[-1][1].append(box)
+            else:
+                lines.append((middle, [box]))
+        for _, line in lines:
+            line.sort()
+            height = sorted(box[3] - box[1] for box in line)[len(line) // 2]
+            pieces, reach = 1, line[0][2]
+            for box in line[1:]:
+                pieces += box[0] - reach >= height
+                reach = max(reach, box[2])
+            if pieces >= 3:
+                return True
+    return False
+
+
+def box_layouts(rows, columns, width=60, height=30):
+    """격자 크기에 맞춘 정해진 상자 배치 {이름: 상자 목록}(무작위 없음)."""
+    cells = [(r, c) for r in range(rows) for c in range(columns)]
+    layouts = {
+        "칸마다 하나": [(c * width + 20, r * height + 8, c * width + 40, r * height + 24) for r, c in cells],
+        "맨 윗행 칸마다 성긴 셋": [(c * width + x0, y0, c * width + x1, y1) for c in range(columns) for x0, y0, x1, y1 in SCATTERED],
+        "맨 아래행 칸마다 두 토막": [(c * width + x0, (rows - 1) * height + y0, c * width + x1, (rows - 1) * height + y1)
+                                     for c in range(columns) for x0, y0, x1, y1 in SPACED],
+        "붙은 낱말": [(c * width + 2 + 12 * k, r * height + 8, c * width + 12 + 12 * k, r * height + 24) for r, c in cells for k in range(4)],
+        "두 줄 칸": [(c * width + 2 + 20 * k, r * height + 2 + 13 * line, c * width + 12 + 20 * k, r * height + 12 + 13 * line)
+                     for r, c in cells[::2] for line in range(2) for k in range(3)],
+        "칸 경계·선 위 가운데": [(c * width - 4 + d, r * height + 8, c * width + 6 + d, r * height + 24) for r, c in cells for d in (-1, 0, 1, 2)],
+        "왼·오른 끝에 가운데가 닿은 셋": [(c * width + x - 3, 8, c * width + x + 3, 24) for c in range(columns) for x in (1, width // 2, width)],
+        "위 끝에 가운데가 닿은 줄": [(x0, r * height + 1 - 8, x1, r * height + 1 + 8) for r in range(rows) for x0, _, x1, _ in SCATTERED],
+        "아래 끝에 가운데가 닿은 줄": [(x0, (r + 1) * height - 8, x1, (r + 1) * height + 8) for r in range(rows) for x0, _, x1, _ in SCATTERED],
+        "반 화소 좌표": [(c * width + 4.5 + 19.5 * k, r * height + 7.5, c * width + 13.5 + 19.5 * k, r * height + 23.5) for r, c in cells[1::3] for k in range(3)],
+        "겹친 상자·같은 상자": [(c * width + 10, r * height + 8, c * width + 30, r * height + 24) for r, c in cells for _ in range(2)]
+                               + [(c * width + 25, r * height + 6, c * width + 45, r * height + 26) for r, c in cells],
+        "긴 상자 안 작은 상자 셋": [(c * width + x0, r * height + 8, c * width + x1, r * height + 24) for r, c in cells
+                                    for x0, x1 in ((2, 58), (6, 12), (26, 32), (46, 52))],
+        "긴 상자 안 둘 + 떨어진 하나": [(c * width + x0, r * height + 8, c * width + x1, r * height + 24) for r, c in cells
+                                       for x0, x1 in ((2, 30), (4, 10), (20, 26), (48, 56))],
+        "격자 밖": [(-30, -20, -10, -4), (columns * width + 5, 8, columns * width + 25, 24), (5, rows * height + 5, 25, rows * height + 21)],
+        "흩어진 상자": [((k * 37) % (columns * width), (k * 53) % (rows * height), (k * 37) % (columns * width) + 4 + k % 23,
+                         (k * 53) % (rows * height) + (8, 12, 16, 20)[k % 4]) for k in range(80)],
+    }
+    return layouts
+
+
+@pytest.mark.parametrize("labels", [
+    ["abcd", "efgh", "ijkl", "mnop"],               # 묶음 없음
+    ["aBBB", "aBcd", "efgh", "ijkl"],               # 머리글 꼴
+    ["abcd", "EEfg", "Ehij", "Eklm"],               # 계단 꼴
+    ["AAAAA", "Abcde", "Afghi", "jklmn", "opqrs"],  # 맨 윗행 + 맨 왼쪽 열(엑셀 머리 띠)
+    ["abbc", "dbbe", "fghi", "jjjk"],               # 직사각형 병합만
+])
+def test_indexed_scatter_check_matches_scanning_every_box(labels):
+    """색인 판(_scattered)이 칸마다 모든 상자를 훑는 판과 같은 답을 낸다. 정해진 상자 배치마다 견주고, 배치 가운데 성긴 것과
+    성기지 않은 것이 모두 있다(빈 견줌이 아니다)."""
+    grid = lattice_grid(labels)
+    answers = {}
+    for name, boxes in box_layouts(grid.rows, grid.columns).items():
+        answers[name] = table_lines._scattered(grid, boxes)
+        assert answers[name] == scattered_by_scanning(grid, boxes), name
+        assert table_lines._scattered(grid, boxes[::-1]) == scattered_by_scanning(grid, boxes[::-1]), name
+    assert set(answers.values()) == {True, False}
+
+
+def test_indexed_scatter_check_keeps_the_box_order_of_a_cell():
+    """같은 (가운데 높이, 왼쪽)의 두 상자는 원래 순서대로 줄에 들어간다. 높이가 다르면 순서에 따라 줄이 갈려 답이 바뀌므로 색인 판도
+    칸마다 훑는 판처럼 원래 순서를 지켜야 한다. 기대: B가 C보다 앞이면 A·B·D가 한 줄 세 토막(True), 뒤면 두 줄로 갈려 False."""
+    grid = Grid(1, 1, (GridCell(0, 0, 1, 1, 0, 0, 100, 100),), 0, 0, 100, 100)
+    a, b, c, d = (0, 0, 10, 20), (30, 4, 40, 28), (30, 12, 50, 20), (60, 0, 70, 20)
+    assert table_lines._scattered(grid, [a, b, c, d]) is scattered_by_scanning(grid, [a, b, c, d]) is True
+    assert table_lines._scattered(grid, [a, c, b, d]) is scattered_by_scanning(grid, [a, c, b, d]) is False
+
+
+# ---------- 두 조각 ㄱ자 받기 검토 뒤 수정(2026-11-28, Codex·Claude 검토 재현) ----------
+
+def test_small_boxes_inside_a_long_box_are_not_gaps():
+    """긴 상자 안에 겹친 작은 상자 사이는 틈이 아니다. 틈은 지금까지 놓인 상자의 오른쪽 끝 최댓값부터 잰다(Codex 중요 3).
+    기대: 덮인 범위가 이어진 줄은 한 토막이고, 계단 표의 '가 사업' 칸이 그 꼴이어도 격자를 받는다(고치기 전에는 세 토막이라 버렸다)."""
+    line = [(62, 87, 150, 103), (66, 87, 72, 103), (94, 87, 100, 103), (122, 87, 128, 103)]
+    assert table_lines._line_pieces(line) == 1
+    assert table_lines._line_pieces([(0, 0, 10, 16), (5, 0, 40, 16), (60, 0, 70, 16)]) == 2
+    image, boxes, items = step_table()
+    boxes = [box for box, item in zip(boxes, items) if item.text != "가 사업"] + line
+    assert len(boxes) == 18
+    assert [(grid.rows, grid.columns) for grid in find_grids(image, boxes)] == [(5, 4)]
+
+
+def faint_schedule(blank=(), faint=246):
+    """4×4 일정표(80×30 칸, 선 밝기 150)의 그림·상자·글자 상자. 둘째 행 0·1열 사이 세로 경계와 (1,0)·(2,0) 사이 가로 경계만
+    faint 밝기라 선으로 잡히지 않는다(Codex 중요 1). blank의 칸에는 글자를 두지 않는다."""
+    xs, ys = (20, 100, 180, 260, 340), (20, 50, 80, 110, 140)
+    texts = [("구분", "월", "화", "수"), ("오전", "교육", "회의", "출장"), ("오후", "보고", "점검", "휴가"), ("야간", "당직", "순찰", "대기")]
+    image = np.full((160, 360, 3), 255, np.uint8)
+    for y in ys:
+        image[y, xs[0]:xs[-1] + 1] = 150
+    for x in xs:
+        image[ys[0]:ys[-1] + 1, x] = 150
+    image[ys[2], xs[0] + 1:xs[1]] = faint
+    image[ys[1] + 1:ys[2], xs[1]] = faint
+    cells = [((xs[c], xs[c + 1]), (ys[r], ys[r + 1]), texts[r][c]) for r in range(4) for c in range(4) if (r, c) not in blank]
+    return (image, *boxes_and_items(image, cells))
+
+
+@pytest.mark.parametrize("blank", [(), ((2, 0),)])
+def test_cells_joined_by_a_missed_faint_line_drop_the_grid(blank, monkeypatch):
+    """흐린 선 둘을 놓쳐 '오전'·'교육'·(그 아래 칸)이 두 조각 ㄱ자 묶음이 되면, 두 열 조각에 상자가 열마다 하나씩 놓여 선이 있어야
+    할 자리가 보인다(_lost_line). 기대: 격자를 버려 예전처럼 두 낱말이 다른 칸에 남는다. 그 판정만 끄면 두 칸이 colspan=2 한 칸이
+    된다(고치기 전의 결과)."""
+    image, boxes, items = faint_schedule(blank)
+    assert find_grids(image, boxes) == []
+    assert "오전\t교육" in layout.to_tsv(build_blocks(RecognizedBoxes(items, [])))
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(4, 4)]
+    assert sorted((cell.row, cell.column, cell.row_span, cell.column_span) for cell in grids[0].cells if cell.piece >= 0) == [(1, 0, 1, 2), (2, 0, 1, 1)]
+    assert '<td colspan="2">오전 교육</td>' in to_html(build_blocks(RecognizedBoxes(items, grids)))
+
+
+def test_narrow_excel_columns_drop_the_grid(monkeypatch):
+    """열 폭 26px 엑셀은 열 머리 글자 틈(14)이 상자 높이(18)보다 작아 성긴 판정(_sparse)을 빠져나간다(Claude 중요 1a, 실제 위치 찾기로
+    잰 꼴). 기대: 열 머리 글자가 열마다 하나, 행 번호가 행마다 하나라 _lost_line이 버린다. 그 판정만 끄면 11행 11열 격자가 생긴다."""
+    image, boxes, _ = excel_sheet(columns=10, rows=10, width=26, letter=(12, 3))
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(11, 11)]
+    assert not table_lines._sparse(grids[0], boxes)
+
+
+def test_sparse_check_sees_header_letters_above_a_cut_top(monkeypatch):
+    """엑셀 열 머리 띠의 위 끝 선이 없고 바깥 세로선이 머리 글자 아래(14px)부터 잡히면 _grid의 격자 위 끝이 글자 가운데보다 아래다.
+    성긴 판정은 _clear_top이 위 끝을 올린 뒤에 봐야 그 글자를 센다(Claude 중요 1b). 기대: _lost_line을 꺼도 _sparse가 버린다.
+    _clear_top을 건너뛰면(고치기 전처럼 위 끝을 올리기 전에 보면) 격자를 받는다."""
+    image, boxes, _ = excel_sheet(cut_top=14)
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_clear_top", lambda grid, boxes, horizontal, margin: grid)
+    assert [(grid.rows, grid.columns) for grid in find_grids(image, boxes)] == [(8, 6)]
+
+
+def test_sparse_check_runs_before_spread_cells_are_split(monkeypatch):
+    """성긴 판정은 _open_spread_cells가 칸을 나누기 전에 본다(Codex 의견). 엑셀 머리 띠의 빈 왼쪽 위 칸에 상자를 하나 더하면 열 머리
+    여섯 칸에 상자가 하나씩이라 _open_spread_cells가 머리 띠를 여섯 칸으로 나누고, 나눈 칸은 성기지 않다. 기대: _lost_line을 꺼도
+    격자를 버린다. 성긴 판정까지 끄면 나뉜 격자가 나오고, 그 격자에는 성긴 칸이 없다(나눈 뒤에 보면 받았을 것이다)."""
+    sparse = table_lines._sparse
+    image, boxes, _ = excel_sheet()
+    boxes = boxes + [(35, 25, 45, 39)]
+    monkeypatch.setattr(table_lines, "_lost_line", lambda grid, boxes: False)
+    assert find_grids(image, boxes) == []
+    monkeypatch.setattr(table_lines, "_sparse", lambda grid, boxes: False)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(8, 6)]
+    assert sum(cell.row == 0 for cell in grids[0].cells) == 6 and not sparse(grids[0], boxes)
+
+
+def nested_tables(inner, outer_ink=150, faint=246, blank=()):
+    """한 칸(3행 3열)을 넓힌 일정표 안에 표를 하나 넣은 그림·상자·글자 상자(Codex 중요 2). inner: 'header'(통계표 머리글 꼴,
+    '구분·2023년·계·남·가·1·나·4') 또는 'approval'(2×2 결재란 '담당 승인 김 박'). faint가 outer_ink면 바깥 격자도 직사각형 칸뿐이다.
+    blank의 바깥 칸에는 글자를 두지 않는다."""
+    xs, ys = (20, 100, 180, 260, 600), (20, 50, 80, 110, 300)
+    texts = [("구분", "월", "화", "수"), ("오전", "교육", "회의", "출장"), ("오후", "보고", "점검", "휴가"), ("야간", "당직", "순찰", None)]
+    image = np.full((320, 620, 3), 255, np.uint8)
+    for y in ys:
+        image[y, xs[0]:xs[-1] + 1] = outer_ink
+    for x in xs:
+        image[ys[0]:ys[-1] + 1, x] = outer_ink
+    image[ys[2], xs[0] + 1:xs[1]] = faint
+    image[ys[1] + 1:ys[2], xs[1]] = faint
+    cells = [((xs[c], xs[c + 1]), (ys[r], ys[r + 1]), texts[r][c]) for r in range(4) for c in range(4) if texts[r][c] and (r, c) not in blank]
+    if inner == "header":
+        dx, dy = 270, 120
+        for y in (20, 80, 110, 140):
+            image[y + dy, 20 + dx:281 + dx] = 0
+        image[50 + dy, 160 + dx:281 + dx] = 0
+        for x in (20, 100, 280):
+            image[20 + dy:141 + dy, x + dx] = 0
+        for x in (160, 220):
+            image[50 + dy:141 + dy, x + dx] = 0
+        cells += [((x0 + dx, x1 + dx), (y0 + dy, y1 + dy), text) for (x0, x1), (y0, y1), text in (
+            ((20, 100), (20, 80), "구분"), ((100, 280), (20, 50), "2023년"), ((100, 160), (50, 80), "계"), ((160, 220), (50, 80), "남"),
+            ((20, 100), (80, 110), "가"), ((100, 160), (80, 110), "1"), ((20, 100), (110, 140), "나"), ((100, 160), (110, 140), "4"))]
+    else:
+        x0, y0 = 300, 150
+        for y in (y0, y0 + 30, y0 + 70):
+            image[y, x0:x0 + 161] = 0
+        for x in (x0, x0 + 80, x0 + 160):
+            image[y0:y0 + 71, x] = 0
+        cells += [((x0, x0 + 80), (y0, y0 + 30), "담당"), ((x0 + 80, x0 + 160), (y0, y0 + 30), "승인"),
+                  ((x0, x0 + 80), (y0 + 30, y0 + 70), "김"), ((x0 + 80, x0 + 160), (y0 + 30, y0 + 70), "박")]
+    return (image, *boxes_and_items(image, cells))
+
+
+@pytest.mark.parametrize("inner, size", [("header", (4, 4)), ("approval", (2, 2))])
+@pytest.mark.parametrize("blank", [(), ((1, 1),)])
+def test_new_open_outer_grid_does_not_swallow_an_inner_table(inner, size, blank, monkeypatch):
+    """새로 받은 꼴(머리글 꼴 아님)의 바깥 격자가 안에 다른 격자를 품으면 바깥 격자를 받지 않는다(_holds_grid). layout은 상자를
+    먼저 만난 바깥 격자에 넣어 안쪽 통계표 머리글·결재란이 한 칸으로 뭉개졌다(Codex 중요 2). 기대: 안쪽 격자만 남아 그 표의 병합이
+    그대로다. Codex 재현 그대로(blank 없음)는 '오전'·'교육'이 열마다 하나라 _lost_line도 바깥 격자를 버리고, '교육'을 빼면(blank)
+    _holds_grid만 버린다. 그 판정을 끄면 안쪽 글자가 바깥 한 칸에 뭉친다. 바깥 격자가 직사각형 칸뿐이면 예전(2026-11-26)에도 둘 다
+    받았고 이번 수정 범위가 아니라 그대로 둘 다 나온다."""
+    image, boxes, items = nested_tables(inner, blank=blank)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [size]
+    html = to_html(build_blocks(RecognizedBoxes(items, grids)))
+    if inner == "header":
+        assert '<td rowspan="2">구분</td><td colspan="3">2023년</td>' in html
+    else:
+        assert "<tr><td>담당</td><td>승인</td></tr><tr><td>김</td><td>박</td></tr>" in html
+    if blank:
+        monkeypatch.setattr(table_lines, "_holds_grid", lambda grid, grids: False)
+        grids = find_grids(image, boxes)
+        assert sorted((grid.rows, grid.columns) for grid in grids) == sorted([(4, 4), size]) and grids[0].rows == 4
+        assert ("<td>2023년 구분 계 남 가 1 나 4</td>" if inner == "header" else "<td>담당 승인 김 박</td>") in to_html(build_blocks(RecognizedBoxes(items, grids)))
+        monkeypatch.undo()
+    image, boxes, _ = nested_tables(inner, faint=150, blank=blank)
+    assert sorted((grid.rows, grid.columns) for grid in find_grids(image, boxes)) == sorted([(4, 4), size])
+
+
+def budget_table(missing_row):
+    """예산 표 5행 4열: '인건비'·'운영비'가 0열 두 행 병합 칸이고, 0·1열 사이 세로선이 missing_row 행에서만 끊겼다(Claude 사소 1).
+    None이면 끊긴 곳이 없다."""
+    xs, ys = (20, 120, 220, 300, 380), (20, 50, 80, 110, 140, 170)
+    image = np.full((190, 400, 3), 255, np.uint8)
+    for y in (20, 50, 110, 170):
+        image[y, xs[0]:xs[-1] + 1] = 0
+    for y in (80, 140):
+        image[y, xs[1]:xs[-1] + 1] = 0      # 병합 칸 '인건비'·'운영비' 가운데로는 선이 없다
+    for k, x in enumerate(xs):
+        image[ys[0]:ys[-1] + 1, x] = 0
+        if k == 1 and missing_row is not None:
+            image[ys[missing_row] + 1:ys[missing_row + 1], x] = 255
+    rows = [("구분", "항목", "예산", "집행"), (None, "기본급", "100", "90"), (None, "수당", "50", "40"),
+            (None, "사무용품", "10", "8"), (None, "여비", "20", "15")]
+    cells = [((xs[c], xs[c + 1]), (ys[r], ys[r + 1]), text) for r, row in enumerate(rows) for c, text in enumerate(row) if text]
+    cells += [((xs[0], xs[1]), (ys[1], ys[3]), "인건비"), ((xs[0], xs[1]), (ys[3], ys[5]), "운영비")]
+    return (image, *boxes_and_items(image, cells))
+
+
+@pytest.mark.parametrize("missing_row", [1, 2, 3])
+def test_merged_label_beside_a_broken_vertical_line_is_cut_by_columns(missing_row):
+    """두 행 병합 칸 옆 세로선이 한 행에서 끊기면 ㄴ자 두 조각 묶음이다. 병합 칸 글자는 두 행 가운데라 행부터 자른 자리를 가로지르므로
+    열부터 자른다(_cut_along_text). 기대: 선이 다 있는 표와 같은 HTML('인건비'·'운영비' rowspan=2, '수당'은 항목 열). 고치기 전에는
+    '인건비'를 윗행 한 칸으로 자르고 끊긴 행 두 칸을 묶어 '기본급 인건비'·'수당'이 항목 열을 잃었다."""
+    image, boxes, items = budget_table(missing_row)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns, sum(cell.piece >= 0 for cell in grid.cells)) for grid in grids] == [(5, 4, 2)]
+    pieces = sorted((cell.row, cell.column, cell.row_span, cell.column_span) for cell in grids[0].cells if cell.piece >= 0)
+    label = 1 if missing_row < 3 else 3
+    assert pieces == [(label, 0, 2, 1), (missing_row, 1, 1, 1)]
+    ideal, ideal_boxes, _ = budget_table(None)
+    expected = to_html(build_blocks(RecognizedBoxes(items, find_grids(ideal, ideal_boxes))))
+    assert '<td rowspan="2">인건비</td>' in expected
+    assert to_html(build_blocks(RecognizedBoxes(items, grids))) == expected
+
+
+@pytest.mark.parametrize("title_box", [(64, 58, 136, 72), (24, 58, 52, 72)])
+def test_step_title_over_a_continuing_vertical_line_keeps_the_row_cut(title_box):
+    """계단 꼴에서 위 항목('합계')이 두 열에 걸친 행은 그 위아래로 0·1열 사이 세로선이 이어진다. 선만 보면 끊긴 세로선과 같아
+    열부터 자르기 쉽지만(선으로 고른 첫 판은 벤치 표·통계표 4쪽을 나쁘게 했다), 글자가 행부터 자른 자리를 가로지르지 않으므로
+    행부터 그대로다(_cut_along_text).
+    기대: '합계' 행 두 열 조각과 그 아래 빈 0열 조각. 위 항목 글자가 세로선 자리에 걸치든(64~136) 0열 안에 들든(24~52) 같다."""
+    image = np.full((230, 340, 3), 255, np.uint8)
+    for y in (20, 50, 140, 170, 200):
+        image[y, 20:321] = 0
+    for y in (80, 110):
+        image[y, 60:321] = 0
+    for x in (20, 60, 160, 240, 320):
+        image[20:201, x] = 0
+    image[51:80, 60] = 255   # '합계' 행에서만 0·1열 사이가 트였다
+    texts = [((20, 60), (20, 50), "번호"), ((60, 160), (20, 50), "구분"), ((160, 240), (20, 50), "2023"), ((240, 320), (20, 50), "2024"),
+             ((160, 240), (50, 80), "10"), ((240, 320), (50, 80), "20"),
+             ((60, 160), (80, 110), "가 사업"), ((160, 240), (80, 110), "4"), ((240, 320), (80, 110), "8"),
+             ((60, 160), (110, 140), "나 사업"), ((160, 240), (110, 140), "6"), ((240, 320), (110, 140), "12"),
+             ((20, 60), (140, 170), "2"), ((60, 160), (140, 170), "기타"), ((160, 240), (140, 170), "1"), ((240, 320), (140, 170), "2"),
+             ((20, 60), (170, 200), "3"), ((60, 160), (170, 200), "계"), ((160, 240), (170, 200), "11"), ((240, 320), (170, 200), "22")]
+    boxes, items = boxes_and_items(image, texts)
+    boxes.append(title_box)
+    items.append(TextBox(title_box[0], title_box[1], title_box[2] - title_box[0], title_box[3] - title_box[1], "합계", .99))
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(6, 4)]
+    assert sorted((cell.row, cell.column, cell.row_span, cell.column_span) for cell in grids[0].cells if cell.piece >= 0) == [(1, 0, 1, 2), (2, 0, 2, 1)]
+
+
+def test_lost_line_marks_need_one_box_per_column_or_one_line_per_row():
+    """_lost_line 표지: 조각의 행 토막에 상자가 열마다 하나씩(다른 조각과 맞닿은 모서리 칸 하나는 비어도 된다), 또는 열 토막에 글줄이
+    행마다 하나씩. 기대(맨 윗행 다섯 열 + 0열 두 행 묶음): 1~4열에 하나씩이면 True(0열이 모서리), 1~3열에만이면 False(4열은
+    모서리가 아니다), 두 열 조각에 상자 하나('합계')는 False, 한 상자가 두 열에 걸치면 False, 0열 1·2행에 하나씩이면 True."""
+    grid = lattice_grid(["AAAAA", "Abcde", "Afghi", "jklmn", "opqrs"])
+    def at(column, row, x0=24, x1=36):
+        return (column * 60 + x0, row * 30 + 8, column * 60 + x1, row * 30 + 22)
+    assert table_lines._lost_line(grid, [at(c, 0) for c in (1, 2, 3, 4)])
+    assert not table_lines._lost_line(grid, [at(c, 0) for c in (1, 2, 3)])
+    assert not table_lines._lost_line(grid, [at(1, 0, 40, 80)])
+    assert not table_lines._lost_line(grid, [at(1, 0, 40, 80), at(3, 0)])
+    assert table_lines._lost_line(grid, [at(0, 1), at(0, 2)])
+    step = lattice_grid(["abcd", "EEfg", "Ehij", "Eklm"])
+    assert not table_lines._lost_line(step, [at(1, 1)]) and table_lines._lost_line(step, [at(0, 1), at(1, 1)])
+    header = lattice_grid(["aBBB", "aBcd", "efgh", "ijkl"])
+    assert not table_lines._lost_line(header, [at(c, 0) for c in (1, 2, 3)])
+
+
+def test_straddle_index_matches_scanning_every_box():
+    """_straddles의 색인 판이 모든 상자를 훑는 판과 같은 답을 낸다. 정해진 상자 배치(칸 안·경계 걸침·한쪽으로 조금만 걸침·반 화소)와
+    가로·세로 경계 토막마다 견주고, 가로지름이 있는 경우와 없는 경우가 모두 나온다."""
+    xs = [(60.0 * c, 60 * c, 60 * c) for c in range(5)]
+    ys = [(30.0 * r, 30 * r, 30 * r) for r in range(5)]
+
+    def scanning(boxes, edge):
+        across, k, first, last = edge
+        if across:
+            y, low, high = ys[k + 1][0], xs[first][0], xs[last + 1][0]
+            return any(min(y - y0, y1 - y) >= 0.25 * (y1 - y0) and low < (x0 + x1) / 2 < high for x0, y0, x1, y1 in boxes)
+        x, low, high = xs[k + 1][0], ys[first][0], ys[last + 1][0]
+        return any(min(x - x0, x1 - x) >= 0.25 * (x1 - x0) and low < (y0 + y1) / 2 < high for x0, y0, x1, y1 in boxes)
+    answers = set()
+    edges = [(across, k, first, last) for across in (True, False) for k in range(3) for first in range(4) for last in range(first, 4)]
+    for dx, dy, width, height in [(20, 8, 20, 14), (50, 22, 20, 14), (45, 26, 20, 14), (55, 27, 10, 4), (52.5, 23.5, 15, 13), (0, 0, 120, 60)]:
+        boxes = [(60 * c + dx, 30 * r + dy, 60 * c + dx + width, 30 * r + dy + height) for r in range(4) for c in range(4)]
+        straddled = table_lines._straddles(boxes, xs, ys)
+        for edge in edges:
+            answers.add(straddled(edge))
+            assert straddled(edge) == scanning(boxes, edge), (dx, dy, edge)
+    assert answers == {True, False}
+    assert not table_lines._straddles([], xs, ys)((True, 0, 0, 1))
+
+
+@pytest.mark.parametrize("spans, bands, corners, expected", [
+    ([(1, 9), (11, 19), (21, 29)], [(0, 10), (10, 20), (20, 30)], (), True),
+    ([(1, 9), (11, 19)], [(0, 10), (10, 20), (20, 30)], (), False),        # 빈 띠가 모서리가 아니다
+    ([(11, 19), (21, 29)], [(0, 10), (10, 20), (20, 30)], {0}, True),      # 빈 띠가 모서리다
+    ([(11, 19)], [(0, 10), (10, 20)], {0}, False),                         # 모서리를 빼면 하나뿐이다
+    ([(1, 9), (5, 9), (11, 19)], [(0, 10), (10, 20)], (), False),          # 한 띠에 둘
+    ([(5, 15), (21, 29)], [(0, 10), (10, 20), (20, 30)], {0}, False),      # 띠 경계에 걸친 구간
+])
+def test_one_each_counts_one_span_per_band(spans, bands, corners, expected):
+    assert table_lines._one_each(spans, bands, corners) is expected
+
+
+def test_form_label_over_three_rows_keeps_the_new_grid():
+    """신청서의 세 행 병합 '신청인' 아래 가로선 한 토막이 빠진 두 조각 묶음은 받는다(새로 받는 꼴의 좋은 예, Claude 검토 7a).
+    '신청인' 상자는 세 행 가운데 하나뿐이라 _lost_line 표지가 아니다. 기대: 6행 4열, 조각 (0,0)의 세 행과 (3,0)의 두 열."""
+    xs, ys = (20, 100, 180, 300, 380, 500), (20, 50, 80, 110, 140, 170, 200)
+    image = np.full((220, 520, 3), 255, np.uint8)
+    image[ys[0], xs[0]:xs[-1] + 1] = 0
+    for y in ys[1:4]:
+        image[y, xs[1]:xs[-1] + 1] = 0
+    for y in ys[4:]:
+        image[y, xs[0]:xs[-1] + 1] = 0
+    for x in (xs[0], xs[-1]):
+        image[ys[0]:ys[-1] + 1, x] = 0
+    image[ys[0]:ys[3] + 1, xs[1]] = 0
+    for x in (xs[2], xs[4]):
+        image[ys[0]:ys[2] + 1, x] = 0
+    image[ys[3]:ys[-1] + 1, xs[2]] = 0
+    texts = [((xs[0], xs[1]), (ys[0], ys[3]), "신청인"), ((xs[1], xs[2]), (ys[0], ys[1]), "성명"), ((xs[2], xs[4]), (ys[0], ys[1]), "홍길동"),
+             ((xs[4], xs[5]), (ys[0], ys[1]), "1980"), ((xs[1], xs[2]), (ys[1], ys[2]), "전화"), ((xs[2], xs[4]), (ys[1], ys[2]), "042"),
+             ((xs[4], xs[5]), (ys[1], ys[2]), "a@b"), ((xs[1], xs[2]), (ys[2], ys[3]), "주소"), ((xs[2], xs[5]), (ys[2], ys[3]), "대전 서구"),
+             ((xs[0], xs[2]), (ys[3], ys[4]), "구분"), ((xs[2], xs[5]), (ys[3], ys[4]), "신규"), ((xs[0], xs[2]), (ys[4], ys[5]), "사유"),
+             ((xs[2], xs[5]), (ys[4], ys[5]), "업무 이관"), ((xs[0], xs[2]), (ys[5], ys[6]), "비고")]
+    boxes, _ = boxes_and_items(image, texts)
+    grids = find_grids(image, boxes)
+    assert [(grid.rows, grid.columns) for grid in grids] == [(6, 4)]
+    assert sorted((cell.row, cell.column, cell.row_span, cell.column_span) for cell in grids[0].cells if cell.piece >= 0) == [(0, 0, 3, 1), (3, 0, 1, 2)]
 
 
 # ---------- 선이 다 있는 보통 표에서 예전 결과가 유지되는 꼴(2026-11-26 Codex 검토, 직접 재현) ----------
