@@ -274,14 +274,15 @@ def _wheel(layer: _Layer, lines: list, picked: int, game, notes: bool) -> None:
     """회전식 메뉴: 고른 줄은 가운데 크게(`▶ 줄 ◀`, 금색), 위아래로 두 칸까지 멀수록 작고 흐리게. 줄을 옮기면 WHEEL_SLIDE틱
     동안 이전 자리에서 새 자리로 옮겨 간다(그동안 설명은 숨긴다)."""
     step, share = _wheel_progress(game)
+    big = picked if share >= 0.5 else picked - step          # 크게 그리는 줄은 언제나 하나(옮기는 앞 절반은 옛 줄)
     for index, line in enumerate(lines):
         slot = index - picked + step * (1 - share)
         if abs(slot) > 2:
             continue
         low = math.floor(slot)
         y = WHEEL_Y[low] if low == slot else WHEEL_Y[low] + (WHEEL_Y[low + 1] - WHEEL_Y[low]) * (slot - low)
-        near = abs(round(slot))
-        words = f"▶ {line} ◀" if index == picked else line
+        near = 0 if index == big else min(2, max(1, abs(round(slot))))
+        words = f"▶ {line} ◀" if index == big else line
         layer.text(MIDDLE, round(y), words, WHEEL_PX[near], color=WHEEL_COLORS[near])
     note = title_note(lines[picked]) if notes else None
     if note and share >= 1:
@@ -290,7 +291,7 @@ def _wheel(layer: _Layer, lines: list, picked: int, game, notes: bool) -> None:
 
 def _title(game) -> tuple:
     layer = _Layer()
-    title_backdrop(layer, game.clock, game.motion)
+    title_backdrop(layer, game.title_ticks, game.motion)
     if game.opening is not None:                         # 오프닝 끝과 같은 로고(오프닝 설계 7.3)
         layer.picture(fit_box(LOGO_BOX, game.opening.sizes["logo_title"]), "logo_title")
         layer.picture(fit_box(YEAR_BOX, game.opening.sizes["logo_year"]), "logo_year")
@@ -300,7 +301,7 @@ def _title(game) -> tuple:
     settings = game.settings_open                        # 설정(효과음 설계 4.2절): 메뉴 자리에 설정 세 줄
     lines = game.menu_labels() if settings else game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
-    _wheel(layer, lines, picked, game, notes=not settings)
+    _wheel(layer, lines, picked, game, notes=not settings and game.mode == "title")   # 확인 창 밑으로 삐져나오지 않게
     layer.text(TITLE_HINT_X, TITLE_HINT_Y, labels.HINT_SETTINGS if settings else labels.HINT_TITLE, TITLE_HINT_PX,
                align="right")
     return (layer.done(),)

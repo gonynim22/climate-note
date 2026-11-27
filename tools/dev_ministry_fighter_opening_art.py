@@ -34,6 +34,7 @@ SIZES = {
     "eyes_climate": (1344, 240), "eyes_defense": (1344, 240), "clash": (1344, 756), "bosses": (1344, 756),
     "burst": (768, 768), "speed": (1344, 756), "wind": (768, 768), "spirit": (768, 768), "versus": (640, 400),
     "ink": (1344, 320), "sparkle": (256, 256), "group": (1344, 756),
+    "title_backdrop": (1344, 756), "title_band": (5760, 108),     # 제목 명단 띠(실제 그림은 dev_ministry_fighter_title_art가 만든다)
 }
 KEYED = frozenset({"logo_title", "logo_year", "bosses", "burst", "speed", "wind", "spirit", "versus", "ink", "sparkle"})
 KEY = np.array([255, 0, 255])
@@ -43,7 +44,7 @@ _PLACEHOLDER = {                                    # 임시 그림의 바탕·�
     "logo_title": "#f2c94c", "logo_year": "#f2994a", "hall": "#7fb3d5", "eyes_climate": "#25a797",
     "eyes_defense": "#6f8a3c", "clash": "#f5f0e6", "bosses": "#101018", "burst": "#fff4b0", "speed": "#ffffff",
     "wind": "#7fe0d0", "spirit": "#c8d870", "versus": "#e0b040", "ink": "#c0202a", "sparkle": "#fff8d0",
-    "group": "#f0c890",
+    "group": "#f0c890", "title_backdrop": "#4a2440", "title_band": "#0b0d16",
 }
 
 

@@ -256,7 +256,7 @@ def test_title_bands_scroll_and_stop_without_motion(states):
     game = states["title"]
     starts = []
     for clock in (0, 600, 10 ** 6):
-        game.clock = clock
+        game.title_ticks = clock
         starts.append([p.source[0] for p in _bands(game)])
     assert starts[1][0] - starts[0][0] == pytest.approx(480)
     assert (starts[0][1] - starts[1][1]) % 1920 == pytest.approx(480)
@@ -266,9 +266,9 @@ def test_title_bands_scroll_and_stop_without_motion(states):
     assert all(p.source[1:] == (0, 260 * 6, 108) for p in _bands(game))
     game._motion = False
     for clock in (0, 600, 12345):
-        game.clock = clock
+        game.title_ticks = clock
         assert [p.source[0] for p in _bands(game)] == [0, 0]
-    game._motion = True
+    game._motion, game.title_ticks = True, 0
 
 
 def _keeps_clear(game) -> None:
@@ -1437,3 +1437,55 @@ def test_moving_in_the_title_menu_records_the_turn(edition):
     assert game.menu_turn == (game.clock, 1, 1, False)
     press(game, "up", "up")
     assert game.menu_index == len(game.title_lines()) - 1 and game.menu_turn[1:] == (0, game.menu_index, False)
+
+
+# ── 제목 명단 띠 최종 검토 고침(2026-11-27) ──
+
+def _band_x(game) -> float:
+    return _bands(game)[0].source[0]
+
+
+def test_title_bands_keep_flowing_through_the_new_tournament_question(edition):
+    """'새 대회 확인' 창을 열고 닫아도 띠가 처음 자리로 튀지 않는다(띠는 제목 시계 title_ticks로 흐른다)."""
+    game = game_at(edition, saved(4))
+    run(game, 600)
+    before = _band_x(game)
+    assert before == pytest.approx(480, abs=6)
+    choose(game, labels.TITLE_NEW)
+    assert game.mode == "confirm_new"
+    assert abs(_band_x(game) - before) <= 18                      # 확인 창에서도 이어서(몇 틱 차이)
+    run(game, 30)
+    press(game, "menu")
+    assert game.mode == "title"
+    assert abs(_band_x(game) - before) <= 60
+
+
+def test_returning_to_the_title_does_not_replay_a_menu_slide(edition):
+    """줄을 옮긴 뒤 다른 화면에 갔다 오면, 제목 시계가 같은 틱이 돼도 메뉴가 저절로 돌지 않는다."""
+    game = game_at(edition, saved(4))
+    run(game, 20)
+    press(game, "down")
+    tick = game.menu_turn[0]
+    game._go("pick")
+    game._go("title", menu_index=1)
+    game.clock = tick + 1
+    picked = next(t for layout in screens.layers(game) for t in layout.texts if t.text.startswith("▶ "))
+    assert picked.y == screens.WHEEL_Y[0]
+
+
+def test_only_one_big_gold_line_while_the_menu_slides(states):
+    game = states["title_full"]
+    game.menu_index, game.clock = 2, 600
+    game.menu_turn = (600, 1, 2, False)
+    for clock in range(600, 600 + screens.WHEEL_SLIDE + 1):
+        game.clock = clock
+        big = [t for layout in screens.layers(game) for t in layout.texts
+               if t.px == screens.WHEEL_PX[0] and t.y >= screens.WHEEL_TOP]
+        assert len(big) == 1 and big[0].text.startswith("▶ "), clock
+    game.menu_index, game.menu_turn = 0, (0, 0, 0, False)
+
+
+def test_new_tournament_question_hides_the_menu_note(states):
+    """확인 창 밑으로 '새 대회' 설명이 삐져나오지 않는다(설명은 제목 화면에서만)."""
+    found = words(screens.layers(states["confirm_new"]))
+    assert labels.TITLE_NOTES["new"] not in found

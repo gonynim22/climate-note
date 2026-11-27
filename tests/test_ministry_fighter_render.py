@@ -818,7 +818,7 @@ def test_title_bands_move_in_the_painted_frame(edition, shipped):
     for motion in (True, False):
         game._motion = motion
         for clock in (0, 600):
-            game.clock = clock
+            game.title_ticks = clock
             frames[motion, clock] = rgb(painter.frame(game, 2))[:24].astype(int)
     assert np.abs(frames[True, 0] - frames[True, 600]).mean() > 3
     assert np.array_equal(frames[False, 0], frames[False, 600])

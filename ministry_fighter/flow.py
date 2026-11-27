@@ -52,6 +52,7 @@ HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
+_TITLE_MODES = ("title", "confirm_new")          # 제목 시계(title_ticks)가 가는 화면
 _FIGHTING = ("fight", "paused", "movelist")
 SOUND_KEEP = 16                         # 꺼내지 않은 효과음은 최근 이만큼만 남긴다(효과음 설계 4.4절)
 
@@ -137,6 +138,7 @@ class Game:
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
         self.menu_turn = (0, 0, 0, False)        # (줄을 옮긴 틱, 방향 ±1, 옮긴 뒤 줄, 설정 중): 제목 회전식 메뉴(저장 안 함)
+        self.title_ticks = 0                     # 제목 시계: 제목·'새 대회 확인'에서만 가고 다른 화면에서 제목으로 올 때 0(띠가 흐른다)
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self.ending = ending if edition is not None else None
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
@@ -633,6 +635,8 @@ class Game:
         if self.mode == "ending" and self.ending_asking:
             return                               # 묻는 동안 엔딩(크레딧·예고)이 멈춘다
         self.clock += 1
+        if self.mode in _TITLE_MODES:
+            self.title_ticks += 1
         if self.mode == "opening":
             waiting, again = opening_data.prompt_loop(self.opening)
             if self.clock == again:              # '아무 키나 누르세요'에서 키를 기다린다(되감아 깜빡임을 이어 간다)
@@ -699,7 +703,10 @@ class Game:
     # ── 화면 옮기기 ──
     def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
         self.keys.clear()
+        if mode in _TITLE_MODES and self.mode not in _TITLE_MODES:
+            self.title_ticks = 0                 # 확인 창을 오갈 때는 띠가 이어서 흐른다
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
+        self.menu_turn = (0, 0, 0, False)        # 화면을 옮기면 메뉴가 옮겨 가던 것을 잊는다(돌아와서 저절로 돌지 않게)
         self.settings_open = False               # 다른 화면으로 가면 설정은 닫힌다
         self.ending_asking = False               # 엔딩을 떠나면(건너뛰기·숨김 뒤 오프닝) 묻는 창도 닫힌다
         self._idle = 0
