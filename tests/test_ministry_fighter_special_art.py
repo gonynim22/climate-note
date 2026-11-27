@@ -159,3 +159,28 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
                           encoding="utf-8", timeout=300, cwd=tmp_path)
     assert done.returncode == 0, done.stderr[-800:]
     assert all((tmp_path / "foreign" / cand / "codex_prompt.md").is_file() for cand in ("a", "b"))
+
+
+# ── 넣은 그림(2026-11-27 사용자 "추천대로(셋 다 A)") ──
+
+REDRAWN = ("culture", "interior", "foreign")       # 다시 그린 그림을 넣은 캐릭터
+
+
+def test_redrawn_list_is_the_plan():
+    assert set(REDRAWN) == set(special_art.REDRAWS)
+
+
+@pytest.mark.parametrize("character", REDRAWN)
+def test_redrawn_art_keeps_the_build(edition, character):
+    """마지막 장(서기 직전)의 키가 대기 키의 0.93~1.07배이고, 얼굴이 커지지 않았다(1.2배 이하). 문체부의 등 돌린 장은
+    뒷머리만 보여 얼굴이 작게 잰다."""
+    measured = special_art.measure(character, DATA / "sprites_hd", edition=edition)
+    assert 0.93 <= measured.heights[-1] <= 1.07, measured.heights
+    assert all(face is None or face <= 1.2 for face in measured.faces), measured.faces
+
+
+@pytest.mark.parametrize("character", REDRAWN)
+def test_redrawn_art_reaches_like_the_dots(edition, character):
+    """판정 장의 앞끝이 상자에서 옛 도트보다 더 벗어나지 않고, 벽에서 화면 밖으로 더 나가지 않는다."""
+    measured = special_art.measure(character, DATA / "sprites_hd", edition=edition)
+    assert not measured.worse and measured.walls == 0, (measured.worse, measured.walls)
