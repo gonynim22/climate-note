@@ -3,6 +3,7 @@
 Qt·numpy를 쓰지 않는 순수 Python이다. 규칙은 docs/SCREEN_TEXT.md를 따른다.
 글자를 자동으로 고치지 않고 불확실한 곳만 표시한다(추정 금지).
 """
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 import html
 import re
@@ -13,6 +14,10 @@ LINE_OVERLAP = 0.5           # 세로 겹침이 작은 쪽 높이의 이 비율 
 STACKED_NUMBERS = 3          # 격자의 한 칸에 숫자만 있는 줄이 이만큼 쌓이면 표 선이 없는 실제 행들이다
 ROW_ALIGN = 0.25             # 쌓인 행의 숫자와 행 이름 글자의 세로 가운데 차이 상한(글자 높이 대비). 반 줄 어긋남은 0.4 이상이다
 SUB_COLUMN_SHARE = 0.6       # 쌓인 줄의 이 비율 이상이 띠마다 숫자 하나씩이면 칸 안의 선 없는 하위 열이다
+OPEN_COLUMN_LINES = 3        # 쌓이지 않은 행의 하위 열은 같은 열 구간에 상자가 둘 이상인 한 줄짜리 칸이 이만큼 있어야 찾는다(두 줄이면 우연히 맞은 자리를 열로 봤다)
+EDGE_TOLERANCE = 0.4         # 하위 열의 새 경계를 이미 있는 열 경계에 붙이거나 다른 열 구간의 같은 자리 경계와 하나로 치는 거리(글자 높이 대비)
+CUT_CROSS = 0.25             # 새 경계가 상자 폭의 이 비율보다 안쪽을 지나면 그 칸은 병합 칸으로 남긴다
+CUT_DEPTH = 0.8              # 긴 상자는 경계가 양쪽 끝에서 이만큼(글자 높이 대비)보다 안쪽을 지나도 병합 칸으로 남긴다(하위 열 자리를 지나는 문장)
 LOOKALIKE = frozenset("lIOoSB")
 COLUMN_MIN_BOXES = 8         # 2단을 말하려면 글자 상자가 이만큼은 있어야 한다
 COLUMN_MIN_SIDE = 4          # 단마다 이만큼
@@ -20,7 +25,27 @@ COLUMN_MAX_WIDE = 0.15       # 두 단을 가로지른 제목·머리글 상자�
 COLUMN_GAP = 0.8             # 두 단 사이 빈 띠의 폭 하한(글자 상자 높이 대비)
 COLUMN_MIDDLE = (0.3, 0.7)   # 빈 띠의 자리(영역 폭 대비)
 COLUMN_FILL = 0.55           # 상자 폭 중앙값이 단 폭의 이 비율 이상이어야 문장이 단을 채운다(표의 칸은 짧다)
-_NUMERIC = re.compile(r"[0-9.,%△▲▽+\-()]+")
+COLUMN_WIDE = 4              # 폭 중앙값이 낮아도(선지·짧은 줄) 단 폭의 COLUMN_FILL 이상인 상자가 단마다 이만큼 있고
+COLUMN_WIDE_SHARE = 0.3      # 그 상자가 단마다 줄 수의 이 비율 이상이거나
+COLUMN_ROW_MATCH = 0.5       # 두 단에서 높이가 맞는 줄의 비율이 이 이하이면 2단이다(손글씨 조각·선 없는 표는 줄이 같은 높이다)
+COLUMN_ROW_PAIRED = 0.9      # 이 비율 이상이 같은 높이에 짝이 있으면 행이 짝지어진 목록이다('보기/수정' 비교, '항목 : 금액', 선 없는 표)
+COLUMN_ROWS = 6              # 줄 높이가 맞는지는 단마다 줄이 이만큼 있을 때만 잰다(적으면 짝지어진 것으로 본다)
+COLUMN_ALTERNATE = 0.8       # 두 단의 줄이 이 비율 이상 다른 단의 줄과 세로로 겹치지 않으면 번갈아 놓인 말풍선 대화다(2단 쪽은 0.52 이하)
+TABLE_REACH = 0.5            # 표가 반대쪽 단 글자 자리로 이만큼(글자 높이 대비) 넘게 들어가야 두 단을 가로지른다
+_NUMBER_TEXT = r"[0-9.,%△▲▽+\-()]+"
+_NUMERIC = re.compile(_NUMBER_TEXT)
+_UNIT = r"(?:원|천원|백만원|억원|건|명|개|매|가구)"   # 값에 붙는 단위. '20대' '1회' '101호' '1세대'는 행·열 이름이라 넣지 않는다(벤치 v2의 '대'·'세대'는 모두 나이대·가구 이름 칸이다)
+_COUNTED = rf"(?:[.,%△▲▽+\-()]*[0-9])+[.,%△▲▽+\-()]*\s*{_UNIT}|-\s*{_UNIT}"   # 단위 붙은 수('795건', '23,943,000,000 원'). 단위 앞에 숫자가 있어야 하고 숫자 없이는 값 없는 '- 원'만 받는다
+_AMOUNT = re.compile(rf"{_COUNTED}|{_NUMBER_TEXT}")    # 수 하나. 서식 빈칸 '(  ) 명' '()명'은 수가 아니다
+_AMOUNTS = re.compile(rf"(?:{_AMOUNT.pattern})(?:\s+(?:{_AMOUNT.pattern}))*")   # 공백으로 나뉜 수 여럿
+_NUMBER_PIECE = re.compile(r"['’‘]?[0-9.,:%△▲▽+\-()~]+")    # 하위 열의 숫자 토막('24 같은 연도, 10:30, 1~3도 든다)
+_NUMBER_PIECES = re.compile(rf"(?:{_COUNTED}|{_NUMBER_PIECE.pattern})(?:\s+(?:{_COUNTED}|{_NUMBER_PIECE.pattern}))*")   # 단위 붙은 수도 든 숫자 토막 여럿
+_YEAR = re.compile(r"(?:(?:19|20)\d\d|['’‘]\d\d)년?")      # 연도 머리글('2023년', '24)
+_ORDER = "가나다라마바사아자차카타파하"                        # 글머리 번호의 한글('[가-하]'는 그 사이 음절 1만여 자다)
+_LIST_NUMBER = re.compile(rf"[IVXivx0-9]{{1,4}}[.)]|[{_ORDER}][.)]|\((?:[0-9]{{1,2}}|[{_ORDER}])\)")   # 글머리 번호('I.' '1.' '2)' '가.' '(1)' '(가)')
+_FIELD_MARK = re.compile(r"\(?(?:(?:인|印|서명|날인|직인|합)(?:[\s\d)]|$)|내선\s*\d)")   # 앞 토막과 한 필드인 서명·날인 표시와 번호 붙은 내선('(내선 24)'. 머리글 '내선'은 열 이름이다)
+_ARTICLE = re.compile(r"제\d+[조항호장절관편목](?:의\d+)?")   # 뒤 제목과 한 필드인 조항·호 번호('제1조', '제2조의2')
+_DATE_NEXT = {"년": "월", "월": "일", "시": "분"}            # 날짜·시각의 이웃 토막('2026년 11월', '24일', '10시 30분')
 
 
 @dataclass(frozen=True)
@@ -347,20 +372,32 @@ def _inside(item, area):
 
 def _is_number_line(items):
     """숫자만 있는 줄인가. 성긴 격자의 한 칸에는 숫자 상자가 여럿 들거나 위치 찾기가 이웃 수를 한 상자('9,494 1,390 5,759')로
-    묶어 공백이 끼므로 공백으로 나뉜 토막마다 본다. 쌓인 행을 세 줄 이상으로 나눌 때만 쓴다(_stacked_rows)."""
-    tokens = " ".join(item.text for item in items).split()
-    return bool(tokens) and all(_NUMERIC.fullmatch(token) is not None for token in tokens) and any(char.isdigit() for token in tokens for char in token)
+    묶어 공백이 끼므로 공백으로 나뉜 토막마다 본다. 쌓인 행·가짜 행 경계·쌓인 행의 하위 열을 판단할 때 쓴다.
+
+    수 뒤에는 단위(_UNIT)가 붙을 수 있다. 붙은 수를 숫자 줄로 보지 않으면 금액·건수가 쌓인 칸('23,943,000,000 원' / '- 원' / …,
+    '795건' / '577건' / …)을 나누지 못해 한 칸이 되었다(벤치 v2 관보 기금표·표, 2026-11-27). 단위는 같은 상자에서 숫자 바로 뒤에만
+    받는다. 단위만 든 상자('원'), 숫자 없는 서식 빈칸('(  ) 명', Codex 검토 9), 글 속의 수('3명이 5개를')는 숫자 줄이 아니다. 행 이름이
+    되는 '20대' '1회' '101호' '1세대'를 수로 받으면 행 이름 칸이 숫자 줄이 되어 _stacked_rows의 높이 맞춤 판단을 건너뛰고, 반 줄
+    어긋난 숫자가 다른 나이대와 짝지어졌다(Claude 검토 5). 그래서 이런 낱말의 '대 회 호 세대'는 단위에 넣지 않는다.
+    """
+    texts = [item.text.strip() for item in items if item.text.strip()]
+    return bool(texts) and all(_AMOUNTS.fullmatch(text) is not None for text in texts) and _has_value(texts)
 
 
 def _is_single_number(items):
-    """줄의 상자마다 공백 없는 숫자 하나인가. 두 줄만 쌓인 칸은 이것으로 센다.
+    """줄의 상자마다 공백 없는 숫자 하나(단위가 붙을 수 있다)인가. 두 줄만 쌓인 칸은 이것으로 센다.
 
     공백으로 쪼갠 토막으로 세면 공백 든 상자 하나로 읽힌 날짜가 숫자 줄이 되어, 두 줄로 감긴 공사기간('2026. 01. 01.' /
     '- 2026. 06. 30.')의 한 공사가 두 행으로 갈렸다(2026-11-26). 숫자 상자가 여럿인 줄(한 격자 행에 든 '서울'·'부산' 두 행)은
     그대로 숫자 줄이다.
     """
     texts = [item.text.strip() for item in items if item.text.strip()]
-    return bool(texts) and all(_NUMERIC.fullmatch(text) is not None for text in texts) and any(char.isdigit() for text in texts for char in text)
+    return bool(texts) and all(_AMOUNT.fullmatch(text) is not None for text in texts) and _has_value(texts)
+
+
+def _has_value(texts):
+    """수 꼴(_AMOUNTS)에 맞은 글자에 숫자나 단위가 있는가. 그 꼴의 단위는 숫자 뒤나 값 없는 '- 원'에만 붙으므로 '- 원'도 든다('-'만 든 줄은 아니다)."""
+    return any(char.isdigit() or "가" <= char <= "힣" for text in texts for char in text)
 
 
 def _row_lines(items):
@@ -387,6 +424,8 @@ def _stacked_rows(cells):
     세 줄)은 숫자 줄이 항목 줄과 반 줄씩 어긋난다. 나누면 숫자가 위 항목과 짝지어졌다(의약품 허가 표, 벤치 v2 drug_label,
     2026-11-26). 감긴 회계 이름은 제 줄을 따로 만들거나 어긋나도 행 이름이 맞으면 나눈다. 한 자씩 세로로 쓴 칸('중/위', '내/국/인',
     _is_vertical)은 여러 행을 묶는 이름이라 숫자와 높이가 맞지 않아도 되므로 이 판단에서 뺀다(행 이름이 연도 숫자인 통계표).
+    글자 칸이 없으면 줄 수가 다른 숫자 칸의 줄이 행 이름 칸의 줄과 높이가 맞아야 한다(_uneven_cells_meet, 단위 붙은 수로 읽히는 행
+    이름 '1명' '2명').
     """
     filled = [items for items in cells if items]
     if len(filled) < 2:
@@ -397,6 +436,7 @@ def _stacked_rows(cells):
     height = median(item.h for items in filled for item in items)
     line_counts, number_counts, single_counts = [0] * len(filled), [0] * len(filled), [0] * len(filled)
     shared = worded = anchored = 0
+    levels = []   # 줄마다 숫자 칸 [(칸 번호, 세로 가운데)]
     for line in lines:
         indexes = {owner[id(item)] for item in line}
         shared += len(indexes) >= 2
@@ -408,16 +448,40 @@ def _stacked_rows(cells):
             number_counts[index] += is_number
             single_counts[index] += _is_single_number(part)
             if is_number or index not in vertical:
-                (numbers if is_number else words).append(median(item.y + item.h / 2 for item in part))
+                (numbers if is_number else words).append((index, median(item.y + item.h / 2 for item in part)))
         worded += bool(words)
         if numbers and words:
-            middle = median(numbers)
-            anchored += any(abs(center - middle) <= ROW_ALIGN * height for center in words)
-    if shared < 2 or (worded and not anchored):
+            middle = median(center for _, center in numbers)
+            anchored += any(abs(center - middle) <= ROW_ALIGN * height for _, center in words)
+        levels.append(numbers)
+    if shared < 2 or (worded and not anchored) or not (worded or _uneven_cells_meet(levels, line_counts, height)):
         return None
     if max(number_counts) >= STACKED_NUMBERS:
         return lines
     return lines if sum(count >= 2 for count in single_counts) >= 2 and len(lines) <= max(line_counts) else None
+
+
+def _uneven_cells_meet(levels, counts, height):
+    """숫자 칸만 쌓인 한 행을 나누면 행 이름과 수치가 짝지어지는가. levels는 줄마다 [(칸 번호, 세로 가운데)], counts는 칸마다 든 줄 수다.
+
+    숫자가 든 줄이 가장 많은 칸의 줄 수보다 많으면(칸끼리 줄이 엇갈려 놓였다) 짝지어지지 않는다. 그다음 칸마다 줄 수가 같거나, 행 이름
+    칸(맨 왼쪽 숫자 칸)과 줄 수가 다른 숫자 칸의 줄이 모두 행 이름 칸의 어느 줄과 높이가 맞아야(ROW_ALIGN 안) 한다.
+    단위 붙은 수로 읽히는 행 이름('1명' '2명' '3명' '4명', 가구원 수별 표)은 숫자 줄이라 글자 칸의 높이 맞춤 판단을 건너뛰었다. 분류 한
+    줄과 항목 세 줄 옆에 숫자 세 줄이 세로 가운데 맞춤된 한 행은 칸마다 줄 수가 다르고 숫자가 항목과 반 줄씩 어긋나, 나누면 숫자가 위
+    항목과 짝지어졌다(Codex 2차 검토 4). 줄 수가 다른 숫자 칸끼리 높이가 맞는 것만 보면 대조군 값 하나가 빠진 표(투여군 세 줄, 대조군 두
+    줄)에서 행 이름과 어긋난 채로 나눴다(Codex 3차 검토 2). 줄 수가 같아도 숫자 줄이 행 이름보다 반 줄 넘게 위에 놓이면 행 이름 줄과 숫자
+    줄이 번갈아 빈 행 여섯이 되었다(Claude 3차 검토). 행 이름 칸과 줄 수가 같은 칸은 한 줄로 묶이는 만큼 어긋나도 따지지 않는다(연도 행
+    이름 옆의 숫자 열).
+    """
+    cells = {index for numbers in levels for index, _ in numbers}
+    if not cells or sum(bool(numbers) for numbers in levels) > max(counts[index] for index in cells):   # 세로쓰기 칸뿐이면 숫자가 없다
+        return False
+    if len({counts[index] for index in cells}) < 2:
+        return True
+    name = min(cells)
+    names = [center for numbers in levels for index, center in numbers if index == name]
+    return all(any(abs(center - other) <= ROW_ALIGN * height for other in names)
+               for numbers in levels for index, center in numbers if counts[index] != counts[name])
 
 
 def _sub_bands(grid, slots, stacked):
@@ -430,11 +494,14 @@ def _sub_bands(grid, slots, stacked):
     나누면 한 필드의 조각('1,234 (5.6%)', '2026. 11. 24.', '042- 123- 4567')이 열로 갈렸다(2026-11-26). 실제 통계표에서 나누던 열
     29개 중 28개는 제 열에 그런 줄이 있었고, 나머지 하나는 같은 표의 이웃 열에 있었다(그 열의 행 하나에서 값 하나가 빠졌다).
     """
-    candidates = {}
-    for column in range(grid.columns):
+    candidates, single = {}, {}
+    for cell in grid.cells:   # 열마다 한 칸짜리 칸(열 수만큼 격자 칸 전체를 되풀이해 훑지 않는다)
+        if cell.column_span == 1:
+            single.setdefault(cell.column, []).append(cell)
+    for column, cells in single.items():
         lines_items = []
-        for cell in grid.cells:
-            if cell.column == column and cell.column_span == 1 and cell.row_span == 1 and stacked[cell.row]:
+        for cell in cells:
+            if cell.row_span == 1 and stacked[cell.row]:
                 mine = {id(item) for item in slots[cell.row, cell.column]}
                 for line in stacked[cell.row]:
                     own = [item for item in line if id(item) in mine]
@@ -445,21 +512,21 @@ def _sub_bands(grid, slots, stacked):
         bands = _merge_bands([interval for own in lines_items for interval in _intervals(own)])
         if len(bands) < 2:
             continue
-        hits = [[_column_of(item, bands) for item in own] for own in lines_items]
+        find = _band_finder(bands)
+        hits = [[find(item) for item in own] for own in lines_items]
         if any(len(set(found)) < len(found) for found in hits):
             continue
         full = sum(len(own) == len(bands) and _is_number_line(own) for own in lines_items)
         if full >= SUB_COLUMN_SHARE * len(lines_items):
-            candidates[column] = bands, any(_fills_bands(line, bands) for cell in grid.cells
-                                            if cell.column == column and cell.column_span == 1 and not (cell.row_span == 1 and stacked[cell.row])
+            candidates[column] = bands, any(_fills_bands(line, find, len(bands)) for cell in cells if not (cell.row_span == 1 and stacked[cell.row])
                                             for line in _physical_lines(slots[cell.row, cell.column]))
     headed = {len(bands) for bands, header in candidates.values() if header}
     return {column: bands for column, (bands, header) in candidates.items() if header or len(bands) in headed}
 
 
-def _fills_bands(line, bands):
-    """한 줄의 상자가 띠마다 하나씩 놓였는가."""
-    return len(line) == len(bands) and len({_column_of(item, bands) for item in line}) == len(bands)
+def _fills_bands(line, find, count):
+    """한 줄의 상자가 띠(count개, find는 그 띠의 _band_finder)마다 하나씩 놓였는가."""
+    return len(line) == count and len({find(item) for item in line}) == count
 
 
 def _slots(grid, items):
@@ -549,6 +616,285 @@ def _without_split_bands(grid, items):
     return _collapse(grid, kept)[0] if kept else grid
 
 
+def _number_box(item):
+    """하위 열의 값 상자인가: 공백으로 나뉜 토막이 모두 숫자 토막이고 숫자나 단위가 들었다. 숫자 줄(_is_number_line)과 같이 단위 붙은 수
+    ('1,234원', '12건')와 값 없는 '- 원'도 값이다(_has_value). 단위를 모르면 '1월 | 2월' 아래 '12건'을 머리글로 보아 하위 열을 잃었다(Codex
+    검토 6, 머리글 없는 칸까지 나누던 지운 시안은 '1,234원 (5.6%)'도 글자 열로 보고 갈랐다). '- 원'을 값으로 보지 않으면 그 행이 머리글이
+    되었다(Codex 2차 검토 6)."""
+    text = item.text.strip()
+    return _NUMBER_PIECES.fullmatch(text) is not None and _has_value([text])
+
+
+def _number_piece_box(item):
+    """숫자 토막만 든 상자인가(숫자가 없는 '-' '△'도 든다). 이런 상자가 있는 줄은 하위 열 머리글이 아니다."""
+    return _NUMBER_PIECES.fullmatch(item.text.strip()) is not None
+
+
+def _one_field(head, tail):
+    """한 줄에서 이웃한 두 토막(head 뒤에 tail)이 한 필드인가: 서명·날인 표시와 내선('홍길동 (인)', '042-123-4567 (내선 24)'), 조항·호
+    번호와 제목('제1조 목적'), 날짜·시각('2026년 11월 24일'). 하위 열 경계가 이런 이음을 가르면 서식의 한 칸이 갈린다(Codex 검토 8).
+    내선은 번호가 붙어야 한 필드다. 머리글 '성명 | 내선'의 '내선'은 열 이름인데 한 필드로 보아 머리글만 병합 칸이 되었다(Codex 3차 검토)."""
+    words, after = head.split(), tail.split()
+    if not words or not after:
+        return False
+    last, first = words[-1], after[0]
+    if _FIELD_MARK.match(" ".join(after)) or _ARTICLE.fullmatch(last):
+        return True
+    unit = _DATE_NEXT.get(last[-1])
+    return unit is not None and last[:-1][-1:].isdigit() and re.fullmatch(rf"\d{{1,2}}{unit}\S*", first) is not None
+
+
+def _side_by_side(boxes, band):
+    """띠(band: id(상자) → 띠 번호)마다 상자가 실제로 덮는 높이에 모든 띠가 함께 걸치는 높이가 있는가. 띠마다 따로 감긴 머리글('자연증가' 옆의
+    '자연' / '증가율', 반 줄 위의 '전 체')은 나란하고, 한 문장이 감긴 설명('금액은' / '잠정치')은 아래위로 놓인다. 띠마다 맨 윗변~맨 아랫변
+    한 구간으로 재면 오른쪽·왼쪽·오른쪽으로 감긴 세 줄 설명의 오른쪽 띠가 빈 둘째 줄 높이까지 덮어 나란하다고 보았다(Codex 2차 검토 3).
+    함께 걸치는 높이가 있으면 그 맨 위 끝은 어느 상자의 윗변이므로 윗변 높이만 본다."""
+    spans = {}
+    for item in boxes:
+        spans.setdefault(band[id(item)], []).append((item.y, item.y + item.h))
+    return any(all(any(top <= y < bottom for top, bottom in covered) for covered in spans.values()) for y in {item.y for item in boxes})
+
+
+def _band_finder(bands):
+    """_column_of(상자, bands)와 같은 띠 번호를 이분 탐색으로 내는 함수. _merge_bands의 띠는 시작과 끝이 모두 오름차순이다."""
+    starts, ends = [start for start, _ in bands], [end for _, end in bands]
+    centers = [(start + end) / 2 for start, end in bands]
+
+    def find(item):
+        left, right = item.x, item.x + item.w
+        best, most = None, 0
+        for k in range(bisect_right(ends, left), bisect_left(starts, right)):
+            overlap = min(right, ends[k]) - max(left, starts[k])
+            if overlap > most:
+                best, most = k, overlap
+        if best is not None:
+            return best
+        center = item.x + item.w / 2
+        near = bisect_left(centers, center)
+        return min((k for k in (near - 1, near) if 0 <= k < len(bands)), key=lambda k: abs(centers[k] - center))
+    return find
+
+
+def _headed_cuts(lines, others, named=frozenset()):
+    """머리글 있는 하위 열의 (경계 x 목록, 맨 위 본문 행). 없으면 None. lines는 같은 열 구간의 한 줄짜리 칸 [(행, 줄)], others는 나머지
+    칸 [(행, 물리 줄들)], named는 본문 행(행 이름 칸의 머리글이 이미 위에 있는 행) 번호다. 맨 위 본문 행은 머리글 줄 바로 아래 행이다
+    (첫 한 줄짜리 본문 줄로 정하면 그 위의 여러 줄 본문 칸이 머리글 쪽이 되어 감긴 '직무대리'·'9명'이 다른 하위 열로 갔다).
+
+    _sub_bands가 쌓인 행에서 보는 조건을 쌓이지 않은 행(행마다 가로선이 있는 표)으로 옮겼다. 글자 자리 띠가 둘 이상이고, 줄의
+    SUB_COLUMN_SHARE 이상(OPEN_COLUMN_LINES 줄 이상)이 띠를 모두 채우며, 띠 하나가 그 줄의 SUB_COLUMN_SHARE 이상에서 숫자이고, 그 줄들
+    위에 띠를 모두 채운 숫자 아닌(또는 연도) 머리글 줄이 있어야 한다. 글머리 번호('1.' '(2)')는 숫자로 세지 않는다. 세면 과목 칸의
+    'I. 유동자산'이 머리글이 되어 그 아래 '1. 현금'의 번호가 열로 갈린다(진단 시안의 합성 시험, 2026-11-27). 경계는 이웃 띠 사이의 가운데다.
+    띠는 상자가 둘 이상인 줄 가운데 머리글 꼴 줄의 가장 아래 행(첫 숫자 본문 줄 위, 본문 행이 아닌 행)부터 아래의 줄로 만들고 그 위의
+    제목 줄은 넣지 않는다. 제목이 띠를 합치면 한 칸이 됐다(넓은 상위 제목 '월별 처리 건수 집계'에 '8월 9월', 두 상자로 읽힌 '※'와 제목·
+    '처리'와 '(단위: 건)'에 '7월 | 8월 9월', Codex 검토 7·2차 검토 6b). 머리글 줄은 띠에 넣는다. 숫자 줄로만 띠를 만들면 하위 열 둘에 걸친
+    머리글 상자('0~9세 : 10~19세', 점선 통계표)가 띠를 채우지 못해 하위 열을 모두 잃었다(stat edge-dev-dot-044). 머리글은 한 줄이 띠를
+    모두 채워야 한다(다른 줄에 감긴 설명 '금액은' / '잠정치'가 두 열 머리글이 되어 '1,234 (5.6%)'가 갈렸다, Codex 검토 7). 본문 행(named)은
+    머리글이 아니다(한 상자 머리글 '금액(비중)' 아래 첫 본문 행 '미집계 | (잠정)'을 머리글로 보아 모든 행의 금액과 비중을 갈랐다, Codex
+    3차 검토 6). 여러 줄 칸은 물리 줄마다 보고, 띠마다의 글자가 나란하면(_side_by_side) 칸 전체도 한 줄로 본다(반 줄 위에 놓인 '전 체',
+    한 줄 '자연증가' 옆에 두 줄로 감긴 '자연 증가율', 벤치 v2 tables 156728866_p046·kostat_wide 204_432861_p005). 상자마다 띠를 한 번만
+    찾는다(띠마다 모든 상자의 띠를 다시 찾으면 넓은 표에서 띠 수의 제곱으로 느려졌다).
+    """
+    def wordy(line):   # 머리글 꼴: 숫자 토막이 없거나 연도뿐인 줄(값 없는 '-' '- 원'만 든 줄은 머리글 꼴이 아니다)
+        return not any(_number_piece_box(item) for item in line) or all(_YEAR.fullmatch(token) for item in line for token in item.text.split())
+
+    numbered = [(row, line) for row, line in lines if len(line) >= 2 and not wordy(line)]
+    body = _merge_bands([interval for _, line in numbered for interval in _intervals(line)])
+    if len(body) < 2:
+        return None
+    body_band = _band_finder(body)
+    first = min((row for row, line in numbered if len({body_band(item) for item in line}) == len(body)), default=None)
+    if first is None:
+        return None
+    floor = max([row for row, line in lines if row < first and row not in named and len(line) >= 2 and wordy(line)]
+                + [row for row, physical in others if row < first and row not in named and sum(map(len, physical)) >= 2
+                   and wordy([item for line in physical for item in line])], default=None)
+    if floor is None:
+        return None
+    bands = _merge_bands([interval for row, line in lines if row >= floor and len(line) >= 2 for interval in _intervals(line)])
+    if len(bands) < 2:
+        return None
+    find = _band_finder(bands)
+    band = {id(item): find(item) for _, line in lines for item in line}
+    band.update((id(item), find(item)) for _, physical in others for line in physical for item in line)
+    heads = list(lines)
+    for row, physical in others:
+        whole = sorted((item for line in physical for item in line), key=lambda item: item.x)
+        heads += [(row, line) for line in physical] + ([(row, whole)] if len(physical) > 1 and _side_by_side(whole, band) else [])
+
+    def fills(line):
+        return len({band[id(item)] for item in line}) == len(bands)
+
+    def is_header(row, line):
+        return row not in named and fills(line) and wordy(line)
+
+    full = [(row, line) for row, line in lines if fills(line)]
+    data = [(row, line) for row, line in full if not is_header(row, line)]
+    if len(full) < max(OPEN_COLUMN_LINES, SUB_COLUMN_SHARE * len(lines)) or len(data) < OPEN_COLUMN_LINES:
+        return None
+    numeric = [0] * len(bands)   # 띠마다 값(글머리 번호가 아닌 숫자)만 놓인 줄 수
+    for _, line in data:
+        other = {band[id(item)] for item in line if not _number_box(item) or _LIST_NUMBER.fullmatch(item.text.replace(" ", ""))}
+        for k in range(len(bands)):
+            numeric[k] += k not in other
+    top = min(row for row, _ in data)
+    header = max((row for row, line in heads if row < top and is_header(row, line)), default=None)
+    if max(numeric) < SUB_COLUMN_SHARE * len(data) or header is None:
+        return None
+    return [(left[1] + right[0]) / 2 for left, right in zip(bands, bands[1:])], header + 1
+
+
+def _column_edges(grid):
+    """격자 열마다의 (왼쪽 끝 목록, 오른쪽 끝 목록). 그 열에서 시작하는 칸의 왼쪽 끝과 끝나는 칸의 오른쪽 끝이고, 없으면 이웃 열에서 채운다."""
+    lefts, rights = [None] * grid.columns, [None] * grid.columns
+    for cell in grid.cells:
+        first, last = cell.column, cell.column + cell.column_span - 1
+        lefts[first] = cell.left if lefts[first] is None else min(lefts[first], cell.left)
+        rights[last] = cell.right if rights[last] is None else max(rights[last], cell.right)
+    for column in range(grid.columns):
+        if lefts[column] is None:
+            lefts[column] = rights[column - 1] if column and rights[column - 1] is not None else grid.left
+    for column in reversed(range(grid.columns)):
+        if rights[column] is None:
+            rights[column] = lefts[column + 1] if column + 1 < grid.columns else grid.right
+    return lefts, rights
+
+
+def _cuttable(boxes, xs, above, height):
+    """칸 안의 상자 boxes를 새 경계 xs로 나눠도 되는가.
+
+    경계가 상자 폭의 CUT_CROSS나 글자 높이의 CUT_DEPTH보다 안쪽을 지나면(머리글 '2023년', 나눌 수 없는 긴 상자, '※' 뒤 문장) 나누지 않는다.
+    본문 행(증거 줄 위가 아닌 행)의 여러 줄 칸은 물리 줄마다 모든 조각을 채울 때만 나눈다. 담당 업무의 끝말('총괄')이 칸 왼쪽 끝으로
+    감기면 첫 하위 열(직위)에 붙었고(Claude 3차 검토), 줄 상자가 1화소 겹친 감긴 설명('승인은' / '별도로' / '안내한다')이나 첫 줄이
+    '※ | 승인은' 두 상자인 설명은 어순이 뒤집혔다(Codex 3차 검토 3). 머리글 행(above)의 여러 줄 칸은 칸을 읽는 차례(물리 줄 차례, 줄 안
+    왼쪽부터)에서 조각 번호가 줄지 않거나(두 줄로 감긴 머리글 '자연 증가율'), 조각마다의 글자가 나란할 때(_side_by_side)만 나눈다. 첫 줄
+    오른쪽 '승인 절차는', 둘째 줄 왼쪽 '추후 공지한다'처럼 한 조각이 다른 조각 아래에만 놓인 글자를 나누면 어순이 뒤집혔다(Codex 검토 4).
+    한 필드의 이웃 토막(_one_field)을 가르거나, 증거 줄 위(above)에서 상자가 모두 한 조각에 들어도(하위 열 머리글 위의 넓은 상위 제목,
+    Codex 검토 7) 나누지 않는다.
+    """
+    for item in boxes:   # xs는 오름차순이다. 상자 안을 지나는 경계만 본다
+        depth = min(CUT_CROSS * item.w, CUT_DEPTH * height)
+        if any(min(x - item.x, item.x + item.w - x) > depth for x in xs[bisect_right(xs, item.x):bisect_left(xs, item.x + item.w)]):
+            return False
+    physical = _physical_lines(boxes)
+    piece = {id(item): bisect_left(xs, item.x + item.w / 2) for item in boxes}
+    if not above and len(physical) > 1 and any(len({piece[id(item)] for item in line}) <= len(xs) for line in physical):
+        return False
+    order = [piece[id(item)] for line in physical for item in line]
+    if any(a > b for a, b in zip(order, order[1:])) and not _side_by_side(boxes, piece):
+        return False
+    if above and len(set(order)) == 1:
+        return False
+    return not any(piece[id(left)] != piece[id(right)] and _one_field(left.text, right.text) for line in physical for left, right in zip(line, line[1:]))
+
+
+def _with_cuts(grid, slots, cuts, height):
+    """cuts {(열, 열 수): (경계 x 목록, 맨 위 증거 행)}로 칸을 나눈 (격자, 그 칸 → 상자). slots는 원래 격자 칸 → 상자다.
+
+    여러 열에 걸친 칸의 경계가 이미 있는 열 경계에 EDGE_TOLERANCE 안으로 가까우면 그 경계를 쓰고, 아니면 그 열 안의 새 경계가 되어 표의
+    열이 하나 는다(다른 열 구간의 같은 자리 경계는 하나로 친다). 그 열을 지나는 다른 칸은 늘어난 열에 걸친다. 나누면 안 되는 칸
+    (_cuttable)과 빈 칸은 병합 칸으로 남긴다(긴 격자의 첫 몇 행에만 하위 열이 있어도 빈 아래 행을 모두 나누면 500행 x 2열이 6만여 칸이
+    되었다, Codex 2차 검토). 상자는 원래 칸에서 나온 조각에만 든다(새 격자 전체에서 다시 찾으면 칸 밖으로 옮겨 갈 수 있다).
+    """
+    lefts, rights = _column_edges(grid)
+    tolerance = EDGE_TOLERANCE * height
+    inner = [[] for _ in range(grid.columns)]   # 열 안에 새로 서는 경계 x
+    marks = {}   # (열, 열 수) → [(열, 그 열 안의 새 경계 x, 열의 왼쪽 경계면 None)]
+    for (first, span), (xs, _) in cuts.items():
+        columns = range(first, first + span)
+        kept = []
+        for x in xs:
+            column = next((c for c in columns if lefts[c] - 1 <= x <= rights[c] + 1), None)
+            if column is None:
+                column = min(columns, key=lambda c: abs((lefts[c] + rights[c]) / 2 - x))
+            if span > 1 and column > first and abs(lefts[column] - x) <= tolerance:
+                kept.append((column, None))
+            elif span > 1 and column + 1 < first + span and abs(rights[column] - x) <= tolerance:
+                kept.append((column + 1, None))
+            else:
+                match = next((other for other in inner[column] if abs(x - other) <= tolerance), None)
+                if match is None:
+                    inner[column].append(x)
+                    match = x
+                kept.append((column, match))
+        marks[first, span] = kept
+    start = [0]   # 격자 열 → 새 격자의 첫 열 번호
+    for column in range(grid.columns):
+        inner[column].sort()
+        start.append(start[-1] + 1 + len(inner[column]))
+
+    def place(mark):
+        """경계 표시 → (x, 그 경계에서 시작하는 새 열 번호)."""
+        column, x = mark
+        return (lefts[column], start[column]) if x is None else (x, start[column] + 1 + inner[column].index(x))
+
+    placed_marks = {key: sorted({place(mark) for mark in kept}) for key, kept in marks.items()}   # 열 구간마다 한 번만 잰다
+    cells, placed = [], {}
+    for cell in grid.cells:
+        first, end = start[cell.column], start[cell.column + cell.column_span]
+        key = (cell.column, cell.column_span)
+        boxes = slots[cell.row, cell.column]
+        bounds = [(x, column) for x, column in placed_marks.get(key, ()) if cell.left < x < cell.right and first < column < end]
+        if not boxes or not bounds or not _cuttable(boxes, [x for x, _ in bounds], cell.row < cuts[key][1], height):
+            cells.append(replace(cell, column=first, column_span=end - first))
+            placed[cell.row, first] = boxes
+            continue
+        cut = [x for x, _ in bounds]
+        xs = [cell.left] + cut + [cell.right]
+        firsts = [first] + [column for _, column in bounds] + [end]
+        cells.extend(replace(cell, column=a, column_span=b - a, left=left, right=right)
+                     for a, b, left, right in zip(firsts, firsts[1:], xs, xs[1:]))
+        for a in firsts[:-1]:
+            placed[cell.row, a] = []
+        for item in boxes:   # 가운데가 경계 위면 왼쪽 조각이다(_slots가 앞 칸을 먼저 고르는 것과 같다)
+            placed[cell.row, firsts[bisect_left(cut, item.x + item.w / 2)]].append(item)
+    return replace(grid, columns=start[-1], cells=tuple(sorted(cells, key=lambda c: (c.row, c.column)))), placed
+
+
+def _open_sub_columns(grid, items):
+    """칸 안에 세로선 없이 나란한 하위 열을 격자의 열로 더한 (격자, 그 칸 → 상자). 쌓이지 않은 행(칸마다 한 줄)에서 찾는다.
+
+    행마다 가로선이 있는 표는 쌓인 행이 아니라 _sub_bands가 보지 않는다. 같은 열 구간(같은 열·같은 폭)의 한 줄짜리 칸을 모아,
+    상자가 둘 이상인 줄이 OPEN_COLUMN_LINES 이상이면 머리글 있는 띠(_headed_cuts)로 선 없는 세로 경계를 찾는다. 머리글 없는 왼쪽
+    맞춤 글자 열(보도자료 담당자 표의 '과 장 | 조현준 | (044-…)')은 나누지 않는다. 그렇게 나누던 시안은 공백 자르기에서 이름·부서를
+    잘못 가르고, 감긴 끝말을 직위 칸에 붙이고, 문장을 열마다 흩고, 상자 32개에 5초가 걸렸다(2026-11-27 2차 검토). 벤치 이득은 0.003이었다.
+    다른 열 구간에 행 이름이 있는 행(이름 열에서 같은 열 구간의 위 행에 글자가 있다: '구분' 아래 '가')은 본문 행이라 머리글로 쓰지
+    않는다. 이름 열은 글자 칸의 반 넘게 숫자 토막이 없는 열이다. 두 단 머리글의 아래 줄('구분 | 7월 8월 9월')은 위 행의 같은 칸이
+    비었거나 병합 칸에 덮였고, 이웃 하위 열 묶음의 머리글('증감률' 아래 '전 체 | 남자 | 여자', 벤치 v2 tables 156728866_p046)은 숫자 열이라
+    행 이름이 아니다.
+    """
+    slots = _slots(grid, items)
+    if not items:
+        return grid, slots
+    height = median(item.h for item in items)
+    groups = {}
+    for cell in grid.cells:
+        groups.setdefault((cell.column, cell.column_span), []).append(cell)
+    named = {}   # 행 → 그 행에 행 이름이 든 열 구간(이름 열에서 같은 열 구간의 위 행에도 글자가 있는 칸)
+    for key, cells in groups.items():
+        texts = [cell for cell in cells if slots[cell.row, cell.column]]
+        if 2 * sum(any(_number_piece_box(item) for item in slots[cell.row, cell.column]) for cell in texts) >= len(texts):
+            continue   # 숫자 칸이 반 이상이면 이름 열이 아니다(이웃 하위 열 묶음의 머리글 '전 체 | 남자 | 여자'는 행 이름이 아니다)
+        first = min((cell.row for cell in texts), default=grid.rows)
+        for cell in texts:
+            if first < cell.row:
+                named.setdefault(cell.row, set()).add(key)
+    cuts = {}
+    for key, cells in groups.items():
+        lines, others = [], []
+        for cell in cells:
+            physical = _physical_lines(slots[cell.row, cell.column])
+            if cell.row_span == 1 and len(physical) == 1:
+                lines.append((cell.row, physical[0]))
+            elif physical:
+                others.append((cell.row, physical))
+        if sum(len(line) >= 2 for _, line in lines) < OPEN_COLUMN_LINES:
+            continue
+        found = _headed_cuts(lines, others, {row for row, keys in named.items() if keys - {key}})
+        if found:
+            cuts[key] = found
+    return _with_cuts(grid, slots, cuts, height) if cuts else (grid, slots)
+
+
 def _edge_column(item, columns, edges):
     """병합 칸이 걸친 열 columns 가운데 글자 가운데가 놓인 열. 열 구간 밖이면 가까운 끝 열이다."""
     center = item.x + item.w / 2
@@ -567,10 +913,15 @@ def _grid_table(grid, items):
     금액), 첫 줄의 '1,234 (잠정)'만 열 경계에 걸친 '재원 미구분' 칸을 흩으면 다음 줄 금액까지 한 열로 옮겨 갔다(2026-11-26).
     칸 안의 하위 열(_sub_bands)은 표의 열로 늘린다. 그 열의 쌓이지 않은 칸이 띠마다 상자 하나씩 놓인 한 줄뿐이면(하위 열 머리글
     '7월 8월 9월', 한 줄짜리 합계) 그 칸도 띠대로 나눈다. 여러 줄 칸까지 나누면 행이 다른 값이 한 칸에 모였다.
+    쌓이지 않은 행의 칸 안 하위 열(_open_sub_columns)은 그보다 먼저 격자의 열로 더한다.
     """
     grid = _without_split_bands(grid, items)
-    slots = _slots(grid, items)
-    stacked = [_stacked_rows([slots[c.row, c.column] for c in grid.cells if c.row == row and c.row_span == 1]) for row in range(grid.rows)]
+    grid, slots = _open_sub_columns(grid, items)
+    in_row = [[] for _ in range(grid.rows)]   # 행마다 한 행짜리 칸의 상자(행 수만큼 격자 칸 전체를 되풀이해 훑지 않는다)
+    for cell in grid.cells:
+        if cell.row_span == 1:
+            in_row[cell.row].append(slots[cell.row, cell.column])
+    stacked = [_stacked_rows(boxes) for boxes in in_row]
     first = [0]
     for lines in stacked:
         first.append(first[-1] + (len(lines) if lines else 1))
@@ -589,15 +940,20 @@ def _grid_table(grid, items):
             middle = (edges[column][1] + edges[column + 1][0]) / 2
             edges[column], edges[column + 1] = (edges[column][0], middle), (middle, edges[column + 1][1])
 
+    finders = {column: _band_finder(bands) for column, bands in sub.items()}   # 상자마다 띠를 한 번만 찾는다(Codex 3차 검토 1)
+
+    def grouped(column, part):
+        """part를 하위 열 띠마다 나눈 목록."""
+        groups = [[] for _ in sub[column]]
+        for item in part:
+            groups[finders[column](item)].append(item)
+        return groups
+
     def place(target, column, part):
-        bands = sub.get(column)
-        if bands is None:
+        if column not in sub:
             target[start[column]] = _cell(part)
             return
-        groups = [[] for _ in bands]
-        for item in part:
-            groups[_column_of(item, bands)].append(item)
-        for k, group in enumerate(groups):
+        for k, group in enumerate(grouped(column, part)):
             target[start[column] + k] = _cell(group)
 
     for cell in grid.cells:
@@ -606,12 +962,14 @@ def _grid_table(grid, items):
         if lines is None:
             bands = sub.get(cell.column) if cell.column_span == 1 else None
             physical = _physical_lines(slots[cell.row, cell.column])
-            if bands is not None and len(physical) == 1 and _fills_bands(physical[0], bands):   # 하위 열 머리글 줄('7월 8월 9월')도 띠대로
-                for k in range(len(bands)):
-                    made = _cell([item for item in physical[0] if _column_of(item, bands) == k])
-                    made.row_span = first[cell.row + cell.row_span] - first[cell.row]
-                    rows[first[cell.row]][start[cell.column] + k] = made
-                continue
+            if bands is not None and len(physical) == 1 and len(physical[0]) == len(bands):   # 하위 열 머리글 줄('7월 8월 9월')도 띠대로
+                groups = grouped(cell.column, physical[0])
+                if all(groups):
+                    for k, group in enumerate(groups):
+                        made = _cell(group)
+                        made.row_span = first[cell.row + cell.row_span] - first[cell.row]
+                        rows[first[cell.row]][start[cell.column] + k] = made
+                    continue
             made = _cell(slots[cell.row, cell.column])
             made.row_span, made.column_span = first[cell.row + cell.row_span] - first[cell.row], width
             rows[first[cell.row]][start[cell.column]] = made
@@ -644,8 +1002,11 @@ def _grid_table(grid, items):
 def _gutter(boxes):
     """2단 조판이면 두 단 사이 빈 띠의 가운데 x, 아니면 None.
 
-    영역 가운데쯤에 상자가 거의 지나가지 않는 띠가 있고 양쪽 줄이 단을 채울 때만 2단으로 본다. 표처럼 칸이 짧으면 행을
-    유지해야 하므로 해당하지 않는다.
+    영역 가운데쯤에 상자가 거의 지나가지 않는 띠가 있고 양쪽 줄이 단을 채울 때만 2단으로 본다(상자 폭 중앙값이 단 폭의
+    COLUMN_FILL 이상이거나 `_long_lines_fill`). 표처럼 칸이 짧으면 행을 유지해야 하므로 해당하지 않는다. 폭 중앙값이 단을
+    채우지 못한 쪽에서 두 단이 같은 높이 구간에 함께 놓이지 않거나(`_level_sides`, 위에 보낸 말 아래에 받은 말) 두 단의 줄이
+    서로 다른 높이에 번갈아 놓이면(`_alternating`, 말풍선 대화) 2단이 아니다. 폭 중앙값이 단을 채운 쪽은 줄 간격이 넓어 두 단의
+    줄이 세로로 닿지 않아도(발표 자료의 두 글상자) 예전처럼 2단이다.
     """
     if len(boxes) < COLUMN_MIN_BOXES:
         return None
@@ -664,28 +1025,198 @@ def _gutter(boxes):
         return None
     middle = best[1]
     sides = ([b for b in boxes if b.x + b.w <= middle], [b for b in boxes if b.x >= middle])
-    for side, room in zip(sides, (middle - left, right - middle)):
-        if len(side) < COLUMN_MIN_SIDE or median(b.w for b in side) < COLUMN_FILL * room:
-            return None
-    return middle
+    rooms = (middle - left, right - middle)
+    if min(len(side) for side in sides) < COLUMN_MIN_SIDE:
+        return None
+    if all(median(b.w for b in side) >= COLUMN_FILL * room for side, room in zip(sides, rooms)):
+        return middle
+    if not _level_sides(sides):
+        return None
+    lines = [_physical_lines(side) for side in sides]
+    if _alternating(*lines) >= COLUMN_ALTERNATE:
+        return None
+    return middle if _long_lines_fill(sides, rooms, lines) else None
 
 
-def _text_blocks(boxes):
-    """2단 조판은 왼쪽 단을 끝까지 읽고 오른쪽 단으로 넘어간다. 두 단을 가로지른 제목은 그 자리에서 읽는다."""
+def _level_sides(sides):
+    """두 단의 세로 범위가 짧은 쪽 범위의 LINE_OVERLAP 이상 겹치는가(group_lines가 두 상자를 한 줄로 보는 기준을 두 단에 쓴다).
+
+    오른쪽에 보낸 말 8개, 그 아래 왼쪽에 받은 말 8개는 세로 범위가 겹치지 않아 번갈아 놓인 줄을 셀 높이가 없고, `_alternating`이 0을
+    내 2단으로 읽혀 받은 말을 먼저 읽었다(Codex 3차 검토 4).
+    """
+    spans = [(min(b.y for b in side), max(b.y + b.h for b in side)) for side in sides]
+    overlap = min(bottom for _, bottom in spans) - max(top for top, _ in spans)
+    return overlap > 0 and overlap >= LINE_OVERLAP * min(bottom - top for top, bottom in spans)
+
+
+def _alternating(left, right):
+    """두 단의 세로 범위가 겹치는 높이 안의 줄 가운데 다른 단의 어느 줄과도 세로로 겹치지 않는 줄의 비율.
+
+    말풍선 대화는 상대의 말과 내 말이 서로 다른 높이에 번갈아 놓여 1에 가깝다. 두 단 줄의 높이가 거의 안 맞아(_row_match ≈ 0)
+    2단이 되면 상대의 말을 다 읽은 뒤 내 말을 읽었다. 2단 조판은 두 단이 줄로 차 있어 반 줄 어긋나도 겹친다(벤치·29종의 2단
+    쪽은 0.52 이하). 내 말은 오른쪽 끝을 맞추지만 맞춤으로는 가르지 않는다: 들여 쓴 줄이 많은 2단 쪽(29종 kei-p010)의 오른쪽
+    단도 왼끝은 흩어지고 오른끝은 모였다. 다른 단의 줄은 윗변 차례로 놓고 아랫변의 앞쪽 최댓값을 두어 이분 탐색으로 찾는다
+    (줄마다 다른 단의 모든 줄과 견주면 2단 쪽 상자 1,024개에 줄 수의 제곱이 들었다).
+    """
+    spans = [[(min(b.y for b in line), max(b.y + b.h for b in line)) for line in lines] for lines in (left, right)]
+    low = max(min(top for top, _ in side) for side in spans)
+    high = min(max(bottom for _, bottom in side) for side in spans)
+    alone = [not _touches(top, bottom, index) for mine, index in ((spans[0], _span_index(spans[1])), (spans[1], _span_index(spans[0])))
+             for top, bottom in mine if top < high and bottom > low]
+    return sum(alone) / len(alone) if alone else 0.0
+
+
+def _span_index(spans):
+    """세로 구간 목록을 (윗변 오름차순, 그 차례까지의 아랫변 최댓값)으로. 높이 없는 구간은 어느 구간과도 겹치지 않아 뺀다."""
+    ordered = sorted((top, bottom) for top, bottom in spans if bottom > top)
+    reach, most = [], float("-inf")
+    for _, bottom in ordered:
+        most = max(most, bottom)
+        reach.append(most)
+    return [top for top, _ in ordered], reach
+
+
+def _touches(top, bottom, index):
+    """구간 (top, bottom)이 index(_span_index)의 어느 구간과 세로로 겹치는가(겹친 높이가 0보다 크다)."""
+    tops, reach = index
+    count = bisect_left(tops, bottom)   # 윗변이 bottom보다 위인 구간들
+    return bottom > top and count > 0 and reach[count - 1] > top
+
+
+def _long_lines_fill(sides, rooms, lines):
+    """선지·짧은 줄이 많아 폭 중앙값이 낮은 2단인가.
+
+    단을 채운 긴 줄이 단마다 COLUMN_WIDE개 이상이고, 그 줄이 단의 줄 수의 COLUMN_WIDE_SHARE 이상이거나 두 단의 줄 높이가
+    서로 맞지 않아야 한다. 손글씨의 조각난 줄과 선 없는 2열 표는 긴 상자가 드물고 두 단의 줄이 같은 높이에 있다. 긴 줄이
+    많아도 두 단의 줄이 거의 모두(COLUMN_ROW_PAIRED) 같은 줄에 짝이 있으면 행이 짝지어진 목록이라 2단이 아니다
+    (시험지는 선지·수식 때문에 두 단의 줄 높이가 어긋나 벤치 수능 쪽의 줄 대응이 0.56 이하였다). 짝은 group_lines가 한 줄로
+    묶는 기준(가운데 차이가 LINE_OVERLAP 안)으로 잰다. 쌓인 행의 허용 폭(ROW_ALIGN)으로 재면 오른쪽 조각이 줄마다 ±5화소
+    흔들린 16화소 글자의 짝지어진 줄(group_lines는 한 줄로 묶는다)을 2단으로 갈랐다(Claude 3차 검토). 줄 높이가 서로 맞지 않는지
+    (COLUMN_ROW_MATCH)는 예전처럼 ROW_ALIGN으로 잰다.
+    """
+    wide = [sum(b.w >= COLUMN_FILL * room for b in side) for side, room in zip(sides, rooms)]
+    if min(wide) < COLUMN_WIDE:
+        return False
+    if _row_match(*lines, align=LINE_OVERLAP) >= COLUMN_ROW_PAIRED:
+        return False
+    match = _row_match(*lines)
+    return (match <= COLUMN_ROW_MATCH
+            or all(count >= COLUMN_WIDE_SHARE * len(rows) for count, rows in zip(wide, lines)))
+
+
+def _row_match(left, right, align=ROW_ALIGN):
+    """왼쪽 단의 줄 가운데 오른쪽 단에 세로 가운데가 맞는 줄이 있는 비율(표의 행·한 줄의 조각이면 1에 가깝다).
+
+    같은 높이로 보는 차이는 두 줄 높이 중 작은 쪽의 align배(기본은 쌓인 행과 같은 ROW_ALIGN)다. 오른쪽 단이 고르게 조금
+    어긋나 있으면(기운 손글씨의 조각, 오른쪽만 5화소 내려간 '항목 | 값') 그 어긋남(가장 가까운 줄과의 차이의 중앙값)을 빼고도
+    재 큰 쪽을 쓴다. 허용 폭만 보면 모든 줄이
+    짝 없는 줄이 되어 2단으로 갈렸다. 어긋남이 한 줄로 묶일 만큼(LINE_OVERLAP) 작을 때만 뺀다(반 줄 어긋난 2단은 빼지 않는다).
+    시험지 2단은 어긋남이 들쭉날쭉해 빼도 맞는 줄이 거의 늘지 않는다(벤치 2단 쪽의 판정은 그대로였다). 줄이 적으면 잴 수 없어
+    1로 본다. 오른쪽 단의 줄은 가운데 차례로 놓고 이분 탐색으로 찾는다(왼쪽 줄마다 오른쪽 모든 줄과 견주면 2단 쪽 상자 1,024개에
+    50만 번을 견줬다).
+    """
+    if min(len(left), len(right)) < COLUMN_ROWS:
+        return 1.0
+    spans = [[((min(b.y for b in line) + max(b.y + b.h for b in line)) / 2, max(b.y + b.h for b in line) - min(b.y for b in line))
+              for line in lines] for lines in (left, right)]   # (세로 가운데, 높이)
+    others = sorted(spans[1])
+    centers = [other for other, _ in others]
+
+    def nearest(center):
+        """가장 가까운 오른쪽 줄 가운데까지의 차이(같으면 위쪽 줄)."""
+        k = bisect_left(centers, center)
+        return min((centers[i] - center for i in (k - 1, k) if 0 <= i < len(centers)), key=abs)
+
+    shift = median(nearest(center) for center, _ in spans[0])
+    if abs(shift) > LINE_OVERLAP * median(height for _, height in spans[0] + spans[1]):
+        shift = 0
+
+    def hits(offset):
+        count = 0
+        for center, height in spans[0]:
+            reach = align * height + 1   # 허용 폭은 두 줄 높이 중 작은 쪽이라 이 창 밖의 줄은 맞을 수 없다(1은 반올림 여유)
+            low, high = bisect_left(centers, center + offset - reach), bisect_right(centers, center + offset + reach)
+            count += any(abs(other - center - offset) <= align * min(height, other_height) for other, other_height in others[low:high])
+        return count
+
+    return max(hits(0), hits(shift)) / min(len(left), len(right))
+
+
+def _text_blocks(boxes, tables=()):
+    """2단 조판은 왼쪽 단을 끝까지 읽고 오른쪽 단으로 넘어간다. 두 단을 가로지른 상자는 그 자리에서 읽는다.
+
+    tables는 표 선으로 만든 (격자, 표) 목록이다. 두 단을 가로지른 표(_across)만 쪽을 가로로 나눠 표 위의 글, 표, 그 아래 글
+    순서로 읽고, 나뉜 구간은 그 구간의 글과 표로 2단인지 다시 본다. 한쪽 단 안에 든 표는 그 단의 흐름에서 읽는다(표 위 끝에서
+    쪽을 자르면 왼쪽 단이 표 앞뒤로 끊긴다). 쪽 전체가 2단이 아니면 빈 띠가 놓일 자리를 다 덮는 표(_full_width)로 먼저 쪽을 나눠
+    구간마다 다시 보고(전폭 표 아래의 전폭 설명 네 줄이 위 구간의 2단까지 지웠다, Codex 2차 검토 5), 그런 표가 없으면 모든 표가
+    쪽을 나눈다. 두 단을 가로지른 상자는 세로 가운데로 정렬해 그 가운데 사이를 구간으로 나눈다(윗변으로 정렬하면 키가 다른 두
+    상자가 겹칠 때 구간이 겹쳐 그 사이의 표가 두 번 나왔다). 상자와 표는 가운데 높이로 정확히 한 구간에 든다.
+    """
     middle = _gutter(boxes)
     if middle is None:
+        cuts = _full_width(boxes, tables) or list(tables)
+    else:
+        cuts = [pair for pair in tables if _across(pair[0], middle, boxes)]
+    if cuts:
+        return _around_tables(boxes, tables, cuts, _text_blocks)
+    if middle is None:
         return _blocks_of_lines(boxes)
-    wide = sorted((b for b in boxes if b.x < middle < b.x + b.w), key=lambda b: b.y)
+    wide = sorted((b for b in boxes if b.x < middle < b.x + b.w), key=lambda b: b.y + b.h / 2)
     rest = [b for b in boxes if not b.x < middle < b.x + b.w]
     blocks = []
     for top, bottom in zip([None] + wide, wide + [None]):
         low = top.y + top.h / 2 if top else float("-inf")
         high = bottom.y + bottom.h / 2 if bottom else float("inf")
         part = [b for b in rest if low <= b.y + b.h / 2 < high]
-        blocks.extend(_blocks_of_lines([b for b in part if b.x + b.w / 2 < middle]))
-        blocks.extend(_blocks_of_lines([b for b in part if b.x + b.w / 2 >= middle]))
+        inside = [pair for pair in tables if low <= (pair[0].top + pair[0].bottom) / 2 < high]
+        for on_left in (True, False):
+            placed = [pair for pair in inside if ((pair[0].left + pair[0].right) / 2 < middle) == on_left]
+            blocks.extend(_around_tables([b for b in part if (b.x + b.w / 2 < middle) == on_left], placed, placed,
+                                         lambda items, _: _blocks_of_lines(items)))
         if bottom:
             blocks.extend(_blocks_of_lines([bottom]))
+    return blocks
+
+
+def _full_width(boxes, tables):
+    """두 단 사이 빈 띠가 놓일 수 있는 자리(글과 표를 합친 폭의 COLUMN_MIDDLE)를 다 덮는 표. 어느 자리에서 2단이 되든 두 단을 가로지른다."""
+    if not tables:
+        return []
+    left = min([b.x for b in boxes] + [grid.left for grid, _ in tables])
+    width = max([b.x + b.w for b in boxes] + [grid.right for grid, _ in tables]) - left
+    return [pair for pair in tables
+            if pair[0].left <= left + COLUMN_MIDDLE[0] * width and pair[0].right >= left + COLUMN_MIDDLE[1] * width]
+
+
+def _across(grid, middle, boxes):
+    """표가 두 단을 가로지르는가. 빈 띠 가운데 한 점이 아니라 반대쪽 단의 글자 자리를 실제로 차지하는지 본다.
+
+    왼쪽에 놓인 표(가운데가 빈 띠 가운데보다 왼쪽)는 오른쪽 단 글자의 왼쪽 끝을, 오른쪽에 놓인 표는 왼쪽 단 글자의 오른쪽
+    끝을 글자 높이의 TABLE_REACH배보다 더 넘어야 가로지른다. 단보다 몇 화소 넓은 표가 빈 띠 가운데를 넘었다고 쪽을 자르면 그 단이
+    표 앞뒤로 끊겼다. 여유가 없으면 표 끝(300)보다 1화소 왼쪽(299)에서 시작한 오른쪽 단 줄 하나로 표가 쪽을 가로질렀다(Codex 3차 검토
+    5). 반대쪽 단의 글자 자리는 단 전체에서 잰다. 표 높이 근처의 상자로만 재면 왼쪽 단 글 오른쪽에 놓여 빈 띠 가운데를 넘은 시험지의
+    표준정규분포표(그 높이의 글은 표 왼쪽에서 끝난다)를 오른쪽 단의 표로 보아 문항 순서가 바뀌었다(벤치 v2 suneung2026/math_p32).
+    """
+    height = median(b.h for b in boxes) if boxes else 0
+    if (grid.left + grid.right) / 2 < middle:
+        return grid.right > min((b.x for b in boxes if b.x >= middle), default=middle) + TABLE_REACH * height
+    return grid.left < max((b.x + b.w for b in boxes if b.x + b.w <= middle), default=middle) - TABLE_REACH * height
+
+
+def _around_tables(boxes, tables, cuts, read):
+    """cuts 표의 위 끝마다 쪽을 가로로 나눠 위의 글, 표, 그 아래 글 순서로 읽는다.
+
+    나뉜 구간마다 그 구간의 글과 cuts가 아닌 표(세로 가운데로 구간을 정한다)를 read(글, 표)로 읽는다.
+    """
+    blocks, free = [], list(boxes)
+    rest = [pair for pair in tables if not any(pair is cut for cut in cuts)]
+    for grid, table in sorted(cuts, key=lambda pair: pair[0].top):
+        blocks.extend(read([item for item in free if item.y + item.h / 2 < grid.top],
+                           [pair for pair in rest if (pair[0].top + pair[0].bottom) / 2 < grid.top]))
+        free = [item for item in free if item.y + item.h / 2 >= grid.top]
+        rest = [pair for pair in rest if (pair[0].top + pair[0].bottom) / 2 >= grid.top]
+        blocks.append(table)
+    blocks.extend(read(free, rest))
     return blocks
 
 
@@ -726,19 +1257,12 @@ def build_blocks(boxes, grids=None):
     tables = []
     for grid, items in zip(grids, members):
         if len(items) >= 2:
-            tables.append((grid, items))
+            table = _grid_table(grid, items)
+            _mark_lookalikes(table)
+            tables.append((grid, table))
         else:
             free.extend(items)
-    blocks = []
-    for grid, items in sorted(tables, key=lambda pair: pair[0].top):
-        above = [item for item in free if item.y + item.h / 2 < grid.top]
-        free = [item for item in free if item.y + item.h / 2 >= grid.top]
-        blocks.extend(_text_blocks(above))
-        table = _grid_table(grid, items)
-        _mark_lookalikes(table)
-        blocks.append(table)
-    blocks.extend(_text_blocks(free))
-    return blocks
+    return _text_blocks(free, tables)
 
 
 def _clean(text):
