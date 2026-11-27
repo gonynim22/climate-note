@@ -938,7 +938,7 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
     그림이 검다)과 게임 모듈(창 모듈은 타일을 누를 때 import한다)이 모두 묶였는가(5단계 ② 과제 7, 첫판 이야기 2026-11-26)."""
     root = tmp_path / "repo"
     (root / "ministry_fighter").mkdir(parents=True)
-    data = ([f"2026/ending/e{i}.webp" for i in range(24)] + [f"2026/prologue/prologue_p{i}.webp" for i in range(40)]
+    data = ([f"2026/ending/e{i}.webp" for i in range(25)] + [f"2026/prologue/prologue_p{i}.webp" for i in range(40)]
             + ["2026/prologue/prologue.json", "2026/edition.json", "2026/sprites_hd/a.webp"])
     names = {*verify.MINISTRY_FIGHTER_FILES, *(f"ministry_fighter/data/{name}" for name in data)}
     modules = {"ministry_fighter", "ministry_fighter.window"}
@@ -947,8 +947,8 @@ def test_ministry_fighter_check_requires_game_files_modules_and_webp_plugin(tmp_
                         lambda *args, root: "ministry_fighter/__init__.py\nministry_fighter/window.py\n")
     monkeypatch.setattr(verify, "_pyz_module_names", lambda _exe: modules)
     monkeypatch.setattr(verify, "_embedded_names", lambda _exe: names)
-    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 24, "prologues": 40,
-                                                                  "modules": 2, "data_files": 67}
+    assert verify.ministry_fighter_check("app.exe", root=root) == {"status": "passed", "endings": 25, "prologues": 40,
+                                                                  "modules": 2, "data_files": 68}
     # 게임 자료는 묶음 계획과 이름이 정확히 같아야 한다: PNG·옛 도트가 남았거나(용량) 그림이 빠지면 실패
     for extra in ("ministry_fighter/data/2026/sprites_hd/a.png", "ministry_fighter/data/2026/sprites/a.webp"):
         monkeypatch.setattr(verify, "_embedded_names", lambda _exe, more=extra: names | {more})
