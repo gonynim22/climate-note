@@ -891,10 +891,21 @@ class Game:
         self._evolve_next = None
         base = self.edition.characters.get(self.edition.boss_bases.get(boss)) if boss is not None else None
         self.bout = TeamBout(self.edition.fighters, (saved.team, saved.opponent), start=(0, saved.beaten),
-                             recover=(True, not saved.is_boss), rivals=self.edition.rivals, evolve=base)
+                             recover=(True, not saved.is_boss), rivals=self.edition.rivals, evolve=base,
+                             talk=self._boss_talk(saved))
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_boss)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")
+
+    def _boss_talk(self, saved) -> tuple:
+        """보스 회전 첫 판의 말풍선(보스 말풍선 설계 5절): 보스(오른쪽)가 진화 장면의 대사, 우리 편 첫 사람(겨루기는 늘
+        0번 자리부터)이 그 보스에게 하는 받아치기. 받아치기 자료가 없으면 보스만. 보스 회전이 아니면 ()."""
+        boss = saved.opponent[0] if saved.is_boss else None
+        line = self.edition.boss_lines.get(boss)
+        if line is None:
+            return ()
+        reply = self.edition.boss_replies.get(boss, {}).get(saved.team[0])
+        return ((1, line), (0, reply)) if reply else ((1, line),)
 
     def _settle(self, outcome: str) -> None:
         """정해진 겨루기를 대회에 넣고 저장한다. 화면은 판 사이 2초 뒤(bout.finished)에 바꾼다.

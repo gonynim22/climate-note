@@ -2342,7 +2342,8 @@ def test_stage_evolve_follows_the_evolve_scene_even_when_skipped(edition, skippe
 
 
 def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
-    """보스에게 지고 다시 겨루기, 저장에서 이어 하기, 진화 장면 도중 숨겼다 이어 하기에는 무대 변신이 없다."""
+    """보스에게 지고 다시 겨루기, 저장에서 이어 하기, 진화 장면 도중 숨겼다 이어 하기에는 무대 변신이 없다(보스 말풍선만,
+    보스 말풍선 설계 5.1절)."""
     game = won_round(make(edition, boss_saved(4))[0])
     run(game, evolution.LENGTH + VERSUS_TICKS)
     assert game.bout.match.prelude is not None
@@ -2350,10 +2351,10 @@ def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
     run(game, RESULT_DELAY)
     choose(game, labels.RESULT_RETRY)
     run(game, VERSUS_TICKS)
-    assert game.mode == "fight" and game.bout.match.prelude is None
+    assert game.mode == "fight" and game.bout.match.prelude.kind == "talk"
     saved_game, _ = make(edition, boss_saved(5))
     to_fight(saved_game)
-    assert saved_game.bout.match.prelude is None
+    assert saved_game.bout.match.prelude.kind == "talk"
     hidden, _ = make(edition, boss_saved(4), opening=shipped, play_opening=True)
     hidden.show(True)
     run(hidden, flow.SKIP_GUARD)
@@ -2370,7 +2371,7 @@ def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
         watch += 1
     settle_title(hidden)
     to_fight(hidden)
-    assert hidden.bout.match.prelude is None
+    assert hidden.bout.match.prelude.kind == "talk"
 
 
 # ── 첫판 이야기(4판 대회·첫판 이야기 설계 6절, 계획 과제 5) ──
@@ -2623,3 +2624,60 @@ def test_rebound_keys_drive_the_menus(edition):
     game, _ = make(edition, Progress(home=ANSWERED, keys=keys))
     assert game.key_text(labels.HINT_TITLE) == "W↓ 고르기 · J 확인 · M 음악"
     assert game.key_text(labels.PICK_HINT) == "W ← ↓ → 고르기 · J 넣기 · X 빼기"
+
+
+# ── 보스 말풍선(보스 말풍선 설계 5.1절, 2026-11-27) ──
+
+def _boss_talk(edition, boss: str, mine_first: str) -> tuple:
+    return (1, edition.boss_lines[boss]), (0, edition.boss_replies[boss][mine_first])
+
+
+def test_boss_round_first_fight_has_the_boss_talk(edition):
+    game = won_round(make(edition, boss_saved(4))[0])
+    run(game, evolution.LENGTH)
+    run(game, VERSUS_TICKS)
+    assert game.mode == "fight"
+    show = game.match.prelude
+    assert show.kind == "evolve" and show.speakers == _boss_talk(edition, "boss_finance", MINE[0])
+
+
+def test_boss_round_retry_and_continue_have_talk_without_evolve(edition):
+    game, _ = make(edition, boss_saved(5))
+    to_fight(game)                                                       # 저장에서 이어 하기
+    show = game.match.prelude
+    assert show.kind == "talk" and show.speakers == _boss_talk(edition, "boss_finance", MINE[0])
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    run(game, VERSUS_TICKS)
+    assert game.match.prelude.kind == "talk"                             # 지고 다시 겨루기
+
+
+def test_boss_talk_reply_follows_the_reordered_first_fighter(edition):
+    game, _ = make(edition, boss_saved(5))
+    to_fight(game)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_REORDER)
+    for slot in (1, 0, 2):
+        point_at(game, slot)
+        press(game, "main_light")
+    press(game, "main_light")
+    run(game, VERSUS_TICKS)
+    assert game.bout.teams[0][0] == MINE[1]
+    assert game.match.prelude.speakers == _boss_talk(edition, "boss_finance", MINE[1])
+
+
+def test_boss_talk_when_my_first_is_the_boss_base(edition):
+    game, _ = make(edition, boss_saved(5, mine=("finance", "climate", "defense")))
+    to_fight(game)
+    assert game.match.prelude.speakers[1] == (0, "제 주판이 더 빠릅니다!")
+    last, _ = make(edition, boss_saved(6, mine=("budget", "climate", "defense")))
+    to_fight(last)
+    assert last.match.prelude.speakers[1] == (0, "그 결재, 제가 올렸죠!")
+
+
+def test_regular_rounds_have_no_boss_talk(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    assert game.match.prelude is None or game.match.prelude.kind == "rival"
