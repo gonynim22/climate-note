@@ -27,6 +27,8 @@ FADE_IN = 30                                 # 그림이 검은 화면에서 떠
 LINE_TICKS = 210                             # 대사 한 줄이 머무는 틱(3.5초)
 FADE_OUT = 30                                # 끝에 어두워지는 틱(0.5초)
 LENGTH = FADE_IN + LINES * LINE_TICKS + FADE_OUT  # 690틱(11.5초)
+CUT_AT = FADE_IN + LINE_TICKS                # 2컷이 떠오르기 시작하는 틱 = 둘째 대사 시작 line_start(1)(설계 6.7)
+CUT_FADE = 12                                # 1컷 위로 2컷이 떠오르는 틱(0.2초, 움직임 끄기면 끊어서 바뀐다)
 
 
 @dataclass(frozen=True)

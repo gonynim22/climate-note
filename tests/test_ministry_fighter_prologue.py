@@ -175,11 +175,56 @@ def test_tag_names_the_night_and_the_captain(shipped):
 
 
 def test_picture_fades_in_and_out(shipped):
-    def alpha(tick):
+    def alpha(tick, name):
         pictures = _all(prologue_scenes.scene(shipped, "climate", tick), "pictures")
-        assert [item.name for item in pictures] == ["prologue:climate"]
+        assert [item.name for item in pictures] == [name]
         return pictures[0].alpha
-    assert alpha(0) < 255 and alpha(100) == 255 and alpha(prologue_scenes.LENGTH - 1) < 255
+    assert alpha(0, "prologue:climate") < 255 and alpha(100, "prologue:climate") == 255
+    assert alpha(prologue_scenes.LENGTH - 1, "prologue:climate_2") < 255          # 끝 어두워짐은 2컷에(설계 6.7)
+
+
+def _names(tick, motion=True, shipped=None):
+    return [(item.name, item.alpha) for item in _all(prologue_scenes.scene(shipped, "climate", tick, motion), "pictures")]
+
+
+def test_first_line_shows_the_first_cut(shipped):
+    for tick in (100, prologue.CUT_AT - 1):
+        assert [name for name, _ in _names(tick, shipped=shipped)] == ["prologue:climate"], tick
+
+
+def test_second_cut_from_the_second_line(shipped):
+    """둘째 대사(CUT_AT = line_start(1))부터 2컷, CUT_FADE틱 동안 1컷 위로 떠오른다(설계 6.7)."""
+    assert prologue.CUT_AT == prologue.line_start(1) == 240 and prologue.CUT_FADE == 12
+    for tick in (prologue.CUT_AT + prologue.CUT_FADE, 450, 600):
+        assert [name for name, _ in _names(tick, shipped=shipped)] == ["prologue:climate_2"], tick
+    (first, first_alpha), (second, second_alpha) = _names(prologue.CUT_AT + 6, shipped=shipped)
+    assert (first, second) == ("prologue:climate", "prologue:climate_2") and first_alpha > second_alpha > 0
+
+
+def _box(tick, motion=True, shipped=None):
+    item = _all(prologue_scenes.scene(shipped, "climate", tick, motion), "pictures")[-1]
+    return item.x, item.y, item.w, item.h
+
+
+def test_second_cut_zooms_in(shipped):
+    """2컷은 가운데를 기준으로 천천히 다가간다(ZOOM_CUT2 1.0 → 1.06)."""
+    assert prologue_scenes.ZOOM_CUT2 == (1.0, 1.06)
+    early, late = _box(300, shipped=shipped), _box(600, shipped=shipped)
+    assert late[2] > early[2] and late[3] > early[3]
+    for x, y, w, h in (early, late):
+        assert abs((x + w / 2) - VIEW_W / 2) < 0.5 and abs((y + h / 2) - VIEW_H / 2) < 0.5
+
+
+def test_motion_off_cuts_without_overlap(shipped):
+    assert [name for name, _ in _names(prologue.CUT_AT - 1, False, shipped)] == ["prologue:climate"]
+    assert [name for name, _ in _names(prologue.CUT_AT, False, shipped)] == ["prologue:climate_2"]
+    assert _box(300, False, shipped) == _box(600, False, shipped)
+
+
+def test_skip_lands_on_the_second_cut(shipped):
+    """첫 줄에서 Z로 넘기면 2컷이 떠오르기 시작하는 틱이다."""
+    assert prologue.skip_to(60) == prologue.CUT_AT
+    assert "prologue:climate_2" in [name for name, _ in _names(prologue.CUT_AT, shipped=shipped)]
 
 
 def test_motion_off_holds_the_picture_still(shipped):
@@ -219,5 +264,5 @@ def test_prologue_art_table_covers_the_roll_call(roll_call):
     assert all(len(item["source"]) == 16 for item in table.values())
 
 
-def test_prologue_pictures_are_the_captains_one():
-    assert prologue_scenes.pictures("labor") == ("prologue:labor",)
+def test_prologue_pictures_are_the_captains_two():
+    assert prologue_scenes.pictures("labor") == ("prologue:labor", "prologue:labor_2")
