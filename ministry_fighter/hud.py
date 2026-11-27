@@ -408,6 +408,7 @@ def stage_camera(match, motion: bool = True) -> int:
 BUBBLE_TOP, BUBBLE_PX, BUBBLE_PAD = 36, 6, 3     # 말풍선 위 끝(이름 아래, 키 큰 캐릭터 머리 위), 글자 높이, 안쪽 여백(도트)
 BUBBLE_H = 12                                    # 말풍선 높이(글 6도트 + 위아래 여백)
 BUBBLE_EDGE = 2                                  # 화면 가장자리와 띄우는 도트
+BUBBLE_LINE = 7                                  # 여러 줄 말풍선(보스 대사)의 줄 간격: 한 줄 더할 때마다 위로 자란다
 
 # 맞수 가운데 번개(설계 6.4, 2026-11-25 영상 의견 "불꽃이 너무 약해"). 모양은 틱·번호를 섞은 정수로만 정한다(난수 없음).
 BOLT_Y = GROUND_Y - 34                           # 번개 가운데 줄(얼굴~목: 새 그림 시트엔 얼굴점이 없어 모두 같은 높이)
@@ -432,9 +433,9 @@ def prelude_layers(match, motion: bool = True) -> tuple:
     boxes, texts = [], []
     if show.kind == "rival":
         _bolt(match, show, motion, boxes)                     # 번개가 먼저(말풍선 아래 층)
-        _bubble(match, show, motion, boxes, texts)
-    elif motion:
+    elif show.kind == "evolve" and motion:
         _aura(match, show, boxes)
+    _bubble(match, show, motion, boxes, texts)                # 보스 말풍선(talk·변신 뒤)에는 번개가 없다
     return boxes, texts
 
 
@@ -639,25 +640,31 @@ def _screen_x(match, fighter) -> int:
 
 def _bubble(match, show, motion: bool, boxes: list, texts: list) -> None:
     """말하는 사람 머리 위 말풍선: 먹 테두리·흰 바탕·말하는 부처 대표색 아랫줄·아래 꼬리, 글은 왼쪽부터 한 글자씩.
-    폭은 대사 전체로 정해 글이 나오는 동안 풍선이 커지지 않는다."""
+    폭·높이는 대사 전체로 정해 글이 나오는 동안 풍선이 커지지 않는다. 긴 대사(보스)는 split_line대로 여러 줄이고,
+    아래 끝은 한 줄 말풍선과 같은 채 줄마다 BUBBLE_LINE씩 위로 자란다."""
     spoken = prelude_rules.speech(show, match.prelude_tick, motion)
     if spoken is None:
         return
     side, words = spoken
     line = dict(show.speakers)[side]
+    rows = prelude_rules.split_line(line)
     speaker = match.fighters[side]
-    width = text_width(line, BUBBLE_PX) + 2 * BUBBLE_PAD
+    width = max(text_width(row, BUBBLE_PX) for row in rows) + 2 * BUBBLE_PAD
+    height = BUBBLE_H + (len(rows) - 1) * BUBBLE_LINE
     centre = _screen_x(match, speaker)
     left = max(BUBBLE_EDGE + 1, min(centre - width // 2, VIEW_W - BUBBLE_EDGE - 1 - width))
-    top = BUBBLE_TOP
-    boxes.append(Box(left - 1, top - 1, width + 2, BUBBLE_H + 2, INK))
-    boxes.append(Box(left, top, width, BUBBLE_H, WHITE))
-    boxes.append(Box(left, top + BUBBLE_H - 1, width, 1, speaker.character.accent))
+    top = BUBBLE_TOP + BUBBLE_H - height
+    bottom = BUBBLE_TOP + BUBBLE_H
+    boxes.append(Box(left - 1, top - 1, width + 2, height + 2, INK))
+    boxes.append(Box(left, top, width, height, WHITE))
+    boxes.append(Box(left, bottom - 1, width, 1, speaker.character.accent))
     tail = max(left + 3, min(centre, left + width - 4))           # 꼬리는 말하는 사람 쪽(풍선 안)
-    boxes += [Box(tail - 2, top + BUBBLE_H + 1, 5, 1, INK), Box(tail - 1, top + BUBBLE_H + 1, 3, 1, WHITE),
-              Box(tail - 1, top + BUBBLE_H + 2, 3, 1, INK), Box(tail, top + BUBBLE_H + 2, 1, 1, WHITE),
-              Box(tail, top + BUBBLE_H + 3, 1, 1, INK)]
-    texts.append(Text(left + BUBBLE_PAD, top + (BUBBLE_H - 1 - BUBBLE_PX) // 2, words, BUBBLE_PX, "left", INK))
+    boxes += [Box(tail - 2, bottom + 1, 5, 1, INK), Box(tail - 1, bottom + 1, 3, 1, WHITE),
+              Box(tail - 1, bottom + 2, 3, 1, INK), Box(tail, bottom + 2, 1, 1, WHITE),
+              Box(tail, bottom + 3, 1, 1, INK)]
+    first = top + (BUBBLE_H - 1 - BUBBLE_PX) // 2
+    for index, shown in enumerate(prelude_rules.bubble_lines(line, words)):
+        texts.append(Text(left + BUBBLE_PAD, first + index * BUBBLE_LINE, shown, BUBBLE_PX, "left", INK))
 
 
 def counter_glow(fighter, motion: bool = True) -> bool:
