@@ -136,6 +136,7 @@ class Game:
         self._play_opening = play_opening
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
+        self.menu_turn = (0, 0, 0, False)        # (줄을 옮긴 틱, 방향 ±1, 옮긴 뒤 줄, 설정 중): 제목 회전식 메뉴(저장 안 함)
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self.ending = ending if edition is not None else None
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
@@ -406,7 +407,11 @@ class Game:
         if not lines:
             return None
         if action in ("up", "down"):
-            self.menu_index = (self.menu_index + (1 if action == "down" else -1)) % len(lines)
+            step = 1 if action == "down" else -1
+            moved = self.menu_index + step
+            self.menu_index = moved % len(lines)
+            self.menu_turn = (self.clock, step if 0 <= moved < len(lines) else 0,    # 끝에서 넘어가면 옮겨 가지 않는다
+                              self.menu_index, self.settings_open)
         elif action in _CONFIRM:
             return lines[self.menu_index]
         return None

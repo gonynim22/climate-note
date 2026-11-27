@@ -21,8 +21,17 @@ from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W,
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
 LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 자리(`?`)
-TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
-LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
+LOGO_BOX, YEAR_BOX = (62, 18, 100, 25), (95, 41, 34, 10)               # 제목 로고·연도 상자(오프닝 끝과 같다, 제목 명단 띠 설계 4절)
+# 제목 명단 띠(설계 2026-11-27 4절): 바탕·띠는 오프닝 그림(tools/dev_ministry_fighter_title_art.py, 1도트 = BAND_SCALE px).
+BAND_SCALE, BAND_LEN, BAND_H = 6, 260, 18          # 띠 그림 배율, 화면에 그리는 띠 길이·높이(도트)
+BAND_Y, BAND_ANGLE = (8, 112), -8.0                # 위·아래 띠의 가운데 y(화면 가운데 x에서), 기울기(시계 방향 도)
+BAND_CYCLE, BAND_TICKS = 320, 2400                 # 스무 명 한 바퀴(도트)와 그 틱(40초)
+WHEEL_Y = {-2: 54, -1: 60, 0: 67, 1: 85, 2: 92}    # 회전식 메뉴: 고른 줄에서 떨어진 칸 → 글자 y(실제 글꼴 높이로 배율 3~8에서 띠 사이)
+WHEEL_PX = {0: 9, 1: 5, 2: 4}
+WHEEL_COLORS = {0: GOLD, 1: WHITE, 2: "#9aa3c0"}
+WHEEL_TOP, NOTE_Y, NOTE_PX = 54, 79, 4             # 메뉴 맨 위, 고른 줄 설명의 y·크기
+WHEEL_SLIDE = 6                                    # 줄을 옮긴 뒤 줄들이 새 자리로 옮겨 가는 틱
+TITLE_HINT_X, TITLE_HINT_Y, TITLE_HINT_PX = 222, 120, 4     # 안내(오른쪽 맞춤, 아래 띠 밑)
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
 
@@ -185,14 +194,6 @@ class _Layer:
         for left, top, width, height in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)):
             self.box(left, top, width, height, color, alpha)
 
-    def menu(self, lines: list, picked: int, *, top: int, px: int, step: int, minimum: int) -> None:
-        """가운데 판에 줄을 세운다. 고른 줄은 ▶와 금색."""
-        widest = max((text_width(f"▶ {line}", px) for line in lines), default=0)
-        self.centered_panel(top, max(minimum, widest + 12), 6 + step * len(lines))
-        for index, line in enumerate(lines):
-            here = index == picked
-            self.text(MIDDLE, top + 4 + index * step, f"▶ {line}" if here else line, px, color=GOLD if here else WHITE)
-
     def picture(self, box: tuple, name: str, **options) -> None:
         self.pictures.append(Picture(*box, name, **options))
 
@@ -232,33 +233,76 @@ def _sentences(words: str) -> list:
     return [f"{part}." for part in parts[:-1]] + parts[-1:]
 
 
-# ── 제목 ──
-def title_pair(roster: tuple) -> tuple:
-    """제목 화면 양옆의 두 캐릭터: 기준 둘(TITLE_PAIR)이 명단에 있으면 그 둘, 아니면 명단의 첫·끝(명단이 늘어도 그대로)."""
-    if all(ident in roster for ident in TITLE_PAIR):
-        return TITLE_PAIR
-    return roster[0], roster[-1]
+# ── 제목(제목 명단 띠 설계 2026-11-27) ──
+def title_backdrop(layer: _Layer, clock: int, motion: bool) -> None:
+    """제목 바탕(빨강·파랑 사선, 화면 가득)과 얼굴 띠 둘. 띠는 그림을 BAND_ANGLE만큼 돌려 그리고 source 창을 옮겨 흐르게 한다:
+    위 띠는 왼쪽, 아래 띠는 오른쪽으로 BAND_TICKS틱에 한 바퀴. 움직임 끄기면 멈춘다. 오프닝 마지막 장면도 clock 0으로 부른다."""
+    layer.picture((0, 0, VIEW_W, VIEW_H), "title_backdrop")
+    shift = (clock * BAND_CYCLE / BAND_TICKS) % BAND_CYCLE if motion else 0.0
+    for y, offset in zip(BAND_Y, (shift, (BAND_CYCLE - shift) % BAND_CYCLE)):
+        layer.picture((MIDDLE - BAND_LEN / 2, y - BAND_H / 2, BAND_LEN, BAND_H), "title_band", angle=BAND_ANGLE,
+                      source=(offset * BAND_SCALE, 0, BAND_LEN * BAND_SCALE, BAND_H * BAND_SCALE))
+
+
+def band_edges(x: float) -> tuple:
+    """x에서 (위 띠 아래 가장자리, 아래 띠 위 가장자리, 아래 띠 아래 가장자리)의 도트 y(띠는 오른쪽이 올라간다)."""
+    lean = (x - MIDDLE) * math.tan(math.radians(-BAND_ANGLE))
+    half = BAND_H / 2 / math.cos(math.radians(BAND_ANGLE))
+    return BAND_Y[0] - lean + half, BAND_Y[1] - lean - half, BAND_Y[1] - lean + half
+
+
+def title_note(line: str) -> str | None:
+    """제목 메뉴 줄의 설명 한 줄(labels.TITLE_NOTES). 설정 화면의 줄은 없다."""
+    kinds = ((labels.TITLE_CONTINUE, "continue"), (labels.MENU_LEVEL, "level"))
+    exact = {labels.TITLE_NEW: "new", labels.TITLE_PRACTICE: "practice", labels.TITLE_ENDINGS: "endings",
+             labels.MENU_SETTINGS: "settings"}
+    kind = exact.get(line) or next((name for head, name in kinds if line.startswith(head)), None)
+    return labels.TITLE_NOTES.get(kind) if kind else None
+
+
+def _wheel_progress(game) -> tuple:
+    """(줄을 옮긴 방향, 옮겨 간 정도 0~1). 움직임 끄기·제목이 아닌 화면·지난 시각이거나, 그 뒤 메뉴가 바뀌었으면(설정을
+    열고 닫음 등) 다 옮겨 간 것으로 본다."""
+    tick, step, index, settings = getattr(game, "menu_turn", (0, 0, 0, False))
+    fresh = index == game.menu_index and settings == game.settings_open and 0 <= game.clock - tick < WHEEL_SLIDE
+    if not step or not fresh or not game.motion or game.mode != "title":
+        return 0, 1.0
+    return step, (game.clock - tick) / WHEEL_SLIDE
+
+
+def _wheel(layer: _Layer, lines: list, picked: int, game, notes: bool) -> None:
+    """회전식 메뉴: 고른 줄은 가운데 크게(`▶ 줄 ◀`, 금색), 위아래로 두 칸까지 멀수록 작고 흐리게. 줄을 옮기면 WHEEL_SLIDE틱
+    동안 이전 자리에서 새 자리로 옮겨 간다(그동안 설명은 숨긴다)."""
+    step, share = _wheel_progress(game)
+    for index, line in enumerate(lines):
+        slot = index - picked + step * (1 - share)
+        if abs(slot) > 2:
+            continue
+        low = math.floor(slot)
+        y = WHEEL_Y[low] if low == slot else WHEEL_Y[low] + (WHEEL_Y[low + 1] - WHEEL_Y[low]) * (slot - low)
+        near = abs(round(slot))
+        words = f"▶ {line} ◀" if index == picked else line
+        layer.text(MIDDLE, round(y), words, WHEEL_PX[near], color=WHEEL_COLORS[near])
+    note = title_note(lines[picked]) if notes else None
+    if note and share >= 1:
+        layer.text(MIDDLE, NOTE_Y, note, NOTE_PX, color="#fff0b8")
 
 
 def _title(game) -> tuple:
     layer = _Layer()
-    left, right = title_pair(tuple(game.edition.characters))
-    layer.figure(34, GROUND_Y, left, "idle", _looped(game, left, "idle", IDLE_TICKS), 1)
-    layer.figure(190, GROUND_Y, right, "idle", _looped(game, right, "idle", IDLE_TICKS), -1)
-    layer.panel(40, 6, 144, 38)
-    layer.box(42, 8, 140, 1, PLATE_LIGHT)
+    title_backdrop(layer, game.clock, game.motion)
     if game.opening is not None:                         # 오프닝 끝과 같은 로고(오프닝 설계 7.3)
         layer.picture(fit_box(LOGO_BOX, game.opening.sizes["logo_title"]), "logo_title")
         layer.picture(fit_box(YEAR_BOX, game.opening.sizes["logo_year"]), "logo_year")
     else:
-        layer.text(MIDDLE, 9, labels.GAME_NAME, 16)
-        layer.text(MIDDLE, 28, str(game.edition.year), 9, color=GOLD)
-    layer.text(MIDDLE, 47, labels.SUBTITLE, 6)
+        layer.text(MIDDLE, 18, labels.GAME_NAME, 16)
+        layer.text(MIDDLE, 38, str(game.edition.year), 9, color=GOLD)
     settings = game.settings_open                        # 설정(효과음 설계 4.2절): 메뉴 자리에 설정 세 줄
     lines = game.menu_labels() if settings else game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
-    layer.menu(lines, picked, top=58, px=6, step=10 if len(lines) <= 5 else 8, minimum=76)   # 여섯 줄이면 좁혀 안내 위에 둔다
-    layer.text(MIDDLE, 114, labels.HINT_SETTINGS if settings else labels.HINT_TITLE, 5)
+    _wheel(layer, lines, picked, game, notes=not settings)
+    layer.text(TITLE_HINT_X, TITLE_HINT_Y, labels.HINT_SETTINGS if settings else labels.HINT_TITLE, TITLE_HINT_PX,
+               align="right")
     return (layer.done(),)
 
 
