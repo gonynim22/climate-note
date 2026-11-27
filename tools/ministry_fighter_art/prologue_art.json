@@ -1,11 +1,62 @@
 {
+ "agriculture": {
+  "source": "8b45eeaffe1e3806"
+ },
  "budget": {
   "source": "04a3a9af65f0453e"
  },
  "climate": {
-  "source": "49b2d10abbb523ce"
+  "source": "a77a9194bb916e1b"
+ },
+ "culture": {
+  "source": "7520c7aee0546969"
+ },
+ "defense": {
+  "source": "f2c72644e648997c"
+ },
+ "education": {
+  "source": "951f9a355b067ddb"
+ },
+ "family": {
+  "source": "b1f33508936eddf5"
+ },
+ "finance": {
+  "source": "e31401c209616df7"
+ },
+ "foreign": {
+  "source": "291191e3f44a9de2"
+ },
+ "industry": {
+  "source": "3ea904b3306bbde4"
+ },
+ "interior": {
+  "source": "52117e07b73d3770"
+ },
+ "justice": {
+  "source": "cbf13e471be12029"
  },
  "labor": {
-  "source": "0f18252784ae8c9c"
+  "source": "7e6c4d520428631b"
+ },
+ "land": {
+  "source": "7de81fa5aecf4c8e"
+ },
+ "ocean": {
+  "source": "9b73d16e8561e52c"
+ },
+ "science": {
+  "source": "3f88b1c490e58731"
+ },
+ "sme": {
+  "source": "eb6afebe6f285d48"
+ },
+ "unification": {
+  "source": "638a3f6201df27c5"
+ },
+ "veterans": {
+  "source": "8df4eeab0b8bb3eb"
+ },
+ "welfare": {
+  "source": "be162f0d8a9e1c32"
  }
 }

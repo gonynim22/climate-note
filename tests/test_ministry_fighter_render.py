@@ -2197,6 +2197,19 @@ def test_prologue_frame_paints_with_and_without_the_picture(edition, shipped, sh
     assert np.abs(rgb(frames["with"]).astype(int) - rgb(frames["without"]).astype(int)).mean() > 5
 
 
+def test_every_prologue_line_fits_at_scales_3_to_6(shipped_prologue):
+    """설계 6.2 '엔딩과 같은 시험': 스무 명 × 세 줄이 실제 글꼴(render.text_rect)로 배율 3~6에서 화면 안에 든다."""
+    from ministry_fighter import prologue, prologue_scenes
+    for k in (3, 4, 5, 6):
+        for captain in shipped_prologue.lines:
+            for index in range(prologue.LINES):
+                tick = (prologue.line_start(index) + prologue.line_start(index + 1)) // 2
+                shot = prologue_scenes.scene(shipped_prologue, captain, tick)
+                for text in (t for layout in shot.layers for t in layout.texts):
+                    x, _, width, _ = render.text_rect(text, k)
+                    assert 0 <= x and x + width <= VIEW_W * k, (k, captain, text.text)
+
+
 def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prologue):
     painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
     game = _prologue_game(edition, shipped, shipped_prologue)

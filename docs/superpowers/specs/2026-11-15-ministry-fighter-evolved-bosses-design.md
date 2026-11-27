@@ -6,6 +6,7 @@
 - 그림 기준: [대표 일러스트와 이미지 작업 규칙](../../../tools/ministry_fighter_art/reference/README.md) '진화 보스 두 장'(`boss_finance`·`boss_budget`, 2026-11-15 확정)
 - 관련: [무대 설계](2026-11-15-ministry-fighter-arenas-design.md)(일반 무대 다섯·결승 무대 `cyber`), [오프닝 설계](2026-11-15-ministry-fighter-opening-design.md)(장면 5 보스 그림자), [선택 화면 설계](2026-11-15-ministry-fighter-select-screen-design.md)(얼굴 칸 5×4·오른쪽 판 일러스트)
 - 상태: **사용자 승인(2026-11-15, "승인")**. 만드는 사람 검토(하위 에이전트)의 질문 넷 가운데 기술 개수는 코드로 정했고, 시간 끝 판정·자유 대전·3묶음과의 차례는 사용자가 정했다(2026-11-15). 구현은 3묶음 뒤
+- 2026-11-26: 일반 회전이 넷이 되어 중간 보스는 5회전, 최종 보스는 6회전이다([4판 대회·첫판 이야기 설계](2026-11-26-ministry-fighter-four-rounds-prologue-design.md)). 이 문서의 '6·7회전'은 그 전의 표현이고, 그 전에 시작한 대회 저장은 6·7회전 그대로 끝까지 간다.
 - 구현: 2026-11-16 [계획](../plans/2026-11-15-ministry-fighter-evolved-bosses.md)대로(보스 겉모습·진화 장면 사용자 승인). 계획과 달라진 판단은 [작업 기록](../../work/2026-11-13-ministry-fighter.md) '진화 보스'. 남은 것: 사용자 확인(조작감·세기·대회 길이 36.8분·오프닝 그림자), 승률은 20명 뒤
 
 ## 1. 목적과 이유

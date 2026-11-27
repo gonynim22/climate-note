@@ -184,6 +184,13 @@ def test_old_five_round_progress_keeps_the_tournament():
     data["tournament"]["stage"], data["tournament"]["arenas"] = 5, []
     loaded, dropped = progress.from_dict(data, NOW, 2026, BOSSES)
     assert not dropped and loaded.tournament.team_stages == 5 and loaded.tournament.is_boss
+    # v5.0 로컬본이 쓰는 모양 그대로: 무대도 일곱(일반 다섯 + 보스 둘)이면 저장된 무대를 회전마다 쓴다
+    arenas = ["gym", "river", "parade", "sejong", "assembly", "cyber", "cyber"]
+    data["tournament"]["arenas"], data["tournament"]["stage"] = arenas, 3
+    saved = progress.from_dict(data, NOW, 2026, BOSSES)[0].tournament
+    assert saved.arenas == tuple(arenas)
+    assert [tournament.arena_of(Tournament(saved.team, saved.opponents, stage, arenas=saved.arenas), ARENAS, "cyber")
+            for stage in (3, 4, 5, 6)] == ["sejong", "assembly", "cyber", "cyber"]
 
 
 # ── 저장 내용 ──
@@ -294,7 +301,7 @@ def test_saved_arenas_round_trip():
     assert tournament.from_dict(tournament.to_dict(t)).arenas == t.arenas
 
 
-@pytest.mark.parametrize("stored", [None, ["river"], ["a", "b", "c", "d", "e", "f", ""], "river", [1, 2, 3, 4, 5, 6, 7]])
+@pytest.mark.parametrize("stored", [None, ["river"], ["a", "b", "c", "d", "e", ""], "river", [1, 2, 3, 4, 5, 6]])
 def test_a_save_without_arenas_reads_and_falls_back_to_round_numbers(stored):
     """검토 초점 1(무대): 무대가 없던 때의 저장·모양이 틀린 무대 목록은 막지 않고 회전 번호로 무대를 정한다."""
     raw = tournament.to_dict(new_tournament(FULL, MINE, SeededDice(3), bosses=BOSSES, arenas=ARENAS,

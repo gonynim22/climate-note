@@ -1124,6 +1124,7 @@ def test_tournament_estimate_runs_six_rounds():
         assert run.finished and len(run.by_stage) == 6 and all(run.by_stage), (seed, run)
         finals.append(run.by_stage[5])
     assert sum(finals) / len(finals) <= 4, finals          # 최종 보스 겨루기 평균 4번 이하(벽이 아니다)
+    assert max(finals) <= 10, finals                       # 한 씨앗도 10번을 넘지 않는다(평균만으로는 한 씨앗의 벽을 놓친다)
 
 
 # ── 진화 보스 일러스트(진화 보스 설계 11절) ──

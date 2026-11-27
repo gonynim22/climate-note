@@ -1233,7 +1233,7 @@ class GamePainter:
 
     def _prologue_frame(self, game, k: int, motion: bool) -> QImage:
         """첫판 이야기 한 장(4판 대회·첫판 이야기 설계 6.2): 주장 그림을 다른 스레드에서 미리 풀고, prologue_scenes의 장면 위에
-        screens의 층(건너뛰기 안내)을 칠한다. 이야기를 벗어나면 엔딩 모음 밖 화면처럼 그림을 버린다(forget_opening)."""
+        screens의 층(건너뛰기 안내)을 칠한다. 이야기를 벗어나면 그 그림을 곧바로 버린다(_forget_prologue)."""
         self.load_ahead(prologue_scenes.pictures(game.prologue_captain))
         shot = prologue_scenes.scene(self.prologue, game.prologue_captain, game.clock, motion)
         image = self._scene_frame(game, k, motion, shot)

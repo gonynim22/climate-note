@@ -181,8 +181,14 @@ def test_motion_off_holds_the_picture_still(shipped):
     assert boxes[0] == boxes[1]
     moving = [prologue_scenes.scene(shipped, "climate", tick) for tick in (100, 600)]
     assert [(item.x, item.y) for item in _all(moving[0], "pictures")] != [(item.x, item.y) for item in _all(moving[1], "pictures")]
-    for tick in _middles():
-        assert all(text.alpha == 255 for text in _band(prologue_scenes.scene(shipped, "climate", tick, motion=False)))
+    for index in range(prologue.LINES):                       # 줄의 첫 틱·끝 틱: 켜면 옅고 끄면 끊어서 바로 다 보인다
+        for tick in (prologue_scenes.line_start(index), prologue_scenes.line_start(index + 1) - 1):
+            still_band = _band(prologue_scenes.scene(shipped, "climate", tick, motion=False))
+            moving_band = _band(prologue_scenes.scene(shipped, "climate", tick))
+            assert [text.alpha for text in still_band] == [255], (index, tick)
+            assert [text.alpha for text in moving_band][0] < 255, (index, tick)
+    first = _all(prologue_scenes.scene(shipped, "climate", 0, motion=False), "pictures")
+    assert [item.alpha for item in first] == [255]                # 그림도 떠오르지 않고 처음부터 다 보인다
 
 
 def test_every_prologue_tick_stays_on_screen(shipped):
@@ -196,6 +202,14 @@ def test_every_prologue_tick_stays_on_screen(shipped):
                 assert covers, (tick, item)
             for text in _all(shot, "texts"):
                 assert 0 <= text.x <= VIEW_W and 0 <= text.y and text.y + text.px <= VIEW_H, (tick, text.text)
+
+
+def test_prologue_art_table_covers_the_roll_call(roll_call):
+    """배포 전 지킴(최종 검토 2026-11-26): 그림 스물이 모두 Codex 원본에서 만든 것이다(임시 그림이 남지 않는다).
+    그림 정리 도구가 원본 해시를 적는 표(prologue_art.json)에 출전 순서 스무 명이 모두 있어야 한다."""
+    table = json.loads((DATA.parent.parent / "tools" / "ministry_fighter_art" / "prologue_art.json").read_text(encoding="utf-8"))
+    assert set(table) == {entry.id for entry in roll_call}
+    assert all(len(item["source"]) == 16 for item in table.values())
 
 
 def test_prologue_pictures_are_the_captains_one():

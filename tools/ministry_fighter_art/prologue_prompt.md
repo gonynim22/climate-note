@@ -12,11 +12,16 @@ Use your image generation tool to create exactly ONE image (do not draw it with 
 
 This is the opening story scene of an original 2D pixel-art fighting game, "정부대전 2026": twenty fighters, one for each Korean government ministry, at a friendly annual martial-arts festival between ministries. The game is made for public-sector workplaces, so everything must be warm, modest and respectful. It is the quiet night before the festival. The fighter is finishing their own work late on a winter night at the end of the year and is a little worried about two colleagues who have been working too hard and have become tense lately. {이 그림의 대사: 설계 6.6 표의 세 줄을 영어로 옮긴 것}
 
-## The scene
+Each of the twenty fighters gets a picture with its OWN composition, camera angle, pose and gaze. Follow the composition below exactly; do not fall back to a generic "character on the left looking at a window on the right" layout.
 
-{장면: 설계 6.6 표의 그림 칸을 영어로. 장소·시간(연말 겨울밤)·날씨, 주장이 무엇을 하는가. 주장은 화면 왼쪽 2/3 안}
+## Composition (follow exactly)
 
-- {기획처·재경부가 아닌 주장만: In the upper right, far away across a dark courtyard, one lit window of another government building; inside it, two small figures turning pages of documents late at night, seen only as small silhouettes (no faces visible). Their body shapes and hair match the second and third attached reference illustrations (a middle-aged woman with short permed hair and a vest, and an old man with a bald crown and white side hair).}
+(2026-11-26 사용자 '자세·구도·시선이 다 똑같다': 아래 다섯 줄을 주장마다 다르게 채운다. 설계 6.6 '다시 그린 구도' 표)
+
+- Camera and framing: {카메라 거리·각도와 주장의 자리(왼쪽·가운데·오른쪽, 크게·작게)}
+- Pose, action and gaze: {그 부처다운 자세와 시선(보는 이·위·뒤·옆얼굴·눈 감음)}
+- The lit window: {기획처·재경부가 아닌 주장만: 불 켜진 창의 자리·크기·보이는 방식, 그리고 "inside it two small figures turning pages of documents late at night, seen only as small silhouettes (no faces visible); their body shapes and hair match budget_reference.png (a middle-aged woman with short permed hair and a vest) and finance_reference.png (an old man with a bald crown and white side hair)"}
+- Light and color: {장면의 빛과 색}
 - {기획처·재경부 주장만: The fighter's reflection in the dark night window looks a little unfamiliar: the same person, same outfit and hair, but with a colder, sharper look in the eyes. Do NOT show any transformed, monstrous or different-colored version of the character; only the expression in the reflection is different.}
 - Keep the BOTTOM 25 percent calm and simple (floor, desk front or dark ground), because one line of text will be placed there later.
 
