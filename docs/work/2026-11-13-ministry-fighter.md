@@ -2594,3 +2594,8 @@
 - 사용자 "셋 다 다시" → 동작안(↓↙←만, 판정·장 수·틱·탄 그대로) "이대로 그려": 문체부 뒤돌려차기(등 보이며 돌아 뒤꿈치), 행안부 물러서며 한쪽 무릎·빈손 머리 위로 대피 방향·확성기를 바닥 쪽으로, 외교부 두 손바닥 짧게·한 걸음 길게(2타).
 - **도구**(`93a48f0`): `tools/ministry_fighter_art/special_art.py`·`special_request.md`, `tools/dev_ministry_fighter_special_art.py`(`--prepare`·`--board`·`--adopt`). 올려치기 도구와 같은 자르기·크기·색 길이고, 다른 점은 새 칸을 붙이지 않고 **그 동작의 칸에 같은 번호로 덮어쓴다**(목록·자료·도트 시트 그대로, 덮어쓴 장만 옛 도트 몸통 자리로 옮김). Codex 판은 4×2(첫 칸 대기, 남는 칸은 대기 다시). 시험 `tests/test_ministry_fighter_special_art.py` 29 + 배포 제외 1 통과.
 - **그림**: Codex `gpt-6.2-sol`/`medium`, 캐릭터마다 A·B, 작업 폴더 메인 `output/design/ministry-fighter-sprite-redraw/special-art-20261127/`(추적 안 함).
+  - 후보 여섯 모두 넣어짐, 헛침 없음·벽 0. 문체부 A·B 모두 2·3번 장에서 등을 보이고 차는 장에서 몸을 젖혀 뒤꿈치(앞끝 A 26.0·B 22.3, 상자 36, 옛 도트 16.0, 지금 그림 20.3), 행안부 A·B 모두 무릎 꿇고 빈팔 위로(B 얼굴 1.12), 외교부 A 둘째 밀기에서 두 팔을 다 폄(B는 덜 폄). 비교판 `compare_qcf_qcb.png`(↓↘→·지금·A·B, 2배).
+- **고른 것(사용자 "추천대로(셋 다 A)")**: `--adopt culture:a interior:a foreign:a` → 바뀐 파일은 `sprites_hd/culture·interior·foreign.png`뿐(목록·자료·도트 시트 그대로), 메뉴 시트 검사 맞음. 옮김 문체 `[-3, -6, -4, -4, -3, 0]`·행안 `[-3, -6, -6, -3, -3, 0, 0]`·외교 `[-3, 9, 0, 7, 7, 6]`. 커밋 `935fb11`.
+- 시험: 넣은 그림 시험(끝 장 키 0.93~1.07·얼굴 1.2 이하·헛침 없음·벽 0) 더함. 그림 관련 pytest 1,932 통과. 묶음 끝 quick `20261127-220831-aa72c26b73` 통과(`output/harness/20261127-220831-aa72c26b73/summary.md`, 시험 10파일).
+- 영상 `side.mp4`(캐릭터마다 ↓↘→·지금·새 그림을 실제 빠르기 두 번 + 1/2 속도, 영상 스크립트는 scratchpad `side.py`). 체험판은 다시 묶지 않음(게시 때 같이).
+- 남은 것: 사용자 영상 확인, main 합치기·release·push(요청 때).
