@@ -39,7 +39,7 @@ from ministry_fighter import content as game_content
 from ministry_fighter import ending as game_ending
 from ministry_fighter import opening as game_opening
 from ministry_fighter import prologue as game_prologue
-from ministry_fighter import cues, inputs, labels, playtime, render, savefile, sound, view_math
+from ministry_fighter import cues, inputs, keymap, labels, playtime, render, savefile, sound, view_math
 from ministry_fighter import progress as progress_store
 from ministry_fighter.content import ContentError
 from ministry_fighter.flow import AGAIN_DELAY, Game  # noqa: F401 (AGAIN_DELAY: 시험이 창 이름으로 본다)
@@ -66,17 +66,18 @@ MENU_HINT, MOVES_HINT, NOTICE_CONTENT = labels.MENU_HINT, labels.MOVES_HINT, lab
 _ARROWS = {1: "↙", 2: "↓", 3: "↘", 4: "←", 6: "→", 7: "↖", 8: "↑", 9: "↗"}
 _BACKDROP = "#eef3f8"
 
-# 배치는 하나다(2026-11-13 사용자 결정): 방향키로 움직이고 윗줄 A·S가 몸 약·강, 아랫줄 Z·X가 장비 약·강.
-# A·S가 WASD의 왼쪽·아래와 겹쳐 둘째 배치(WASD + J·K·U·I)는 없앴다.
-_KEYS = {
-    Qt.Key_Up: "up", Qt.Key_Down: "down", Qt.Key_Left: "left", Qt.Key_Right: "right",
-    Qt.Key_Z: "main_light", Qt.Key_X: "main_heavy", Qt.Key_A: "sub_light", Qt.Key_S: "sub_heavy",
-    Qt.Key_Escape: "menu", Qt.Key_Return: "confirm", Qt.Key_Enter: "confirm",
-    Qt.Key_M: "music",                     # 음악 켬·끔(어느 화면에서나, 음악 설계 8절)
-}
-_KEYS = {int(key.value if hasattr(key, "value") else key): action for key, action in _KEYS.items()}
-# 한글 입력 상태에서는 글자 키가 다른 키 값으로 온다. Windows 가상 키 코드로 한 번 더 본다.
-_NATIVE = {0x5A: "main_light", 0x58: "main_heavy", 0x41: "sub_light", 0x53: "sub_heavy", 0x4D: "music"}
+# 기본 배치(2026-11-13 사용자 결정): 방향키로 움직이고 윗줄 A·S가 몸 약·강, 아랫줄 Z·X가 장비 약·강이다. 2026-11-27부터
+# 설정의 조작키 화면에서 여덟 동작의 키를 바꾼다(keymap, 저장 progress.keys). Esc·Enter·M은 고정.
+# 키는 Windows 가상 키 코드로 가른다: 한글 입력 상태에서는 글자 키가 다른 키 값으로 오지만 가상 키 코드는 그대로다.
+# 가상 키가 없는 이벤트(시험·다른 플랫폼)는 Qt 키 값을 가상 키로 바꾼다(글자·숫자·스페이스는 같은 수).
+def _qt(key) -> int:
+    return int(key.value if hasattr(key, "value") else key)
+
+
+_QT_TO_VK = {_qt(Qt.Key_Up): keymap.UP, _qt(Qt.Key_Down): keymap.DOWN, _qt(Qt.Key_Left): keymap.LEFT,
+             _qt(Qt.Key_Right): keymap.RIGHT, _qt(Qt.Key_Return): keymap.ENTER, _qt(Qt.Key_Enter): keymap.ENTER,
+             _qt(Qt.Key_Escape): keymap.ESC}
+_ARROW_KEYS = {keymap.UP: "up", keymap.DOWN: "down", keymap.LEFT: "left", keymap.RIGHT: "right"}   # 조작키 화면의 방향키
 
 STYLE = f"""
     QWidget#ministryFighterSurface {{ background:{FRAME_SURFACE}; border-radius:16px; }}
@@ -94,11 +95,24 @@ def _key_id(event: QKeyEvent) -> int:
     return event.nativeScanCode() or event.nativeVirtualKey() or int(event.key())
 
 
-def key_action(event: QKeyEvent) -> str | None:
-    action = _KEYS.get(int(event.key()))
-    if action is None:
-        action = _NATIVE.get(event.nativeVirtualKey())
-    return action
+def event_key(event: QKeyEvent) -> int:
+    """이벤트의 Windows 가상 키 코드(없으면 Qt 키 값에서)."""
+    native = event.nativeVirtualKey()
+    if native:
+        return native
+    code = int(event.key())
+    return _QT_TO_VK.get(code, code)
+
+
+def key_action(event: QKeyEvent, bindings=keymap.DEFAULT, keys_screen: bool = False) -> str | None:
+    """키 → 동작: 고정 키(Esc·Enter·M) → 조작키 화면이면 방향키 → 지금 배치(bindings)."""
+    vk = event_key(event)
+    fixed = keymap.fixed_action(vk)
+    if fixed is not None:
+        return fixed
+    if keys_screen and vk in _ARROW_KEYS:
+        return _ARROW_KEYS[vk]
+    return keymap.action_for(bindings, vk)
 
 
 def motion_allowed() -> bool:
@@ -250,7 +264,8 @@ class MinistryFighterWindow(QWidget):
         bar.setFixedHeight(BAR_HEIGHT)
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(14, 0, 14, 0)
-        keys = QLabel(labels.KEYS_HINT, bar)
+        keys = QLabel(keymap.fill(labels.KEYS_HINT, keymap.DEFAULT), bar)     # 게임을 읽은 뒤 _show_status가 지금 키로
+        self._keys_label = keys
         keys.setObjectName("ministryFighterKeys")
         self.status_label = QLabel("", bar)
         self.status_label.setObjectName("ministryFighterStatus")
@@ -507,8 +522,17 @@ class MinistryFighterWindow(QWidget):
         if not self._closed:
             self.game.key_up(action)
 
+    def _key_action(self, event) -> str | None:
+        game = self.game
+        return key_action(event, game.progress.keys, getattr(game, "keys_open", False))
+
     def keyPressEvent(self, event):
-        action = key_action(event)
+        if not self._closed and getattr(self.game, "binding", None) is not None:   # 조작키 화면이 새 키를 기다린다
+            event.accept()
+            if not event.isAutoRepeat():
+                self.game.capture_key(event_key(event))
+            return
+        action = self._key_action(event)
         if action is None:
             super().keyPressEvent(event)
             return
@@ -518,7 +542,7 @@ class MinistryFighterWindow(QWidget):
             self.press(action)
 
     def keyReleaseEvent(self, event):
-        action = key_action(event)
+        action = self._key_action(event)
         if action is None:
             super().keyReleaseEvent(event)
             return
@@ -636,6 +660,9 @@ class MinistryFighterWindow(QWidget):
             text = " ".join(self._trail) + (f"  →  {self._move_name}" if self._move_name else "")
         if self.status_label.text() != text:
             self.status_label.setText(text)
+        keys = keymap.fill(labels.KEYS_HINT, self.game.progress.keys)   # 조작키를 바꾸면 아래 조작 안내도 따라간다
+        if self._keys_label.text() != keys:
+            self._keys_label.setText(keys)
 
     # ── 근무시간 잠금 ──
     def _check_work_hours(self) -> None:

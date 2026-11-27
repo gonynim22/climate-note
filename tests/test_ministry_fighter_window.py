@@ -320,7 +320,7 @@ def test_keys_hint_and_move_list_come_from_the_labels(make):
 
     from ministry_fighter import labels
     win = fighting(make())
-    assert win.findChild(QLabel, "ministryFighterKeys").text() == labels.KEYS_HINT
+    assert win.findChild(QLabel, "ministryFighterKeys").text() == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
 
 def test_status_stays_empty_without_show_input(make):
@@ -1298,3 +1298,75 @@ def test_window_hide_close_and_end_stop_effects(make, qtbot, monkeypatch, end):
     player = win.effects.player
     getattr(win, end)()
     assert player.calls[-1] == ("stop",) and win.effects.player is None and win.effects.playing is None
+
+
+# ── 조작키 바꾸기(조작키 설계 2026-11-27) ──
+
+from ministry_fighter import keymap  # noqa: E402
+
+REBOUND = keymap.DEFAULT
+for _action, _vk in (("up", 0x57), ("left", 0x41), ("down", 0x53), ("right", 0x44), ("main_light", 0x4A),
+                     ("main_heavy", 0x4B), ("sub_light", 0x55), ("sub_heavy", 0x49)):
+    REBOUND = keymap.assign(REBOUND, _action, _vk)
+
+
+@pytest.mark.parametrize("event, action", [
+    (key(Qt.Key_J), "main_light"), (key(0, 0x4A), "main_light"), (key(0x3147, 0x4A), "main_light"),   # 한글 입력 상태
+    (key(Qt.Key_W), "up"), (key(Qt.Key_Up), None), (key(Qt.Key_Z), None),
+    (key(Qt.Key_Escape), "menu"), (key(Qt.Key_Return), "confirm"), (key(Qt.Key_M), "music"),
+])
+def test_rebound_keys_map_to_actions(event, action):
+    assert w.key_action(event, REBOUND) == action
+
+
+def test_arrow_keys_always_work_on_the_keys_screen():
+    assert w.key_action(key(Qt.Key_Up), REBOUND, keys_screen=True) == "up"
+    assert w.key_action(key(Qt.Key_Left), REBOUND, keys_screen=True) == "left"
+    assert w.key_action(key(Qt.Key_W), REBOUND, keys_screen=True) == "up"
+
+
+def _keys_window(make):
+    from ministry_fighter import labels
+    win = shown(make(start="title"))
+    win.advance(20)
+    win.game.key_down("down")
+    lines = win.game.menu_labels()
+    win.game.menu_index = lines.index(labels.MENU_SETTINGS)
+    win.game.key_down("main_light")
+    win.game.menu_index = win.game.menu_labels().index(labels.MENU_KEYS)
+    win.game.key_down("main_light")
+    assert win.game.keys_open
+    return win
+
+
+def test_waiting_for_a_key_takes_the_next_key_press(make):
+    win = _keys_window(make)
+    win.keyPressEvent(key(Qt.Key_Return))                           # 위 칸에서 Enter → 새 키를 기다린다
+    assert win.game.binding == "up"
+    win.keyPressEvent(key(Qt.Key_W))
+    assert win.game.binding is None and win.game.key_name("up") == "W"
+    assert win.game.keys_open                                       # W는 동작으로 가지 않았다(화면 그대로)
+    from PySide6.QtWidgets import QLabel
+    label = win.findChild(QLabel, "ministryFighterKeys")
+    win.advance(1)
+    assert label.text() == "W ← ↓ → 이동 · A S Z X 공격 · Esc 멈춤"
+
+
+def test_release_after_capture_is_harmless(make):
+    win = _keys_window(make)
+    win.keyPressEvent(key(Qt.Key_Return))
+    win.keyPressEvent(key(Qt.Key_J))
+    win.keyReleaseEvent(key(Qt.Key_J, kind=QEvent.KeyRelease))      # 누름 없는 뗌이 새 동작(up)으로 와도 아무 일 없다
+    win.advance(2)
+    assert win.game.keys_open and win.game.binding is None and win.game.key_name("up") == "J"
+
+
+def test_fixed_keys_cannot_be_taken(make):
+    win = _keys_window(make)
+    win.keyPressEvent(key(Qt.Key_Return))
+    for event in (key(Qt.Key_Return), key(Qt.Key_M)):
+        win.keyPressEvent(event)
+        assert win.game.binding == "up"
+    assert win.game.progress.music is True                          # M이 음악을 끄지 않았다(기다리는 중)
+    win.keyPressEvent(key(Qt.Key_Escape))
+    assert win.game.binding is None and win.game.progress.keys == keymap.DEFAULT
