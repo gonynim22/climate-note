@@ -1571,3 +1571,32 @@ def test_free_match_again_hint_names_the_bound_key(states):
     game.progress = replace(keep, keys=REBOUND)
     assert screens.scene_options(game)["again"] == "J: 다시 겨루기"
     game.progress = keep
+
+
+# ── 기본 조작의 달리기 점프 줄(2026-11-28 설계) ──
+
+BASIC_NAMES = (labels.BASIC_BLOCK, labels.BASIC_RUN, labels.BASIC_RUN_JUMP, labels.BASIC_BACK, labels.BASIC_THROW)
+
+
+def _basic_lines(edition) -> tuple:
+    game = _movelist_game(edition, "climate")
+    press(game, "up")
+    layers = screens.layers(game)
+    texts = [text for text in _texts(layers) if text.px == 6 and text.x == screens.DETAIL_X]
+    keys = [box for layout in layers for box in layout.boxes if (box.w, box.h, box.color) == (9, 9, hud.INK)]
+    return {text.text: text.y - 1 for text in texts}, keys
+
+
+def test_basics_show_the_run_jump_line(edition):
+    rows, keys = _basic_lines(edition)
+    assert labels.BASIC_RUN_JUMP == "달려 점프" and labels.BASIC_RUN_JUMP in rows
+    assert len([key for key in keys if key.y == rows[labels.BASIC_RUN_JUMP]]) == 3     # → → ↗
+    assert screens._ARROWS["ur"] == tuple(reversed(screens._ARROWS["dr"]))
+
+
+def test_basics_five_lines_do_not_overlap(edition):
+    rows, _keys = _basic_lines(edition)
+    ys = [rows[name] for name in BASIC_NAMES]
+    assert ys == sorted(ys) and all(b - a >= 10 for a, b in zip(ys, ys[1:]))
+    assert ys[-1] + 9 < 97                                # 강화판 줄 위
+    assert all(screens.text_width(name, 6) < 132 - screens.DETAIL_X for name in BASIC_NAMES)

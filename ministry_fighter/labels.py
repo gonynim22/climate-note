@@ -64,6 +64,7 @@ DUMMY_NAMES = {"stand": "가만히", "crouch": "앉기", "block": "막기", "jum
 MOVES_FACING = "오른쪽 볼 때"                # 기술표 왼쪽 판 제목 줄 오른쪽(방향은 오른쪽을 볼 때 기준)
 MOVES_BASICS, MOVES_PICK = "기본 조작", "고르기"     # 기술표 첫 줄·↑↓ 키 옆 안내
 BASIC_BLOCK, BASIC_RUN, BASIC_BACK, BASIC_THROW, BASIC_NEAR = "막기", "달리기", "빠지기", "잡기", "붙어서"
+BASIC_RUN_JUMP = "달려 점프"       # 달리다 ↗(2026-11-28 설계, "달리기 점프"는 36도트라 키 칸(32도트) 앞을 넘어 줄였다)
 BASIC_EX, BASIC_EX_TEXT = "강화판", "약·강 함께 · 기력 절반"
 BASIC_LINK, BASIC_LINK_TEXT = "이어 넣기", "기본기 닿을 때 커맨드"
 BASIC_POSTURES = "앉아서·점프해서 누르면 다른 기본기"

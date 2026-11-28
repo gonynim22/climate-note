@@ -66,6 +66,7 @@ def _mirrored(rows: tuple) -> tuple:
 _ARROWS = {"r": ("..#..", "...#.", "#####", "...#.", "..#.."), "dr": ("#....", ".#...", "..#.#", "...##", "..###")}
 _ARROWS.update(d=_turned(_ARROWS["r"]), l=_mirrored(_ARROWS["r"]), dl=_mirrored(_ARROWS["dr"]))
 _ARROWS["u"] = _turned(_ARROWS["l"])
+_ARROWS["ur"] = tuple(reversed(_ARROWS["dr"]))     # ↗(달리기 점프 줄)
 _MOTION_KEYS = {"qcf": ("d", "dr", "r"), "qcb": ("d", "dl", "l"), "charge_up": ("r", "d", "r"), "launch": ("r", "d", "r"),
                 "super": ("d", "dr", "r")}       # charge_up(솟구치는 기술)·launch(올려치기)는 같은 →↓→ 묶음(모으기는 없앴다)
 # 종류 아이콘 7×7(시안 output/design/ministry-fighter-movelist-20261120의 BMP)
@@ -641,10 +642,11 @@ def _movelist_basics(layer, me, game) -> None:
         x, y = DETAIL_X + index % 2 * 58, 21 + index // 2 * 12
         _keycap(layer, x, y, game.key_name(button))
         layer.text(x + 11, y + 1, labels.button_label(me.stance, button), 6, "left", outline=None)
-    lines = ((labels.BASIC_BLOCK, ("l", "/", "dl")), (labels.BASIC_RUN, ("r", "r")), (labels.BASIC_BACK, ("l", "l")),
+    lines = ((labels.BASIC_BLOCK, ("l", "/", "dl")), (labels.BASIC_RUN, ("r", "r")),
+             (labels.BASIC_RUN_JUMP, ("r", "r", "ur")), (labels.BASIC_BACK, ("l", "l")),
              (labels.BASIC_THROW, (labels.BASIC_NEAR, "r", "+", game.key_name("main_heavy"))))
     for index, (name, keys) in enumerate(lines):
-        y = 47 + index * 12
+        y = 47 + index * 10                               # 다섯 줄(키 9도트 + 1도트 틈), 강화판 줄(97) 위에서 끝난다
         layer.text(DETAIL_X, y + 1, name, 6, "left", outline=None)
         x = 132
         for key in keys:
