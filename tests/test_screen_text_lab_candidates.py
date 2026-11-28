@@ -170,3 +170,24 @@ def test_diagnostic_html_keeps_scope_false_alarms_and_escapes_labels():
     html = warning_panel(analyze_warnings(left))
     assert "정상에 경고" in html and "출력된 비공백" in html
     assert "사례 단위 모의 판정" in html and "표 구조 오류도 제외" in html
+
+
+def test_read_time_adds_up_over_every_read(monkeypatch):
+    """한 번 인식에 _read를 두 번 부르면(첫 상자, 그다음 혼자 놓인 고리 상자) 인식 시간은 두 번을 더한다(전에는 마지막 것만 남았다)."""
+    from screen_text.engine import expand_box, ctc_decode
+    from tools.screen_text_lab import experiments
+    module = SimpleNamespace(UPSCALE=1., DET_LIMIT=960, expand_box=expand_box, ctc_decode=ctc_decode)
+    ticks = iter([0.0, 0.030, 0.100, 0.105])   # 첫 읽기 30 ms, 둘째 읽기 5 ms
+    monkeypatch.setattr(experiments, "perf_counter", lambda: next(ticks))
+
+    class Engine:
+        def _detect(self, image):
+            return [(1, 2, 3, 4)]
+
+        def _read(self, image, boxes, cancelled):
+            return [("", 0.)] * len(boxes)
+    engine = Engine()
+    with observe_engine(module, engine, "baseline") as trace:
+        engine._read(None, [(1, 2, 3, 4)], lambda: False)
+        engine._read(None, [(5, 6, 7, 8)], lambda: False)
+    assert trace["read_calls"] == 2 and abs(trace["read_ms"] - 35.0) < 1e-6

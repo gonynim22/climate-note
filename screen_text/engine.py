@@ -14,13 +14,13 @@ import numpy as np
 from app_paths import resource_root
 from screen_text.cell_marks import empty_cell_boxes, gap_mark_boxes, read_marks
 from screen_text.corner_brackets import restore_corner_brackets
-from screen_text.deskew import ink_pixels, skew_angle, straighten
+from screen_text.deskew import skew_angle, straighten
 from screen_text.layout import Grid, GridCell, RecognizedBoxes, TextBox
 from screen_text.leading_symbols import apply_leading_symbols, ink_mask, restore_inline_checkboxes, shared_ink
-from screen_text.marks import rescue_marks, restore_circled_digits, restore_stars, restore_thin_capitals
+from screen_text.marks import CIRCLED, lone_ring_boxes, rescue_marks, restore_circled_digits, restore_stars, restore_thin_capitals
 from screen_text.number_marks import restore_number_marks
 from screen_text.roman import restore_roman
-from screen_text.table_lines import RIDGE_CONTRAST, RIDGE_REACHES, find_grids, fit_boxes, grid_gray, grid_lines
+from screen_text.table_lines import RIDGE_CONTRAST, RIDGE_REACHES, find_grids, fit_boxes, free_rules, grid_gray, grid_lines
 from screen_text.triangles import restore_triangles
 from screen_text.units import restore_units
 from screen_text.word_spaces import join_words
@@ -73,6 +73,9 @@ FRAGMENT_OVERLAP = 0.6     # 조각 높이의 이만큼 겹치며
 FRAGMENT_REACH = 0.15      # 옆 상자 높이의 이 비율 안에 붙어 있으면 그 글자에서 떨어져 나온 조각이다
 FRAGMENT_NEIGHBOR = 0.9    # 옆 상자는 모델이 확신하는 글자여야 한다
 FRAGMENT_KEEP = frozenset("ㅇ○❍•■□◇-.,·'*%")  # 작아도 진짜인 기호(글머리는 모양으로 읽었다)
+RING_TEXTS = frozenset(CIRCLED.values())  # 혼자 놓인 고리 상자는 이 원문자(①~⑨) 하나로 읽혔을 때만 쓴다. 아이콘·영문 O는 버린다
+RING_DIGITS = {circled: digit for digit, circled in CIRCLED.items()}
+RING_DIGIT_INSIDE = 0.8    # 더한 고리 상자가 넓이의 이만큼 이상을 품은 그 원문자·숫자 하나 상자는 그 고리 안 숫자만 찾은 상자다
 BOX_FIT_REACH = 0.4        # 상자를 넓혀 볼 거리(상자 높이 대비)
 BOX_FIT_INK = 0.01         # 행의 이 비율 이상이 글자 픽셀이면 글자가 이어진다
 DET_THRESHOLD = 0.3        # 글자 확률 이진화 기준
@@ -165,9 +168,57 @@ def _in_parallel(fill, first, last, pool):
         future.result()
 
 
-def _skew_and_gray(plain, sharp):
-    """기울기를 잴 화면 전체의 글자 픽셀(plain)과 표 선을 찾을 회색 그림(sharp). 둘 다 그림 크기의 실수 사본을 잠깐 만들므로 차례로 만든다."""
-    return ink_pixels(plain), grid_gray(sharp)
+def _page_maps(plain, sharp):
+    """첫 위치 찾기 동안 미리 만드는 화면 전체 자료 셋: 기울기를 잴 글자 픽셀 좌표(plain, deskew.ink_pixels와 같다), 표 선을 찾을
+    회색 그림(sharp), 혼자 놓인 고리를 찾을 글자 픽셀 마스크(plain, np.packbits로 묶음). 모두 그림 크기의 실수 사본을 잠깐 만들므로
+    차례로 만든다. 글자 픽셀 마스크는 한 번만 재서 둘이 같이 쓴다."""
+    ink = ink_mask(plain)
+    return np.nonzero(ink), grid_gray(sharp), np.packbits(ink, axis=1)
+
+
+def _dropped_boxes(sharp, boxes, results, rings_from, factor):
+    """판독에서 뺄 상자 번호: 영역 끝에 잘린 이웃 줄, 글자 조각, 더한 고리 안 숫자 상자. boxes는 판독한 상자(rings_from번부터 더한
+    고리), results는 그 판독이다. 진단 도구가 가로채는 지점: 제품이 남긴 상자를 대안 판독·CTC 조립에도 같게 쓴다.
+
+    잘린 줄·글자 조각 판정은 고리를 더하기 전의 상자만으로 한다(키 큰 고리가 옆 짧은 상자를 조각으로 지우지 않게). 고리 때문에 빠지는
+    기존 상자는 고리 안 숫자 상자뿐이다.
+    """
+    existing = boxes[:rings_from]
+    return (_cut_line_boxes(sharp, _shrunk_boxes(existing, factor), results[:rings_from], DET_MARGIN)
+            | _fragment_boxes(existing, results[:rings_from]) | _ring_digit_boxes(boxes, results, rings_from))
+
+
+def _ring_digit_boxes(boxes, results, rings_from):
+    """더한 고리 상자(rings_from번부터) 안에 든, 그 원문자나 그 숫자 하나로 읽힌 기존 상자의 번호. 위치 찾기가 고리 안 숫자만(또는 고리
+    일부와 숫자를) 상자로 냈던 자리라 고리 상자와 함께 내면 '④ 4'·'③ ③'처럼 화면에 없는 글자가 하나 더 나온다(수능·사용자 쪽 76곳).
+    글을 바꾸지 않고 그 상자만 뺀다. 다른 글자(다른 숫자 '1'·'2', 기호 '–' 등)로 읽힌 상자는 그대로 둔다(고리 안 다른 숫자가 수능에 5곳 있다)."""
+    found = set()
+    for ring in range(rings_from, len(boxes)):
+        circled = results[ring][0].strip()
+        same = {circled, RING_DIGITS.get(circled)}
+        rx0, ry0, rx1, ry1 = boxes[ring]
+        for index in range(rings_from):
+            x0, y0, x1, y1 = boxes[index]
+            inside = max(0, min(x1, rx1) - max(x0, rx0)) * max(0, min(y1, ry1) - max(y0, ry0))
+            if results[index][0].strip() in same and inside >= RING_DIGIT_INSIDE * max(1, (x1 - x0) * (y1 - y0)):
+                found.add(index)
+    return found
+
+
+def _ring_boxes(sharp, ink, boxes, cancelled):
+    """혼자 놓인 원문자의 고리 상자(sharp 좌표). boxes는 sharp 좌표의 글자 상자, ink는 여백 안쪽 그림의 글자 픽셀(없으면 여기서 잰다)."""
+    if not boxes:
+        return []
+    if ink is None:
+        ink = ink_mask(sharp[DET_MARGIN:sharp.shape[0] - DET_MARGIN, DET_MARGIN:sharp.shape[1] - DET_MARGIN])
+    inside = [(x0 - DET_MARGIN, y0 - DET_MARGIN, x1 - DET_MARGIN, y1 - DET_MARGIN) for x0, y0, x1, y1 in boxes]
+
+    def checkpoint():
+        if cancelled():
+            raise RecognitionCancelled
+    found = lone_ring_boxes(ink, inside, lambda mask: label_components(mask, cancelled), checkpoint)
+    checkpoint()   # 고리 찾기는 묶을 것이 없으면 checkpoint 없이 빈 목록을 돌려준다. 그 사이 취소됐으면 여기서 낸다
+    return [(x0 + DET_MARGIN, y0 + DET_MARGIN, x1 + DET_MARGIN, y1 + DET_MARGIN) for x0, y0, x1, y1 in found]
 
 
 class _Deferred:
@@ -888,8 +939,18 @@ class OcrEngine:
             raise ModelIntegrityError("인식 모델과 사전이 맞지 않습니다")
 
     def recognize(self, image, cancelled=lambda: False):
-        """RGB 배열(H, W, 3)의 글자 상자를 원본 좌표로 돌려준다(기운 스캔본은 바로 세운 뒤의 좌표). 취소되면 RecognitionCancelled.
+        """RGB 배열(H, W, 3)의 글자 상자와 표 격자·격자 밖 긴 세로선을 원본 좌표로 돌려준다(기운 스캔본은 바로 세운 뒤의 좌표).
+        취소되면 RecognitionCancelled.
         기운 스캔본이면 결과의 turned·skew에 돌린 각도가 있고 to_source(x, y)로 넣은 그림의 자리를 얻는다."""
+        try:
+            return self._recognize(image, cancelled)
+        finally:
+            # 취소·예외로 위치 찾기 도중에 나가도 미뤄 둔 일(화면 전체의 회색 그림·글자 픽셀 마스크·표 선 후보를 쥔다)을 다음 인식까지
+            # 쥐고 있지 않는다
+            self._waiting = ()
+            self._components = None
+
+    def _recognize(self, image, cancelled):
         if cancelled():
             raise RecognitionCancelled
         self._waiting = ()
@@ -910,7 +971,7 @@ class OcrEngine:
         self._components = None
         # 첫 위치 찾기 모델이 도는 동안(입력이 작아 메모리를 적게 쓴다) 다른 스레드에서 기울기를 잴 화면 전체의 글자 픽셀과 표 선을
         # 찾을 회색 그림을 차례로 만든다. 둘 다 그림 크기의 실수 사본을 잠깐 만들어, 큰 입력으로 찾는 동안에 만들면 최대 메모리가 늘었다
-        early = _Deferred(self._pool, _skew_and_gray, plain, sharp) if self._pool is not None else None
+        early = _Deferred(self._pool, _page_maps, plain, sharp) if self._pool is not None else None
         self._waiting = () if early is None else (early,)
         boxes = self._detect(work, cancelled)
         if cancelled():
@@ -919,7 +980,8 @@ class OcrEngine:
         skew = skew_angle(self._components, plain, None if early is None else (lambda: early.result()[0]),
                           (margin, self._components_scale)) if self._components else 0.0
         self._components = None
-        gray = None if early is None or skew else early.result()[1]   # 기운 그림을 돌리면 회색 그림도 새로 만든다
+        gray = None if early is None or skew else early.result()[1]   # 기운 그림을 돌리면 회색 그림·고리용 마스크도 새로 만든다
+        packed = None if early is None or skew else early.result()[2]
         early = None
         turned = None
         if skew:    # 기운 스캔본은 바로 세워 다시 찾는다. 돌린 뒤의 좌표로 돌려주지만 상자는 서로의 위치만 쓰인다
@@ -958,7 +1020,10 @@ class OcrEngine:
             raise RecognitionCancelled
         self._waiting = ()
         boxes = [fit_to_ink(work, box) for box in boxes]
-        grids = find_grids(sharp, _shrunk_boxes(boxes, factor), DET_MARGIN, lines.result())
+        found = _shrunk_boxes(boxes, factor)
+        grids = find_grids(sharp, found, DET_MARGIN, lines.result())
+        # 격자에 쓰이지 않은 긴 세로선(단 사이 세로선)은 조립이 2단의 증거로 쓴다. 상자·격자는 바꾸지 않는다
+        rules = free_rules(sharp, found, grids, DET_MARGIN, lines.result())
         reading = _reading_grids(grids)   # 반환은 grids 전부, 읽기에는 ㄱ자 칸 격자를 뺀 것만
         if reading:
             boxes = fit_boxes(work, boxes, [_scaled_grid(grid, factor, 0) for grid in reading], factor)
@@ -971,10 +1036,31 @@ class OcrEngine:
         try:
             read = self._read(work, boxes, cancelled)
             marks = self._char_marks
+            # 위치 찾기가 상자를 내지 않은 혼자 놓인 원문자(시험지 선지 '①   6')의 고리 상자. 다른 상자와 묶지 않고 따로 읽어(묶음이
+            # 바뀌면 다른 상자의 점수 비트가 달라진다) 원문자로 읽힌 것만 더한다. 고리가 없거나 모두 버리면 판독은 예전과 같다
+            ink = None if packed is None else np.unpackbits(packed, axis=1, count=plain.shape[1]).view(bool)
+            packed = None
+            rings = _grown_boxes(_ring_boxes(sharp, ink, _shrunk_boxes(boxes, factor), cancelled), factor)
+            ink = None
+            if len(boxes) + len(rings) > MAX_REC_BOXES:   # 읽을 상자 수 상한 안에 다 들지 않으면 고리는 하나도 더하지 않는다(일부만 내지 않는다)
+                rings = []
+            rings_from = len(boxes)
+            if rings:
+                self._char_marks = {}
+                ring_read = self._read(work, rings, cancelled)
+                kept = [k for k, (text, _) in enumerate(ring_read) if text.strip() in RING_TEXTS]
+                marks.update({rings_from + j: self._char_marks[k] for j, k in enumerate(kept) if k in self._char_marks})
+                boxes = boxes + [rings[k] for k in kept]
+                read = read + [ring_read[k] for k in kept]
+            if cancelled():   # 고리가 없거나 모두 버렸어도 고리 길에서 취소됐으면 결과를 내지 않는다
+                raise RecognitionCancelled
         finally:
             self._sharp = self._components = None
         results = read_marks(sharp, reading, _shrunk_boxes(boxes, factor), apply_leading_symbols(sharp, _shrunk_boxes(boxes, factor), read, reading), added)
-        cut = _cut_line_boxes(sharp, _shrunk_boxes(boxes, factor), results, DET_MARGIN) | _fragment_boxes(boxes, results)
+        # 고리 상자는 읽은 원문자 그대로 둔다(모양 규칙이 ◎ ○ 로 읽거나 앞에 기호를 붙이지 않게)
+        results[rings_from:] = [(text, score, 0) for text, score in read[rings_from:]]
+        # 목록에서 지우지 않고 빼므로 상자 번호(표식·확인 표시)는 그대로다
+        cut = _dropped_boxes(sharp, boxes, results, rings_from, factor)
         out = []
         for index, ((x0, y0, x1, y1), (text, score, unsure_prefix)) in enumerate(zip(boxes, results)):
             text = text.strip()
@@ -987,7 +1073,10 @@ class OcrEngine:
         grids = [_scaled_grid(grid, factor / scale, DET_MARGIN * factor / scale) for grid in grids]
         if trim_left or trim_top:
             grids = [_moved_grid(grid, trim_left, trim_top) for grid in grids]
-        return RecognizedBoxes(out, grids, turned=None if turned is None else (*turned, trim_left, trim_top))
+        # 세로선도 격자와 같은 좌표로 되돌린다(여백·배율·잘라 낸 띠). 아래는 반열림 끝이라 같은 식으로 되돌린다. 기운 그림은 바로 세운 뒤의 좌표다
+        rules = [((x - DET_MARGIN) * factor / scale + trim_left, (top - DET_MARGIN) * factor / scale + trim_top,
+                  (bottom - DET_MARGIN) * factor / scale + trim_top) for x, top, bottom in rules]
+        return RecognizedBoxes(out, grids, rules, turned=None if turned is None else (*turned, trim_left, trim_top))
 
     def _detect_again(self, image, factor, cancelled, first=()):
         """더 큰 입력으로 다시 찾는다. 메모리가 모자라면 None을 돌려 첫 결과로 계속한다.
