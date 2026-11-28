@@ -85,7 +85,7 @@ def open_fake(qtbot, win):
 
 
 def test_pocket_body_height_by_app_count():
-    assert [pocket_body_height(n) for n in (1, 4, 5, 6, 7, 9)] == [280, 280, 390, 390, 390, 390]
+    assert [pocket_body_height(n) for n in (1, 4, 5, 6, 7, 8, 9)] == [280, 280, 390, 390, 500, 500, 500]   # 4줄까지 보이고 그 뒤는 스크롤
 
 
 def test_pocket_appends_optional_tile_and_grows_to_three_rows(qtbot):

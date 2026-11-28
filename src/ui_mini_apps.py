@@ -18,7 +18,7 @@ TILE_WIDTH, TILE_HEIGHT = 104, 100
 POCKET_WIDTH, POCKET_HEIGHT = 252, 280
 SHADOW_MARGIN = 24
 TILE_SLOTS = 4
-MAX_VISIBLE_ROWS = 3
+MAX_VISIBLE_ROWS = 4          # 타일 일곱·여덟 개까지 스크롤 없이 보인다(2026-11-28 개인정보 가림 추가)
 CLOSED_NOTICE_MS = 3000        # 닫힌 시간에 타일을 누르면 뜨는 안내 말풍선이 머무는 시간(밀리초)
 
 
@@ -56,7 +56,7 @@ def grayscale_icon(path: Path) -> QIcon:
 
 
 def pocket_body_height(app_count: int) -> int:
-    """머리 48 + 위 6 + 줄×100 + 사이×10 + 아래 14 + 테두리 2. 2줄 280, 3줄 390."""
+    """머리 48 + 위 6 + 줄×100 + 사이×10 + 아래 14 + 테두리 2. 2줄 280, 3줄 390, 4줄 500."""
     rows = min(MAX_VISIBLE_ROWS, max(2, math.ceil(app_count / 2)))
     return 60 + 110 * rows
 
@@ -213,7 +213,7 @@ class MiniAppsPocket(QWidget):
         tiles = QWidget(self.card)
         tiles_layout = QVBoxLayout(tiles)
         # 오른쪽 8px 뒤의 6px은 앱이 5개 이상일 때의 스크롤바 자리다.
-        # 높이 계산은 pocket_body_height()를 따른다(2줄 280, 3줄 390).
+        # 높이 계산은 pocket_body_height()를 따른다(2줄 280, 3줄 390, 4줄 500).
         tiles_layout.setContentsMargins(16, 6, 8, 14)
         self.apps_scroll = QScrollArea(tiles)
         self.apps_scroll.setWidgetResizable(True)

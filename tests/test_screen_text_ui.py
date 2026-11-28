@@ -22,6 +22,7 @@ from screen_text import APP
 from screen_text.engine import ModelIntegrityError, RecognitionCancelled
 from screen_text.layout import Grid, GridCell, RecognizedBoxes, TextBox
 from screen_text.window import CONTENT_HEIGHT, CONTENT_WIDTH, SHADOW_MARGIN, ScreenTextWindow
+from ui_mini_apps import TILE_SLOTS, pocket_body_height
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = [
@@ -524,7 +525,7 @@ def test_registered_tile_opens_window_and_lock_hides_it(qtbot, app_dir, qapp, mo
     qtbot.mouseClick(win.sidebar.mini_apps_button, Qt.LeftButton)
     qtbot.waitUntil(lambda: win._mini_apps_popup is not None and win._mini_apps_popup.isVisible())
     popup = win._mini_apps_popup
-    assert popup.card.height() == 390
+    assert popup.card.height() == pocket_body_height(TILE_SLOTS + len(optional_mini_apps.OPTIONAL_MINI_APPS))
     qtbot.mouseClick(popup.optional_cards["screen_text"], Qt.LeftButton)
     qtbot.waitUntil(lambda: "screen_text" in win._optional_windows)
     tool = win._optional_windows["screen_text"]
@@ -578,6 +579,9 @@ def test_screen_text_is_imported_only_from_registry_build_spec_and_own_tests():
             registry_hit = found
             continue
         if relative.startswith(("tests/test_screen_text_", "screen_text/", "tools/screen_text_lab/")):
+            continue
+        # 개인정보 가림(redaction)은 글자 따기 엔진을 빌려 쓴다(2026-11-28). 글자 따기를 걷어내면 가림도 함께 걷어낸다(docs/REDACTION.md)
+        if relative.startswith(("redaction/", "tests/test_redaction_")):
             continue
         scanned += 1
         if found:

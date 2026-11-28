@@ -1,0 +1,31 @@
+[
+  {
+    "id": "redaction-name-model",
+    "name": "개인정보 가림 이름·주소 모델 (koelectra-ko-pii-ner)",
+    "version": "int8 ONNX (2026-11-28 내려받음)",
+    "license": "Apache-2.0 (학습 자료 CC BY 4.0)",
+    "description": "KoELECTRA 기반 한국어 개인정보 개체명 인식 모델의 양자화 ONNX 파일입니다. 그대로 사용하며 이름·주소 판정만 씁니다.",
+    "sources": [
+      "https://huggingface.co/atonlee/koelectra-ko-pii-ner"
+    ],
+    "files": [
+      "redaction/licenses/MODEL-ATTRIBUTION.txt",
+      "redaction/licenses/Apache-2.0.txt",
+      "redaction/models/MANIFEST.json"
+    ]
+  },
+  {
+    "id": "redaction-face-model",
+    "name": "개인정보 가림 얼굴 찾기 모델 (YuNet)",
+    "version": "face_detection_yunet_2023mar",
+    "license": "MIT",
+    "description": "OpenCV Zoo의 YuNet 얼굴 찾기 모델(ONNX)입니다. 그대로 사용합니다.",
+    "sources": [
+      "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
+    ],
+    "files": [
+      "redaction/licenses/MODEL-ATTRIBUTION.txt",
+      "redaction/models/MANIFEST.json"
+    ]
+  }
+]

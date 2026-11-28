@@ -91,14 +91,15 @@ def changed(game) -> None:
     game.game.progress = replace(game.game.progress, level="hard")
 
 
-def test_pocket_has_six_tiles_in_three_rows(qapp):
+def test_pocket_has_game_tile_last(qapp):
     import optional_mini_apps
     from ui_mini_apps import MiniAppsPocket, POCKET_HEIGHT, pocket_body_height
-    assert [spec.app_id for spec in optional_mini_apps.OPTIONAL_MINI_APPS] == ["screen_text", "ministry_fighter"]
-    spec = optional_mini_apps.OPTIONAL_MINI_APPS[1]
+    # 2026-11-28 개인정보 가림(redaction)이 글자 따기와 게임 사이에 들어와 타일이 일곱 개(4줄)가 됐다
+    assert [spec.app_id for spec in optional_mini_apps.OPTIONAL_MINI_APPS] == ["screen_text", "redaction", "ministry_fighter"]
+    spec = optional_mini_apps.OPTIONAL_MINI_APPS[-1]
     assert (spec.title, spec.accessible_name, spec.reset_note) == ("정부대전\n2026", "정부대전 2026 실행", "정부대전 2026 진행")
     pocket = MiniAppsPocket(None, optional_apps=optional_mini_apps.OPTIONAL_MINI_APPS)
-    assert pocket_body_height(6) == 390 > POCKET_HEIGHT
+    assert pocket_body_height(6) == 390 > POCKET_HEIGHT and pocket_body_height(7) == 500
     assert pocket.optional_cards["ministry_fighter"].accessibleName() == "정부대전 2026 실행"
     pocket.deleteLater()
 

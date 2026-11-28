@@ -27,6 +27,15 @@ _SCREEN_TEXT_DATAS = [
 ] if _SCREEN_TEXT else []
 _SCREEN_TEXT_IMPORTS = ['onnxruntime'] if _SCREEN_TEXT else []
 
+# 개인정보 가림(걷어낼 수 있는 선택형 미니앱): 폴더가 있을 때만 모델·아이콘·고지를 넣는다. 글자 따기 엔진을 빌려 쓰므로
+# 글자 따기가 없으면 가림도 뺀다. 코드는 optional_mini_apps의 등록 줄과 main.py의 worker 갈래를 따라 들어온다.
+_REDACTION = _SCREEN_TEXT and (_SPEC_DIR / "redaction").is_dir()
+_REDACTION_DATAS = [
+    ('redaction/models', 'redaction/models'),
+    ('redaction/icon.svg', 'redaction'),
+    ('redaction/licenses', 'redaction/licenses'),
+] if _REDACTION else []
+
 # 정부대전 2026(걷어낼 수 있는 선택형 미니게임): 폴더가 있을 때만 게임 자료·글꼴·아이콘·고지를 넣는다.
 # 게임 자료는 저장소 폴더를 그대로 넣지 않고 EXE용으로 묶은 사본을 넣는다(PNG → 무손실 WebP, 새 그림이 대신하는 옛
 # 도트 그림 제외. build_app.ministry_fighter_data, 화면은 한 화소도 같다).
@@ -51,7 +60,7 @@ a = Analysis(
         ('resources', 'resources'),
         ('licenses', 'licenses'),
         ('LICENSE', '.'),
-    ] + _SCREEN_TEXT_DATAS + _MINISTRY_FIGHTER_DATAS,
+    ] + _SCREEN_TEXT_DATAS + _REDACTION_DATAS + _MINISTRY_FIGHTER_DATAS,
     hiddenimports=[
         'PySide6.QtCore',
         'PySide6.QtGui',

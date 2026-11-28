@@ -12,7 +12,7 @@ from app_info import APP_DISPLAY_NAME, APP_VERSION
 from app_paths import resource_root
 
 
-OPTIONAL_LICENSE_FOLDERS = ("screen_text", "ministry_fighter")   # 선택형 미니앱(걷어낼 수 있다)
+OPTIONAL_LICENSE_FOLDERS = ("screen_text", "redaction", "ministry_fighter")   # 선택형 미니앱(걷어낼 수 있다)
 
 
 def license_entries(root: Path) -> list[dict]:
