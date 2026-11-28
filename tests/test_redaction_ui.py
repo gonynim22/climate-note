@@ -437,3 +437,23 @@ def test_zoom_buttons_and_first_fit(window, fake, tmp_path):
     assert window.canvas.zoom() == pytest.approx(fitted / 1.25)
     window.zoom_in_button.click()
     assert window.canvas.zoom() == pytest.approx(fitted)
+
+
+def test_save_folder_can_be_changed_before_export(qtbot, window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    other = tmp_path / "내보낼 곳"
+    other.mkdir()
+    assert window.folder_button.text() == "저장 위치" and str(tmp_path) in window.folder_button.toolTip()
+    window.folder_button.click()
+    dialog = window._dialog
+    qtbot.waitUntil(dialog.isVisible)
+    dialog.selectFile(str(other))
+    dialog.accept()
+    qtbot.waitUntil(lambda: window._dialog is None)
+    assert window.output_directory == other and str(other) in window.folder_button.toolTip()
+    assert window.stack.currentWidget() is window.review_page      # 고르기만 하고 내보내지는 않는다
+    window.export_button.click()
+    assert fake.calls[-1] == ("export", [1, 2], other)

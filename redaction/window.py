@@ -292,16 +292,22 @@ class RedactionWindow(QWidget):
             button.clicked.connect(lambda _checked=False, chosen=style: self._set_style(chosen))
             style_layout.addWidget(button)
         row.addWidget(self.style_box)
-        legend = QLabel(f'<span style="color:{SURE_COLOR}">▭</span> 확실 &nbsp; <span style="color:{MAYBE_COLOR}">▭</span> 확인 필요 &nbsp; ■ 가림', tools)
-        legend.setProperty("muted", True)
-        row.addWidget(legend)
         row.addStretch()
+        self.folder_button = QPushButton("저장 위치", tools)
+        self.folder_button.clicked.connect(lambda: self._open_dialog(folder=True))
+        row.addWidget(self.folder_button)
         self.export_button = QPushButton("내보내기", tools)
         self.export_button.setProperty("primary", True)
         self.export_button.clicked.connect(self._export)
         row.addWidget(self.export_button)
+        foot = QHBoxLayout()
+        foot.setSpacing(12)
+        legend = QLabel(f'<span style="color:{SURE_COLOR}">▭</span> 확실 &nbsp; <span style="color:{MAYBE_COLOR}">▭</span> 확인 필요 &nbsp; ■ 가림', tools)
+        legend.setProperty("muted", True)
+        foot.addWidget(legend)
         self.warning_label = _muted(WARNING_TEXT, tools)
-        tools_layout.addWidget(self.warning_label)
+        foot.addWidget(self.warning_label, 1)
+        tools_layout.addLayout(foot)
         page.addWidget(tools)
         self.stack.addWidget(self.review_page)
 
@@ -437,7 +443,7 @@ class RedactionWindow(QWidget):
                 return
             if folder:
                 self.output_directory = Path(paths[0])
-                self._start_export()
+                self._sync_buttons()
             else:
                 self.add_files(paths[:1])
 
@@ -588,6 +594,7 @@ class RedactionWindow(QWidget):
         self.count_label.setText(f"가림 {masked} / {total}")
         settled = self._read_done and all(index in self._pages for index in range(self._page_count))
         self.export_button.setEnabled(settled and masked > 0 and not self._exporting)
+        self.folder_button.setToolTip(f"저장할 폴더: {self.output_directory}" if self.output_directory else "")
         self.undo_button.setEnabled(self.marks.can_undo())
         self.prev_button.setEnabled(self.current_page > 0)
         self.next_button.setEnabled(self.current_page < self._page_count - 1)
