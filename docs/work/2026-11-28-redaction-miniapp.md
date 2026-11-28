@@ -120,7 +120,8 @@
 
 ## 미해결과 인계
 
-- 남은 문제 / 수동 확인: PDF 입력란·주석 처리 방법(사용자 결정 대기, 지금은 알리고 계속). 모델 권리 원문·개정 해시(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
+- 사용자 결정(2026-11-28): PDF 입력란·주석은 "알리고 계속"으로 확정. 코드는 그대로다.
+- 남은 문제 / 수동 확인: 모델 권리 원문·개정 해시(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
 - 변경한 정본 문서: `docs/REDACTION.md`(새 계약), `AGENTS.md`, `docs/agent-guides/MINI_APPS.md`·`UI.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/SCREEN_TEXT.md`, `README_detail.md`, `docs/RELEASE_HISTORY.md`.
 - 다음 행동: release와 이전 EXE 교대 검증, 그 뒤 main 합치기는 사용자 결정.
 - 배포·커밋·push 여부: `feat/redaction`에만 커밋. push·main 합치기는 하지 않음.
