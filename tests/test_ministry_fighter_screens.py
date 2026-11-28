@@ -331,15 +331,20 @@ def test_title_text_keeps_clear_of_the_bands(qapp, states):
     _keeps_clear(states["title_settings"])
 
 
-def test_title_wheel_notes(states):
-    """고른 줄 바로 밑(y 82)에 그 줄의 설명 한 줄. 설정 화면은 설명이 없다."""
+OLD_TITLE_NOTES = ("하던 대회를 이어서", "주장을 고르고 네 팀과 겨룬 뒤 보스 둘에게 도전", "상대와 무대를 골라 기술 연습",
+                   "본 엔딩을 다시 보기", "확인 키로 쉬움 · 보통 · 어려움", "음악 · 효과음 켜고 끄기")
+
+
+def test_title_wheel_has_no_notes(states):
+    """제목 메뉴에서 고른 줄 밑의 작은 설명은 없다(사용자 2026-11-28 "너무 글자가 많아"). 어느 줄·설정 화면에서도."""
     game = states["title_full"]
-    for index, line in enumerate(game.title_lines()):
+    for index in range(len(game.title_lines())):
         game.menu_index = index
-        notes = [t.text for layout in screens.layers(game) for t in layout.texts if t.y == screens.NOTE_Y]
-        assert notes == [screens.title_note(line)] and notes[0] in labels.TITLE_NOTES.values(), line
+        found = words(screens.layers(game))
+        assert not set(OLD_TITLE_NOTES) & set(found), index
     game.menu_index = 0
-    assert not [t for layout in screens.layers(states["title_settings"]) for t in layout.texts if t.y == screens.NOTE_Y]
+    assert not set(OLD_TITLE_NOTES) & set(words(screens.layers(states["title_settings"])))
+    assert not set(OLD_TITLE_NOTES) & set(words(screens.layers(states["confirm_new"])))
 
 
 def test_title_wheel_slides_after_a_move(states):
@@ -1518,12 +1523,6 @@ def test_only_one_big_gold_line_while_the_menu_slides(states):
                if t.px == screens.WHEEL_PX[0] and t.y >= screens.WHEEL_TOP]
         assert len(big) == 1 and big[0].text.startswith("▶ "), clock
     game.menu_index, game.menu_turn = 0, (0, 0, 0, False)
-
-
-def test_new_tournament_question_hides_the_menu_note(states):
-    """확인 창 밑으로 '새 대회' 설명이 삐져나오지 않는다(설명은 제목 화면에서만)."""
-    found = words(screens.layers(states["confirm_new"]))
-    assert labels.TITLE_NOTES["new"] not in found
 
 
 # ── 조작키 화면과 바꾼 키 이름(조작키 바꾸기 설계 2026-11-27) ──

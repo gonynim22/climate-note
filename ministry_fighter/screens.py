@@ -29,7 +29,7 @@ BAND_CYCLE, BAND_TICKS = 320, 2400                 # 스무 명 한 바퀴(도�
 WHEEL_Y = {-2: 54, -1: 60, 0: 67, 1: 85, 2: 92}    # 회전식 메뉴: 고른 줄에서 떨어진 칸 → 글자 y(실제 글꼴 높이로 배율 3~8에서 띠 사이)
 WHEEL_PX = {0: 9, 1: 5, 2: 4}
 WHEEL_COLORS = {0: GOLD, 1: WHITE, 2: "#9aa3c0"}
-WHEEL_TOP, NOTE_Y, NOTE_PX = 54, 79, 4             # 메뉴 맨 위, 고른 줄 설명의 y·크기
+WHEEL_TOP = 54                                     # 메뉴 맨 위(고른 줄 밑 설명은 2026-11-28 사용자 "너무 글자가 많아"로 뺐다)
 WHEEL_SLIDE = 6                                    # 줄을 옮긴 뒤 줄들이 새 자리로 옮겨 가는 틱
 TITLE_HINT_X, TITLE_HINT_Y, TITLE_HINT_PX = 222, 120, 4     # 안내(오른쪽 맞춤, 아래 띠 밑)
 MIDDLE = VIEW_W // 2
@@ -253,15 +253,6 @@ def band_edges(x: float) -> tuple:
     return BAND_Y[0] - lean + half, BAND_Y[1] - lean - half, BAND_Y[1] - lean + half
 
 
-def title_note(line: str) -> str | None:
-    """제목 메뉴 줄의 설명 한 줄(labels.TITLE_NOTES). 설정 화면의 줄은 없다."""
-    kinds = ((labels.TITLE_CONTINUE, "continue"), (labels.MENU_LEVEL, "level"))
-    exact = {labels.TITLE_NEW: "new", labels.TITLE_PRACTICE: "practice", labels.TITLE_ENDINGS: "endings",
-             labels.MENU_SETTINGS: "settings"}
-    kind = exact.get(line) or next((name for head, name in kinds if line.startswith(head)), None)
-    return labels.TITLE_NOTES.get(kind) if kind else None
-
-
 def _wheel_progress(game) -> tuple:
     """(줄을 옮긴 방향, 옮겨 간 정도 0~1). 움직임 끄기·제목이 아닌 화면·지난 시각이거나, 그 뒤 메뉴가 바뀌었으면(설정을
     열고 닫음 등) 다 옮겨 간 것으로 본다."""
@@ -272,9 +263,9 @@ def _wheel_progress(game) -> tuple:
     return step, (game.clock - tick) / WHEEL_SLIDE
 
 
-def _wheel(layer: _Layer, lines: list, picked: int, game, notes: bool) -> None:
+def _wheel(layer: _Layer, lines: list, picked: int, game) -> None:
     """회전식 메뉴: 고른 줄은 가운데 크게(`▶ 줄 ◀`, 금색), 위아래로 두 칸까지 멀수록 작고 흐리게. 줄을 옮기면 WHEEL_SLIDE틱
-    동안 이전 자리에서 새 자리로 옮겨 간다(그동안 설명은 숨긴다)."""
+    동안 이전 자리에서 새 자리로 옮겨 간다."""
     step, share = _wheel_progress(game)
     big = picked if share >= 0.5 else picked - step          # 크게 그리는 줄은 언제나 하나(옮기는 앞 절반은 옛 줄)
     for index, line in enumerate(lines):
@@ -286,9 +277,6 @@ def _wheel(layer: _Layer, lines: list, picked: int, game, notes: bool) -> None:
         near = 0 if index == big else min(2, max(1, abs(round(slot))))
         words = f"▶ {line} ◀" if index == big else line
         layer.text(MIDDLE, round(y), words, WHEEL_PX[near], color=WHEEL_COLORS[near])
-    note = title_note(lines[picked]) if notes else None
-    if note and share >= 1:
-        layer.text(MIDDLE, NOTE_Y, note, NOTE_PX, color="#fff0b8")
 
 
 def _title(game) -> tuple:
@@ -303,7 +291,7 @@ def _title(game) -> tuple:
     settings = game.settings_open                        # 설정(효과음 설계 4.2절): 메뉴 자리에 설정 세 줄
     lines = game.menu_labels() if settings else game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
-    _wheel(layer, lines, picked, game, notes=not settings and game.mode == "title")   # 확인 창 밑으로 삐져나오지 않게
+    _wheel(layer, lines, picked, game)
     layer.text(TITLE_HINT_X, TITLE_HINT_Y, _named(game, labels.HINT_SETTINGS if settings else labels.HINT_TITLE), TITLE_HINT_PX,
                align="right")
     return (layer.done(),) + _keys_layers(game)
