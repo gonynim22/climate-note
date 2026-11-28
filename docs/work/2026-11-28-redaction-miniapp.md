@@ -130,6 +130,7 @@
 - 남은 문제 / 수동 확인: 이름·주소 모델의 권리 증빙은 모델 카드 표시뿐·SBOM 반영(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
 - 변경한 정본 문서: `docs/REDACTION.md`(새 계약), `AGENTS.md`, `docs/agent-guides/MINI_APPS.md`·`UI.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/SCREEN_TEXT.md`, `README_detail.md`, `docs/RELEASE_HISTORY.md`.
 - main 합치기(2026-11-28 밤~11-29, 사용자 요청): 글자 따기 커밋 `85b5358`이 main에 들어간 뒤 브랜치에 main을 받았다(`76eb2ab`). `screen_text/engine.py`·`screen_text/layout.py`가 겹쳐 `RecognizedBoxes(boxes, grids, rules, *, turned=None)`로 맞췄다. 두 파일이 main과 다른 곳은 `turned`를 싣는 줄과 `skew`·`to_source`뿐이다(판독 경로는 main 그대로). 그 뒤 main을 `76eb2ab`로 이어 붙였다(ff).
-- 합친 뒤 EXE: `기후노트_v5.0.exe` 111,918,205 bytes, SHA-256 `0B819A94BE374DF33207BDEB225D23E1DF873C834592DD6B161B953B3E4CDC8D`, 서명 없음. 위치는 `output/harness/20261129-001337-c5fe74d8ba/dist/`. YuNet 원문이 들어 있다. **루트 `dist/`는 `4B7BF878…` 그대로다(바꾸기는 사용자 결정).**
-- 다음 행동: 루트 dist 교체·push는 사용자 결정. 수동 확인.
+- 합친 뒤 EXE: `기후노트_v5.0.exe` 111,918,205 bytes, SHA-256 `0B819A94BE374DF33207BDEB225D23E1DF873C834592DD6B161B953B3E4CDC8D`, 서명 없음. 위치는 `output/harness/20261129-001337-c5fe74d8ba/dist/`. YuNet 원문이 들어 있다. 2026-11-29 사용자 요청으로 루트 `dist/`의 EXE를 이것으로 바꿨다(복사 뒤 해시 확인). 바꾸기 전의 `4B7BF878…`는 `output/archive/dist-v5.0-20261124-4B7BF878/`에 보관했다.
+- 하지 않은 것: v4.9(`79C6C9FA…`)와 새 EXE의 교대 실행(이번에는 `4B7BF878…`와만 했다). 게시 전에 한다.
+- 다음 행동: push는 사용자 결정. 수동 확인.
 - 배포·커밋·push 여부: main에 합침(`76eb2ab` + 이 기록 커밋). push는 하지 않음.
