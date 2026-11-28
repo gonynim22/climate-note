@@ -183,12 +183,12 @@ def test_cli_prepares_both_candidates_from_a_plain_python_run(tmp_path):
     assert all((tmp_path / "foreign" / cand / "codex_prompt.md").is_file() for cand in ("a", "b"))
 
 
-# ── 넣은 그림(2026-11-27 사용자 "추천대로(셋 다 A)") ──
+# ── 넣은 그림(2026-11-27 사용자 "추천대로(셋 다 A)", 외교부 넘기기는 2026-11-28 사용자 "A로") ──
 
-REDRAWN = ("culture", "interior", "foreign")       # 다시 그린 그림을 넣은 캐릭터
+REDRAWN = ("culture", "interior", "foreign", "foreign_toss")   # 다시 그린 그림을 넣은 일
 
 
-PENDING = ("foreign_toss",)                         # 동작안은 있으나 아직 고르지 않은 일(넣으면 REDRAWN으로 옮긴다)
+PENDING = ()                                        # 동작안은 있으나 아직 고르지 않은 일(넣으면 REDRAWN으로 옮긴다)
 
 
 def test_redrawn_list_is_the_plan():
