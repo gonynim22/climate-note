@@ -1,5 +1,7 @@
 # 화면 글자 따기 모델은 바이트 그대로 둔다 (MANIFEST.json SHA-256 고정)
 screen_text/models/* -text
+# 개인정보 가림 모델도 바이트 그대로 둔다 (MANIFEST.json SHA-256 고정)
+redaction/models/* -text
 
 # 출처 기록의 SHA-256과 원문 바이트를 클론/체크아웃 후에도 보존한다.
 licenses/pywin32-win32-LICENSE.txt -text

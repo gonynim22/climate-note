@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "note": "2026-11-28 내려받은 파일의 크기·SHA-256. 내려받은 개정(revision) 해시는 기록하지 못했다(릴리스 이력 보류 과제).",
+  "license": {
+    "ner": "Apache-2.0 (학습 자료 CC BY 4.0)",
+    "face": "MIT"
+  },
+  "files": [
+    {
+      "role": "ner",
+      "name": "ner.onnx",
+      "model": "koelectra-ko-pii-ner (int8 양자화 ONNX)",
+      "source": "https://huggingface.co/atonlee/koelectra-ko-pii-ner",
+      "size": 14684670,
+      "sha256": "53cd2da73867d0a66ea2bec70b582d164115803788438bd63fd8a9ed365868e7"
+    },
+    {
+      "role": "tokenizer",
+      "name": "tokenizer.json",
+      "model": "koelectra-ko-pii-ner WordPiece 사전",
+      "source": "https://huggingface.co/atonlee/koelectra-ko-pii-ner",
+      "size": 814948,
+      "sha256": "9bc85a2412ae3694bffac69cb152a9aafd59fd0357e540a343fa9daa62099c38"
+    },
+    {
+      "role": "ner_config",
+      "name": "ner_config.json",
+      "model": "koelectra-ko-pii-ner 이름표 목록(config.json)",
+      "source": "https://huggingface.co/atonlee/koelectra-ko-pii-ner",
+      "size": 3515,
+      "sha256": "65b1c2e17c4eb6d4f5be29e4374784a03c7b886229af948757e55f3b79444a23"
+    },
+    {
+      "role": "face",
+      "name": "face.onnx",
+      "model": "YuNet face_detection_yunet_2023mar",
+      "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
+      "size": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    }
+  ]
+}
