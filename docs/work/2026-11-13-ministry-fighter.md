@@ -2628,4 +2628,5 @@
 - **검증**: quick `20261128-151622-82d61522ba` 1,637 통과(fighter·hud·render·screens·movelist·labels·cpu·tournament·match·window, `output/harness/20261128-151622-82d61522ba/summary.md`). 최종 검토 뒤 고친 것은 관련 네 파일 829 통과(quick 다시 돌리지 않음).
 - **최종 검토**: Claude(opus, `b087747..b1d061f` + 체험판 diff) 치명 0·중요 2·사소 3. 고친 것(`50a66ca`, 시험마다 RED 확인): I1 키운 화면의 장이 부를 때마다 새것이라 `cacheKey` 열쇠 캐시가 한 번도 안 맞고 큰 그림을 쌓음 → 장 이름 열쇠, I2 trail이 match의 밀어내기 전 자리라 상대 앞 착지 때 잔상이 몸 앞에 그려짐 → `settle_trail`. 미룬 사소: 체험판 잔상 캐시 열쇠에 새 그림/도트 구분 없음(새 그림 시트가 판 도중 늦게 풀릴 때만)·휴대폰 메모리 안 잼, `_in_prejump`의 안전장치 한 줄, trail만 보고 그리지 말 것(주석 거리).
 - **웹 체험판**: 로컬만 다시 묶음(glue.py `accent`·`ghosts`, template.html 두 그리기 경로, 파일 270개). 미리보기 연습에서 잔상(기획처 빨강) 보임·콘솔 오류 0, 제목 메뉴 설명 없음 확인. 게시 안 함.
-- **남은 것**: main 합치기(full)·release·push·체험판 게시(요청 때).
+- **남은 것**: main 합치기(full)·release·push(요청 때).
+- **11-28 체험판 31판 게시**(사용자 "체험판 올려줘"): 브랜치 `8d502cb`로 다시 묶음(`rebuild_local.sh`, 터치 판정 통과, 270개, 복사 0 — 그림·소리 그대로), `local.html#free=climate,foreign` 시작·콘솔 오류 0. 게시본 30판과 비교해 다른 곳은 Python 소스·glue와 잔상 그리기뿐이라 페이지만 올림. 같은 주소 `HHk9hpZL8wfRM6jdG3y2CP` **31판**(버전 id `1795859917-3fca`), 공유는 그대로 '링크가 있는 사람'. 게시본을 브라우저로 다시 열어 보지는 않았다.
