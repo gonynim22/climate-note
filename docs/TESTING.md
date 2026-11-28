@@ -104,6 +104,8 @@ PowerShell release 후 새 frozen EXE에서 qpdf 플러그인·offscreen 일괄�
 
 화면 글자 따기는 `tests/test_screen_text_layout.py`, `test_screen_text_engine.py`, `test_screen_text_capture.py`, `test_screen_text_ui.py`, `test_screen_text_guide.py`, `test_optional_mini_apps.py`를 함께 실행한다. 사용법 애니메이션은 단계별 프레임·단계 점·한 바퀴 처음과 끝의 흐려짐·좁은 크기와 125/150% 장치 배율·1초 동안 다시 그린 횟수(초당 약 24번 이하, 그림자 효과가 매 프레임 표면을 다시 흐리지 않게)를 `test_screen_text_guide.py`가, 사용법 화면 왕복(결과·탭·상태 유지)은 `test_screen_text_ui.py`가 검사한다. 포커스 검사는 OS 포그라운드와 무관하게 `focusWidget()`을 쓴다(`hasFocus()`는 사용자가 다른 앱을 쓰는 중이면 실패한다). 실제 화면을 찍지 않고 가짜 스크린샷과 Qt로 그린 합성 이미지만 쓴다. 125/150%는 `QT_SCALE_FACTOR` 합성 실행이며 실제 혼합 DPI/KVM·보안 프로그램 캡처 차단·한글 표 붙여넣기 확인을 대신하지 않는다.
 
+개인정보 가림은 `tests/test_redaction_*.py`와 합성 글 `tests/redaction_corpus.py`를 쓴다([가림 계약](REDACTION.md)). 규칙·두 단계는 합성 64쪽 수치(번호 135/135, 확실 단계 291/294 이상, 헛가림 0)를 고정하고, `test_redaction_runner.py`는 실제 worker 프로세스와 이름 있는 파이프를, `test_redaction_textmap.py`·`test_redaction_pipeline.py`는 실제 글자 따기 엔진을 돌린다(기운 스캔 되돌림 포함). 창 시험은 가짜 runner와 Qt 파일 창(`AA_DontUseNativeDialogs`)을 쓴다. quick·data에는 없으므로 가림을 고치면 `quick --tests tests/test_redaction_*.py`, 주머니·본체 연결·빌드를 건드리면 `full`과 `release`다. 실제 문서·가상 인물 사진 측정은 gitignore된 실험실 자료로 하고 저장소에는 넣지 않는다.
+
 ### 화면 글자 따기 정확도 진단 도구
 
 `test_screen_text_space_gaps.py`는 공백 판정(`word_spaces.join_words`)을 검사한다. 합성 줄로 모델이 낸 공백 유지, 넓은 자간의 음절 사이(확률이 낮으면 공백 없음), 좁은 조판(확률+작은 틈), 글자 높이만큼 벌린 머리글, `1,234`·`'25`·가운뎃점·닫는 부호 앞, 밑줄을 보고, 실제 모델로 `가. 목적`, `1. 2026년도`, 돋움·굴림·바탕의 음절 사이를 확인한다.

@@ -166,6 +166,8 @@
 - 합성 표본 기준이라 실제 스캔 문서의 성능, 보안 프로그램의 캡처 차단, 한글 표 붙여넣기, 혼합 DPI는 업무 PC에서 확인한다.
 
 ## 걷어내기
+개인정보 가림(`redaction/`)이 이 엔진을 빌려 쓴다. 글자 따기를 걷어낼 때는 [가림의 걷어내기](REDACTION.md)를 먼저 한다. 엔진이 가림에 주는 것은 글자 상자와, 기운 스캔본을 세워 읽었을 때의 되돌림(`RecognizedBoxes.turned`·`skew`·`to_source`)뿐이며 판독은 그대로다.
+
 1. `screen_text/` 폴더 삭제
 2. `src/optional_mini_apps.py`의 등록 줄 삭제(`OPTIONAL_MINI_APPS = ()`)
 3. `tests/test_screen_text_*.py` 삭제

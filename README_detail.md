@@ -110,6 +110,7 @@ v4.5·v4.5a·v4.6은 DB를 v19로 올립니다(일정 표에 열만 추가하고
   - 금액·숫자 표기 — 공문서 병기(예: 금113,560원(금일십일만삼천오백육십원))·큰 수 읽기
   - 파일 변환 — 사진·PDF·CSV/TXT 변환. HWP → HWPX에는 **한글과 한컴 공식 HWPX 변환기 설치**가 필요하며 원본/기존 결과를 보존합니다. XLS 등 다른 형식은 아직 지원하지 않습니다
   - 화면 글자 따기 — 이미지·스캔 글자 인식, 표 모양 복사. PC 안 소형 AI 모델로만 처리합니다
+  - 개인정보 가림 — 사진·PDF의 이름·연락처·주민등록번호·얼굴을 찾아 테두리로 보여 주고, 확인한 뒤 가려서 같은 형식으로 저장합니다. PC 안 소형 AI 모델로만 처리하며 원본은 그대로 둡니다
 - **전역 검색** — 일정과 메모를 한 번에 찾습니다
 - **AI 법령정보 검색** — 머리줄 검색창에 키워드를 넣으면 국가법령정보센터 검색 결과를 브라우저로 엽니다. 설정에서 숨길 수 있습니다
 - **Privacy Lock** — PC 절전 해제나 Windows 잠금 해제 시 PIN을 요구합니다
@@ -205,6 +206,7 @@ PyInstaller 단일 실행 파일이 `dist/기후노트_v4.6.exe`로 생성됩니
 | `unit_converter.py` · `date_time_calculator.py` · `money_notation.py` (+ 각 `ui_*.py`) | 단위 환산 · 날짜·시간 계산 · 금액 표기 계산과 창 |
 | `file_conversion*.py` · `hwp_conversion*.py` · `ui_document_converter.py` | 파일 변환(별도 작업 프로세스) |
 | `screen_text/` | 화면 글자 따기(선택형 미니앱, PC 안 OCR) |
+| `redaction/` | 개인정보 가림(선택형 미니앱, 별도 작업 프로세스, 글자 따기 엔진 사용) |
 | `ui_first_run.py` · `holiday_notice.py` · `screen_placement.py` | 첫 실행 크기 선택 · 공휴일 자료 만료 안내 · 모니터별 위치 복원 |
 | `holiday_theme.py` · `holiday_decor.py` · `ui_holiday_theme.py` · `ui_holiday_decor.py` | 공휴일 테마 판정·색표 · 장식 배치표 · 화면 적용 · 장식 그리기(v4.6) |
 | `sticky_file_links.py` | 스티키 파일 링크 |

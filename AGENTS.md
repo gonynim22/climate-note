@@ -19,6 +19,7 @@
 | 캘린더·설정·위젯·폰트·아이콘·Win32·공휴일 테마·새 버전 알림 | [UI 상세 계약](docs/agent-guides/UI.md) | [UI 계약](docs/UI_PATTERNS.md), [아키텍처](docs/ARCHITECTURE.md), [검증](docs/TESTING.md) |
 | 미니앱 주머니·단위·날짜·금액·파일 변환 | [미니앱 상세 계약](docs/agent-guides/MINI_APPS.md) | 해당 문서가 연결한 계산·변환 계약, [UI 계약](docs/UI_PATTERNS.md), [검증](docs/TESTING.md) |
 | 화면 글자 따기·OCR·정확도·속도·메모리 | [글자 따기 상세 지침](docs/agent-guides/SCREEN_TEXT.md) | [글자 따기 계약](docs/SCREEN_TEXT.md), [검증](docs/TESTING.md) |
+| 개인정보 가림(사진·PDF 자동 가림)·가림 모델 | [미니앱 상세 계약](docs/agent-guides/MINI_APPS.md) | [가림 계약](docs/REDACTION.md), [글자 따기 계약](docs/SCREEN_TEXT.md), [검증](docs/TESTING.md) |
 | 커밋·push·배포·공개 자료·라이선스·기록 관리 | [저장소와 기록](docs/agent-guides/REPOSITORY.md) | [릴리스 이력](docs/RELEASE_HISTORY.md), 배포 변경이면 [검증](docs/TESTING.md) |
 | 정부대전 2026·게임 저장·캐릭터·이미지 | [정부대전 상세 지침](docs/agent-guides/MINISTRY_FIGHTER.md) | [게임 계약](docs/MINISTRY_FIGHTER.md), [대표 일러스트 규칙](tools/ministry_fighter_art/reference/README.md), [검증](docs/TESTING.md) |
 
