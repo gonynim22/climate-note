@@ -15,7 +15,7 @@ SURE_COLOR = "#D92D20"        # 확실: 빨간 실선
 MAYBE_COLOR = "#C2710C"       # 확인 필요: 주황 점선
 HANDLE = 8                    # 손잡이 한 변(화소)
 DRAG_START = 4                # 이보다 많이 움직여야 끌기다(그 안은 누르기)
-ZOOM_RANGE = (0.25, 4.0)
+ZOOM_RANGE = (0.1, 4.0)          # 아래 끝: 긴 변 4,096px 사진도 폭 맞춤이 창 폭에 들어온다
 LABELS = {**KIND_LABELS, MANUAL: "직접 가림"}
 # 손잡이: (가로 자리, 세로 자리). 0 = 왼쪽·위, 1 = 가운데, 2 = 오른쪽·아래
 _HANDLES = [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)]
@@ -90,10 +90,12 @@ class PageCanvas(QWidget):
 
     def center_on(self, mark_id: int) -> None:
         mark = self._mark(mark_id)
-        area = self.parent().parent() if self.parent() is not None else None
-        if mark is not None and isinstance(area, QScrollArea):
-            center = self._to_widget(mark.rect).center()
-            area.ensureVisible(int(center.x()), int(center.y()), area.viewport().width() // 3, area.viewport().height() // 3)
+        area = self.parent()
+        while area is not None and not isinstance(area, QScrollArea):     # 캔버스 → 안쪽 → viewport → 스크롤 영역
+            area = area.parent()
+        if mark is not None and area is not None and area.widget() is not None:
+            center = self.mapTo(area.widget(), self._to_widget(mark.rect).center().toPoint())   # 스크롤 내용의 좌표로
+            area.ensureVisible(center.x(), center.y(), area.viewport().width() // 3, area.viewport().height() // 3)
 
     # ── 자리 계산 ──
     def _resize(self):

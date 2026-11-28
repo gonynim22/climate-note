@@ -148,7 +148,7 @@ def test_zoom_keeps_mark_under_same_image_point(canvas):
     drag(canvas, (160, 90), (160, 90))                     # 그림의 (80, 45)
     assert seen.toggled == [1]
     canvas.set_zoom(9.0)
-    assert canvas.zoom() == 4.0                            # 0.25~4.0으로 자른다
+    assert canvas.zoom() == 4.0                            # 0.1~4.0으로 자른다
 
 
 def test_fit_width_sets_zoom(canvas):

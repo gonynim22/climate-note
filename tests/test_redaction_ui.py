@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QObject, QPointF, QRect, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage, QMouseEvent
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
@@ -41,14 +42,14 @@ class FakeRunner(QObject):
         self.calls.append(("stop",))
 
 
-def image():
-    """worker가 보내는 꼴: 눌러 담은 400×300 쪽 그림."""
-    picture = QImage(400, 300, QImage.Format_RGB32)
+def image(width=400, height=300):
+    """worker가 보내는 꼴: 눌러 담은 쪽 그림(기본 400×300)."""
+    picture = QImage(width, height, QImage.Format_RGB32)
     picture.fill(QColor(250, 250, 250))
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)
     picture.save(buffer, "PNG")
-    return PagePicture(bytes(buffer.data()), 400, 300)
+    return PagePicture(bytes(buffer.data()), width, height)
 
 
 def found(kind, sure, text, rect):
@@ -114,6 +115,18 @@ def masked_ids(window):
     return sorted(mark.id for found_marks in window.marks.masked_by_page().values() for mark in found_marks)
 
 
+def shown_page(window):
+    """쪽 번호 칸과 그 옆 글자: (1, "/ 2쪽")."""
+    return window.page_box.value(), window.page_label.text()
+
+
+def export(window):
+    """내보내기를 누르고, 안 본 쪽·남은 '확인 필요'를 묻는 알림 줄이 뜨면 '그래도 내보내기'를 고른다."""
+    window.export_button.click()
+    if not window.ask_bar.isHidden():
+        window.ask_yes_button.click()
+
+
 def test_starts_on_drop_screen_with_privacy_line(window):
     assert window.stack.currentWidget() is window.drop_page
     assert window.drop_title.text() == "가릴 파일을 여기에 놓으세요" and window.choose_button.text() == "파일 고르기"
@@ -150,7 +163,9 @@ def test_first_page_switches_to_review_and_lists_found(window, fake, tmp_path):
     assert [item.text(0) for item in items(window)] == ["1쪽 · 010-2345-6789", "1쪽 · 김민준", "1쪽 · 한솔"]
     assert group_titles(window) == ["전화 1", "이름 1", "확인 필요 · 이름 1"]
     assert window.count_label.text() == "가림 0 / 3"
-    assert window.page_label.text() == "1 / 2쪽"
+    assert shown_page(window) == (1, "/ 2쪽")
+    assert window.progress_label.text() == "남은 쪽 읽는 중 (1 / 2쪽)" and window.progress_label.isVisible()
+    assert window.export_button.toolTip() == "모든 쪽을 읽은 뒤에 쓸 수 있습니다"
     assert window.warning_label.text() == "자동 찾기는 놓칠 수 있습니다. 내보내기 전에 쪽마다 확인하세요."
     assert not window.export_button.isEnabled()
 
@@ -159,22 +174,38 @@ def test_page_not_read_yet_shows_reading_notice(window, fake, tmp_path):
     start(window, fake, tmp_path, pages=2)
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     window.next_button.click()
-    assert window.page_label.text() == "2 / 2쪽" and window.page_notice.text() == "읽는 중" and window.page_notice.isVisible()
+    assert shown_page(window) == (2, "/ 2쪽") and window.page_notice.text() == "읽는 중" and window.page_notice.isVisible()
     fake.page_ready.emit(1, image(), [], None, "ok")
     assert not window.page_notice.isVisible()
 
 
-def test_list_click_toggles_and_jumps_page(window, fake, tmp_path):
+def test_list_click_jumps_and_selects_without_masking(window, fake, tmp_path):
     start(window, fake, tmp_path, pages=2)
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.page_ready.emit(1, image(), [found("EMAIL", True, "kim@korea.kr", (0.2, 0.2, 0.6, 0.3))], None, "ok")
     mail = next(item for item in items(window) if "kim@korea.kr" in item.text(0))
     assert mail.text(0) == "2쪽 · kim@korea.kr"                    # 여러 쪽 문서는 쪽 번호를 붙인다
+    assert window.list_hint.text().startswith("줄을 누르면 그 자리로 갑니다")
+    window.found_tree.setCurrentItem(mail)
     window.found_tree.itemClicked.emit(mail, 0)
-    assert window.current_page == 1 and masked_ids(window) == [4]
-    assert window.count_label.text() == "가림 1 / 4"
-    window.found_tree.itemClicked.emit(next(item for item in items(window) if "kim@korea.kr" in item.text(0)), 0)
-    assert masked_ids(window) == []
+    assert window.current_page == 1 and window.canvas.selected() == 4
+    assert masked_ids(window) == [] and window.count_label.text() == "가림 0 / 4"   # 고르기만 한다
+    window.found_tree.itemDoubleClicked.emit(window.found_tree.currentItem(), 0)
+    assert masked_ids(window) == [4]                               # 두 번 누르면 가린다
+    window.found_tree.setFocus()
+    QTest.keyClick(window.found_tree, Qt.Key_Space)
+    assert masked_ids(window) == []                                # Space로 푼다
+
+
+def test_canvas_selection_follows_into_list_and_enables_same_text(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.canvas.select(2)
+    assert "김민준" in window.found_tree.currentItem().text(0)
+    assert window.same_text_button.isEnabled()                     # 그림에서 골라도 쓸 수 있다
+    window.canvas.select(None)
+    assert window.found_tree.currentItem() is None and not window.same_text_button.isEnabled()
 
 
 def test_canvas_click_toggles_mark(window, fake, tmp_path):
@@ -277,8 +308,12 @@ def test_export_disabled_until_all_pages_settled_and_something_masked(window, fa
     assert window.review_message.text() == "가린 곳이 없습니다"
     window.canvas.toggled.emit(1)
     window.export_button.click()
+    assert window.ask_bar.isVisible() and fake.calls[-1][0] != "export"           # 먼저 묻는다
+    assert window.ask_label.text() == "아직 보지 않은 쪽: 2 · 가리지 않은 '확인 필요' 1곳. 그래도 내보낼까요?"
+    assert (window.ask_yes_button.text(), window.ask_no_button.text()) == ("그래도 내보내기", "안 본 쪽 보기")
+    window.ask_yes_button.click()
     assert fake.calls[-1] == ("export", [1], path.parent)          # 저장 위치 기본은 원본 폴더
-    assert window.stack.currentWidget() is window.busy_page
+    assert window.stack.currentWidget() is window.busy_page and window.ask_bar.isHidden()
 
 
 def test_unread_page_shows_notice_and_allows_manual(window, fake, tmp_path):
@@ -304,7 +339,7 @@ def test_done_screen_reports_summary_leftover_maybe_and_unread_pages(window, fak
     fake.page_ready.emit(1, image(), [], None, "unread")
     fake.read_finished.emit()
     window.mask_all_button.click()
-    window.export_button.click()
+    export(window)
     fake.exported.emit(str(path.parent / "민원_가림.pdf"))
     assert window.stack.currentWidget() is window.done_page
     assert window.done_title.text() == "가린 파일을 저장했습니다"
@@ -312,10 +347,11 @@ def test_done_screen_reports_summary_leftover_maybe_and_unread_pages(window, fak
     assert "민원_가림.pdf" in window.path_label.text() and "원본은 그대로 두었습니다" in window.path_label.text()
     assert window.leftover_label.text() == "가리지 않고 남긴 '확인 필요' 1곳이 있습니다." and window.leftover_label.isVisible()
     assert window.unread_label.text() == "자동으로 읽지 못한 쪽: 2" and window.unread_label.isVisible()
-    assert (window.open_folder_button.text(), window.another_button.text()) == ("폴더 열기", "다른 파일 가리기")
+    assert (window.open_result_button.text(), window.open_folder_button.text(), window.another_button.text()) == (
+        "결과 열기", "폴더 열기", "다른 파일 가리기")
     window.review_again_button.click()
     assert window.stack.currentWidget() is window.review_page and masked_ids(window) == [1, 2]
-    window.export_button.click()
+    export(window)
     fake.exported.emit(str(path.parent / "민원_가림 (1).pdf"))
     window.another_button.click()
     assert window.stack.currentWidget() is window.drop_page and window.marks.visible(0) == []
@@ -326,7 +362,7 @@ def test_export_failure_keeps_marks(window, fake, tmp_path):                 # R
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.read_finished.emit()
     window.mask_all_button.click()
-    window.export_button.click()
+    export(window)
     fake.failed.emit("저장 폴더에 쓸 수 없어요", False)
     assert window.stack.currentWidget() is window.review_page
     assert masked_ids(window) == [1, 2] and window.review_message.text() == "저장 폴더에 쓸 수 없어요"
@@ -358,7 +394,7 @@ def test_cancel_during_export_returns_to_review(window, fake, tmp_path):
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.read_finished.emit()
     window.mask_all_button.click()
-    window.export_button.click()
+    export(window)
     window.cancel_work()
     assert window.stack.currentWidget() is window.review_page and masked_ids(window) == [1, 2]
     window.show_near(QRect(100, 100, 40, 40), QRect(0, 0, 1920, 1080))
@@ -464,7 +500,7 @@ def test_save_folder_can_be_changed_before_export(qtbot, window, fake, tmp_path)
     qtbot.waitUntil(lambda: window._dialog is None)
     assert window.output_directory == other and str(other) in window.folder_button.toolTip()
     assert window.stack.currentWidget() is window.review_page      # 고르기만 하고 내보내지는 않는다
-    window.export_button.click()
+    export(window)
     assert fake.calls[-1] == ("export", [1, 2], other)
 
 
@@ -500,7 +536,7 @@ def test_export_that_fails_at_once_returns_to_review_with_marks(qtbot, tmp_path)
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.read_finished.emit()
     window.mask_all_button.click()
-    window.export_button.click()
+    export(window)
     assert window.stack.currentWidget() is window.review_page         # '저장하는 중'에 갇히지 않는다
     assert window.review_message.text() == "저장 폴더에 쓸 수 없어요" and masked_ids(window) == [1, 2]
     assert window.export_button.isEnabled()
@@ -532,7 +568,7 @@ def test_later_page_arriving_keeps_drag_and_list_selection(window, fake, tmp_pat
     fake.page_ready.emit(1, image(), [found("EMAIL", True, "kim@korea.kr", (0.2, 0.2, 0.6, 0.3))], None, "ok")   # 끄는 중에 다음 쪽 도착
     mouse(QEvent.MouseButtonRelease, press + QPointF(60, 40), Qt.LeftButton, Qt.NoButton)
     assert moved == [1]                                                # 끌던 상자가 그대로 옮겨진다
-    assert window.found_tree.currentItem() is not None and "김민준" in window.found_tree.currentItem().text(0)
+    assert window.found_tree.currentItem() is not None and "010-2345-6789" in window.found_tree.currentItem().text(0)   # 끈 상자를 따라간다
     assert any("kim@korea.kr" in item.text(0) for item in items(window))   # 새 쪽의 줄은 목록에 덧붙는다
 
 
@@ -565,7 +601,7 @@ def test_hide_during_export_tells_the_user_it_stopped(window, fake, tmp_path):
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.read_finished.emit()
     window.mask_all_button.click()
-    window.export_button.click()
+    export(window)
     window.cancel_work()
     assert window.review_message.text() == "창이 숨겨져 내보내기를 멈췄습니다. 다시 내보내 주세요." and window.review_message.isVisible()
 
@@ -588,3 +624,202 @@ def test_unchecked_pdf_parts_are_announced(window, fake, tmp_path):
     fake.page_ready.emit(0, image(), [], None, "ok")
     assert "주석" in window.hidden_label.text() and "드러" in window.hidden_label.text()
     assert "확인하지 못한" in window.hidden_label.text()
+
+
+# ── 사용 편의(2026-11-29) ──
+def test_close_button_asks_before_discarding_review(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    window.canvas.toggled.emit(1)
+    window.title_bar.close_button.click()
+    assert window.isVisible() and window.ask_bar.isVisible()
+    assert window.ask_label.text() == "창을 닫으면 읽은 쪽과 고친 내용이 모두 사라집니다. 닫을까요?"
+    assert (window.ask_yes_button.text(), window.ask_no_button.text()) == ("닫기", "계속 고치기")
+    assert window.ask_no_button.hasFocus()                         # 기본은 되돌아가는 쪽
+    window.ask_no_button.click()
+    assert window.ask_bar.isHidden() and masked_ids(window) == [1] and window.stack.currentWidget() is window.review_page
+    window.title_bar.close_button.click()
+    window.ask_yes_button.click()
+    assert not window.isVisible() and window.stack.currentWidget() is window.drop_page and window.marks.visible(0) == []
+    assert fake.calls[-1] == ("stop",)
+
+
+def test_close_button_without_a_document_closes_at_once(window):
+    window.title_bar.close_button.click()
+    assert not window.isVisible() and window.ask_bar.isHidden()
+
+
+def test_done_screen_closes_without_asking(window, fake, tmp_path):
+    path = start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    export(window)
+    fake.exported.emit(str(path.parent / "민원_가림.pdf"))
+    window.title_bar.close_button.click()
+    assert not window.isVisible() and window.ask_bar.isHidden()
+
+
+def test_os_close_message_asks_too(qtbot, window, fake, tmp_path):
+    import ctypes
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    ctypes.windll.user32.SendMessageW(int(window.winId()), 0x0010, 0, 0)      # WM_CLOSE(Alt+F4와 같은 길)
+    qtbot.waitUntil(window.ask_bar.isVisible)
+    assert window.isVisible() and window.marks.visible(0) != []
+
+
+def test_hide_and_lock_take_down_the_ask_but_screen_change_keeps_it(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    window.title_bar.close_button.click()
+    window.hide_owned_popups(restore=True)                         # 화면 변경: 창을 숨기지 않는다
+    assert window.ask_bar.isVisible()
+    window.cancel_work()
+    window.hide_owned_popups()
+    assert window.ask_bar.isHidden()
+    window.ask_yes_button.click()                                  # 거둔 뒤의 단추는 아무것도 하지 않는다
+    assert window.marks.visible(0) != []
+
+
+def test_export_ask_back_button_shows_first_unseen_page(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=8)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    for index in range(1, 8):
+        fake.page_ready.emit(index, image(), [], None, "ok")
+    fake.read_finished.emit()
+    assert window.progress_label.text() == "아직 보지 않은 쪽 7개"
+    window.canvas.toggled.emit(1)
+    window.export_button.click()
+    assert window.ask_label.text().startswith("아직 보지 않은 쪽: 2, 3, 4, 5, 6 외 2쪽 · ")
+    window.ask_no_button.click()
+    assert window.current_page == 1 and window.ask_bar.isHidden() and not any(call[0] == "export" for call in fake.calls)
+    assert window.progress_label.text() == "아직 보지 않은 쪽 6개"
+
+
+def test_edit_after_the_export_ask_takes_it_down(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    window.export_button.click()
+    assert "'확인 필요' 1곳" in window.ask_label.text()
+    window.canvas.toggled.emit(3)                                  # 남은 '확인 필요'를 가렸다: 묻던 수가 낡았다
+    assert window.ask_bar.isHidden()
+    window.export_button.click()
+    assert fake.calls[-1] == ("export", [1, 2, 3], tmp_path)       # 다 보고 다 가렸으면 묻지 않는다
+    assert window.ask_bar.isHidden()
+
+
+def test_fit_button_zoom_label_and_ctrl_0(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fitted = window.canvas.zoom()
+    assert window.zoom_label.text() == f"{round(fitted * 100)}%" and window.fit_button.text() == "폭 맞춤"
+    window.zoom_in_button.click()
+    assert window.zoom_label.text() == f"{round(fitted * 125)}%"
+    window.fit_button.click()
+    assert window.canvas.zoom() == pytest.approx(fitted)
+    window.zoom_out_button.click()
+    window.canvas.setFocus()
+    QTest.keyClick(window.canvas, Qt.Key_0, Qt.ControlModifier)
+    assert window.canvas.zoom() == pytest.approx(fitted)
+
+
+def test_page_number_box_and_page_keys(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=3)
+    for index in range(3):
+        fake.page_ready.emit(index, image(), [], None, "ok")
+    window.page_box.setValue(3)
+    assert window.current_page == 2 and shown_page(window) == (3, "/ 3쪽")
+    window.canvas.setFocus()
+    window.scroll.verticalScrollBar().setValue(window.scroll.verticalScrollBar().minimum())
+    QTest.keyClick(window.canvas, Qt.Key_PageUp)                   # 맨 위에서 PageUp은 앞 쪽으로
+    assert window.current_page == 1
+    bar = window.scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    QTest.keyClick(window.canvas, Qt.Key_PageDown)                 # 맨 아래에서 PageDown은 다음 쪽으로
+    assert window.current_page == 2
+
+
+def test_open_result_opens_the_saved_file(window, fake, tmp_path, monkeypatch):
+    from redaction import window as window_module
+    opened = []
+    monkeypatch.setattr(window_module.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    path = start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    export(window)
+    saved = path.parent / "민원_가림.pdf"
+    fake.exported.emit(str(saved))
+    window.open_result_button.click()
+    assert [Path(item) for item in opened] == [saved]
+
+
+# ── Codex 검토에서 나온 것(2026-11-29) ──
+def test_page_viewed_before_it_arrived_is_drawn_and_counted_only_after_arrival(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=2)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    window.next_button.click()                                     # 2쪽은 아직 오지 않았다
+    assert window.canvas._image is None and 1 not in window._seen
+    fake.page_ready.emit(1, image(), [], None, "ok")
+    assert window.canvas._image is not None and 1 in window._seen  # 도착하면 그려지고 그때 '본 쪽'이 된다
+
+
+def test_list_row_scrolls_its_box_into_view(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(400, 3000), [found("NAME", True, "김민준", (0.1, 0.95, 0.3, 0.97))], None, "ok")
+    bar = window.scroll.verticalScrollBar()
+    bar.setValue(0)
+    window.found_tree.itemClicked.emit(items(window)[0], 0)
+    assert bar.value() > bar.maximum() // 2                        # 맨 아래 이름까지 내려갔다
+
+
+def test_close_during_export_offers_to_keep_saving(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    export(window)
+    window.title_bar.close_button.click()
+    assert window.ask_no_button.text() == "계속 저장하기"
+    window.ask_no_button.click()
+    assert window.stack.currentWidget() is window.busy_page and fake.calls[-1][0] == "export"
+
+
+def test_group_header_clears_the_chosen_box(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.found_tree.setCurrentItem(items(window)[1])
+    assert window.same_text_button.isEnabled()
+    window.found_tree.setCurrentItem(window.found_tree.topLevelItem(0))
+    assert window.canvas.selected() is None and not window.same_text_button.isEnabled()
+
+
+def test_typed_page_number_is_committed_before_the_close_ask(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=3)
+    for index in range(3):
+        fake.page_ready.emit(index, image(), [], None, "ok")
+    window.page_box.setFocus()
+    window.page_box.lineEdit().selectAll()
+    QTest.keyClicks(window.page_box.lineEdit(), "2")
+    window.title_bar.close_button.click()
+    assert window.current_page == 1 and window.ask_bar.isVisible()
+
+
+def test_ctrl_wheel_updates_zoom_label(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    viewport = window.scroll.viewport()
+    wheel = QWheelEvent(QPointF(10, 10), QPointF(viewport.mapToGlobal(QPoint(10, 10))), QPoint(0, 0), QPoint(0, 120),
+                        Qt.NoButton, Qt.ControlModifier, Qt.NoScrollPhase, False)
+    QApplication.sendEvent(viewport, wheel)
+    assert window.zoom_label.text() == f"{round(window.canvas.zoom() * 100)}%"
+
+
+def test_fit_width_fits_a_wide_photo(window, fake, tmp_path):
+    start(window, fake, tmp_path, name="사진.jpg")
+    fake.page_ready.emit(0, image(4000, 3000), [], None, "ok")
+    assert window.canvas.width() <= window.surface.width() - 250 - 40
