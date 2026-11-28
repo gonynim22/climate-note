@@ -206,6 +206,7 @@ class Match:
                 fighter.step(_NEUTRAL)
             for was, fighter in zip(before, self.fighters):
                 self._note_landing(was, fighter)       # KO로 넘어지던 사람도 끝난 뒤에 쿵
+            self._carry_held()                         # 판을 끝낸 잡기도 붙들어 던진다(최종 검토 I1)
             self._keep_apart()
             return
         self._fight(left_frame, right_frame)

@@ -3686,6 +3686,18 @@ def test_ko_during_a_carried_throw_still_ends_the_round(game):
     assert game.phase == "over"
 
 
+def test_a_round_ending_throw_still_carries(game):
+    """최종 검토 I1: 잡기 피해로 KO가 나 판이 끝난 틱 뒤에도 잡힌 쪽은 손 앞으로 끌려와 들린다(예전처럼 튕기지 않는다)."""
+    left, right = game.fighters
+    place(game, 16)
+    right.health = 1
+    _grab(game)
+    assert game.phase == "over"
+    grip = left.x + left.facing * throws.grip_distance(left.stats.width, right.stats.width)
+    _moving(game, throws.CARRY_PULL)
+    assert abs(right.x - grip) <= SUB and right.y == throws.CARRY_LIFT
+
+
 def test_foreign_handshake_swings_over_the_head_and_slams_in_front(climate, foreign):
     game = Match(foreign, climate, intro=False)
     left, right = game.fighters
