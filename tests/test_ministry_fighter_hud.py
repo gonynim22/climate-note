@@ -10,6 +10,7 @@ import pytest
 
 from ministry_fighter import content, hud
 from ministry_fighter import match as match_module
+from ministry_fighter.fighter import Fighter
 from ministry_fighter.inputs import InputFrame, hold, tap
 from ministry_fighter.match import Match
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W
@@ -1187,3 +1188,33 @@ def test_evolve_talk_keeps_the_aura_and_adds_the_bubble(edition):
     run(match, 130 - match.prelude_tick)
     boxes, texts = hud.prelude_layers(match, True)
     assert boxes and texts and texts[0].text.startswith("여")
+
+
+# ── 달리기 점프 잔상(2026-11-28 설계): 3·6·9틱 전 자리, 움직임 끄기면 없다 ──
+
+def _run_jumper(edition, air_ticks: int):
+    me = Fighter(edition.characters["climate"], 100 * SUB, 1)
+    for direction in (6, 5, 6, 9, 9, 9, 9, 9) + (5,) * (air_ticks - 1):
+        me.step(hold(direction))
+    assert me.run_jumping() and len(me.trail) == min(air_ticks, 10)
+    return me
+
+
+def test_run_jump_ghosts_follow_ages_and_vanish_without_motion(edition):
+    me = _run_jumper(edition, 15)
+    ghosts = hud.run_jump_ghosts(me)
+    assert [g.alpha for g in ghosts] == list(hud.GHOST_ALPHA)
+    assert [(g.x, g.y, g.anim, g.frame, g.facing) for g in ghosts] == [me.trail[-1 - age] for age in hud.GHOST_AGES]
+    assert hud.run_jump_ghosts(me, motion=False) == ()
+
+
+def test_early_run_jump_shows_only_the_ghosts_it_has(edition):
+    me = _run_jumper(edition, 5)                          # 지난 자리 다섯 → 3틱 전 하나만
+    assert [g.alpha for g in hud.run_jump_ghosts(me)] == [hud.GHOST_ALPHA[-1]]
+
+
+def test_plain_jump_and_standing_have_no_ghosts(edition):
+    me = Fighter(edition.characters["climate"], 100 * SUB, 1)
+    for direction in (9,) * 5 + (5,) * 12:
+        me.step(hold(direction))
+    assert me.state == "air" and hud.run_jump_ghosts(me) == ()

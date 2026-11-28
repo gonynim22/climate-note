@@ -2267,3 +2267,49 @@ def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prol
     painter.frame(game, 2)
     assert painter.picture_cache_size() == 4                                      # 제목 화면 로고 둘·바탕·띠만(이야기 그림은 버림)
     assert not [name for name in painter.loading() if name.startswith("prologue:")]
+
+
+# ── 달리기 점프 잔상(2026-11-28 설계): 몸 뒤 대표색, 물 무대는 수면 위만 ──
+
+def _run_jump_match(edition, air_ticks: int) -> Match:
+    climate = edition.characters["climate"]
+    game = Match(climate, climate, intro=False)
+    for direction in (6, 5, 6, 9, 9, 9, 9, 9) + (5,) * (air_ticks - 1):
+        game.step(inputs.hold(direction), InputFrame())
+    assert game.fighters[0].run_jumping() and len(game.fighters[0].trail) == min(air_ticks, 10)
+    return game
+
+
+def _no_ghosts(monkeypatch) -> None:
+    monkeypatch.setattr(hud, "run_jump_ghosts", lambda fighter, motion=True: ())
+
+
+@pytest.mark.parametrize("hd, k", [(True, 3), (False, 3), (False, 1)])
+def test_run_jump_paints_accent_ghosts_behind_the_body(edition, hd, k, monkeypatch):
+    game = _run_jump_match(edition, 15)
+    me = game.fighters[0]
+    scene = render.ScenePainter(edition, hd=hd)
+    paint = (lambda: scene.paint(game)) if k == 1 else (lambda: scene.paint_scaled(game, k))
+    lit = rgb(paint()).astype(int)
+    _no_ghosts(monkeypatch)
+    plain = rgb(paint()).astype(int)
+    changed = np.any(lit != plain, axis=2)
+    assert changed.sum() > 20 * k * k
+    accent = np.array(color(me.character.accent))
+    nearer = np.abs(lit[changed] - accent).sum(axis=1) < np.abs(plain[changed] - accent).sum(axis=1)
+    assert nearer.mean() > 0.9                            # 바뀐 화소는 대표색 쪽으로 물든다
+    body_x = render.screen_x(game, me.x) * k
+    assert np.flatnonzero(changed.any(axis=0)).mean() < body_x      # 오른쪽을 보고 뛰니 잔상은 몸 뒤(왼쪽)
+
+
+@pytest.mark.parametrize("hd, k", [(True, 3), (False, 1)])
+def test_run_jump_ghost_is_clipped_at_the_water_line(edition, hd, k, monkeypatch):
+    game = _run_jump_match(edition, 4)                    # 3틱 전 잔상은 첫 공중 틱(발이 수면 아래 1도트)
+    scene = render.ScenePainter(edition, hd=hd)
+    paint = (lambda: scene.paint(game, arena="river")) if k == 1 else (lambda: scene.paint_scaled(game, k, arena="river"))
+    lit = rgb(paint())
+    _no_ghosts(monkeypatch)
+    plain = rgb(paint())
+    changed = np.any(lit != plain, axis=2)
+    surface = (GROUND_Y - edition.arenas["river"].wade.depth) * k
+    assert changed[:surface].sum() > 0 and changed[surface:].sum() == 0

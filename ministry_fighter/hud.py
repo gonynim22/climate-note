@@ -19,6 +19,7 @@
 """
 from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 from ministry_fighter import prelude as prelude_rules
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, text_width
@@ -673,6 +674,29 @@ def counter_glow(fighter, motion: bool = True) -> bool:
     if not fighter.catching():
         return False
     return not motion or (fighter.move_tick - fighter.move.counter.window[0]) % (GLOW_ON + GLOW_OFF) < GLOW_ON
+
+
+GHOST_AGES = (9, 6, 3)          # 달리기 점프 잔상: 몇 틱 전 자리인가(그리는 순서, 옅은 것부터. 2026-11-28 설계)
+GHOST_ALPHA = (48, 88, 128)     # 같은 순서의 불투명도(0~255): 몸에 가까울수록 진하다
+
+
+class Ghost(NamedTuple):
+    """달리기 점프 잔상 하나: 그 틱의 자리·그림 장과 불투명도. 색은 캐릭터 대표색(accent) 단색 실루엣."""
+    x: int
+    y: int
+    anim: str
+    frame: int
+    facing: int
+    alpha: int
+
+
+def run_jump_ghosts(fighter, motion: bool = True) -> tuple:
+    """이 틱에 그릴 달리기 점프 잔상(옅은 것부터). 움직임 끄기거나 달리기 점프가 아니면 없다. 지난 자리가 아직 모자라면
+    그 나이의 잔상만 뺀다. 앱(render)·브라우저 확인판이 같은 값을 쓴다."""
+    if not motion or not fighter.run_jumping():
+        return ()
+    trail = fighter.trail
+    return tuple(Ghost(*trail[-1 - age], alpha) for age, alpha in zip(GHOST_AGES, GHOST_ALPHA) if age < len(trail))
 
 
 def _cutin_age(match) -> int | None:

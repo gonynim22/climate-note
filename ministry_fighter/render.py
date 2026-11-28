@@ -258,6 +258,41 @@ def _paint_glow(painter: QPainter, frame: QImage, left: int, top: int, unit: int
         painter.restore()
 
 
+GHOST_CACHE = 32    # 달리기 점프 잔상 실루엣을 담아 두는 수(넘치면 비운다. 한 점프에 장 수가 적어 틱마다 새로 칠하지 않는다)
+_ghost_tints: dict = {}
+
+
+def ghost_tint(frame: QImage, color: str) -> QImage:
+    """달리기 점프 잔상: 그 장의 실루엣을 대표색 한 색으로. (장의 cacheKey, 색)으로 담아 둔다."""
+    key = (frame.cacheKey(), color)
+    tint = _ghost_tints.get(key)
+    if tint is None:
+        if len(_ghost_tints) >= GHOST_CACHE:
+            _ghost_tints.clear()
+        tint = _ghost_tints[key] = silhouette(frame, color)
+    return tint
+
+
+def _paint_ghosts(painter: QPainter, fighter, place, unit: int, wade: Wade | None, motion: bool) -> None:
+    """달리기 점프 잔상(hud.run_jump_ghosts)을 몸 밑에 옅은 것부터 깐다. place(ghost)는 (장, 왼쪽, 위).
+    물 무대면 빛 테두리처럼 수면 줄 위로만."""
+    ghosts = hud.run_jump_ghosts(fighter, motion)
+    if not ghosts:
+        return
+    color = fighter.shown.accent
+    painter.save()
+    try:
+        for ghost in ghosts:
+            frame, left, top = place(ghost)
+            if wade is not None:
+                surface = (GROUND_Y - wade.depth) * unit
+                painter.setClipRect(QRect(left, top, frame.width(), max(0, surface - top)))
+            painter.setOpacity(ghost.alpha / 255)
+            painter.drawImage(left, top, ghost_tint(frame, color))
+    finally:
+        painter.restore()
+
+
 EYE_ROW = 10        # 얼굴 칸 위 끝 + 2에서 눈 윗줄까지(기후부에서 예전 식 '발 기준 37칸 위'와 같은 자리가 나오는 값)
 
 
@@ -833,9 +868,13 @@ class ScenePainter:
     def _fighter(self, painter: QPainter, fighter, camera: int, wade: Wade | None = None, tick: int = 0,
                  motion: bool = True) -> None:
         atlas = self.atlases[fighter.shown.id]
-        origin_x, origin_y = atlas.origin(fighter.facing)
-        left, top = fighter.x // SUB - camera - origin_x, GROUND_Y - fighter.y // SUB - origin_y
-        frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing)
+
+        def place(x: int, y: int, anim: str, index: int, facing: int) -> tuple:
+            origin_x, origin_y = atlas.origin(facing)
+            return atlas.frame(anim, index, facing), x // SUB - camera - origin_x, GROUND_Y - y // SUB - origin_y
+
+        frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
+        _paint_ghosts(painter, fighter, lambda g: place(g.x, g.y, g.anim, g.frame, g.facing), 1, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, 1, wade)
         if wade is None:
@@ -846,15 +885,18 @@ class ScenePainter:
     def _fighter_scaled(self, painter: QPainter, fighter, camera: int, k: int, fine: HdAtlas | None,
                         wade: Wade | None, tick: int, motion: bool) -> None:
         """k배 화면에 캐릭터 하나: 새 시트면 HdAtlas 장, 아니면 도트 장을 k배 해 같은 자리에."""
-        x, y = fighter.x // SUB - camera, GROUND_Y - fighter.y // SUB
-        if fine is not None:
-            frame = fine.frame(fighter.anim, fighter.anim_frame, fighter.facing, k)
-            left, top = fine.place(x, y, fighter.facing, k)
-        else:
-            atlas = self.atlases[fighter.shown.id]
-            origin_x, origin_y = atlas.origin(fighter.facing)
-            frame = upscale(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing), k)   # 키운 장은 쌓지 않는다
-            left, top = (x - origin_x) * k, (y - origin_y) * k
+        atlas = self.atlases[fighter.shown.id]
+
+        def place(x: int, y: int, anim: str, index: int, facing: int) -> tuple:
+            x, y = x // SUB - camera, GROUND_Y - y // SUB
+            if fine is not None:
+                return (fine.frame(anim, index, facing, k), *fine.place(x, y, facing, k))
+            origin_x, origin_y = atlas.origin(facing)
+            frame = upscale(atlas.frame(anim, index, facing), k)          # 키운 장은 쌓지 않는다
+            return frame, (x - origin_x) * k, (y - origin_y) * k
+
+        frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
+        _paint_ghosts(painter, fighter, lambda g: place(g.x, g.y, g.anim, g.frame, g.facing), k, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, k, wade)
         if wade is None:
