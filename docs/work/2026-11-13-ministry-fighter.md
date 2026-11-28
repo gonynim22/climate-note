@@ -2624,8 +2624,8 @@
 - **요청**: 사용자 "가속한 상태에서 점프하면 잔영이 나오면서 약간 더 멀리, 기존 대전 격투처럼" → 거리는 사용자가 1.2배로 정함. 설계 `docs/superpowers/specs/2026-11-28-ministry-fighter-run-jump-design.md`, 계획 같은 이름 plans, 실행 Native. 추가 요청: 시작(제목) 메뉴의 고른 줄 밑 작은 설명 빼기("너무 글자가 많아").
 - **한 것**: 달리는 중 ↗만 가로 `jump_speed*6//5`, `Fighter.trail`(10칸)·`run_jumping()`·`settle_trail()`(match가 자리를 고친 뒤 최종 자리로), `hud.run_jump_ghosts`(9·6·3틱 전, 불투명도 48·88·128, 움직임 끄기면 없음), render 두 경로 대표색 실루엣(물 무대 수면 위만, 장 이름 열쇠 캐시 32), 기술표 기본 조작 `달려 점프`(→ → ↗, 줄 간격 10), 제목 메뉴 `TITLE_NOTES`·`title_note` 지움. 계약 `docs/MINISTRY_FIGHTER.md` 두 줄.
 - **판단**: 기술표 이름 '달리기 점프'(36도트)는 이름 칸(32도트)을 넘어 `달려 점프`로 줄임(설계 문서 고침). CPU 판단 규칙은 그대로.
-- **영상**: `output/design/ministry-fighter-run-jump-20261128/run-jump.mp4`(보통 점프 → 달리기 점프 실제 빠르기 → 1/4 느리게, 기후부 대 외교부), 사용자에게 보냄·의견 대기.
+- **영상**: `output/design/ministry-fighter-run-jump-20261128/run-jump.mp4`(보통 점프 → 달리기 점프 실제 빠르기 → 1/4 느리게, 기후부 대 외교부), 사용자 "지금대로 좋아"(승인).
 - **검증**: quick `20261128-151622-82d61522ba` 1,637 통과(fighter·hud·render·screens·movelist·labels·cpu·tournament·match·window, `output/harness/20261128-151622-82d61522ba/summary.md`). 최종 검토 뒤 고친 것은 관련 네 파일 829 통과(quick 다시 돌리지 않음).
 - **최종 검토**: Claude(opus, `b087747..b1d061f` + 체험판 diff) 치명 0·중요 2·사소 3. 고친 것(`50a66ca`, 시험마다 RED 확인): I1 키운 화면의 장이 부를 때마다 새것이라 `cacheKey` 열쇠 캐시가 한 번도 안 맞고 큰 그림을 쌓음 → 장 이름 열쇠, I2 trail이 match의 밀어내기 전 자리라 상대 앞 착지 때 잔상이 몸 앞에 그려짐 → `settle_trail`. 미룬 사소: 체험판 잔상 캐시 열쇠에 새 그림/도트 구분 없음(새 그림 시트가 판 도중 늦게 풀릴 때만)·휴대폰 메모리 안 잼, `_in_prejump`의 안전장치 한 줄, trail만 보고 그리지 말 것(주석 거리).
 - **웹 체험판**: 로컬만 다시 묶음(glue.py `accent`·`ghosts`, template.html 두 그리기 경로, 파일 270개). 미리보기 연습에서 잔상(기획처 빨강) 보임·콘솔 오류 0, 제목 메뉴 설명 없음 확인. 게시 안 함.
-- **남은 것**: 사용자 영상 의견(잔상 진하기는 `hud.GHOST_ALPHA`만), main 합치기(full)·release·push·체험판 게시(요청 때).
+- **남은 것**: main 합치기(full)·release·push·체험판 게시(요청 때).
