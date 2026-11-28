@@ -495,6 +495,12 @@ class Fighter:
         """경직·일어서기가 막 끝나 잡히지 않는가(설계 4절: 이어 넣은 잡기가 경직이 풀리는 틱에 들어가지 않게)."""
         return self._grab_guard > 0
 
+    def settle_trail(self) -> None:
+        """이번 틱 step이 담은 마지막 지난 자리를 match가 자리를 고친(붙들기·밀어내기) 뒤의 최종 자리로 바로잡는다.
+        안 그러면 상대에 막혀 밀려난 틱의 잔상이 몸 앞에 그려진다(달리기 점프 최종 검토 I2)."""
+        if self.trail and self.run_jumping():
+            self.trail[-1] = (self.x, self.y, self.anim, self.anim_frame, self.facing)
+
     def run_jumping(self) -> bool:
         """달리다 ↗로 낸 달리기 점프로 떠 있는가(공중 기본기 중 포함). 맞거나 잡혀 air를 벗어나면 거짓."""
         return self.state == "air" and self._run_jump

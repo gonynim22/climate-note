@@ -2313,3 +2313,18 @@ def test_run_jump_ghost_is_clipped_at_the_water_line(edition, hd, k, monkeypatch
     changed = np.any(lit != plain, axis=2)
     surface = (GROUND_Y - edition.arenas["river"].wade.depth) * k
     assert changed[:surface].sum() > 0 and changed[surface:].sum() == 0
+
+
+@pytest.mark.parametrize("hd", [True, False])
+def test_run_jump_ghost_tints_are_reused_on_the_scaled_screen(edition, hd, monkeypatch):
+    """최종 검토 I1: 키운 화면의 장은 부를 때마다 새로 만들어지므로 잔상 실루엣은 장 이름(캐릭터·동작·장·방향·배율·색)으로
+    담아 둔다. 같은 틱을 다시 그리면 실루엣을 새로 칠하지 않는다."""
+    game = _run_jump_match(edition, 15)
+    scene = render.ScenePainter(edition, hd=hd)
+    scene.paint_scaled(game, 3)
+    calls = []
+    real = render.silhouette
+    monkeypatch.setattr(render, "silhouette", lambda frame, color: calls.append(color) or real(frame, color))
+    scene.paint_scaled(game, 3)
+    accent = game.fighters[0].character.accent
+    assert accent not in calls

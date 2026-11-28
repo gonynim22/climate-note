@@ -3716,3 +3716,22 @@ def test_foreign_handshake_swings_over_the_head_and_slams_in_front(climate, fore
     assert (last - left.x) * left.facing > 0                           # 앞에서 놓였다(자리 바뀜 없음)
     until(game, lambda: right.state not in ("held", "fall"), limit=60)
     assert right.x == _landing(x0, left.facing)
+
+
+def test_run_jump_ghosts_stay_behind_a_body_pushed_back_by_the_opponent():
+    """최종 검토 I2: 상대 앞에 내려앉는 달리기 점프에서 밀려난 틱에도 잔상은 몸 뒤(진행 반대쪽)에만 있다.
+    trail은 match가 자리를 고친(_carry·_keep_apart) 뒤의 최종 자리여야 한다."""
+    from ministry_fighter import hud
+    from ministry_fighter.inputs import hold
+    climate = content.load_edition(DATA).characters["climate"]
+    game = Match(climate, climate, intro=False)
+    me = game.fighters[0]
+    seen = 0
+    for direction in (6, 5) + (6,) * 20 + (9,) * 5 + (5,) * 40:     # 20틱 달리면 상대에 막혀 밀려나는 틱이 생긴다
+        game.step(hold(direction), InputFrame())
+        if me.run_jumping():
+            assert me.trail[-1][:2] == (me.x, me.y)
+            for ghost in hud.run_jump_ghosts(me):
+                seen += 1
+                assert ghost.x <= me.x, (game.tick, ghost.x, me.x)
+    assert seen > 0

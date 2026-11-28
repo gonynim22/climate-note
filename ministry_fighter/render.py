@@ -262,19 +262,19 @@ GHOST_CACHE = 32    # 달리기 점프 잔상 실루엣을 담아 두는 수(넘
 _ghost_tints: dict = {}
 
 
-def ghost_tint(frame: QImage, color: str) -> QImage:
-    """달리기 점프 잔상: 그 장의 실루엣을 대표색 한 색으로. (장의 cacheKey, 색)으로 담아 둔다."""
-    key = (frame.cacheKey(), color)
-    tint = _ghost_tints.get(key)
-    if tint is None:
+def ghost_tint(key: tuple, frame, color: str) -> QImage:
+    """달리기 점프 잔상: 그 장의 실루엣을 대표색 한 색으로. 키운 화면의 장은 부를 때마다 새로 만들어지므로 장 이름
+    key(캐릭터·동작·장·방향·배율·그림 종류)와 색으로 담아 두고, 없을 때만 frame()으로 장을 꺼내 칠한다(최종 검토 I1)."""
+    found = _ghost_tints.get((key, color))
+    if found is None:
         if len(_ghost_tints) >= GHOST_CACHE:
             _ghost_tints.clear()
-        tint = _ghost_tints[key] = silhouette(frame, color)
-    return tint
+        found = _ghost_tints[(key, color)] = silhouette(frame(), color)
+    return found
 
 
 def _paint_ghosts(painter: QPainter, fighter, place, unit: int, wade: Wade | None, motion: bool) -> None:
-    """달리기 점프 잔상(hud.run_jump_ghosts)을 몸 밑에 옅은 것부터 깐다. place(ghost)는 (장, 왼쪽, 위).
+    """달리기 점프 잔상(hud.run_jump_ghosts)을 몸 밑에 옅은 것부터 깐다. place(ghost)는 (장 이름, 장 꺼내기, 왼쪽, 위).
     물 무대면 빛 테두리처럼 수면 줄 위로만."""
     ghosts = hud.run_jump_ghosts(fighter, motion)
     if not ghosts:
@@ -283,12 +283,13 @@ def _paint_ghosts(painter: QPainter, fighter, place, unit: int, wade: Wade | Non
     painter.save()
     try:
         for ghost in ghosts:
-            frame, left, top = place(ghost)
+            key, frame, left, top = place(ghost)
+            tint = ghost_tint(key, frame, color)
             if wade is not None:
                 surface = (GROUND_Y - wade.depth) * unit
-                painter.setClipRect(QRect(left, top, frame.width(), max(0, surface - top)))
+                painter.setClipRect(QRect(left, top, tint.width(), max(0, surface - top)))
             painter.setOpacity(ghost.alpha / 255)
-            painter.drawImage(left, top, ghost_tint(frame, color))
+            painter.drawImage(left, top, tint)
     finally:
         painter.restore()
 
@@ -874,7 +875,14 @@ class ScenePainter:
             return atlas.frame(anim, index, facing), x // SUB - camera - origin_x, GROUND_Y - y // SUB - origin_y
 
         frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
-        _paint_ghosts(painter, fighter, lambda g: place(g.x, g.y, g.anim, g.frame, g.facing), 1, wade, motion)
+
+        def ghost_place(g) -> tuple:
+            origin_x, origin_y = atlas.origin(g.facing)
+            return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, 1, "dot"),
+                    lambda: atlas.frame(g.anim, g.frame, g.facing),
+                    g.x // SUB - camera - origin_x, GROUND_Y - g.y // SUB - origin_y)
+
+        _paint_ghosts(painter, fighter, ghost_place, 1, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, 1, wade)
         if wade is None:
@@ -896,7 +904,18 @@ class ScenePainter:
             return frame, (x - origin_x) * k, (y - origin_y) * k
 
         frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
-        _paint_ghosts(painter, fighter, lambda g: place(g.x, g.y, g.anim, g.frame, g.facing), k, wade, motion)
+
+        def ghost_place(g) -> tuple:                  # 장은 실루엣이 담겨 있지 않을 때만 꺼낸다
+            x, y = g.x // SUB - camera, GROUND_Y - g.y // SUB
+            if fine is not None:
+                left, top = fine.place(x, y, g.facing, k)
+                return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, k, "hd"),
+                        lambda: fine.frame(g.anim, g.frame, g.facing, k), left, top)
+            origin_x, origin_y = atlas.origin(g.facing)
+            return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, k, "dot"),
+                    lambda: upscale(atlas.frame(g.anim, g.frame, g.facing), k), (x - origin_x) * k, (y - origin_y) * k)
+
+        _paint_ghosts(painter, fighter, ghost_place, k, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, k, wade)
         if wade is None:

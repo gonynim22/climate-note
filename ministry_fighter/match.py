@@ -208,6 +208,8 @@ class Match:
                 self._note_landing(was, fighter)       # KO로 넘어지던 사람도 끝난 뒤에 쿵
             self._carry_held()                         # 판을 끝낸 잡기도 붙들어 던진다(최종 검토 I1)
             self._keep_apart()
+            for fighter in self.fighters:
+                fighter.settle_trail()
             return
         self._fight(left_frame, right_frame)
 
@@ -266,6 +268,8 @@ class Match:
         self._carry()
         self._carry_held()
         self._keep_apart(places)
+        for fighter in self.fighters:
+            fighter.settle_trail()                # 잔상 자리는 밀려난 뒤의 최종 자리(달리기 점프 최종 검토 I2)
         self._resolve_hits()
         self._move_shots()
         self.clock += 1
