@@ -968,7 +968,7 @@ def test_sticker_geometry_and_clicks(qtbot):
     assert target is not None and target is not sticker
 
 
-def test_sticker_is_hidden_without_theme_and_not_on_mini_cards(qtbot):
+def test_sticker_is_hidden_without_theme_and_small_on_mini_cards(qtbot):
     win = _sticky_win(qtbot)
     win.show()
     qtbot.waitExposed(win)
@@ -982,9 +982,21 @@ def test_sticker_is_hidden_without_theme_and_not_on_mini_cards(qtbot):
     note = next(n for n in db.get_open_sticky_notes() if n["id"] == note_id)
     card = StickyMiniCard(note_id, note["content"], note["color"])
     qtbot.addWidget(card)
+    # 크게 미니 카드(v5.0): 띠 대신 더 작은 같은 스티커만, 움직이는 장식 층은 없다.
+    sticker = card.findChild(QLabel, "holidaySticker")
+    assert sticker is not None and sticker.isHidden()
     card.set_holiday_theme(THEMES["christmas"])
-    assert card.findChild(QLabel, "holidaySticker") is None
+    assert sticker.isVisibleTo(card)
+    assert sticker.width() < ui_holiday_decor.STICKER_LABEL
     assert card.findChildren(DecorationLayer) == []
+    card.set_holiday_theme(None)
+    assert sticker.isHidden()
+
+
+def test_small_sticker_pixmap_keeps_label_margin():
+    small = sticker_pixmap("chuseok", 1.0, 40).toImage()
+    assert (small.width(), small.height()) == (40 + 2 * ui_holiday_decor.STICKER_PAD,) * 2
+    assert sticker_pixmap("chuseok", 1.0).toImage().width() == ui_holiday_decor.STICKER_LABEL
 
 
 def test_sticker_lettering_is_painted_for_hangul_and_constitution(monkeypatch):

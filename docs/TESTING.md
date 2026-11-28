@@ -54,7 +54,7 @@ EXE 내부 Qt DLL의 버전·해시를 검증 환경과 대조하고, 소스 렌
 ```powershell
 .\.venv\Scripts\python.exe tools/verify.py doctor
 .\.venv\Scripts\python.exe tools/verify.py quick
-.\.venv\Scripts\python.exe tools/verify.py quick --tests tests/test_ui_sticky.py tests/test_ui_sticky_panel.py
+.\.venv\Scripts\python.exe tools/verify.py quick --tests tests/test_ui_sticky.py tests/test_ui_sticky_panel.py tests/test_ui_sticky_panel_resize.py tests/test_sticky_panel_heights.py
 .\.venv\Scripts\python.exe tools/verify.py data
 .\.venv\Scripts\python.exe tools/verify.py full
 .\.venv\Scripts\python.exe tools/verify.py release

@@ -58,9 +58,16 @@ SETTING_CALENDAR_POSITION_MODE = "calendar_position_mode"  # corner / free (v3.3
 SETTING_CALENDAR_MOVE_ENABLED = "calendar_move_enabled"  # v3.9a J안부터 읽지 않음. 기존 행·Export 값은 보존
 SETTING_SCHEDULE_ALARM_SEEN_AT = "schedule_alarm_seen_at"  # v4.1: 여기까지의 알림은 처리함(Export 제외)
 SETTING_INTERNET_ACCESS = "internet_access_enabled"  # "1"이면 새 버전 확인. 키 없으면 꺼짐(PC마다 망이 달라 Export 제외)
-# Export에 넣지 않고 Import에서도 쓰지 않는 설정(평문 PIN, 이 PC의 알림 처리 시각)
+# 크게 미니 패널의 노트별 높이 JSON {"<노트 id>": px}(v5.0). 키가 없으면 기본 높이.
+# 노트 ID는 가져오기 때 새로 매겨지므로 Export 제외
+SETTING_STICKY_PANEL_HEIGHTS = "sticky_panel_heights"
+STICKY_PANEL_HEIGHT_DEFAULT = 200  # v4.9까지 미니 카드가 차지하던 높이
+STICKY_PANEL_HEIGHT_MIN = 60
+STICKY_PANEL_HEIGHT_MAX = 800
+# Export에 넣지 않고 Import에서도 쓰지 않는 설정(평문 PIN, 이 PC의 알림 처리 시각 등)
 EXPORT_EXCLUDED_SETTINGS = frozenset({
     SETTING_PRIVACY_PIN, SETTING_SCHEDULE_ALARM_SEEN_AT, SETTING_INTERNET_ACCESS,
+    SETTING_STICKY_PANEL_HEIGHTS,
 })
 
 # v4.1(DB v18): 일정 표에 열만 더한다. 이름 → 고정 SQL(외부 값이 섞이지 않는 상수).
@@ -2307,6 +2314,57 @@ def save_settings(values: dict[str, str]) -> None:
             values.items(),
         )
         conn.commit()
+
+
+def _parse_sticky_panel_heights(raw: str) -> dict[int, int]:
+    """높이 JSON을 {노트 id: 높이}로 읽는다. 깨진 값·항목은 건너뛰고 범위 밖은 맞춘다."""
+    try:
+        data = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    heights = {}
+    for key, value in data.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue  # 항목 하나가 깨져도 나머지 노트 높이는 살린다
+        try:
+            note_id = int(key)
+            height = int(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        heights[note_id] = max(STICKY_PANEL_HEIGHT_MIN, min(STICKY_PANEL_HEIGHT_MAX, height))
+    return heights
+
+
+def get_sticky_panel_heights() -> dict[int, int]:
+    """크게 미니 패널의 노트별 높이. 저장한 적 없는 노트는 들어 있지 않다."""
+    return _parse_sticky_panel_heights(get_setting(SETTING_STICKY_PANEL_HEIGHTS, ""))
+
+
+def save_sticky_panel_height(note_id: int, height: int) -> int:
+    """노트 하나의 미니 패널 높이를 저장하고 맞춘 값을 돌려준다.
+
+    지금 표에 없는 노트(휴지통 비우기로 지운 노트)의 항목은 이때 함께 정리한다.
+    휴지통에 있는 노트는 되살릴 수 있으므로 남긴다.
+    """
+    height = max(STICKY_PANEL_HEIGHT_MIN, min(STICKY_PANEL_HEIGHT_MAX, int(height)))
+    with _connection() as conn:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (SETTING_STICKY_PANEL_HEIGHTS,)
+        ).fetchone()
+        heights = _parse_sticky_panel_heights(row["value"] if row else "")
+        existing = {r["id"] for r in conn.execute("SELECT id FROM sticky_notes").fetchall()}
+        heights = {nid: h for nid, h in heights.items() if nid in existing}
+        heights[int(note_id)] = height
+        value = json.dumps({str(nid): h for nid, h in sorted(heights.items())},
+                           separators=(",", ":"))
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+            (SETTING_STICKY_PANEL_HEIGHTS, value),
+        )
+        conn.commit()
+    return height
 
 
 def opacity_percent(value) -> int:

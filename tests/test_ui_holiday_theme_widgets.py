@@ -8,6 +8,7 @@ from datetime import date
 
 import pytest
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 import database as db
@@ -315,55 +316,65 @@ def test_side_panels_apply_and_keep_theme_after_reload(app_dir, qtbot):
     sticky_panel.set_holiday_theme(THEMES["christmas"])
     sticky_panel.reload()
     assert len(sticky_panel._cards) == 2
-    assert all("#DCEBDD" in card._strip.styleSheet() for card in sticky_panel._cards)
-    sticky_panel.reload()
-    assert all("#DCEBDD" in card._strip.styleSheet() for card in sticky_panel._cards)
+    assert all(card._sticker.isVisibleTo(card) for card in sticky_panel._cards)
+    sticky_panel.reload()  # 다시 만든 카드도 스티커
+    assert all(card._sticker.isVisibleTo(card) for card in sticky_panel._cards)
 
     # 테마가 끝나면 카드가 저장색으로 돌아온다.
     dday_panel.set_holiday_theme(None)
     assert ["#46679C" in dday_panel._cards[0].styleSheet(),
             "#2E8F6E" in dday_panel._cards[1].styleSheet()] == [True, True]
     sticky_panel.set_holiday_theme(None)
-    assert all("#F8F26F" in card._strip.styleSheet() for card in sticky_panel._cards)
+    assert all(card._sticker.isHidden() for card in sticky_panel._cards)
 
 
-def test_sticky_mini_card_changes_only_strip(app_dir, qtbot, monkeypatch):
+def test_sticky_mini_card_holiday_adds_only_corner_sticker(app_dir, qtbot, monkeypatch):
+    """크게 미니 카드는 띠가 없어(v5.0) 테마를 오른쪽 아래 구석 스티커로만 보인다(사용자 선택 가안)."""
+    from ui_sticky_panel import MINI_STICKER_BOX, MINI_STICKER_INSET
+    from ui_holiday_decor import STICKER_PAD
+
     note_id = db.create_sticky_note("memo")
     card = StickyMiniCard(note_id, "<p>본문</p>", db.DEFAULT_STICKY_COLOR)
     qtbot.addWidget(card)
+    card.resize(276, 200)
     body_before = card.styleSheet()
     html_before = card.text_edit.toHtml()
-    strip_before = card._strip.styleSheet()
+    assert card._sticker.isHidden()
 
     _forbid_db_writes(monkeypatch)
     card.set_holiday_theme(THEMES["liberation"])
-    assert "#FBE3EA" in card._strip.styleSheet()
+    label = MINI_STICKER_BOX + 2 * STICKER_PAD
+    assert card._sticker.isVisibleTo(card)
+    assert card._sticker.size().width() == label
+    assert card._sticker.geometry().bottomRight().x() == card.width() - MINI_STICKER_INSET - 1
+    assert card._sticker.geometry().bottomRight().y() == card.height() - MINI_STICKER_INSET - 1
+    assert card._sticker.testAttribute(Qt.WA_TransparentForMouseEvents)
     assert card.styleSheet() == body_before
     assert card.text_edit.toHtml() == html_before
     assert not card.text_edit.document().isModified()
 
+    card.set_panel_height(120)  # 높이를 바꾸면 구석을 따라간다
+    assert card._sticker.geometry().bottom() == 120 - MINI_STICKER_INSET - 1
+
     card.set_holiday_theme(None)
-    assert card._strip.styleSheet() == strip_before
+    assert card._sticker.isHidden()
+    assert card.styleSheet() == body_before
 
 
-def test_sticky_mini_card_delete_icon_follows_band_icon(app_dir, qtbot):
-    """어두운 띠(추석)에서 8px 띠 위의 삭제(X)가 묻히지 않게 band_icon 색으로 다시 그리고, 테마가 끝나면 되돌린다."""
+def test_sticky_mini_card_close_button_is_same_in_every_theme(app_dir, qtbot, monkeypatch):
+    """띠가 없어 X는 노트 바탕 위에 있으므로 테마 색으로 바꾸지 않는다. 스티커와 겹쳐도 X가 위다."""
+    import ui_sticky_panel
+    monkeypatch.setattr(ui_sticky_panel, "motion_allowed", lambda: False)
     note_id = db.create_sticky_note("memo")
-    card = StickyMiniCard(note_id, "", db.DEFAULT_STICKY_COLOR)
+    card = StickyMiniCard(note_id, "", db.DEFAULT_STICKY_COLOR, panel_height=60)
     qtbot.addWidget(card)
-    default = _opaque_colors(card.delete_btn.icon(), 16)
-    assert default and not all(_close(c, "#FFFFFF", 20) for c in default)
-
-    card.set_holiday_theme(THEMES["chuseok"])              # 추석 band_icon은 흰색
-    themed = _opaque_colors(card.delete_btn.icon(), 16)
-    assert themed and all(_close(c, "#FFFFFF", 20) for c in themed)
-    card.set_holiday_theme(THEMES["christmas"])            # 밝은 띠: 그 테마의 band_icon 색
-    colors = _opaque_colors(card.delete_btn.icon(), 16)
-    assert colors and all(_close(c, THEMES["christmas"].band_icon, 20) for c in colors)
-
-    card.set_holiday_theme(None)
-    restored = _opaque_colors(card.delete_btn.icon(), 16)
-    assert restored and not all(_close(c, "#FFFFFF", 20) for c in restored)
+    card.resize(276, 60)
+    card.delete_btn.reveal(True)
+    plain = card.delete_btn.grab().toImage()
+    card.set_holiday_theme(THEMES["chuseok"])
+    assert card.delete_btn.grab().toImage() == plain
+    children = card.children()
+    assert children.index(card.delete_btn) > children.index(card._sticker)  # 쌓는 순서: X가 위
 
 
 def test_mini_card_color_change_during_theme_saves_and_restores(app_dir, qtbot):
@@ -375,9 +386,10 @@ def test_mini_card_color_change_during_theme_saves_and_restores(app_dir, qtbot):
 
     saved = next(n for n in db.get_open_sticky_notes() if n["id"] == note_id)
     assert saved["color"] == "#D0FFF1"
-    assert "#DCEBDD" in card._strip.styleSheet()
+    assert "208,255,241" in card.styleSheet()  # 바탕은 저장색 그대로, 테마는 스티커만
+    assert card._sticker.isVisibleTo(card)
     card.set_holiday_theme(None)
-    assert "#A8F0DC" in card._strip.styleSheet()
+    assert "208,255,241" in card.styleSheet() and card._sticker.isHidden()
 
 
 # ── 메인 창 연결 ─────────────────────────────────────────────────────
@@ -482,7 +494,7 @@ def test_large_mode_panels_get_theme_and_hidden_windows_keep_it(monkeypatch, win
     QApplication.processEvents()
     assert win._sticky_side_panel is not None and win._dday_side_panel is not None
     assert win._sticky_side_panel._cards
-    assert all("#DCEBDD" in c._strip.styleSheet() for c in win._sticky_side_panel._cards)
+    assert all(c._sticker.isVisibleTo(c) for c in win._sticky_side_panel._cards)  # 띠 대신 구석 스티커(v5.0)
     assert win._dday_side_panel._cards
     assert all("#1D4A3A" in c.styleSheet() for c in win._dday_side_panel._cards)
 
@@ -493,12 +505,12 @@ def test_large_mode_panels_get_theme_and_hidden_windows_keep_it(monkeypatch, win
     other_dday = db.create_dday_widget("시험", "2030-02-01", color="#2E8F6E")
     win._load_open_dday_widgets()
     assert "#1D4A3A" in win._dday_windows[other_dday].container.styleSheet()
-    assert all("#DCEBDD" in c._strip.styleSheet() for c in win._sticky_side_panel._cards)
+    assert all(c._sticker.isVisibleTo(c) for c in win._sticky_side_panel._cards)
 
     # 테마가 끝나면 패널 카드도 저장색이다.
     db.save_setting(db.SETTING_HOLIDAY_THEME_ENABLED, "0")
     win._holiday_theme.refresh()
-    assert all("#DCEBDD" not in c._strip.styleSheet() for c in win._sticky_side_panel._cards)
+    assert all(c._sticker.isHidden() for c in win._sticky_side_panel._cards)
     assert all("#1D4A3A" not in c.styleSheet() for c in win._dday_side_panel._cards)
     assert note_id in win._sticky_windows and widget_id in win._dday_windows
 

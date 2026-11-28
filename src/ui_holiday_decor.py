@@ -292,24 +292,26 @@ def _draw_badge(painter: QPainter, badge: hd.Badge, rect: QRectF) -> None:
     painter.restore()
 
 
-def sticker_pixmap(key: str, dpr: float = 1.0) -> QPixmap:
-    """스티키 스티커: sticker.svg + 글자(STICKER_BADGES)를 56px로 그려 -6° 기울인 투명 QPixmap.
+def sticker_pixmap(key: str, dpr: float = 1.0, box: int = STICKER_BOX) -> QPixmap:
+    """스티키 스티커: sticker.svg + 글자(STICKER_BADGES)를 box(기본 56)px로 그려 -6° 기울인 투명 QPixmap.
 
-    그림 크기는 STICKER_LABEL(사방 STICKER_PAD 여유). 글자는 SVG <text>가 아니라 QPainter로 그린다.
+    그림 크기는 box + 2 × STICKER_PAD(사방 여유). 글자는 SVG <text>가 아니라 QPainter로 그린다.
+    크게 미니 카드는 더 작은 box로 같은 그림을 쓴다(v5.0).
     그림이 없거나 읽지 못하면 같은 크기의 빈 그림을 돌려준다(꾸미기일 뿐이라 화면을 막지 않는다).
     """
     dpr = max(float(dpr), 1.0)
-    pix = _blank_pixmap(STICKER_LABEL, STICKER_LABEL, dpr)
+    label = box + 2 * STICKER_PAD
+    pix = _blank_pixmap(label, label, dpr)
     renderer = _renderer_for({}, hd.sticker_asset(key))
     if renderer is None:
         return pix
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-    painter.translate(STICKER_LABEL / 2, STICKER_LABEL / 2)
+    painter.translate(label / 2, label / 2)
     painter.rotate(STICKER_ANGLE)
-    painter.translate(-STICKER_BOX / 2, -STICKER_BOX / 2)
-    k = STICKER_BOX / hd.STICKER_DESIGN
+    painter.translate(-box / 2, -box / 2)
+    k = box / hd.STICKER_DESIGN
     painter.scale(k, k)
     renderer.render(painter, QRectF(0, 0, hd.STICKER_DESIGN, hd.STICKER_DESIGN))
     for badge in hd.STICKER_BADGES.get(key, ()):
@@ -318,13 +320,13 @@ def sticker_pixmap(key: str, dpr: float = 1.0) -> QPixmap:
     return pix
 
 
-def make_sticker_label(parent: QWidget) -> QLabel:
+def make_sticker_label(parent: QWidget, box: int = STICKER_BOX) -> QLabel:
     """스티커를 얹을 투명 레이블. 마우스를 통과시켜 본문 편집·크기 조절을 가로채지 않는다."""
     label = QLabel(parent)
     label.setObjectName("holidaySticker")
     label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
     label.setStyleSheet("background: transparent;")
-    label.setFixedSize(STICKER_LABEL, STICKER_LABEL)
+    label.setFixedSize(box + 2 * STICKER_PAD, box + 2 * STICKER_PAD)
     label.hide()
     return label
 
