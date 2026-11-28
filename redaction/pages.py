@@ -143,7 +143,8 @@ def to_rgb(image: QImage) -> np.ndarray:
     image = image.convertToFormat(QImage.Format_RGB888)
     width, height = image.width(), image.height()
     rows = np.frombuffer(image.constBits(), np.uint8).reshape(height, image.bytesPerLine())
-    return np.ascontiguousarray(rows[:, :width * 3].reshape(height, width, 3))
+    # 반드시 사본이다. 줄 끝 채움이 없는 폭에서는 잘라 낸 배열이 QImage 버퍼를 그대로 가리켜, 그림이 지워진 뒤 읽으면 죽는다
+    return rows[:, :width * 3].reshape(height, width, 3).copy()
 
 
 def _pixel_rect(rect, width, height):

@@ -13,6 +13,11 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--hwp-conver
     from hwp_conversion_worker import worker_main
     sys.exit(worker_main(sys.argv[2:]))
 
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--redaction-worker":
+    # 개인정보 가림 worker (걷어낼 때 이 갈래를 지운다). DB/salt/트레이/단일 인스턴스 잠금에 접근하지 않는다.
+    from redaction.worker import worker_main
+    sys.exit(worker_main(sys.argv[2:]))
+
 import os
 import atexit
 import sqlite3

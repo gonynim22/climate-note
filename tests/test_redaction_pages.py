@@ -218,3 +218,13 @@ def test_to_rgb_puts_transparency_on_white(tmp_path):
     array = pages.to_rgb(image)
     assert array.shape == (300, 400, 3) and array.dtype == np.uint8
     assert tuple(array[20, 20]) == (255, 255, 255) and array[125, 150, 0] > 200 and array[125, 150, 1] < 80
+
+
+def test_to_rgb_owns_its_pixels():
+    """배열이 QImage의 버퍼를 빌려 쓰면 그림이 지워진 뒤 읽다가 프로세스가 죽는다(줄 채움이 없는 폭에서, 2026-11-28 worker 충돌)."""
+    image = QImage(400, 300, QImage.Format_RGB32)        # 400×3 = 1200바이트: 줄 끝 채움이 없다
+    image.fill(QColor(10, 20, 30))
+    array = pages.to_rgb(image)
+    assert array.flags.owndata and array.base is None
+    del image
+    assert tuple(array[299, 399]) == (10, 20, 30)
