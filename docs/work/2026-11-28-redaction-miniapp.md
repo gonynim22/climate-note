@@ -58,6 +58,51 @@
   - worker 최대 메모리(프로세스 확약 최대, Job 기록): A4 200dpi 10쪽에서 약 940~960MB. 별도 프로세스이고 창을 닫거나 숨기면 돌려준다. 본체가 드는 쪽 그림은 10쪽에 4~6MB. 사무용 PC(8GB)에서 부담이 되는지는 실기 확인이 필요하다. 줄이려면 PDF 해상도를 150dpi로 내리는 길이 있다(정확도와 맞바꿈, 재지 않음).
   - 재지 못한 것: 가림을 열지 않았을 때의 앱 시작 시간(EXE가 11MB 커졌다. `redaction` 등록은 창·모델 모듈을 불러오지 않음을 시험으로 확인).
 
+## 구현하며 내가 정한 것(전체)
+
+설계·계획과 다르게 했거나 설계가 정하지 않아 내가 정한 것이다. 각 줄 끝은 틀렸을 때의 값이다. 사용자 확인이 필요한 것은 맨 아래 '미해결과 인계'에 따로 적었다.
+
+- T3→T6/T8: Mark를 dict로 주고받음 — Ruling: dataclasses.asdict / Mark(**d)로 한다(rect는 list→tuple) — 계획이 변환 함수를 정하지 않음 — 틀리면 runner·worker 한 곳씩 고침.
+- Task 0: Ruling: PDF 주석·입력란이 그려지지 않음을 확인 — 설계는 사용자에게 묻게 했으나 멈추지 않고 '알리고 계속'으로 만든 뒤 보고 때 묻는다 — '받지 않기'가 답이면 pages.open_source 한 갈래와 시험 하나를 바꾼다.
+- Task 2: Ruling: MANIFEST의 출처는 저장소 주소만 적고 개정 해시·파일별 URL은 비움(내려받기 기록에서 찾지 못함) — 지어내지 않는다 — 과제 9·10에서 보류 과제로 남기고 모델 카드로 확인.
+- Task 2: Ruling: find_spans는 확실한 것끼리만 합치고 확인 필요는 확실과 겹치지 않는 것만 남긴다 — 실험의 ctx_auto 수치와 같게 하려고 — 겹친 확인 필요 조각이 사라져도 확실 구간이 이미 덮는다.
+- Task 3: Ruling: 계획의 디코딩 예시 좌표 (68,52,132,116)는 산수 오류 — 식대로 (84,68)~(116,100)로 시험 — 틀려도 시험 수치뿐.
+- Task 4: Ruling: 계획의 RecognizedBoxes(skew, straight_size) 대신 turned 튜플 + skew 속성 + to_source(x, y)로 함 — 엔진이 줄여 읽고(scale) 끝 띠를 자르는(trim) 경우까지 정확히 되돌리려면 크기만으로는 모자람 — 설계의 '각도·세운 크기를 함께 돌려주기'와 뜻이 같고 판독은 그대로(기존 302개 통과). 틀리면 layout.RecognizedBoxes 한 곳.
+- Task 4: Ruling: PageText는 boxes+skew 대신 quads(넣은 그림 좌표의 네 귀)를 든다 — 본체가 되돌림 식을 몰라도 구간→네모를 계산 — 틀리면 textmap 한 파일.
+- Task 5: Ruling: Source에 hidden(입력란·주석 흔적) 필드를 더함 — 과제 0 ruling('알리고 계속')의 구현 — 사용자가 '받지 않기'를 고르면 open_source에서 hidden이 있을 때 RedactionError를 내면 된다.
+- Task 5: Ruling: 원본 변경 검사를 pages.export 안에도 넣음(계획은 worker 시험에만 적음) — 어느 경로로 불러도 바뀐 원본으로 결과를 만들지 않게.
+- Task 6: Ruling: worker 쪽 통로는 QLocalSocket 대신 pywin32(CreateFile·ReadFile·PeekNamedPipe)로 QLocalServer의 이름 있는 파이프에 붙는다 — 'go' 전에 Qt를 초기화하지 않으려고(파일 변환 worker와 같은 순서) — 틀리면 worker._Channel 한 클래스.
+- Task 6: Ruling: 계획의 시험용 환경 변수(TEST_LIMIT·TEST_STALL)를 넣지 않음 — 제품 코드에 시험 갈래를 두지 않는다. 읽지 못하는 쪽은 실제로 한도를 넘는 가늘고 긴 줄 PDF로, 시간 초과는 worker_command를 조용한 프로세스로 바꿔 시험.
+- Task 6: Ruling: runner에 export_progress 신호와 'stop 뒤 조용히 다시 열기'를 더함 — 창이 이어 읽기·내보내기 때 다시 열기를 몰라도 되게 — 계획의 창 쪽 open+read_from 호출은 read_from만으로 바뀐다(과제 8 시험에 반영).
+- Task 6: Ruling: worker는 읽기가 끝나도 살아 있다(내보내기용). 엔진·모델은 읽기 함수가 끝나면 놓는다 — onefile EXE에서 worker를 다시 띄우는 몇 초를 아끼려고 — 창이 떠 있는 동안 worker 메모리(파이썬·Qt·onnxruntime 적재분)가 남는다. 과제 10에서 잰다.
+- Task 8: Ruling: 가림 네모를 좌우로 상자 높이의 0.5배 넓힘(textmap.SIDE) — 실제 화면에서 번호 끝 글자가 상자 밖에 남았다(글자 자리가 폭 어림이라). 설계는 '사용자가 손잡이로 고친다'였지만 '모두 가리기' 뒤에 끝자리가 보이면 반목표('다 가렸다고 믿게') 위반 — 값은 이웃 글자를 반 자쯤 더 가리는 것.
+- Task 8: Ruling: 확실히 잡은 3자 이상 이름이 같은 쪽 글에 또 나오면 그것도 확실로 잡는다(detect._repeated_names, 낱말 경계 확인) — 실제 화면에서 '기안 박서연'이 남았다. 실험에 없던 규칙이라 과제 10에서 실제 문서 877쪽으로 헛가림을 다시 잰다 — 틀리면 그 함수 호출 한 줄을 뺀다.
+- Task 8: Ruling: '같은 글자 모두 가리기'는 줄마다가 아니라 목록 아래 단추 하나(고른 줄에 적용) — 250px 목록에 줄마다 단추를 둘 자리가 없다.
+- Task 8: Ruling: Esc로 창을 닫지 않는다(글자 따기 창과 다름) — 닫으면 고친 내용을 버리므로 잘못 누른 Esc가 작업을 날린다.
+- Task 8: Ruling: 창이 열린 채 다른 파일을 끌어 넣으면 받지 않는다(넣기·끝 화면에서만 받음) — 보던 문서를 말없이 버리지 않게.
+- Task 8: Ruling: 이어 읽기는 runner.read_from만 부른다(계획은 open + read_from) — 과제 6 ruling에 따라 runner가 조용히 다시 연다.
+- Task 9: Ruling: 아이콘 색은 계획·시안의 빨강이 아니라 회청(#8593A3→#3E4C59) — docs/agent-guides/UI.md가 '빨강 계열은 오류·공휴일 색과 겹치므로 쓰지 않는다'고 정함. 사용 중인 청록·파랑·초록·보라·주황·남색과 겹치지 않는다 — 색을 바꾸려면 icon.svg와 시험의 두 색.
+- Task 9: Ruling: 모델 라이선스 원문을 내려받지 않음(내려받기는 사용자 허락이 필요) — Apache-2.0은 저장소에 이미 있는 일반 원문(licenses/cryptography-LICENSE.APACHE.txt)을 복사, YuNet의 MIT 원문과 개정 해시는 MODEL-ATTRIBUTION.txt에 '미확보'로 적고 보류 과제로 남김. screen_text/models/LICENSE는 PaddlePaddle 저작권 줄이 있어 쓰지 않음.
+- Task 9: Ruling: 기존 시험 넷을 고침 — 주머니 높이 표(7·8개 = 500), 정부대전 등록부 순서(가림이 사이에 들어감), 글자 따기 타일 시험의 주머니 높이(등록 수로 계산), 'screen_text는 등록부만 import' 시험에 redaction/ 예외 — 가림이 글자 따기 엔진을 빌려 쓰는 것은 설계가 정한 것.
+- Task 10: Ruling: release·교대 검증(Step 6)을 최종 검토와 그 고침 뒤로 미룸 — 검토에서 코드가 바뀌면 EXE를 다시 만들어야 하고 release는 약 50분이다 — 순서만 바뀌고 빠지는 검사는 없다.
+- Final: Ruling: 읽는 중의 60초 무응답·worker 비정상 종료는 계속 치명 실패로 둔다(문서와 고친 내용을 버림) — 남은 쪽을 읽을 수 없는 문서를 '다 읽은 것'처럼 내보내게 두지 않으려고. 쪽 단위 45초 제한과 모델 적재 뒤 신호로 보통의 느린 쪽은 여기까지 오지 않는다 — 틀리면 느린 PC에서 긴 문서를 읽다 고친 내용을 잃는다
+- Final: Ruling: 같은 사용자 계정의 다른 프로세스가 파이프에 먼저 붙는 것은 Job 가입 여부로만 가른다(붙은 뒤의 내용 암호화·서명은 하지 않음) — 같은 계정의 악성 프로세스는 원본 파일을 직접 읽을 수 있어 얻는 것이 없다 — 틀리면 같은 계정 안에서의 엿보기
+- Final: Ruling: 본체 강제 종료 때 남는 작업 폴더(.climatenote-redact-…)를 다음 실행에서 찾아 지우지 않는다 — 이 실행이 만든 것인지 확인할 길 없이 남의 폴더를 지울 위험. 안에는 가린 결과만 있다 — 틀리면 저장 폴더에 빈/부분 결과 폴더가 남는다
+
+미룬 사소(고치지 않음):
+
+- Task 3: minor: 같은 얼굴에 겹친 상자 1개(실험과 같음, IoU 0.3 미만의 큰·작은 상자). 포함 관계로 지우는 규칙은 넣지 않음.
+- Task 8: minor: 내보내기 저장 위치 바꾸기 단추가 화면에 없다(기본은 원본 폴더, _open_dialog(folder=True)는 구현됨). 설계의 '바꿀 수 있다'를 과제 9~10에서 단추로 잇거나 final review에서 판단.
+- Task 8: note: 위 minor(저장 위치 단추)는 같은 과제 안에서 구현함(RED→GREEN, test_save_folder_can_be_changed_before_export). 범례는 아래 줄로 옮겨 800px 화면에 맞춤.
+- Final: minor (deferred): PDF 쪽 크기를 정수 포인트로만 보존(±1pt)
+- Final: minor (deferred): 네트워크 드라이브(UNC) 경로를 받으면서 '이 PC 안에서만'이라고 안내. Windows 파일 창의 섬네일 캐시는 보장 밖
+- Final: minor (deferred): 다른 쪽의 동작을 되돌려도 그 쪽으로 가지 않는다
+- Final: minor (deferred): 그리기 모드에서 기존 상자 안에서는 새 상자를 시작하지 못한다
+- Final: minor (deferred): 붙어 쓴 다른 종류(홍길동010-2345-6789)가 한 구간(이름)이 된다(가려지기는 한다)
+- Final: minor (deferred): 작업 폴더가 Windows 숨김 속성이 아니다(이름만 점으로 시작)
+- Final: minor (deferred): 이름 모델의 400조각 경계에서 이름이 끊길 수 있다(재지 못함)
+- Final: minor (deferred): 쪽당 45초 제한을 실제로 넘기는 쪽을 만든 시험이 없다
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
