@@ -121,7 +121,9 @@
 ## 미해결과 인계
 
 - 사용자 결정(2026-11-28): PDF 입력란·주석은 "알리고 계속"으로 확정. 코드는 그대로다.
-- 남은 문제 / 수동 확인: 모델 권리 원문·개정 해시(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
+- 사용자 허락(2026-11-28)으로 YuNet 라이선스 원문을 받음: `https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/LICENSE`, 1,085바이트, MIT, 저작권 줄 `Copyright (c) 2020 Shiqi Yu`, SHA-256 `c83b8120…aba958`. 빈 임시 폴더에 받아 내용을 읽은 뒤 `redaction/licenses/YuNet-LICENSE.txt`로 넣고 `.gitattributes`에 바이트 보존 줄을 더함.
+- 모델 파일의 공급 저장소 개정 확인(파일을 다시 받지 않고 저장소 정보만 읽음): `ner.onnx`는 Hugging Face 개정 `1e75c01e…`의 `onnx/model_int8.onnx`와 SHA-256이 같고, `tokenizer.json`·`ner_config.json`은 같은 개정의 `tokenizer.json`·`config.json`과 git blob 해시가 같다. `face.onnx`는 opencv_zoo 개정 `48b10fa5…`의 LFS 기록(SHA-256·크기)과 같다(그 파일을 마지막으로 바꾼 개정은 `f12e1279…`, 2023-06-06). MANIFEST에 `path`·`revision`을 더했다. 이름·주소 모델 저장소에는 LICENSE·NOTICE 파일이 없고 모델 카드 표시(apache-2.0)만 있다. 시험은 먼저 실패를 본 뒤 고침(`test_license_catalog_lists_redaction_models`, `test_manifest_matches_bundled_files`). `quick` `20261128-202324-a10e8ea600` 통과(가림 앱·찾기·라이선스 창·묶기·보안 규칙 시험 파일 다섯). EXE는 다시 만들지 않았다(중간 빌드 `83F579C4…`에는 이 원문이 없다).
+- 남은 문제 / 수동 확인: 이름·주소 모델의 권리 증빙은 모델 카드 표시뿐·SBOM 반영(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
 - 변경한 정본 문서: `docs/REDACTION.md`(새 계약), `AGENTS.md`, `docs/agent-guides/MINI_APPS.md`·`UI.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/SCREEN_TEXT.md`, `README_detail.md`, `docs/RELEASE_HISTORY.md`.
 - 다음 행동: release와 이전 EXE 교대 검증, 그 뒤 main 합치기는 사용자 결정.
 - 배포·커밋·push 여부: `feat/redaction`에만 커밋. push·main 합치기는 하지 않음.

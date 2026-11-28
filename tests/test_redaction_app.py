@@ -88,6 +88,9 @@ def test_license_catalog_lists_redaction_models(tmp_path):
             assert filename.startswith("redaction/")
     assert "Apache-2.0" in by_id["redaction-name-model"]["license"] and "CC BY 4.0" in by_id["redaction-name-model"]["license"]
     assert "MIT" in by_id["redaction-face-model"]["license"]
+    assert "redaction/licenses/YuNet-LICENSE.txt" in by_id["redaction-face-model"]["files"]
+    yunet = (ROOT / "redaction/licenses/YuNet-LICENSE.txt").read_text(encoding="utf-8")
+    assert yunet.startswith("MIT License") and "Copyright (c) 2020 Shiqi Yu" in yunet   # 공급자 원문(저작권 줄 포함)
     (tmp_path / "licenses").mkdir()
     (tmp_path / "licenses/components.json").write_text("[]", encoding="utf-8")
     assert license_entries(tmp_path) == []                                          # 폴더가 없으면 고지도 빠진다
@@ -98,6 +101,9 @@ def test_manifest_matches_bundled_files():
     manifest = json.loads((ROOT / "redaction/models/MANIFEST.json").read_text(encoding="utf-8"))
     assert {entry["role"] for entry in manifest["files"]} == {"ner", "tokenizer", "ner_config", "face"}
     assert all((ROOT / "redaction/models" / entry["name"]).stat().st_size == entry["size"] for entry in manifest["files"])
+    for entry in manifest["files"]:                                                 # 공급 저장소의 어느 개정과 같은 파일인지 적는다
+        assert len(entry["revision"]) == 40 and set(entry["revision"]) <= set("0123456789abcdef"), entry["name"]
+        assert entry["path"], entry["name"]
 
 
 def test_build_spec_includes_redaction_data_only_with_screen_text(tmp_path):

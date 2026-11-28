@@ -25,6 +25,7 @@
     ],
     "files": [
       "redaction/licenses/MODEL-ATTRIBUTION.txt",
+      "redaction/licenses/YuNet-LICENSE.txt",
       "redaction/models/MANIFEST.json"
     ]
   }
