@@ -2,6 +2,7 @@
 
 계약은 docs/REDACTION.md를 따른다. 읽은 쪽 그림·글자·상자는 실행 중 메모리에만 있고 창을 닫으면 버린다.
 파일을 풀고 읽는 일은 별도 프로세스(redaction.runner)가 한다. 숨김·잠금 때는 그 프로세스를 끝내고 고친 내용은 남긴다.
+쪽 그림은 눌러 담은 채 들고 보는 쪽만 푼다. 뒤에서 다른 쪽이 도착해도 보고 있는 쪽의 캔버스는 건드리지 않는다.
 """
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
 from app_paths import resource_root
 from redaction import textmap
 from redaction.canvas import LABELS, MAYBE_COLOR, SURE_COLOR, PageCanvas
-from redaction.marks import MANUAL, MarkSet
+from redaction.marks import MarkSet
 from redaction.runner import RedactionRunner
 from ui_mini_app_frame import MiniAppTitleBar
 
@@ -30,7 +31,10 @@ WARNING_TEXT = "자동 찾기는 놓칠 수 있습니다. 내보내기 전에 �
 UNREAD_TEXT = "이 쪽은 자동으로 읽지 못했습니다. 직접 가려 주세요."
 READING_TEXT = "읽는 중"
 NOTHING_MASKED_TEXT = "가린 곳이 없습니다"
-HIDDEN_TEXT = "이 PDF의 {what}은(는) 화면에 보이지 않고 결과에서도 빠집니다."
+AFTER_READING_TEXT = "모든 쪽을 읽은 뒤에 쓸 수 있습니다"
+EXPORT_STOPPED_TEXT = "창이 숨겨져 내보내기를 멈췄습니다. 다시 내보내 주세요."
+HIDDEN_TEXT = "이 PDF의 {what}은(는) 화면에 보이지 않고 결과에서도 빠집니다. 주석으로 덮어 둔 곳이 있었다면 드러나 보일 수 있으니 확인하세요."
+UNCHECKED_TEXT = "이 PDF에는 입력란·주석이 있는지 확인하지 못한 부분이 있습니다. 화면에 보이는 것만 결과에 들어갑니다."
 STYLE = """
     QWidget { color:#292C33; }
     QWidget#redactionSurface { background:#FDFDFB; border-radius:16px; }
@@ -89,7 +93,8 @@ class RedactionWindow(QWidget):
         self.output_directory = None
         self._path = None
         self._page_count = 0
-        self._pages = {}              # 쪽 → {"image", "status", "text"}
+        self._pages = {}              # 쪽 → {"picture": 눌러 담은 쪽 그림, "status", "text"}
+        self._shown = (None, None)    # (쪽, 풀어 둔 그림): 보는 쪽 하나만 풀어 둔다
         self._hidden = ()
         self._read_done = False
         self._reading = False         # worker가 읽는 중(멈추면 거짓)
@@ -97,6 +102,7 @@ class RedactionWindow(QWidget):
         self._message = ""            # 확인 화면에 띄울 알림(실패 등)
         self._filling = False
         self._dialog = None
+        self._saved_folder = None
         self._placed = False
         self._drag_origin = None
         self._build()
@@ -236,6 +242,7 @@ class RedactionWindow(QWidget):
         self.found_tree.setRootIsDecorated(False)
         self.found_tree.setIndentation(14)
         self.found_tree.setAccessibleName("찾은 곳 목록")
+        self.found_tree.installEventFilter(self)
         self.found_tree.itemClicked.connect(self._on_item_clicked)
         self.found_tree.itemChanged.connect(self._on_item_changed)
         self.found_tree.currentItemChanged.connect(lambda *_: self._sync_buttons())
@@ -333,7 +340,7 @@ class RedactionWindow(QWidget):
         self.leftover_label = QLabel("", self.done_page)
         self.leftover_label.setObjectName("redactionNotice")
         self.review_again_button = QPushButton("다시 보기", self.done_page)
-        self.review_again_button.clicked.connect(self._review_again)
+        self.review_again_button.clicked.connect(self._show_review)
         leftover.addWidget(self.leftover_label, 1)
         leftover.addWidget(self.review_again_button)
         page.addLayout(leftover)
@@ -372,6 +379,7 @@ class RedactionWindow(QWidget):
         self._reading = False
         if self._exporting:
             self._exporting = False
+            self._message = EXPORT_STOPPED_TEXT
             self._show_review()
 
     def fit_to_screen(self, available=None):
@@ -413,9 +421,9 @@ class RedactionWindow(QWidget):
         self._path = Path(paths[0])
         self.output_directory = self._path.parent
         self._reading = True
+        self._show_busy("파일을 읽는 중입니다", 0, 0)       # runner가 그 자리에서 실패를 알릴 수 있으니 화면을 먼저 바꾼다
         self._runner.open(self._path)
         self._runner.read_from(0)
-        self._show_busy("파일을 읽는 중입니다", 0, 0)
 
     def dragEnterEvent(self, event):
         if self.stack.currentWidget() in (self.drop_page, self.done_page) and any(url.isLocalFile() for url in event.mimeData().urls()):
@@ -464,6 +472,7 @@ class RedactionWindow(QWidget):
         self.output_directory = None
         self._page_count = 0
         self._pages = {}
+        self._shown = (None, None)
         self._hidden = ()
         self._read_done = self._reading = self._exporting = False
         self._message = ""
@@ -471,19 +480,31 @@ class RedactionWindow(QWidget):
         self.canvas.set_page(None, [])
         self._fill_tree()
 
+    def _all_pages_arrived(self):
+        return self._page_count > 0 and all(index in self._pages for index in range(self._page_count))
+
     def _resume(self):
         """숨겨졌다 다시 보일 때: 덜 읽은 문서는 남은 쪽부터 이어 읽는다."""
         if self._path is None or self._read_done or self._reading or self._exporting:
             return
-        missing = next((index for index in range(max(1, self._page_count)) if index not in self._pages), None)
-        if missing is None:
+        if self._all_pages_arrived():
+            self._read_done = True         # 마지막 쪽까지 받고 끝 알림만 못 받은 채 숨겨졌다: 다 읽은 것이다
+            self._refresh()
             return
+        missing = next(index for index in range(max(1, self._page_count)) if index not in self._pages)
         self._reading = True
-        self._runner.read_from(missing)
         if not self._pages:
             self._show_busy("파일을 읽는 중입니다", 0, self._page_count)
-        else:
+        self._runner.read_from(missing)
+        if self._pages and self.stack.currentWidget() is self.review_page:
             self._refresh()
+
+    def _page_image(self, index):
+        """그 쪽의 풀어 낸 그림. 보는 쪽 하나만 풀어 둔다."""
+        if self._shown[0] != index:
+            page = self._pages.get(index)
+            self._shown = (index, None if page is None else page["picture"].image())
+        return self._shown[1]
 
     # ── runner 신호 ──
     def _on_opened(self, info):
@@ -492,27 +513,31 @@ class RedactionWindow(QWidget):
         if self.stack.currentWidget() is self.busy_page and not self._exporting:
             self._show_busy("파일을 읽는 중입니다", 0, self._page_count)
 
-    def _on_page(self, index, image, found, text, status):
+    def _on_page(self, index, picture, found, text, status):
         if self._path is None:
             return
         first = not self._pages
-        self._pages[index] = {"image": image, "status": status, "text": text}
+        self._pages[index] = {"picture": picture, "status": status, "text": text}
         self._page_count = max(self._page_count, index + 1)
-        self.marks.page_sizes[index] = (image.width(), image.height())
+        self.marks.page_sizes[index] = (picture.width, picture.height)
         for item in found:
             self.marks.add_found(index, tuple(item["rect"]), item["kind"], bool(item["sure"]), item.get("text", ""))
         if first:
             self.current_page = index
             self._show_review()
             self.canvas.fit_width(max(100, self.surface.width() - LIST_WIDTH - 44))
-        else:
+        elif index == self.current_page:
             self._refresh()
+        else:
+            self._fill_tree()              # 보고 있는 쪽의 캔버스(끌던 동작·고른 상자)는 건드리지 않는다
+            self._sync_buttons()
 
     def _on_read_finished(self):
         self._reading = False
         self._read_done = True
         if self.stack.currentWidget() is self.review_page:
-            self._refresh()
+            self._fill_tree()
+            self._sync_buttons()
 
     def _on_export_progress(self, page):
         if self._exporting:
@@ -560,9 +585,6 @@ class RedactionWindow(QWidget):
         self.stack.setCurrentWidget(self.review_page)
         self._refresh()
 
-    def _review_again(self):
-        self._show_review()
-
     def _cancel_busy(self):
         if self._exporting:
             self.cancel_work()
@@ -578,12 +600,14 @@ class RedactionWindow(QWidget):
     def _refresh(self):
         """지금 쪽의 그림·상자·목록·단추를 기록에 맞춘다."""
         page = self._pages.get(self.current_page)
-        self.canvas.set_page(None if page is None else page["image"], self.marks.visible(self.current_page))
+        self.canvas.set_page(self._page_image(self.current_page), self.marks.visible(self.current_page))
         notice = READING_TEXT if page is None else UNREAD_TEXT if page["status"] == "unread" else ""
         self.page_notice.setText(notice)
         self.page_notice.setVisible(bool(notice))
-        self.hidden_label.setText(HIDDEN_TEXT.format(what="·".join(self._hidden)) if self._hidden else "")
-        self.hidden_label.setVisible(bool(self._hidden))
+        named = [item for item in self._hidden if item in ("입력란", "주석")]
+        notes = ([HIDDEN_TEXT.format(what="·".join(named))] if named else []) + ([UNCHECKED_TEXT] if "확인 못 한 부분" in self._hidden else [])
+        self.hidden_label.setText(" ".join(notes))
+        self.hidden_label.setVisible(bool(notes))
         self.page_label.setText(f"{self.current_page + 1} / {max(1, self._page_count)}쪽")
         self._fill_tree()
         self._sync_buttons()
@@ -592,14 +616,18 @@ class RedactionWindow(QWidget):
         masked = sum(self.marks.summary().values())
         total = sum(len(self.marks.visible(index)) for index in self._pages)
         self.count_label.setText(f"가림 {masked} / {total}")
-        settled = self._read_done and all(index in self._pages for index in range(self._page_count))
+        settled = self._read_done and self._all_pages_arrived()
         self.export_button.setEnabled(settled and masked > 0 and not self._exporting)
         self.folder_button.setToolTip(f"저장할 폴더: {self.output_directory}" if self.output_directory else "")
         self.undo_button.setEnabled(self.marks.can_undo())
         self.prev_button.setEnabled(self.current_page > 0)
         self.next_button.setEnabled(self.current_page < self._page_count - 1)
+        # 문서 전체에 거는 동작은 다 읽은 뒤에만: 읽는 중에 누르면 아직 오지 않은 쪽이 빠진 채 '다 가렸다'고 믿게 된다
         mark = self._current_item_mark()
-        self.same_text_button.setEnabled(mark is not None and bool(mark.text.strip()))
+        self.mask_all_button.setEnabled(settled)
+        self.same_text_button.setEnabled(settled and mark is not None and bool(mark.text.strip()))
+        for button in (self.mask_all_button, self.same_text_button):
+            button.setToolTip("" if settled else AFTER_READING_TEXT)
         chosen = self.marks.get(self.canvas.selected()) if self.canvas.selected() is not None else None
         self.style_box.setVisible(chosen is not None and chosen.kind == "FACE")
         if chosen is not None:
@@ -611,25 +639,16 @@ class RedactionWindow(QWidget):
 
     # ── 목록 ──
     def _groups(self):
-        """목록 구성: [((종류, 확실), 제목, 켜짐, [상자…])]. 처음 나온 순서."""
-        order, members = [], {}
-        for index in sorted(self._pages):
-            for kind in self.marks.kinds():
-                for mark in self.marks.of_kind(kind):
-                    if mark.page != index:
-                        continue
-                    key = (mark.kind, mark.sure)
-                    if key not in members:
-                        order.append(key)
-                        members[key] = []
-                    members[key].append(mark)
-        order.sort(key=lambda key: min(mark.id for mark in members[key]))
+        """목록 구성: [((종류, 확실), 제목, 켜짐, [상자…])]. 처음 나온 순서. 꺼 둔 묶음은 머리만 남는다."""
+        members = {}
+        for mark in self.marks.all():
+            if mark.page in self._pages:
+                members.setdefault((mark.kind, mark.sure), []).append(mark)
         groups = []
-        for kind, sure in order:
+        for (kind, sure), marks in sorted(members.items(), key=lambda item: item[1][0].id):
             label = LABELS.get(kind, kind)
-            title = f"{label if sure else '확인 필요 · ' + label} {len(members[(kind, sure)])}"
-            enabled = self.marks.kind_enabled(kind)
-            groups.append(((kind, sure), title, enabled, sorted(members[(kind, sure)], key=lambda mark: mark.id) if enabled else []))
+            enabled = self.marks.group_enabled(kind, sure)
+            groups.append(((kind, sure), f"{label if sure else '확인 필요 · ' + label} {len(marks)}", enabled, marks if enabled else []))
         return groups
 
     def _item_text(self, mark):
@@ -637,6 +656,7 @@ class RedactionWindow(QWidget):
         return f"{mark.page + 1}쪽 · {text}" if self._page_count > 1 else text
 
     def _fill_tree(self):
+        """목록을 기록에 맞춘다. 있던 줄은 그대로 두고 덧붙이기만 해서, 뒤에서 쪽이 도착해도 고른 줄이 풀리지 않는다."""
         tree = self.found_tree
         groups = self._groups()
         self._filling = True
@@ -656,14 +676,16 @@ class RedactionWindow(QWidget):
                     bold.setBold(True)
                     group.setFont(0, bold)
                     tree.insertTopLevelItem(position, group)
-                    group.setExpanded(True)
                 group.setText(0, title)
                 group.setCheckState(0, Qt.Checked if enabled else Qt.Unchecked)
-                if [group.child(n).data(0, Qt.UserRole) for n in range(group.childCount())] != [mark.id for mark in marks]:
-                    group.takeChildren()
-                    for mark in marks:
-                        child = QTreeWidgetItem(group)
-                        child.setData(0, Qt.UserRole, mark.id)
+                wanted = [mark.id for mark in marks]
+                current = [group.child(n).data(0, Qt.UserRole) for n in range(group.childCount())]
+                if current != wanted[:len(current)]:
+                    group.takeChildren()                                    # 지워지거나 순서가 바뀐 경우에만 새로 만든다
+                    current = []
+                for mark in marks[len(current):]:
+                    child = QTreeWidgetItem(group)
+                    child.setData(0, Qt.UserRole, mark.id)
                 for n, mark in enumerate(marks):
                     child = group.child(n)
                     child.setText(0, self._item_text(mark))
@@ -692,8 +714,8 @@ class RedactionWindow(QWidget):
     def _on_item_changed(self, item, _column):
         if self._filling or item.parent() is not None:
             return
-        kind = item.data(0, Qt.UserRole)[0]
-        self.marks.set_kind_enabled(kind, item.checkState(0) == Qt.Checked)
+        kind, sure = item.data(0, Qt.UserRole)
+        self.marks.set_group_enabled(kind, sure, item.checkState(0) == Qt.Checked)
         self._changed()
 
     # ── 고치기 ──
@@ -760,27 +782,27 @@ class RedactionWindow(QWidget):
     def _export(self):
         if not self.export_button.isEnabled():
             return
-        self._start_export()
-
-    def _start_export(self):
         marks = [mark for _, found in sorted(self.marks.masked_by_page().items()) for mark in found]
         if not marks or self._path is None or self._exporting:
             return
         self._exporting = True
         self._message = ""
-        self._runner.export(marks, self.output_directory or self._path.parent)
+        # runner가 그 자리에서 실패를 알릴 수 있다(쓸 수 없는 폴더). 화면을 먼저 바꿔야 실패 뒤의 확인 화면이 덮이지 않는다
         self._show_busy("가린 파일을 저장하는 중입니다", 0, self._page_count)
+        self._runner.export(marks, self.output_directory or self._path.parent)
 
     def _open_folder(self):
-        folder = getattr(self, "_saved_folder", None)
-        if folder is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        if self._saved_folder is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._saved_folder)))
 
     # ── 창 동작 ──
     def eventFilter(self, watched, event):
         if event.type() == QEvent.KeyPress and isinstance(watched, QAbstractButton) and event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if not event.isAutoRepeat():
                 watched.click()
+            return True
+        if watched is self.found_tree and event.type() in (QEvent.KeyPress, QEvent.ShortcutOverride) and event.matches(QKeySequence.Copy):
+            event.accept()             # 목록의 판독 글자(가린 줄 포함)를 클립보드에 넣지 않는다
             return True
         if watched is self.scroll.viewport() and event.type() == QEvent.Wheel and event.modifiers() & Qt.ControlModifier:
             self.canvas.set_zoom(self.canvas.zoom() * (ZOOM_STEP if event.angleDelta().y() > 0 else 1 / ZOOM_STEP))

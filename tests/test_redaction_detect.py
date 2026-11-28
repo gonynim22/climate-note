@@ -104,3 +104,11 @@ def test_repeated_name_respects_word_boundaries_and_length():
     text = "성명: 한지우\n한지우개 구입, 지우 회의실"          # '한지우개'의 한지우, 두 글자 '지우'는 번지지 않는다
     names = [(s.start, text[s.start:s.end]) for s in detect.find_spans(text, None) if s.kind == "NAME"]
     assert names == [(4, "한지우")]
+
+
+def test_department_column_is_not_a_name_column():
+    """'담당' 열의 부서 이름(민원실·기획과)은 이름 꼴이어도 모델 없이 이름으로 잡지 않는다(최종 검토). '성명' 열은 잡는다."""
+    text = "구분  담당  비고\n1  민원실  없음\n2  기획과  없음\n민원실에서 접수한다."
+    assert [s for s in detect.find_spans(text, None) if s.kind == "NAME"] == []
+    text = "연번  성명  비고\n1  민원실  없음"
+    assert [text[s.start:s.end] for s in detect.find_spans(text, None) if s.kind == "NAME"] == ["민원실"]

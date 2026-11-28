@@ -3,20 +3,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QMimeData, QObject, QPointF, QRect, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QObject, QPointF, QRect, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from redaction import textmap
 from redaction.marks import MANUAL
+from redaction.runner import PagePicture
 from redaction.window import RedactionWindow
 from screen_text.layout import RecognizedBoxes
 
 
 class FakeRunner(QObject):
     opened = Signal(dict)
-    page_ready = Signal(int, QImage, list, object, str)
+    page_ready = Signal(int, object, list, object, str)
     read_finished = Signal()
     export_progress = Signal(int)
     exported = Signal(str)
@@ -41,9 +42,13 @@ class FakeRunner(QObject):
 
 
 def image():
+    """worker가 보내는 꼴: 눌러 담은 400×300 쪽 그림."""
     picture = QImage(400, 300, QImage.Format_RGB32)
     picture.fill(QColor(250, 250, 250))
-    return picture
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    picture.save(buffer, "PNG")
+    return PagePicture(bytes(buffer.data()), 400, 300)
 
 
 def found(kind, sure, text, rect):
@@ -183,7 +188,8 @@ def test_mask_all_sure_spans_every_page_but_not_maybe(window, fake, tmp_path):
     start(window, fake, tmp_path, pages=2)
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
     fake.page_ready.emit(1, image(), [found("FACE", True, "", (0.2, 0.2, 0.4, 0.5))], None, "ok")
-    assert window.mask_all_button.text() == "확실한 것 모두 가리기"
+    assert window.mask_all_button.text() == "확실한 것 모두 가리기" and not window.mask_all_button.isEnabled()
+    fake.read_finished.emit()                                      # 다 읽기 전의 일괄 가림은 뒷쪽을 빠뜨린다
     window.mask_all_button.click()
     assert masked_ids(window) == [1, 2, 4]
 
@@ -191,6 +197,7 @@ def test_mask_all_sure_spans_every_page_but_not_maybe(window, fake, tmp_path):
 def test_kind_checkbox_off_hides_group(window, fake, tmp_path):
     start(window, fake, tmp_path)
     fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
     window.mask_all_button.click()
     phone_group = window.found_tree.topLevelItem(0)
     phone_group.setCheckState(0, Qt.Unchecked)
@@ -209,6 +216,8 @@ def test_same_text_everywhere_adds_missed_occurrence(window, fake, tmp_path):
     fake.page_ready.emit(1, image(), [], page_text("참석 김 민 준"), "ok")
     assert window.same_text_button.text() == "같은 글자 모두 가리기" and not window.same_text_button.isEnabled()
     window.found_tree.setCurrentItem(items(window)[0])
+    assert not window.same_text_button.isEnabled()                 # 다 읽기 전에는 뒷쪽의 같은 글자를 찾지 못한다
+    fake.read_finished.emit()
     assert window.same_text_button.isEnabled()
     window.same_text_button.click()
     by_page = window.marks.masked_by_page()
@@ -457,3 +466,125 @@ def test_save_folder_can_be_changed_before_export(qtbot, window, fake, tmp_path)
     assert window.stack.currentWidget() is window.review_page      # 고르기만 하고 내보내지는 않는다
     window.export_button.click()
     assert fake.calls[-1] == ("export", [1, 2], other)
+
+
+# ── 최종 검토에서 나온 것 ──
+def test_maybe_group_off_keeps_sure_names_masked(window, fake, tmp_path):
+    """'확인 필요 · 이름'만 치워도 가려 둔 확실한 이름은 그대로다."""
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    maybe_group = window.found_tree.topLevelItem(2)
+    assert maybe_group.text(0) == "확인 필요 · 이름 1"
+    maybe_group.setCheckState(0, Qt.Unchecked)
+    assert masked_ids(window) == [1, 2]
+    assert [item.text(0) for item in items(window)] == ["010-2345-6789", "김민준"]
+    assert window.found_tree.topLevelItem(1).checkState(0) == Qt.Checked
+
+
+class FailingRunner(FakeRunner):
+    """내보내기를 부르는 그 자리에서 실패를 알리는 runner(쓰기 불가 폴더)."""
+
+    def export(self, marks, directory):
+        super().export(marks, directory)
+        self.failed.emit("저장 폴더에 쓸 수 없어요", False)
+
+
+def test_export_that_fails_at_once_returns_to_review_with_marks(qtbot, tmp_path):
+    fake = FailingRunner()
+    window = RedactionWindow(runner_factory=lambda parent: fake)
+    qtbot.addWidget(window)
+    window.show_near(QRect(100, 100, 40, 40), QRect(0, 0, 1920, 1080))
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    window.export_button.click()
+    assert window.stack.currentWidget() is window.review_page         # '저장하는 중'에 갇히지 않는다
+    assert window.review_message.text() == "저장 폴더에 쓸 수 없어요" and masked_ids(window) == [1, 2]
+    assert window.export_button.isEnabled()
+
+
+def test_undo_keeps_marks_of_pages_that_arrived_later(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=2)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    window.canvas.toggled.emit(1)
+    fake.page_ready.emit(1, image(), [found("RRN", True, "900101-1234567", (0.1, 0.1, 0.5, 0.2))], None, "ok")
+    window.undo_button.click()
+    assert [mark.kind for mark in window.marks.visible(1)] == ["RRN"] and window.count_label.text() == "가림 0 / 4"
+
+
+def test_later_page_arriving_keeps_drag_and_list_selection(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=3)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    window.found_tree.setCurrentItem(items(window)[1])
+    canvas, moved = window.canvas, []
+    canvas.moved.connect(lambda mark_id, rect: moved.append(mark_id))
+    area = canvas._to_widget(window.marks.get(1).rect)
+    press = QPointF(area.center())
+
+    def mouse(kind, point, button, buttons):
+        QApplication.sendEvent(canvas, QMouseEvent(kind, point, canvas.mapToGlobal(point), button, buttons, Qt.NoModifier))
+
+    mouse(QEvent.MouseButtonPress, press, Qt.LeftButton, Qt.LeftButton)
+    mouse(QEvent.MouseMove, press + QPointF(30, 20), Qt.NoButton, Qt.LeftButton)
+    fake.page_ready.emit(1, image(), [found("EMAIL", True, "kim@korea.kr", (0.2, 0.2, 0.6, 0.3))], None, "ok")   # 끄는 중에 다음 쪽 도착
+    mouse(QEvent.MouseButtonRelease, press + QPointF(60, 40), Qt.LeftButton, Qt.NoButton)
+    assert moved == [1]                                                # 끌던 상자가 그대로 옮겨진다
+    assert window.found_tree.currentItem() is not None and "김민준" in window.found_tree.currentItem().text(0)
+    assert any("kim@korea.kr" in item.text(0) for item in items(window))   # 새 쪽의 줄은 목록에 덧붙는다
+
+
+def test_only_the_shown_page_is_decoded(window, fake, tmp_path):
+    """본체는 쪽 그림을 눌러 담은 채 들고 보는 쪽만 푼다(100쪽을 다 풀면 1GB를 넘는다)."""
+    start(window, fake, tmp_path, pages=3)
+    for index in range(3):
+        fake.page_ready.emit(index, image(), [], None, "ok")
+    assert all(isinstance(page["picture"], PagePicture) for page in window._pages.values())
+    assert not any(isinstance(value, QImage) for page in window._pages.values() for value in page.values())
+    assert window._shown[0] == 0
+    window.next_button.click()
+    assert window._shown[0] == 1 and (window._shown[1].width(), window._shown[1].height()) == (400, 300)
+
+
+def test_hidden_between_last_page_and_read_done_can_still_export(window, fake, tmp_path):
+    start(window, fake, tmp_path, pages=2)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.page_ready.emit(1, image(), [], None, "ok")
+    window.cancel_work()                                               # read_done이 오기 전에 숨겨졌다
+    window.hide()
+    window.show_near(QRect(100, 100, 40, 40), QRect(0, 0, 1920, 1080))
+    assert fake.calls[-1] == ("stop",)                                 # 다 읽었으니 다시 읽지 않는다
+    window.canvas.toggled.emit(1)
+    assert window.export_button.isEnabled() and window.mask_all_button.isEnabled()
+
+
+def test_hide_during_export_tells_the_user_it_stopped(window, fake, tmp_path):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    fake.read_finished.emit()
+    window.mask_all_button.click()
+    window.export_button.click()
+    window.cancel_work()
+    assert window.review_message.text() == "창이 숨겨져 내보내기를 멈췄습니다. 다시 내보내 주세요." and window.review_message.isVisible()
+
+
+def test_copy_key_on_the_list_does_not_reach_the_clipboard(window, fake, tmp_path, qapp):
+    start(window, fake, tmp_path)
+    fake.page_ready.emit(0, image(), PAGE0, None, "ok")
+    qapp.clipboard().setText("이전 내용")
+    window.found_tree.setCurrentItem(items(window)[0])
+    window.found_tree.setFocus()
+    QTest.keyClick(window.found_tree, Qt.Key_C, Qt.ControlModifier)
+    assert qapp.clipboard().text() == "이전 내용"
+
+
+def test_unchecked_pdf_parts_are_announced(window, fake, tmp_path):
+    path = tmp_path / "form.pdf"
+    path.write_bytes(b"x")
+    window.add_files([str(path)])
+    fake.opened.emit({"kind": "pdf", "extension": "pdf", "pages": 1, "hidden": ["주석", "확인 못 한 부분"]})
+    fake.page_ready.emit(0, image(), [], None, "ok")
+    assert "주석" in window.hidden_label.text() and "드러" in window.hidden_label.text()
+    assert "확인하지 못한" in window.hidden_label.text()

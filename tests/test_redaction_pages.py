@@ -228,3 +228,54 @@ def test_to_rgb_owns_its_pixels():
     assert array.flags.owndata and array.base is None
     del image
     assert tuple(array[299, 399]) == (10, 20, 30)
+
+
+def test_black_box_wins_over_overlapping_mosaic():
+    """검은 가림 위에 원본으로 만든 모자이크가 덮이면 가린 번호의 색이 다시 섞여 나온다(최종 검토). 검정이 늘 위다."""
+    image = QImage(400, 300, QImage.Format_RGB32)
+    image.fill(QColor(200, 120, 40))
+    black = mark((0.25, 0.3, 0.5, 0.5))                                          # 화소 (100, 90)~(200, 150)
+    face = mark((0.2, 0.2, 0.6, 0.7), style="mosaic", kind="FACE")               # 검은 상자를 통째로 품는다
+    for order in ([black, face], [face, black]):
+        painted = pages.paint(image, order)
+        assert rgb(painted.pixelColor(150, 120)) == (0, 0, 0)
+        assert rgb(painted.pixelColor(90, 70)) != (0, 0, 0)                      # 모자이크만 있는 자리
+
+
+def test_fractional_box_covers_every_pixel_it_touches():
+    """네모 가장자리가 화소 중간에 걸리면 걸친 화소까지 가린다(반올림하면 양끝 한 줄씩 남는다)."""
+    image = QImage(100, 100, QImage.Format_RGB32)
+    image.fill(Qt.white)
+    painted = pages.paint(image, [mark((0.106, 0.106, 0.204, 0.204))])           # 10.6~20.4 화소
+    for position in (10, 20):
+        assert rgb(painted.pixelColor(position, 15)) == (0, 0, 0) and rgb(painted.pixelColor(15, position)) == (0, 0, 0)
+    assert rgb(painted.pixelColor(9, 15)) == (255, 255, 255) and rgb(painted.pixelColor(21, 15)) == (255, 255, 255)
+
+
+def test_hidden_layers_inside_many_compressed_object_streams(tmp_path):
+    import zlib
+    base = pdf(tmp_path / "base.pdf", 1).read_bytes()
+    filler = zlib.compress(b"<< /Type /Font >> " * 2000)
+    widget = zlib.compress(b"<< /Subtype /Widget /FT /Tx /V (HONG) >>")
+    streams = b"".join(b"\n9 0 obj << /Type /ObjStm /Filter /FlateDecode >>\nstream\n" + body + b"\nendstream endobj"
+                       for body in [filler] * 30 + [widget])
+    path = tmp_path / "packed.pdf"
+    path.write_bytes(base + streams)
+    assert pages.open_source(path).hidden == ("입력란",)
+
+
+def test_hidden_layers_admit_what_they_could_not_check(tmp_path, monkeypatch):
+    """다 풀어 보지 못한 PDF는 '없다'고 하지 않고 확인하지 못했다고 알린다."""
+    import zlib
+    base = pdf(tmp_path / "base.pdf", 1).read_bytes()
+
+    def packed(*bodies):
+        return base + b"".join(b"\n9 0 obj << /Type /ObjStm >>\nstream\n" + body + b"\nendstream endobj" for body in bodies)
+
+    garbled = tmp_path / "garbled.pdf"
+    garbled.write_bytes(packed(b"not a flate stream at all"))
+    assert pages.open_source(garbled).hidden == ("확인 못 한 부분",)
+    big = tmp_path / "big.pdf"
+    big.write_bytes(packed(zlib.compress(b"x" * 5000), zlib.compress(b"y" * 5000), zlib.compress(b"<< /Subtype /Widget >>")))
+    monkeypatch.setattr(pages, "HIDDEN_SCAN_LIMIT", 6000)
+    assert pages.open_source(big).hidden == ("확인 못 한 부분",)       # 상한에서 멈췄다: 뒤의 입력란은 보지 못했다

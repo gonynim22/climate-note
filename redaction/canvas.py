@@ -3,7 +3,7 @@
 캔버스는 상자 기록(MarkSet)을 고치지 않는다. 신호만 내고, 창이 기록을 고친 뒤 set_page로 다시 그리게 한다.
 상자 자리는 쪽 기준 0~1 비율이고 캔버스 크기는 쪽 그림 × 배율이다(QScrollArea 안에 둔다).
 """
-from PySide6.QtCore import QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QScrollArea, QToolTip, QWidget
 
@@ -160,7 +160,8 @@ class PageCanvas(QWidget):
         try:
             painter.setRenderHint(QPainter.SmoothPixmapTransform, self._zoom < 1.0)
             painter.drawPixmap(self.rect(), self._pixmap)
-            for mark in self._marks:
+            # 내보낼 때와 같은 순서: 모자이크 → 검은 상자 → 아직 가리지 않은 테두리(검은 가림 위에 모자이크가 덮이지 않게)
+            for mark in sorted(self._marks, key=lambda m: (not m.masked, m.style != "mosaic")):
                 rect = self._live[1] if self._live is not None and self._live[0] == mark.id else mark.rect
                 area = self._to_widget(rect)
                 if mark.masked:
@@ -186,8 +187,7 @@ class PageCanvas(QWidget):
 
     def _paint_masked(self, painter, mark, rect, area):
         if mark.style == "mosaic":
-            source = QRect(round(rect[0] * self._image.width()), round(rect[1] * self._image.height()),
-                           round((rect[2] - rect[0]) * self._image.width()), round((rect[3] - rect[1]) * self._image.height()))
+            source = pages.pixel_rect(rect, self._image.width(), self._image.height())
             if source.width() > 0 and source.height() > 0:
                 painter.drawImage(area, pages.mosaic(self._image, source))     # 내보낼 때와 같은 칸 크기
                 return

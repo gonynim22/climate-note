@@ -30,20 +30,33 @@ class Span:
 
 
 # ---------------------------------------------------------------- 규칙
-_RULES = [
+_DASHES = str.maketrans({ch: "-" for ch in "–—−－‐‑‒"})      # 글자 따기·문서가 붙임표 자리에 쓰는 다른 줄표(글자 수는 그대로)
+_DATE6 = r"\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"      # 주민등록번호 앞 여섯 자리(월·일 꼴)
+_CAR_LETTERS = "가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자배하허호"
+# 공백을 뺀 글에 맞추는 규칙(글자 따기가 번호 사이에 공백을 끼운다). 앞의 것이 먼저 자리를 잡는다
+_SQUEEZED_RULES = [
+    # 계좌: 숫자 묶음 3~4개를 붙임표로 이은 것, 또는 붙여 쓴 10~16자리. 계좌 낱말이 앞에 있어야 한다(전화·카드와 가른다)
+    ("ACCOUNT", r"(?<=계좌)[^\d\n]{0,12}(\d{2,6}(?:-\d{2,7}){2,3})(?!\d)"),
+    ("BIRTH", r"(?<!\d)(?:19|20)\d{2}\s?[.-]\s?\d{1,2}\s?[.-]\s?\d{1,2}\.?(?=\s?생)"),
+    ("BIRTH", r"(?<=생년월일)[\s:：]*((?:19|20)\d{2}\s?[.-]\s?\d{1,2}\s?[.-]\s?\d{1,2}\.?)"),
     ("RRN", r"(?<!\d)\d{6}\s?-\s?[1-8]\d{6}(?!\d)"),
     ("PHONE", r"(?<!\d)(?:01[016789]|0(?:2|[3-6][1-5]|70|50\d))\s?[-.)]\s?\d{3,4}\s?[-.]\s?\d{4}(?!\d)"),
     ("PHONE", r"(?<!\d)01[016789]\d{7,8}(?!\d)"),
     ("EMAIL", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-    ("CARD", r"(?<!\d)\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}(?!\d)"),
-    # 계좌: 숫자 묶음 3~4개를 붙임표로 이은 것. 계좌 낱말이 앞에 있어야 한다(전화·카드·주민번호와 가른다)
-    ("ACCOUNT", r"(?<=계좌)[^\d\n]{0,12}(\d{2,6}(?:-\d{2,7}){2,3})"),
+    ("CARD", r"(?<!\d)\d{4}-\d{4}-\d{4}-\d{4}(?!\d)"),
     # 차량: 번호판에 쓰는 글자만 받는다(회계의 '제 14기 2014년'을 잡지 않게). 뒤가 '호'면 동·호수다
-    ("CAR", r"(?<![\d가-힣])\d{2,3}\s?[가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자배하허호]\s?\d{4}(?!\d|\s?호)"),
-    ("BIRTH", r"(?<!\d)(?:19|20)\d{2}\s?[.-]\s?\d{1,2}\s?[.-]\s?\d{1,2}\.?(?=\s?생)"),
-    ("BIRTH", r"(?<=생년월일)[\s:：]*((?:19|20)\d{2}\s?[.-]\s?\d{1,2}\s?[.-]\s?\d{1,2}\.?)"),
+    ("CAR", r"(?<![\d가-힣])\d{2,3}\s?[" + _CAR_LETTERS + r"]\s?\d{4}(?!\d|\s?호)"),
 ]
-_RULES = [(kind, re.compile(pattern)) for kind, pattern in _RULES]
+# 붙임표 없이 적은 번호는 공백을 빼지 않은 글에 맞춘다. 공백을 빼면 표의 이웃 숫자들(2019 2020 2021 2022)이 한 번호로 붙는다.
+# 꼴이 약한 것(카드·계좌)은 앞의 낱말이 있어야 하고, 주민등록번호는 월·일 꼴, 전화는 지역번호 꼴을 본다
+_PLAIN_RULES = [
+    ("ACCOUNT", r"(?<=계좌)[^\d\n]{0,12}(\d{2,6}(?: \d{2,7}){2,3}|\d{10,16})(?!\d)"),
+    ("CARD", r"(?<=카드)[^\d\n]{0,12}(\d{4} ?\d{4} ?\d{4} ?\d{4})(?!\d)"),
+    ("RRN", r"(?<!\d)" + _DATE6 + r" ?[1-8]\d{6}(?!\d)"),
+    ("PHONE", r"(?<![\d.,])0(?:2|[3-6][1-5]|70) ?\d{3,4} ?\d{4}(?![.,]?\d)"),
+]
+_SQUEEZED_RULES = [(kind, re.compile(pattern)) for kind, pattern in _SQUEEZED_RULES]
+_PLAIN_RULES = [(kind, re.compile(pattern)) for kind, pattern in _PLAIN_RULES]
 
 
 def _squeeze(text):
@@ -61,14 +74,20 @@ def _squeeze(text):
 
 
 def rule_spans(text: str) -> list[Span]:
-    """번호 꼴(주민등록번호·전화·전자우편·카드·계좌·차량번호·생년월일). 모두 '확실'이다."""
-    squeezed, origin = _squeeze(text)
-    spans = []
-    for kind, pattern in _RULES:
-        for match in pattern.finditer(squeezed):
-            group = 1 if match.groups() else 0
-            spans.append(Span(origin[match.start(group)], origin[match.end(group) - 1] + 1, kind, True))
-    return spans
+    """번호 꼴(주민등록번호·전화·전자우편·카드·계좌·차량번호·생년월일). 모두 '확실'이다. 서로 겹치지 않는다."""
+    plain = text.translate(_DASHES)
+    squeezed, origin = _squeeze(plain)
+    found = []
+    for rules, source, place in ((_SQUEEZED_RULES, squeezed, origin), (_PLAIN_RULES, plain, None)):
+        for kind, pattern in rules:
+            for match in pattern.finditer(source):
+                group = 1 if match.groups() else 0
+                start, end = match.start(group), match.end(group)
+                if place is not None:
+                    start, end = place[start], place[end - 1] + 1
+                if not any(start < other.end and other.start < end for other in found):
+                    found.append(Span(start, end, kind, True))
+    return sorted(found, key=lambda span: span.start)
 
 
 # ---------------------------------------------------------------- 이름 꼴
@@ -101,8 +120,11 @@ _ADDR_FULL = re.compile(r"(?:특별시|광역시|특별자치시|특별자치도
 ADDR_BEFORE = ("주소", "소재지", "사업장주소", "거주지", "주소지", "도로명주소", "환자의주소", "본적")
 
 
-def _table_name_cols(text):
-    """표 칸(공백 두 칸 이상으로 나뉨)에서 머리글이 이름 낱말인 열을 찾아, 아래 행의 그 칸 위치를 돌려준다."""
+def _table_name_cols(text, headers=None):
+    """표 칸(공백 두 칸 이상으로 나뉨)에서 머리글이 이름 낱말인 열을 찾아, 아래 행의 그 칸 위치를 돌려준다.
+
+    headers는 이름 열로 볼 머리글이다(기본은 NAME_BEFORE 전부). 머리글 행인지는 늘 NAME_BEFORE·FIELD_WORDS로 본다."""
+    headers = NAME_BEFORE if headers is None else headers
     hits, cols = [], None
     pos = 0
     for line in text.split("\n"):
@@ -110,13 +132,13 @@ def _table_name_cols(text):
         names = [re.sub(r"\s", "", c[2]) for c in cells]
         # 이미 머리글을 찾았고 칸 수가 맞으면 자료 행(직급 칸 '과장' 같은 말이 있어도 머리글로 다시 보지 않는다)
         if cols and len(cells) >= 2 and abs(len(cells) - width) <= 1 and not any(
-                k < len(names) and names[k] in NAME_BEFORE for k in cols):
+                k < len(names) and names[k] in headers for k in cols):
             hits += [(cells[k][0], cells[k][1]) for k in cols if k < len(cells)]
-        elif len(cells) >= 3 and any(n in NAME_BEFORE for n in names) and \
+        elif len(cells) >= 3 and any(n in headers for n in names) and \
                 sum(n in NAME_BEFORE or n in FIELD_WORDS for n in names) >= 2 and \
                 not any(_name_shape(n, 3) and n not in NAME_BEFORE and n not in FIELD_WORDS for n in names):
             # 머리글 행: 칸 이름이 둘 이상이고 이름 값이 없다(성명  최도준  등록번호 … 같은 '이름표 값' 줄은 아님)
-            cols = [k for k, n in enumerate(names) if n in NAME_BEFORE]
+            cols = [k for k, n in enumerate(names) if n in headers]
             width = len(cells)
         elif not cells or len(cells) < 2:
             cols = None
@@ -241,7 +263,8 @@ def context_names(text):
             continue                                   # 머리글 행(성명  소속  직급 …)
         if _before_key(text, a, STRONG_LABELS):
             out.append((a, b, "NAME"))
-    for s, e in _table_name_cols(text):
+    # 모델의 확인 없이 잡는 것이라 사람 이름만 적는 열(성명·예금주 …)로 좁힌다. '담당' 열에는 부서 이름(민원실)이 온다
+    for s, e in _table_name_cols(text, STRONG_LABELS + ("담당자",)):
         cell = text[s:e]
         if _name_shape(cell, 3) and cell not in NAME_BEFORE and cell not in FIELD_WORDS:
             out.append((s, e, "NAME"))
@@ -263,7 +286,8 @@ def _is_cjk(cp):
 
 class WordPiece:
     def __init__(self, path):
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        with open(path, encoding="utf-8") as stream:
+            data = json.load(stream)
         self.vocab = data["model"]["vocab"]
         self.unk = self.vocab["[UNK]"]
         self.cls, self.sep = self.vocab["[CLS]"], self.vocab["[SEP]"]

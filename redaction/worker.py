@@ -12,7 +12,8 @@ from redaction import protocol
 
 GO_SECONDS = 15           # 본체의 'go'를 기다리는 시간
 CONNECT_SECONDS = 10      # 본체의 파이프가 열리기를 기다리는 시간
-PAGE_PNG_QUALITY = 60     # 쪽 그림을 보낼 때의 PNG 압축(낮을수록 작고 느리다). 화소는 그대로다
+PAGE_SECONDS = 45         # 한 쪽의 글자 읽기에 주는 시간. 넘으면 그 쪽만 '읽지 못함'으로 두고 다음 쪽으로 간다
+PICTURE_QUALITY = 85      # 화면에 보일 쪽 그림(JPEG). 내보낼 때는 원본을 다시 그리므로 화면용은 눌러 보낸다
 
 
 class _Channel:
@@ -129,7 +130,7 @@ class _Session:
     def handle(self, header):
         operation = header.get("op")
         if operation == "open":
-            self._open(header["path"])
+            self._open(header["path"], header.get("stamp"))
         elif operation == "read":
             self._read(int(header["start"]))
         elif operation == "export":
@@ -138,7 +139,8 @@ class _Session:
     def _fail(self, message, fatal):
         self._channel.send({"ev": "failed", "message": message, "fatal": fatal})
 
-    def _open(self, path):
+    def _open(self, path, expected=None):
+        """expected는 다시 여는 경우에 본체가 주는 처음의 (크기, 수정 시각)이다. 다르면 그 사이에 파일이 바뀐 것이다."""
         from redaction import pages
         try:
             self._source = pages.open_source(path)
@@ -147,8 +149,12 @@ class _Session:
             self._fail(str(error), True)
             return
         source = self._source
+        if expected is not None and list(source.stamp) != list(expected):
+            self._source = None
+            self._fail("파일이 바뀌었어요. 다시 넣어 주세요", True)
+            return
         self._channel.send({"ev": "opened", "kind": source.kind, "extension": source.extension, "pages": source.pages,
-                            "hidden": list(source.hidden)})
+                            "hidden": list(source.hidden), "stamp": list(source.stamp)})
 
     def _read(self, start):
         from redaction import detect, faces, pages
@@ -162,6 +168,7 @@ class _Session:
         except (detect.ModelIntegrityError, ModelIntegrityError, ImportError):
             self._fail("가림 기능 파일이 손상되었습니다", True)
             return
+        self._channel.send({"ev": "progress", "stage": "ready"})      # 모델을 다 불렀다: 본체가 시간을 다시 잰다
         for index in range(start, self._source.pages):
             if not pages.unchanged(self._source):
                 self._fail("파일이 바뀌었어요. 다시 넣어 주세요", True)
@@ -204,19 +211,20 @@ def _page(index, image, engine, model, finder):
     """한 쪽: 글자 읽기 → 찾기 → 네모, 얼굴. 글자를 못 읽은 쪽은 status가 'unread'이고 얼굴만 찾는다."""
     from PySide6.QtCore import QBuffer, QIODevice
     from redaction import detect, pages, textmap
-    from screen_text.engine import RecognitionLimitError
+    from screen_text.engine import RecognitionCancelled, RecognitionLimitError
     width, height = image.width(), image.height()
     rgb = pages.to_rgb(image)
     found, text, status = [], None, "ok"
     try:
-        page_text = textmap.assemble(engine.recognize(rgb), (width, height))
+        deadline = time.monotonic() + PAGE_SECONDS
+        page_text = textmap.assemble(engine.recognize(rgb, lambda: time.monotonic() > deadline), (width, height))
         for span in detect.find_spans(page_text.text, model):
             piece = page_text.text[span.start:span.end]
             found += [{"rect": list(rect), "kind": span.kind, "sure": span.sure, "text": piece}
                       for rect in textmap.span_rects(page_text, span.start, span.end)]
         text = page_text.to_dict()
-    except (RecognitionLimitError, MemoryError):
-        status = "unread"          # 글자가 너무 빽빽하거나 큰 쪽: 그 쪽만 직접 가리게 한다
+    except (RecognitionLimitError, RecognitionCancelled, MemoryError):
+        found, text, status = [], None, "unread"     # 글자가 너무 빽빽하거나 크거나 오래 걸린 쪽: 그 쪽만 직접 가리게 한다
     try:
         found += [{"rect": [x0 / width, y0 / height, x1 / width, y1 / height], "kind": "FACE", "sure": True, "text": ""}
                   for x0, y0, x1, y1 in finder.find(rgb)]
@@ -224,6 +232,6 @@ def _page(index, image, engine, model, finder):
         status = "unread"
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)
-    image.save(buffer, "PNG", PAGE_PNG_QUALITY)
+    image.save(buffer, "JPEG", PICTURE_QUALITY)
     return ({"ev": "page", "index": index, "width": width, "height": height, "status": status, "found": found, "text": text},
             bytes(buffer.data()))

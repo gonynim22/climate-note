@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QSizeF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPageSize, QPainter, QPdfWriter
+from PySide6.QtNetwork import QLocalSocket
 
+from redaction import protocol
 from redaction import runner as module
 from redaction.marks import Mark
 
@@ -76,8 +78,10 @@ def test_open_read_export_end_to_end(qtbot, runner, tmp_path):
     events = Events(runner)
     read_all(qtbot, runner, events, path)
     assert events.opened == [{"kind": "image", "extension": "png", "pages": 1, "hidden": []}]
-    (index, image, found, text, status), = events.pages
-    assert (index, status) == (0, "ok") and (image.width(), image.height()) == (700, 160)
+    (index, picture, found, text, status), = events.pages
+    assert (index, status) == (0, "ok") and (picture.width, picture.height) == (700, 160)
+    shown = picture.image()                                          # 화면용 그림은 눌러 담아 온다(본체는 보는 쪽만 푼다)
+    assert (shown.width(), shown.height()) == (700, 160) and len(picture.data) < 700 * 160 * 4 / 4
     kinds = {(item["kind"], item["sure"]) for item in found}
     assert ("PHONE", True) in kinds and ("NAME", True) in kinds
     phone = next(item for item in found if item["kind"] == "PHONE")
@@ -133,7 +137,7 @@ def test_unreadable_page_is_reported_not_fatal(qtbot, runner, tmp_path):
     events = Events(runner)
     read_all(qtbot, runner, events, path)
     assert [(args[0], args[4]) for args in events.pages] == [(0, "unread"), (1, "ok")]
-    assert events.pages[0][3] is None and not events.pages[0][1].isNull()        # 글은 없지만 쪽 그림은 온다
+    assert events.pages[0][3] is None and not events.pages[0][1].image().isNull()        # 글은 없지만 쪽 그림은 온다
     assert any(item["kind"] == "PHONE" for item in events.pages[1][2])
 
 
@@ -193,3 +197,95 @@ def test_worker_command_points_at_main_entry():
     assert program == sys.executable
     assert arguments[-3:] == ["--redaction-worker", "server-name", "job-name"]
     assert getattr(sys, "frozen", False) or os.path.basename(arguments[0]) == "main.py"
+
+
+def test_unwritable_save_folder_fails_at_once_without_hanging(qtbot, runner, tmp_path, monkeypatch):
+    """쓰기 거부 폴더: tempfile.mkdtemp는 Windows에서 끝없이 다시 시도해 본체가 멈췄다(최종 검토 C1). 한 번 해 보고 알린다."""
+    path = text_png(tmp_path / "a.png")
+    events = Events(runner)
+    read_all(qtbot, runner, events, path)
+
+    def denied(*_args, **_kwargs):
+        raise PermissionError(13, "거부")
+
+    monkeypatch.setattr(module.os, "mkdir", denied)
+    marks = [Mark(1, 0, (0.1, 0.1, 0.5, 0.5), "PHONE", True, masked=True)]
+    runner.export(marks, tmp_path)
+    assert events.failed == [("저장 폴더에 쓸 수 없어요", False)]           # 기다리지 않고 바로 알린다
+    monkeypatch.undo()
+    runner.export(marks, tmp_path)
+    qtbot.waitUntil(lambda: bool(events.exported), timeout=WAIT)
+
+
+def test_reopen_after_stop_still_detects_changed_source(qtbot, runner, tmp_path):
+    """숨김·잠금으로 멈췄다 다시 열 때도 처음 읽은 파일과 같은지 본다(최종 검토: 다시 열며 검사가 풀렸다)."""
+    path = text_png(tmp_path / "a.png")
+    events = Events(runner)
+    read_all(qtbot, runner, events, path)
+    runner.stop()
+    text_png(path, ("전혀 다른 내용", "두 줄"))
+    runner.export([Mark(1, 0, (0.1, 0.1, 0.5, 0.5), "PHONE", True, masked=True)], tmp_path)
+    qtbot.waitUntil(lambda: bool(events.exported or events.failed), timeout=WAIT)
+    assert events.failed == [("파일이 바뀌었어요. 다시 넣어 주세요", True)] and not events.exported
+    assert [p.name for p in tmp_path.iterdir()] == ["a.png"]
+
+
+def test_time_spent_reviewing_does_not_count_as_a_stalled_export(qtbot, runner, tmp_path, monkeypatch):
+    """다 읽고 오래 들여다본 뒤 내보내면 그 시간이 시간 초과로 계산돼 고친 것을 잃었다(최종 검토)."""
+    monkeypatch.setattr(module.RedactionRunner, "TIMEOUT_SECONDS", 3)
+    path = text_png(tmp_path / "a.png")
+    events = Events(runner)
+    read_all(qtbot, runner, events, path)
+    qtbot.wait(3600)                                                   # 검토하는 동안
+    assert not events.failed
+    runner.export([Mark(1, 0, (0.1, 0.1, 0.5, 0.5), "PHONE", True, masked=True)], tmp_path)
+    qtbot.waitUntil(lambda: bool(events.exported or events.failed), timeout=WAIT)
+    assert events.exported and not events.failed
+
+
+def test_export_that_stalls_keeps_the_document(qtbot, runner, tmp_path, monkeypatch):
+    """내보내다 멈추면 그 내보내기만 실패다. 문서와 고친 내용은 남고 다시 내보낼 수 있다."""
+    path = text_png(tmp_path / "a.png")
+    events = Events(runner)
+    read_all(qtbot, runner, events, path)
+    marks = [Mark(1, 0, (0.1, 0.1, 0.5, 0.5), "PHONE", True, masked=True)]
+    monkeypatch.setattr(module.RedactionRunner, "TIMEOUT_SECONDS", 0)
+    runner.export(marks, tmp_path)
+    runner._check_timeout()
+    assert events.failed == [("저장하다가 멈췄습니다. 다시 내보내 주세요", False)] and not runner.busy
+    assert [p.name for p in tmp_path.iterdir()] == ["a.png"]           # 임시 결과를 지웠다
+    monkeypatch.setattr(module.RedactionRunner, "TIMEOUT_SECONDS", 60)
+    runner.export(marks, tmp_path)
+    qtbot.waitUntil(lambda: bool(events.exported), timeout=WAIT)
+
+
+def test_connection_from_another_process_is_dropped(qtbot, runner, tmp_path):
+    """파이프에 먼저 붙은 다른 프로세스(이 시험 프로세스)는 worker가 아니다. 일을 시키지 않고 끊는다."""
+    path = text_png(tmp_path / "a.png")
+    events = Events(runner)
+    runner.open(path)
+    impostor = QLocalSocket()
+    impostor.connectToServer(runner._server.fullServerName())
+    assert impostor.waitForConnected(3000)
+    impostor.write(protocol.pack({"ev": "hello"}))
+    impostor.flush()
+    runner.read_from(0)
+    qtbot.waitUntil(lambda: bool(events.done or events.failed), timeout=WAIT)
+    assert not events.failed and len(events.opened) == 1               # 진짜 worker가 일을 마쳤다
+    qtbot.waitUntil(lambda: impostor.state() == QLocalSocket.UnconnectedState, timeout=5000)
+    assert bytes(impostor.readAll()) == b""                            # 가짜는 'go'도 파일 경로도 받지 못했다
+
+
+@pytest.mark.parametrize("header", [
+    {"ev": "page", "index": "x", "width": 1, "height": 1, "status": "ok", "found": [], "text": None},
+    {"ev": "page", "index": 0, "width": 1, "height": 1, "status": "ok", "found": [{"rect": [0, 0, 1], "kind": "NAME"}], "text": None},
+    {"ev": "opened", "kind": "pdf"},
+    {"ev": "exported", "path": "C:/elsewhere/x.png"},
+])
+def test_malformed_event_ends_the_work_without_raising(qtbot, runner, tmp_path, header):
+    events = Events(runner)
+    runner._path = tmp_path / "a.png"
+    runner._waiting = 1
+    runner._handle(header, b"")
+    assert events.failed and events.failed[0][0] == "가림 작업이 비정상 종료되었습니다" and not runner.busy
+    assert not events.pages and not events.opened and not events.exported

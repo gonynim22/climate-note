@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 _SELF = "tests/test_security_scan_rules.py"
 _STDLIB_XML_IMPORT = re.compile(r"^\s*(import\s+xml\b|from\s+xml(\.|\s))", re.M)
 _URLOPEN_CALL = re.compile(r"\burlopen\s*\(")
-_SUBMITTED_FOLDERS = ("src/", "screen_text/", "ministry_fighter/")  # 기관 소스 점검에 내는 코드는 이 세 폴더와 루트 스크립트다
+_SUBMITTED_FOLDERS = ("src/", "screen_text/", "redaction/", "ministry_fighter/")  # 기관 소스 점검에 내는 코드는 이 폴더들과 루트 스크립트다
 
 
 def _tracked_python_files():

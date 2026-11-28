@@ -4,6 +4,7 @@
 QPdfWriter. PDF 결과는 쪽마다 그림 한 장인 '그림 PDF'라 원래의 글자 층·주석·첨부·작성자 정보가 넘어가지 않는다.
 가림은 불투명 화소다(검은 상자, 얼굴은 굵은 모자이크). 원본은 읽기만 한다.
 """
+import math
 import re
 import zlib
 from dataclasses import dataclass
@@ -29,6 +30,8 @@ _WIDGET = re.compile(rb"/Subtype\s*/Widget")
 _ANNOTATION = re.compile(rb"/Subtype\s*/(?:Square|Circle|Highlight|Underline|StrikeOut|Squiggly|FreeText|Text|Ink|Stamp"
                          rb"|Line|Polygon|PolyLine|Redact|Caret|FileAttachment)\b")
 _OBJECT_STREAM = re.compile(rb"/Type\s*/ObjStm")
+HIDDEN_STREAM_LIMIT = 8 << 20      # 객체 묶음 하나를 푸는 상한
+HIDDEN_SCAN_LIMIT = 64 << 20       # 한 파일에서 풀어 보는 양의 상한
 
 
 class RedactionError(ValueError):
@@ -51,26 +54,33 @@ def _stamp(path):
 
 
 def _hidden_layers(path):
-    """PDF 바이트에서 입력란·주석의 흔적을 찾는다. 압축된 객체 묶음(ObjStm)도 풀어 본다. 못 푸는 것은 넘어간다."""
+    """PDF 바이트에서 입력란·주석의 흔적을 찾는다. 압축된 객체 묶음(ObjStm)도 풀어 본다.
+
+    묶음은 하나씩 풀어 보고 버린다(모아 두면 묶음이 많은 PDF에서 메모리가 터진다). 푼 양이 HIDDEN_SCAN_LIMIT을 넘거나
+    풀 수 없는 묶음이 있으면 다 보지 못한 것이므로 "확인 못 한 부분"을 함께 알린다."""
     with open(path, "rb") as stream:
         data = stream.read()
-    chunks = [data]
+    widget, annotation = bool(_WIDGET.search(data)), bool(_ANNOTATION.search(data))
+    unknown, scanned = False, 0
     for match in _OBJECT_STREAM.finditer(data):
+        if widget and annotation:
+            break
         start = data.find(b"stream", match.end(), match.end() + 4096)
         end = data.find(b"endstream", start)
         if start < 0 or end < 0:
             continue
-        body = data[start + 6:end].lstrip(b"\r\n")
+        if scanned >= HIDDEN_SCAN_LIMIT:
+            unknown = True
+            break
         try:
-            chunks.append(zlib.decompressobj().decompress(body, 8 << 20))
+            chunk = zlib.decompressobj().decompress(data[start + 6:end].lstrip(b"\r\n"), HIDDEN_STREAM_LIMIT)
         except zlib.error:
-            continue        # Flate가 아니거나 암호화된 묶음: 흔적을 못 찾을 뿐 읽기는 계속한다
-    found = []
-    if any(_WIDGET.search(chunk) for chunk in chunks):
-        found.append("입력란")
-    if any(_ANNOTATION.search(chunk) for chunk in chunks):
-        found.append("주석")
-    return tuple(found)
+            unknown = True          # Flate가 아니거나 암호화된 묶음: 그 안은 보지 못했다
+            continue
+        scanned += len(chunk)
+        widget = widget or bool(_WIDGET.search(chunk))
+        annotation = annotation or bool(_ANNOTATION.search(chunk))
+    return tuple(name for name, found in (("입력란", widget), ("주석", annotation), ("확인 못 한 부분", unknown)) if found)
 
 
 def open_source(path) -> Source:
@@ -147,9 +157,10 @@ def to_rgb(image: QImage) -> np.ndarray:
     return rows[:, :width * 3].reshape(height, width, 3).copy()
 
 
-def _pixel_rect(rect, width, height):
-    left, top = max(0, min(width, round(rect[0] * width))), max(0, min(height, round(rect[1] * height)))
-    right, bottom = max(0, min(width, round(rect[2] * width))), max(0, min(height, round(rect[3] * height)))
+def pixel_rect(rect, width, height) -> QRect:
+    """0~1 비율 네모가 걸친 화소 전체. 왼쪽·위는 내리고 오른쪽·아래는 올린다(반올림하면 가장자리 한 줄이 남는다)."""
+    left, top = max(0, min(width, math.floor(rect[0] * width + 1e-6))), max(0, min(height, math.floor(rect[1] * height + 1e-6)))
+    right, bottom = max(0, min(width, math.ceil(rect[2] * width - 1e-6))), max(0, min(height, math.ceil(rect[3] * height - 1e-6)))
     return QRect(left, top, right - left, bottom - top)
 
 
@@ -163,15 +174,15 @@ def mosaic(image: QImage, area: QRect) -> QImage:
 
 
 def paint(image: QImage, marks) -> QImage:
-    """가린(masked) 상자만 칠한 새 그림. 원래 화소가 남지 않게 그 자리를 통째로 바꿔 쓴다(투명도까지)."""
+    """가린(masked) 상자만 칠한 새 그림. 원래 화소가 남지 않게 그 자리를 통째로 바꿔 쓴다(투명도까지).
+
+    모자이크를 먼저, 검은 상자를 나중에 칠한다. 모자이크는 원본 화소로 만들므로 검은 상자 위에 그리면 가린 것이 섞여 나온다."""
     result = image.copy()
     painter = QPainter(result)
     try:
         painter.setCompositionMode(QPainter.CompositionMode_Source)
-        for mark in marks:
-            if not mark.masked:
-                continue
-            area = _pixel_rect(mark.rect, image.width(), image.height())
+        for mark in sorted((m for m in marks if m.masked), key=lambda m: m.style != "mosaic"):
+            area = pixel_rect(mark.rect, image.width(), image.height())
             if area.width() <= 0 or area.height() <= 0:
                 continue
             if mark.style == "mosaic":
