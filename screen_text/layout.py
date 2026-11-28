@@ -7,6 +7,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass, replace
 import html
+import math
 import re
 from statistics import median
 
@@ -110,11 +111,31 @@ class Grid:
 
 
 class RecognizedBoxes(list):
-    """TextBox 목록과 화면에서 찾은 표 격자. 격자가 없으면 그냥 목록처럼 쓴다."""
+    """TextBox 목록과 화면에서 찾은 표 격자. 격자가 없으면 그냥 목록처럼 쓴다.
 
-    def __init__(self, boxes=(), grids=()):
+    turned는 기운 스캔본을 바로 세워 읽었을 때만 있다: (돌린 각도, 세우기 전 폭·높이, 세운 뒤 폭·높이, 그때의 배율,
+    잘라 낸 왼쪽·위 화소). 상자 좌표는 세운 그림 기준이므로, 넣은 그림 위의 자리가 필요하면 to_source로 되돌린다(개인정보 가림)."""
+
+    def __init__(self, boxes=(), grids=(), *, turned=None):
         super().__init__(boxes)
         self.grids = tuple(grids)
+        self.turned = turned
+
+    @property
+    def skew(self):
+        """바로 세우느라 돌린 각도(도). 돌리지 않았으면 0.0."""
+        return self.turned[0] if self.turned else 0.0
+
+    def to_source(self, x, y):
+        """돌려준 좌표의 한 점을 넣은 그림의 좌표로(deskew.straighten의 역변환). 돌리지 않았으면 그대로."""
+        if not self.turned:
+            return float(x), float(y)
+        degrees, width, height, straight_width, straight_height, scale, left, top = self.turned
+        cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        u = (x - left) * scale - (straight_width - 1) / 2
+        v = (y - top) * scale - (straight_height - 1) / 2
+        return (((width - 1) / 2 + cos * u + sin * v) / scale + left,
+                ((height - 1) / 2 - sin * u + cos * v) / scale + top)
 
 
 @dataclass

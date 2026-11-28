@@ -888,7 +888,8 @@ class OcrEngine:
             raise ModelIntegrityError("인식 모델과 사전이 맞지 않습니다")
 
     def recognize(self, image, cancelled=lambda: False):
-        """RGB 배열(H, W, 3)의 글자 상자를 원본 좌표로 돌려준다(기운 스캔본은 바로 세운 뒤의 좌표). 취소되면 RecognitionCancelled."""
+        """RGB 배열(H, W, 3)의 글자 상자를 원본 좌표로 돌려준다(기운 스캔본은 바로 세운 뒤의 좌표). 취소되면 RecognitionCancelled.
+        기운 스캔본이면 결과의 turned·skew에 돌린 각도가 있고 to_source(x, y)로 넣은 그림의 자리를 얻는다."""
         if cancelled():
             raise RecognitionCancelled
         self._waiting = ()
@@ -920,8 +921,13 @@ class OcrEngine:
         self._components = None
         gray = None if early is None or skew else early.result()[1]   # 기운 그림을 돌리면 회색 그림도 새로 만든다
         early = None
+        turned = None
         if skew:    # 기운 스캔본은 바로 세워 다시 찾는다. 돌린 뒤의 좌표로 돌려주지만 상자는 서로의 위치만 쓰인다
-            work = sharp = add_margin(straighten(plain, skew), margin)
+            straight = straighten(plain, skew)
+            # 넣은 그림 위의 자리가 필요한 쪽(개인정보 가림)이 되돌릴 수 있게 각도와 두 그림의 크기·배율을 남긴다. 판독은 그대로다
+            turned = (skew, plain.shape[1], plain.shape[0], straight.shape[1], straight.shape[0], scale)
+            work = sharp = add_margin(straight, margin)
+            straight = None
             boxes = self._detect(work, cancelled)
             if cancelled():
                 raise RecognitionCancelled
@@ -981,7 +987,7 @@ class OcrEngine:
         grids = [_scaled_grid(grid, factor / scale, DET_MARGIN * factor / scale) for grid in grids]
         if trim_left or trim_top:
             grids = [_moved_grid(grid, trim_left, trim_top) for grid in grids]
-        return RecognizedBoxes(out, grids)
+        return RecognizedBoxes(out, grids, turned=None if turned is None else (*turned, trim_left, trim_top))
 
     def _detect_again(self, image, factor, cancelled, first=()):
         """더 큰 입력으로 다시 찾는다. 메모리가 모자라면 None을 돌려 첫 결과로 계속한다.
