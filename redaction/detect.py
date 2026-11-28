@@ -428,6 +428,17 @@ class NameModel:
         return out
 
 
+def _repeated_names(text, sure):
+    """확실히 잡은 이름(3자 이상)이 같은 글에 맥락 없이 또 나온 자리. 낱말 경계가 맞을 때만(한지우개의 '한지우'는 아니다)."""
+    names = {text[a:b] for a, b, kind in sure if kind == "NAME" and " " not in text[a:b] and len(text[a:b]) >= 3}
+    found = []
+    for name in names:
+        for match in re.finditer(re.escape(name), text):
+            if _boundary_ok(text, match.start(), match.end()):
+                found.append((match.start(), match.end(), "NAME"))
+    return found
+
+
 def find_spans(text: str, model=None) -> list:
     """가릴 구간 전부: 번호 꼴 규칙 + 이름표 뒤 이름 + (모델이 있으면) 이름·주소 두 단계.
 
@@ -437,7 +448,7 @@ def find_spans(text: str, model=None) -> list:
     if model is not None:
         auto, maybe = tiers(model.spans(text), text)
         sure += auto
-    sure = merge(sure)
+    sure = merge(sure + _repeated_names(text, sure))
     maybe = [m for m in merge(maybe) if not any(a < m[1] and m[0] < b for a, b, _ in sure)]
     spans = [Span(a, b, k, True) for a, b, k in sure] + [Span(a, b, k, False) for a, b, k in maybe]
     return sorted(spans, key=lambda span: span.start)

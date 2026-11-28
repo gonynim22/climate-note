@@ -166,19 +166,26 @@ class MarkSet:
                     mark.masked = False
 
     def mask_rects(self, page: int, rects, kind: str, text: str) -> int:
-        """그 자리들을 가린다(같은 글자 모두 가리기). 이미 상자가 있으면 그것을 가리고 없으면 새로 만든다. 바뀐 수."""
-        existing = [m for m in self._marks.values() if m.page == page]
+        """한 쪽의 그 자리들을 가린다. mask_many와 같다."""
+        return self.mask_many({page: rects}, kind, text)
+
+    def mask_many(self, rects_by_page: dict, kind: str, text: str) -> int:
+        """여러 쪽의 그 자리들을 가린다(같은 글자 모두 가리기). 이미 상자가 있으면 그것을 가리고 없으면 새로 만든다.
+
+        바뀐 수를 돌려준다. 여러 쪽이어도 한 번의 undo로 되돌아간다."""
         plan = []
-        for rect in (_clamp(r) for r in rects):
-            match = next((m for m in existing if _overlap(m.rect, rect) >= SAME_PLACE), None)
-            if match is None:
-                plan.append((None, rect))
-            elif not match.masked or match.kind in self._off:
-                plan.append((match, rect))
+        for page, rects in rects_by_page.items():
+            existing = [m for m in self._marks.values() if m.page == page]
+            for rect in (_clamp(r) for r in rects):
+                match = next((m for m in existing if _overlap(m.rect, rect) >= SAME_PLACE), None)
+                if match is None:
+                    plan.append((page, None, rect))
+                elif not match.masked or match.kind in self._off:
+                    plan.append((page, match, rect))
         if not plan:
             return 0
         self._remember()
-        for match, rect in plan:
+        for page, match, rect in plan:
             if match is None:
                 self._new(page=page, rect=rect, kind=kind, sure=True, text=text, masked=True)
             else:

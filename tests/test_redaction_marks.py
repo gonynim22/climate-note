@@ -93,6 +93,14 @@ def test_mask_rects_reuses_overlapping_mark(marks):
     assert marks.undo() and len(marks.visible(0)) == 3 and _masked(marks) == []
 
 
+def test_mask_many_covers_pages_and_undoes_in_one_step(marks):
+    changed = marks.mask_many({0: [(0.1, 0.4, 0.2, 0.5), (0.7, 0.7, 0.8, 0.8)], 1: [(0.6, 0.6, 0.7, 0.7)]}, "NAME", "김민준")
+    assert changed == 3 and len(marks.visible(1)) == 2 and marks.get(2).masked
+    assert marks.undo() and _masked(marks) == [] and len(marks.visible(1)) == 1
+    assert not marks.undo()
+    assert marks.mask_many({0: []}, "NAME", "김민준") == 0 and not marks.can_undo()
+
+
 def test_summary_counts_masked_only(marks):
     marks.toggle(1)
     marks.toggle(4)

@@ -91,3 +91,16 @@ def test_verify_models_rejects_changed_file(tmp_path):
 def test_verify_models_rejects_missing_manifest(tmp_path):
     with pytest.raises(detect.ModelIntegrityError):
         detect.verify_models(tmp_path)
+
+
+def test_sure_name_is_found_again_where_it_has_no_context():
+    """이름표 옆에서 확실히 잡은 이름이 같은 쪽에 맥락 없이 또 나오면 그것도 확실이다('모두 가리기' 뒤에 같은 이름이 남지 않게)."""
+    text = "예금주: 공채호\n위 금액을 공채호 본인 계좌로 지급함. 공채호의 서명"
+    names = [text[s.start:s.end] for s in detect.find_spans(text, None) if s.kind == "NAME" and s.sure]
+    assert names == ["공채호", "공채호", "공채호"]
+
+
+def test_repeated_name_respects_word_boundaries_and_length():
+    text = "성명: 한지우\n한지우개 구입, 지우 회의실"          # '한지우개'의 한지우, 두 글자 '지우'는 번지지 않는다
+    names = [(s.start, text[s.start:s.end]) for s in detect.find_spans(text, None) if s.kind == "NAME"]
+    assert names == [(4, "한지우")]

@@ -41,7 +41,7 @@ def test_to_source_undoes_scale_and_trim():
 def test_assemble_groups_lines_and_weights_characters():
     page = textmap.assemble(RecognizedBoxes([box(10, 10, 100, 20, "성명 김민준"), box(10, 50, 60, 20, "010-1")]), (200, 100))
     assert page.text == "성명 김민준\n010-1\n"
-    (rect,) = textmap.span_rects(page, 3, 6)
+    (rect,) = textmap.span_rects(page, 3, 6, side=0.0)
     # "김민준": 폭 가중치 한글 1.0·공백 0.3 → x (10 + 100×2.3/5.3)/200 … 110/200, 위아래로 높이의 10%씩
     assert rect == pytest.approx((0.267, 0.08, 0.55, 0.32), abs=0.005)
 
@@ -54,13 +54,13 @@ def test_boxes_on_one_line_are_joined_with_two_spaces():
 
 def test_span_over_two_boxes_gives_two_rects():
     page = textmap.assemble(RecognizedBoxes([box(10, 10, 40, 20, "가나"), box(100, 10, 40, 20, "다라")]), (200, 100))
-    rects = textmap.span_rects(page, 1, 5, pad=0.0)             # "나  다"
+    rects = textmap.span_rects(page, 1, 5, pad=0.0, side=0.0)             # "나  다"
     assert rects == pytest.approx([(0.15, 0.1, 0.25, 0.3), (0.5, 0.1, 0.6, 0.3)])
 
 
 def test_span_rects_are_clamped_to_page():
     page = textmap.assemble(RecognizedBoxes([box(0, 0, 200, 20, "가나다라")]), (200, 100))
-    (rect,) = textmap.span_rects(page, 0, 4, pad=0.5)
+    (rect,) = textmap.span_rects(page, 0, 4, pad=0.5, side=0.0)
     assert rect == pytest.approx((0.0, 0.0, 1.0, 0.3))
 
 
@@ -71,7 +71,7 @@ def test_span_rects_unrotates_skewed_page():
     corner = box(20, 20, 40, 20, "다라")
     recognized = RecognizedBoxes([corner, middle], turned=turned)
     page = textmap.assemble(recognized, (400, 300))
-    corner_rect, middle_rect = textmap.span_rects(page, 0, 2, pad=0.0) + textmap.span_rects(page, 3, 5, pad=0.0)
+    corner_rect, middle_rect = textmap.span_rects(page, 0, 2, pad=0.0, side=0.0) + textmap.span_rects(page, 3, 5, pad=0.0, side=0.0)
     # 가운데 상자는 원본 가운데로 돌아온다(기운 네모를 감싸므로 조금 넓다)
     assert ((middle_rect[0] + middle_rect[2]) / 2, (middle_rect[1] + middle_rect[3]) / 2) == pytest.approx((0.5, 0.5), abs=0.01)
     assert (middle_rect[2] - middle_rect[0]) * 400 == pytest.approx(40 + 20 * 0.035, abs=1.5)
@@ -94,6 +94,16 @@ def test_page_text_round_trips_through_dict():
     page = textmap.assemble(RecognizedBoxes([box(10, 10, 100, 20, "성명 김민준")]), (200, 100))
     again = textmap.PageText.from_dict(page.to_dict())
     assert again == page and textmap.span_rects(again, 3, 6) == textmap.span_rects(page, 3, 6)
+
+
+def test_span_rects_widen_sideways_by_half_a_line_height():
+    """글자 자리는 폭 어림이라 한 글자쯤 어긋난다. 번호 끝자리가 상자 밖에 남지 않게 좌우로 줄 높이의 반만큼 넓힌다
+    (2026-11-28 실제 화면: 044-201-1234의 끝 '4'가 보였다)."""
+    page = textmap.assemble(RecognizedBoxes([box(10, 10, 100, 20, "성명 김민준")]), (200, 100))
+    (rect,) = textmap.span_rects(page, 3, 6)
+    assert rect == pytest.approx(((10 + 100 * 2.3 / 5.3 - 10) / 200, 0.08, (110 + 10) / 200, 0.32), abs=0.002)
+    (edge,) = textmap.span_rects(page, 0, 2)
+    assert edge[0] == 0.0                                         # 쪽 밖으로는 나가지 않는다
 
 
 def test_engine_reports_skew_and_boxes_map_back_onto_text(qapp):
@@ -128,7 +138,7 @@ def test_engine_reports_skew_and_boxes_map_back_onto_text(qapp):
     good = total = 0
     for index in range(len(page.quads)):
         ends = [i for i, where in enumerate(page.where) if where is not None and where[0] == index][-3:]
-        (rect,) = textmap.span_rects(page, ends[0], ends[-1] + 1, pad=0.0)
+        (rect,) = textmap.span_rects(page, ends[0], ends[-1] + 1, pad=0.0, side=0.0)
         total += 1
         good += ink(rect) > 0.08 and ink(rect) > 2.5 * ink(rect, 22)
     assert total >= 8 and good / total >= 0.9

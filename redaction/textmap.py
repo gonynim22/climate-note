@@ -4,11 +4,13 @@
 있어 사용자가 손잡이로 고친다). 기운 스캔본은 엔진이 바로 세운 좌표로 상자를 주므로, 상자의 네 귀를 넣은 그림의 좌표로
 되돌려 들고 있다가 그 기운 네모를 감싸는 바른 네모를 낸다.
 """
+import math
 from dataclasses import dataclass
 
 LINE_OVERLAP = 0.5      # 두 상자의 세로 가운데 차이가 낮은 쪽 높이의 이 비율 안이면 같은 줄
 BOX_GAP = "  "          # 같은 줄의 상자 사이(표 칸 사이). detect의 표 머리글 규칙이 이 두 칸을 칸 경계로 본다
 PAD = 0.10              # 네모를 위아래로 상자 높이의 이만큼 넓힌다(획이 삐져나오지 않게)
+SIDE = 0.5              # 좌우로는 상자 높이의 이만큼(숫자 한 글자 폭쯤). 글자 자리 어림이 어긋나도 끝 글자가 남지 않게
 
 
 def _weight(ch):
@@ -77,8 +79,10 @@ def _mix(a, b, share):
     return a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share
 
 
-def span_rects(page: PageText, start: int, end: int, pad: float = PAD) -> list:
-    """글자 구간 [start, end)이 걸친 상자마다 쪽 기준 0~1 비율 네모 (x0, y0, x1, y1) 하나."""
+def span_rects(page: PageText, start: int, end: int, pad: float = PAD, side: float = SIDE) -> list:
+    """글자 구간 [start, end)이 걸친 상자마다 쪽 기준 0~1 비율 네모 (x0, y0, x1, y1) 하나.
+
+    위아래로 상자 높이의 pad만큼, 좌우로 상자 높이의 side만큼 넓힌다(쪽 밖으로는 나가지 않는다)."""
     reach = {}                                    # 상자 번호 → [왼쪽 비율, 오른쪽 비율]
     for index in range(max(0, start), min(end, len(page.where))):
         if page.where[index] is None:
@@ -90,6 +94,9 @@ def span_rects(page: PageText, start: int, end: int, pad: float = PAD) -> list:
     rects = []
     for number, (left, right) in reach.items():
         top_left, top_right, bottom_right, bottom_left = page.quads[number]
+        box_width = math.dist(top_left, top_right) or 1.0
+        widen = side * math.dist(top_left, bottom_left) / box_width      # 상자 폭에 대한 비율로 바꾼 좌우 여유
+        left, right = left - widen, right + widen
         # 위아래로 넓힌 네 귀(상자의 세로 방향으로 민다. 기운 상자면 그 방향도 기울어 있다)
         top_left, bottom_left = _mix(top_left, bottom_left, -pad), _mix(bottom_left, top_left, -pad)
         top_right, bottom_right = _mix(top_right, bottom_right, -pad), _mix(bottom_right, top_right, -pad)
