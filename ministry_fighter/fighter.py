@@ -21,6 +21,8 @@ PUSH_TICKS = 8          # 맞거나 막은 뒤 밀려나는 틱
 HELD_TICKS = 8          # 잡혀 있는 틱
 BACKSTEP_RECOVERY = 4   # 뒤로 빠지기 끝의 멈춰 있는 틱
 RUN_FRAME_TICKS = 4     # 달리기 그림 한 장의 틱
+RUN_JUMP_NUM, RUN_JUMP_DEN = 6, 5    # 달리다 ↗ 달리기 점프의 가로 속도 배율 1.2(사용자 2026-11-28, 높이·떠 있는 틱은 그대로)
+TRAIL_KEEP = 10         # 달리기 점프 동안 기억하는 지난 위치 수(잔상은 hud.run_jump_ghosts가 3·6·9틱 전을 고른다)
 FALL_TICKS, FALL_RISE, FALL_SPEED = 30, 14 * SUB, 28
 THROW_RISE = 22 * SUB   # 던져진 넘어지기가 솟는 높이(잡기가 진짜 붙잡아 던지게 2026-11-27). 떨어지는 x·틱은 보통과 같다
 DOWN_TICKS, GETUP_TICKS = 30, 20
@@ -66,6 +68,8 @@ class Fighter:
         self._air_tick = self._air_vx = 0
         self._air_attacked = False
         self._jump_dir = 0
+        self._run_jump = False                   # 이번 점프가 달리다 ↗로 낸 달리기 점프인가
+        self.trail: list[tuple[int, int, str, int, int]] = []   # 달리기 점프 동안 틱마다 (x, y, 동작, 장, 보는 쪽), 새것이 끝
         self._land_left = 0
         self._cancel_left = 0                    # 닿은 기본기를 특수기로 이어 넣을 수 있는 남은 틱
         self._chain: set[str] = set()            # 이 사슬에서 쓴 기본기 이름(같은 기본기는 한 번만, 콤보 설계 4.1절)
@@ -107,6 +111,11 @@ class Fighter:
         handler(frame, throwable, projectile_free)
         self._late_dash = None
         self._slide()
+        if self.run_jumping():
+            self.trail.append((self.x, self.y, self.anim, self.anim_frame, self.facing))
+            del self.trail[:-TRAIL_KEEP]
+        else:
+            self.trail.clear()
 
     def remember(self, frame: InputFrame) -> None:
         """화면이 멈춘 틱: 움직이지 않고 입력만 기억한다(멈춘 사이에 누른 단추·방향이 사라지지 않게)."""
@@ -140,6 +149,7 @@ class Fighter:
             self.x -= self.facing * self.stats.backstep_speed
         elif direction in _UP:
             self._jump_dir = {7: -1, 8: 0, 9: 1}[direction]
+            self._run_jump = self.state == "run" and direction == 9     # 이 줄에서 state는 아직 직전 상태다
             self._enter("prejump")
         elif direction in _DOWN:
             self._enter("crouch")
@@ -175,12 +185,16 @@ class Fighter:
 
     def _in_prejump(self, frame, throwable, projectile_free) -> None:
         if self._try_attack(frame, throwable, projectile_free, normals=False):   # 점프 준비 중에는 특수기가 점프를 대신한다
+            self._run_jump = False
             return
         self.state_tick += 1
         if self.state_tick >= self.stats.prejump:
             self.state, self.state_tick = "air", 0
             self._air_tick, self._air_attacked = 0, False
-            self._air_vx = self._jump_dir * self.facing * self.stats.jump_speed
+            speed = self.stats.jump_speed
+            if self._run_jump:
+                speed = speed * RUN_JUMP_NUM // RUN_JUMP_DEN
+            self._air_vx = self._jump_dir * self.facing * speed
             self._fly()
 
     def _in_air(self, frame, throwable, projectile_free) -> None:
@@ -480,6 +494,10 @@ class Fighter:
     def grab_safe(self) -> bool:
         """경직·일어서기가 막 끝나 잡히지 않는가(설계 4절: 이어 넣은 잡기가 경직이 풀리는 틱에 들어가지 않게)."""
         return self._grab_guard > 0
+
+    def run_jumping(self) -> bool:
+        """달리다 ↗로 낸 달리기 점프로 떠 있는가(공중 기본기 중 포함). 맞거나 잡혀 air를 벗어나면 거짓."""
+        return self.state == "air" and self._run_jump
 
     def catching(self) -> bool:
         """받는 자세의 창 안인가(받아넘기기). 이때 닿는 상대 타격은 받는다(match가 판정한다).

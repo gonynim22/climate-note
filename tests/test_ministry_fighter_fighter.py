@@ -665,12 +665,69 @@ def test_buttons_work_out_of_a_run(me, climate):
     assert grabber.move.name == "throw"
 
 
-def test_up_forward_out_of_a_run_is_a_forward_jump(me):
+def test_up_forward_out_of_a_run_is_a_longer_run_jump(me):
+    """달리다 ↗는 달리기 점프: 가로 속도만 1.2배(24 → 28), 높이·떠 있는 틱은 그대로(달리기 점프 설계 2026-11-28)."""
     double_tap(me, 6)
+    before = me.x
+    run(me, hold(9), 5)
+    assert me.run_jumping()
+    run(me, hold(5), 37)
+    assert me.x == before + 38 * (24 * 6 // 5)
+    assert (me.state, me.run_jumping(), me.trail) == ("land", False, [])
+
+
+def test_up_or_up_back_out_of_a_run_stays_a_plain_jump(me, climate):
+    double_tap(me, 6)
+    before = me.x
+    run(me, hold(8), 5)
+    run(me, hold(5), 37)
+    assert me.x == before and not me.run_jumping()
+    back = Fighter(climate, START, 1)
+    double_tap(back, 6)
+    before = back.x
+    run(back, hold(7), 5)
+    run(back, hold(5), 37)
+    assert back.x == before - 38 * 24
+
+
+def test_run_jump_trail_keeps_the_last_ten_positions(me):
+    double_tap(me, 6)
+    run(me, hold(9), 5)
+    assert len(me.trail) == 1 and me.trail[-1][:2] == (me.x, me.y)
+    run(me, hold(5), 15)
+    assert len(me.trail) == fighter_module.TRAIL_KEEP and me.trail[-1] == (me.x, me.y, me.anim, me.anim_frame, me.facing)
+
+
+def test_run_jump_trail_clears_when_hit_in_the_air(me, climate):
+    double_tap(me, 6)
+    run(me, hold(9), 12)
+    assert me.run_jumping() and me.trail
+    me.take_hit(_hit(climate), blocked=False, toward=1)
+    assert me.state != "air" and not me.run_jumping()
+    run(me, hold(5))
+    assert me.trail == []
+
+
+def test_run_jump_flag_does_not_leak_into_the_next_jump(me):
+    double_tap(me, 6)
+    run(me, hold(9))                                      # 점프 준비
+    motion(me, 2, 3, 6, button="main_light")              # 준비 중 특수기(↓↘→)
+    assert me.state == "attack"
+    run(me, hold(5), 120)
+    assert me.state == "idle"
     before = me.x
     run(me, hold(9), 5)
     run(me, hold(5), 37)
     assert me.x == before + 38 * 24
+
+
+def test_frozen_ticks_do_not_grow_the_trail(me):
+    double_tap(me, 6)
+    run(me, hold(9), 8)
+    kept = list(me.trail)
+    for _ in range(5):
+        me.remember(hold(5))
+    assert me.trail == kept
 
 
 def test_running_fighter_cannot_block_but_can_act(me):
