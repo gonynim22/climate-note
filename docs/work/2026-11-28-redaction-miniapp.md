@@ -24,6 +24,9 @@
 - 2026-11-28 과제 1~2: 번호 꼴 규칙과 이름·주소 두 단계를 `redaction/detect.py`로 옮김. 합성 64쪽에서 번호 135/135·헛가림 0, 확실 단계 291/294 이상·헛가림 0(`tests/test_redaction_rules.py`·`test_redaction_detect.py`). 모델 4개는 `redaction/models/`에 MANIFEST(크기·SHA-256)와 함께 둠. 내려받은 개정 해시는 기록이 없어 MANIFEST에 저장소 주소만 적었다(보류).
 - 2026-11-28 과제 3: 얼굴 찾기(`redaction/faces.py`)는 PIL 대신 `screen_text.engine.resize_bilinear`로 줄인다. 가상 인물 사진 4장(실험실) 측정: 1·6·13·3 = 상자 23개, 얼굴 22/22·헛잡음 0·같은 얼굴 겹친 상자 1(실험과 같다). 장당 0.13~0.19초.
 
+- 2026-11-28 과제 4: 엔진이 기운 그림을 세워 읽었을 때 `RecognizedBoxes.turned`(각도·두 그림 크기·배율·잘라 낸 띠)와 `to_source(x, y)`를 준다. 판독은 그대로다(글자 따기 기존 시험 302개 통과: speed·engine·deskew·deskew_rules·layout). 2도 돌린 합성 화면을 실제 엔진으로 읽어 되돌린 자리가 글자 위에 놓이는지 `tests/test_redaction_textmap.py`가 본다. 본 폴더 `main`의 미커밋 변경도 `RecognizedBoxes.__init__`을 고치므로(rules 인수) 합칠 때 그 한 줄이 겹친다.
+- 2026-11-28 과제 5: 쪽 그림·가림·내보내기(`redaction/pages.py`). 결과 PDF 용량(200dpi, A4 10쪽): 글만 있는 쪽 0.56MB/쪽(원본 0.28MB → 5.65MB), 스캔처럼 잡음 있는 쪽 1.02MB/쪽(8.47MB → 10.15MB). 쪽당 2MB 기준 안이라 해상도는 200dpi 그대로 둔다. 내보내기는 10쪽에 0.8~1.4초. PDF 입력란·주석은 파일 바이트(압축된 객체 묶음 포함)에서 흔적을 찾아 `Source.hidden`으로 알린다.
+
 ## 검증 증거
 
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
