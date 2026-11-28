@@ -17,19 +17,34 @@ def recognize_pair(engine, rgb, cancelled=lambda: False):
     original = engine._read
     missing = object()
     saved = engine.__dict__.get('_read', missing)
-    captured = {}
+    captured = {'boxes': [], 'alternative': [], 'second_read_ms': 0.0, 'reads': 0, 'first': 0, 'dropped': set()}
+    original_dropped = module._dropped_boxes
+
+    def dropped(*args):
+        # 제품이 판독에서 뺀 첫 읽기 상자(잘린 줄·글자 조각·더한 고리 안 숫자) 번호. 대안 판독도 그 상자를 뺀다
+        result = original_dropped(*args)
+        captured['dropped'] = set(result)
+        return result
 
     def dual(image, boxes, cancel):
+        # 한 번 인식에 _read를 여러 번 부른다(첫 상자, 그다음 혼자 놓인 고리 상자). 상자·대안 판독은 이어 붙이고 시간은 더한다.
+        # 제품은 고리 상자 가운데 원문자 하나로 읽힌 것만 더하므로(engine._recognize) 대안도 그 상자만 쓴다
         native = original(image, boxes, cancel)
         tick = perf_counter()
         if cancel():
             raise module.RecognitionCancelled
         alternative = read_regions(module, engine, image, boxes, cancel,
                                    {'format': 'paddle', 'height': module.REC_HEIGHT, 'channels': 3}, 'ink-light')
-        captured.update(boxes=boxes, alternative=alternative, second_read_ms=(perf_counter() - tick) * 1000)
+        kept = [k for k, (text, _) in enumerate(native) if not captured['reads'] or text.strip() in module.RING_TEXTS]
+        captured['boxes'] += [boxes[k] for k in kept]
+        captured['alternative'] += [alternative[k] for k in kept]
+        captured['second_read_ms'] += (perf_counter() - tick) * 1000
+        if not captured['reads']:
+            captured['first'] = len(boxes)
+        captured['reads'] += 1
         return native
 
-    engine._read = dual
+    engine._read, module._dropped_boxes = dual, dropped
     try:
         with plain_detection(module):
             native = pack_prediction(engine.recognize(rgb, cancelled))
@@ -38,11 +53,13 @@ def recognize_pair(engine, rgb, cancelled=lambda: False):
         scale = min(module.UPSCALE, module.MAX_SIDE / max(rgb.shape[:2]))
         boxes = [TextBox(round(x0 / scale), round(y0 / scale), max(1, round((x1 - x0) / scale)),
                          max(1, round((y1 - y0) / scale)), text.strip(), score)
-                 for (x0, y0, x1, y1), (text, score) in zip(captured['boxes'], captured['alternative']) if text.strip()]
+                 for k, ((x0, y0, x1, y1), (text, score)) in enumerate(zip(captured['boxes'], captured['alternative']))
+                 if text.strip() and not (k < captured['first'] and k in captured['dropped'])]
         alternative = pack_prediction(boxes)
         warning = disagreement_marks(native['text'], alternative['text'])
         return native, alternative, warning, captured['second_read_ms']
     finally:
+        module._dropped_boxes = original_dropped
         if saved is missing:
             delattr(engine, '_read')
         else:

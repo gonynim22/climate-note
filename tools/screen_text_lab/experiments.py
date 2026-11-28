@@ -98,7 +98,12 @@ def observe_engine(module, engine, candidate, capture_boxes=False):
             def timed(*args, _original=original, _key=key, **kwargs):
                 started = perf_counter()
                 output = _original(*args, **kwargs)
-                trace[_key] = (perf_counter() - started) * 1000
+                elapsed = (perf_counter() - started) * 1000
+                if _key == "read_ms":   # 한 번 인식에 _read를 여러 번 부른다(첫 상자, 그다음 혼자 놓인 고리 상자). 시간은 더한다
+                    trace[_key] = (trace[_key] or 0.0) + elapsed
+                    trace["read_calls"] = trace.get("read_calls", 0) + 1
+                else:
+                    trace[_key] = elapsed
                 if _key == "detect_ms":
                     trace["work_image_size"] = [int(args[0].shape[1]), int(args[0].shape[0])]
                     trace["detected_boxes"] = len(output)

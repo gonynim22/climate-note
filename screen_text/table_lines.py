@@ -62,6 +62,7 @@ TEXT_SHARE = 0.02          # 밝기 계단 선의 행에 행 밝기와 다른 �
 TEXT_RUNS = 3              # 그 픽셀이 이만큼의 토막 이상이어야 글자다(비스듬한 경계는 한 덩어리다)
 LINE_CONTRAST = 10         # 행의 다수 밝기가 둘레와 이만큼 달라야 선이다
 SPREAD_MIN_COLUMNS = 3     # 이만큼 넓은 병합 칸의 글자가 열마다 하나씩 놓이면 병합이 아니다(두 칸은 낱말 둘과 구별되지 않는다)
+RULE_GRID_SHARE = 0.3      # 격자 폭 안(CLUSTER_GAP 여유)의 세로선이 제 길이의 이 비율 넘게 격자 높이와 겹치면 그 격자의 선이다(free_rules)
 LINE_ROWS = 256            # 능선·계단·행 구간을 한 번에 재는 줄 수(그림 크기의 임시 배열을 만들지 않는다, 결과는 같다)
 
 
@@ -924,6 +925,35 @@ def _holds_grid(grid, grids):
     """
     return any(other is not grid and grid.left - CLUSTER_GAP <= other.left and other.right <= grid.right + CLUSTER_GAP
                and grid.top - CLUSTER_GAP <= other.top and other.bottom <= grid.bottom + CLUSTER_GAP for other in grids)
+
+
+def free_rules(image, boxes, grids, margin=0, lines=None):
+    """격자에 쓰이지 않은 긴 세로선 [(x 가운데, 위, 아래)]. 좌표는 image 픽셀이고 위·아래는 고른 영역 안으로 자른다. 위아래는
+    상자(y, y + h)처럼 반열림이다: 아래는 선의 마지막 행 다음 행이다(길이 = 아래 − 위).
+
+    밝기가 고르고(grid_lines의 '고른가') 글자 획이 아니며(_is_stroke, find_grids와 같은 판정) 글자 상자 높이 중앙값의 STROKE_LINES배
+    이상 달리는 세로선 가운데, 격자 폭 안에서 격자 높이와 제 길이의 RULE_GRID_SHARE 넘게 겹치지 않는 것이다. 시험지·관보는 두 단 사이에
+    세로선을 긋는다. 상자가 수식·선지 조각뿐인 2단 쪽은 빈 띠로는 단을 가를 수 없어 layout이 이 선을 2단의 증거로 쓴다(2026-11-28).
+    boxes·grids·margin·lines는 find_grids에 넘긴 것과 그 결과다(lines가 없으면 여기서 잰다). 격자는 바꾸지 않는다.
+    """
+    found = grid_lines(image) if lines is None else lines
+    if found is None or not boxes:
+        return []
+    table = _box_table(boxes)
+    reach = STROKE_LINES * float(np.median(table[:, 3] - table[:, 1]))
+    area = (margin, image.shape[0] - 1 - margin)
+    rules = []
+    for left, right, top, bottom, even in found[2]:
+        start, end = max(top, area[0]), min(bottom, area[1])
+        if not even or end - start + 1 < reach:
+            continue
+        middle = (left + right) / 2
+        if any(grid.left - CLUSTER_GAP <= middle <= grid.right + CLUSTER_GAP
+               and min(end, grid.bottom) - max(start, grid.top) > RULE_GRID_SHARE * (end - start) for grid in grids):
+            continue
+        if (middle, start, end + 1) not in rules and not _is_stroke((left, right, top, bottom), boxes, even, image, table):
+            rules.append((middle, start, end + 1))   # 한 선의 능선과 양옆 밝기 계단이 같은 자리로 좁혀져 겹쳐 나온다
+    return rules
 
 
 def fit_boxes(image, boxes, grids, factor=1):

@@ -195,3 +195,52 @@ def test_ctc_report_escapes_original_strings(tmp_path):
     assert '&lt;script&gt;' in html and '<script>' not in html
     assert '전체 단계별 상위 5개' in html and '제품 지연시간이 아닙니다' in html
     assert '진단 1/1개' in analysis_panel(summarize_ctc([record]))
+
+
+def test_probe_numbers_events_across_two_reads_and_keeps_only_added_rings():
+    """한 번 인식에 _read를 두 번 부르면(첫 상자, 그다음 혼자 놓인 고리 상자) 사건 번호를 이어 붙인다. 변형 예측에는 제품이
+    더하는 고리(원문자 하나로 읽힌 것)만 넣는다(전에는 둘째 읽기의 사건 번호가 첫 읽기 순서표를 넘어 진단이 오류가 됐다)."""
+    from screen_text import engine as module
+    from tools.screen_text_lab.ctc_probe import finish_diagnosis
+    from tools.screen_text_lab.engine_adapter import pack_prediction
+    adapter, case = fake_adapter()
+
+    class Session:
+        def run(self, _, feed):
+            return [np.eye(3, dtype=np.float32)[[[1, 1, 0, 1, 2, 2, 0, 2], [2, 0, 0, 0, 0, 0, 0, 0]]]]
+    adapter.engine._rec, adapter.engine._charset = Session(), ['#', '①']
+    image, boxes = np.full((10, 40, 3), 255, np.uint8), [[20, 0, 40, 10], [0, 0, 10, 10]]
+    with capture_ctc(module, adapter.engine, case) as evidence:
+        first = adapter.engine._read(image, boxes, lambda: False)
+        second = adapter.engine._read(image, boxes, lambda: False)
+    assert first == second and [text for text, _ in second] == ['①', '##']
+    events = evidence['events']
+    assert evidence['status'] == 'ok' and evidence['read_calls'] == 2
+    assert [(e['detection_index'], e['read_pass']) for e in events] == [(1, 0), (0, 0), (3, 1), (2, 1)]
+    assert [e.get('kept_by_product') for e in events] == [None, None, False, True]
+    assert events[2]['expected'] == '##' and events[3]['expected'] == 'ss'   # 정답 짝은 읽기마다 그 읽기 상자끼리
+    finished = finish_diagnosis(evidence, case, pack_prediction)
+    assert len(finished['variants']['full_greedy']['prediction']['boxes']) == 3   # 첫 읽기 둘 + 더한 고리 하나
+
+
+def test_probe_variants_drop_the_boxes_the_product_dropped(tmp_path, monkeypatch):
+    """제품이 더한 고리 안 숫자 상자를 빼면(engine._dropped_boxes) CTC 변형 예측도 그 상자를 뺀다. 같은 판독이면 변형도 '①'이다
+    (전에는 제품 '①'·변형 '① 1')."""
+    from screen_text import engine as module
+    adapter, case = fake_adapter()
+
+    class Session:
+        calls = 0
+
+        def run(self, _, feed):
+            self.calls += 1
+            row = [1, 0, 0, 0, 0, 0, 0, 0] if self.calls == 1 else [2, 0, 0, 0, 0, 0, 0, 0]
+            return [np.eye(3, dtype=np.float32)[[row] * len(feed['x'])]]
+    adapter.engine._rec, adapter.engine._charset = Session(), ['1', '①']
+    adapter.engine._detect = lambda image, cancelled=lambda: False: [[0, 0, 10, 10]]
+    monkeypatch.setattr(module, '_ring_boxes', lambda sharp, ink, boxes, cancelled: [(0, 0, 12, 10)])
+    original = module._dropped_boxes
+    result = adapter.recognize(png(tmp_path), ctc_case=case)
+    evidence = result['ctc_diagnostic']
+    assert result['text'] == '①' and evidence['status'] == 'ok' and evidence['dropped'] == [0]
+    assert evidence['variants']['full_greedy']['prediction']['text'] == '①' and module._dropped_boxes is original

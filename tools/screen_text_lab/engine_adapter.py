@@ -70,6 +70,8 @@ class ProductEngine:
         if comparing and (region_case is not None or ctc_case is not None):
             raise ValueError('모델/입력 비교는 다른 진단 옵션과 별도로 실행합니다')
         diagnosing = comparing or region_case is not None or ctc_case is not None
+        if comparing:   # 입력 증거(read_regions가 이어 붙인다)는 이번 인식의 _read 호출(첫 상자·고리 상자)만 모은다
+            self.input_evidence.clear()
         with plain_detection(engine_module) if diagnosing else nullcontext():
             with observe_engine(engine_module, self.engine, self.candidate, capture_boxes=region_case is not None or comparing) as trace:
                 with capture_ctc(engine_module, self.engine, ctc_case) if ctc_case is not None else nullcontext() as evidence:

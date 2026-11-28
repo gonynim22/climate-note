@@ -285,3 +285,40 @@ def test_benchmark_worker_isolated_and_prediction_only(tmp_path, monkeypatch):
     assert rows[0]['warning']['marks'][0]['text'] == 'b'
     monkeypatch.setenv('CLIMATENOTE_TEST_APPDATA', str(directory / 'wrong'))
     with pytest.raises(ValueError, match='격리'): worker(directory)
+
+
+def test_pair_reading_follows_the_product_over_two_reads(monkeypatch):
+    """한 번 인식에 _read를 두 번 부르면(첫 상자, 그다음 혼자 놓인 고리 상자) 대안 판독도 이어 붙인다. 고리 상자는 제품이
+    원문자로 읽어 더한 것만 쓴다(전에는 둘째 읽기가 첫 읽기의 상자·대안 판독을 덮어썼다)."""
+    import numpy as np
+    from screen_text import engine as module
+    from tools.screen_text_lab import recognizers
+    from tools.screen_text_lab.disagreement_benchmark import recognize_pair
+    engine = object.__new__(module.OcrEngine)
+    engine._detect = lambda rgb, cancelled=lambda: False: [(0, 0, 20, 10)]
+    native_reads = iter([[('커및', .99)], [('①', .99), ('O', .99)]])
+    engine._read = lambda rgb, boxes, cancel: next(native_reads)
+    alternative_reads = iter([[('커밋', .97)], [('①', .97), ('0', .97)]])
+    monkeypatch.setattr(recognizers, 'read_regions', lambda *args: next(alternative_reads))
+    monkeypatch.setattr(module, '_ring_boxes', lambda *args: [(60, 0, 70, 10), (80, 0, 90, 10)])
+    native, alt, warning, _ = recognize_pair(engine, np.zeros((10, 100, 3), np.uint8))
+    assert sorted(native['text'].split()) == ['①', '커및'] and sorted(alt['text'].split()) == ['①', '커밋']
+
+
+def test_pair_reading_drops_the_digit_the_product_dropped(monkeypatch):
+    """제품이 더한 고리 안 숫자 상자를 빼면(engine._dropped_boxes) 대안 판독도 그 상자를 뺀다. 두 판독이 같으면 대안도 '①'이다
+    (전에는 제품 '①'·대안 '① 1'로 거리 1이 났다)."""
+    import numpy as np
+    from screen_text import engine as module
+    from tools.screen_text_lab import recognizers
+    from tools.screen_text_lab.disagreement_benchmark import recognize_pair
+    engine = object.__new__(module.OcrEngine)
+    engine._detect = lambda rgb, cancelled=lambda: False: [(0, 0, 20, 10)]
+    native_reads = iter([[('1', .99)], [('①', .99)]])
+    engine._read = lambda rgb, boxes, cancel: next(native_reads)
+    alternative_reads = iter([[('1', .99)], [('①', .99)]])
+    monkeypatch.setattr(recognizers, 'read_regions', lambda *args: next(alternative_reads))
+    monkeypatch.setattr(module, '_ring_boxes', lambda sharp, ink, boxes, cancelled: [(b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2) for b in boxes[:1]])
+    original = module._dropped_boxes
+    native, alt, warning, _ = recognize_pair(engine, np.zeros((10, 100, 3), np.uint8))
+    assert native['text'] == '①' and alt['text'] == '①' and module._dropped_boxes is original

@@ -151,15 +151,16 @@ def read_regions(module, engine, image, boxes, cancelled, entry, profile, eviden
     import hashlib
     import numpy as np
     tensors=[]
-    if evidence is not None:
-        evidence.clear()
+    # 한 번 인식에 _read를 여러 번 부른다(첫 상자, 그다음 혼자 놓인 고리 상자). 증거는 지우지 않고 이어 붙이며 번호도 잇는다.
+    # 인식마다 새로 모으려면 부르는 쪽이 비운다(engine_adapter.recognize)
+    first=len(evidence) if evidence is not None else 0
     for index,(x0,y0,x1,y1) in enumerate(boxes):
         original=image[y0:y1,x0:x1]
         crop=prepare_crop(original,profile)
         tensor=input_tensor(crop,entry)
         tensors.append(tensor)
         if evidence is not None:
-            evidence.append({'detection_index':index,'box':[x0,y0,x1,y1],
+            evidence.append({'detection_index':first+index,'box':[x0,y0,x1,y1],
                 'crop_shape':list(original.shape),'prepared_shape':list(crop.shape),'tensor_shape':list(tensor.shape),
                 'crop_sha256':hashlib.sha256(original.tobytes()).hexdigest(),
                 'tensor_sha256':hashlib.sha256(tensor.tobytes()).hexdigest()})
@@ -184,7 +185,7 @@ def read_regions(module, engine, image, boxes, cancelled, entry, profile, eviden
         for slot,i in enumerate(ids):
             steps=max(1,int(np.ceil(probs.shape[1]*tensors[i].shape[2]/widest))) if entry['format']=='paddle' else probs.shape[1]
             if evidence is not None:
-                evidence[i].update(batch_width=widest,used_steps=steps,full_steps=probs.shape[1])
+                evidence[first+i].update(batch_width=widest,used_steps=steps,full_steps=probs.shape[1])
             results[i]=module.ctc_decode(probs[slot,:steps],engine._charset)
             if observer is not None:
                 observer(i, probs[slot,:steps], engine._charset, results[i])

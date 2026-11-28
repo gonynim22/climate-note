@@ -160,3 +160,21 @@ def test_comparison_rejects_different_detection_crop(tmp_path):
     pair_records([left],[right])
     right['prediction']['recognizer']['regions'][0]['crop_sha256']='b'
     with pytest.raises(ValueError,match='crop'):pair_records([left],[right])
+
+
+def test_read_regions_appends_the_evidence_of_every_read():
+    """한 번 인식에 _read를 두 번 부르면(첫 상자, 그다음 혼자 놓인 고리 상자) 입력 증거를 지우지 않고 이어 붙이며 번호도 잇는다."""
+    from screen_text import engine as module
+
+    class Session:
+        def run(self, _, feed):
+            return [np.eye(3, dtype=np.float32)[[[1, 1, 0, 1, 2, 2, 0, 2]] * len(feed['x'])]]
+    engine = object.__new__(module.OcrEngine)
+    engine._charset, engine._rec = ['#', 's'], Session()
+    image = np.random.default_rng(21).integers(0, 256, (10, 40, 3), dtype=np.uint8)
+    evidence = []
+    read_regions(module, engine, image, [[20, 0, 40, 10], [0, 0, 10, 10]], lambda: False, entry(), 'native', evidence)
+    read_regions(module, engine, image, [[0, 0, 10, 10]], lambda: False, entry(), 'native', evidence)
+    assert [row['detection_index'] for row in evidence] == [0, 1, 2]
+    assert [row['box'] for row in evidence] == [[20, 0, 40, 10], [0, 0, 10, 10], [0, 0, 10, 10]]
+    assert all('used_steps' in row for row in evidence)
