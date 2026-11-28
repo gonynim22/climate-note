@@ -1,6 +1,6 @@
 # 작업 기록: 개인정보 가림 미니앱
 
-작성일: 2026-11-28 / 상태: 구현·자동 검증 완료(브랜치 feat/redaction), main 합치기·수동 확인 전
+작성일: 2026-11-28 / 상태: 구현·자동 검증 완료, main에 합침(2026-11-29, `76eb2ab`), push·루트 dist 교체·수동 확인 전
 
 ## 목표와 범위
 
@@ -116,6 +116,10 @@
 | `release`(PowerShell) | 통과 | `20261128-181526-8bf6fca5be` / `output/harness/20261128-181526-8bf6fca5be/summary.md` | pytest 9,761개, EXE 111,892,976 bytes `83F579C4…`. 중간 빌드 |
 | `tools/exe_handoff_check.py` | 통과 | `20261128-185903-6895908c02` | 옛 EXE `4B7BF878…` ↔ 새 EXE, 합성 데이터 |
 | EXE 안의 가림 worker | 통과(스크래치 확인) | 저장 안 함 | release 시나리오에 가림 시나리오가 없어 따로 확인. 자동 시나리오 추가는 남은 일 |
+| main을 받은 뒤 `full`(작업 폴더, 합치기 커밋 `76eb2ab`) | 통과 | `20261128-233916-d46d04e6e1` / 작업 폴더 `output/harness/20261128-233916-d46d04e6e1/summary.md` | 10,016개(10,009 통과·7 건너뜀) |
+| main 합친 뒤 `release`(본 폴더 main `76eb2ab`, PowerShell) | 통과 | `20261129-001337-c5fe74d8ba` / `output/harness/20261129-001337-c5fe74d8ba/summary.md` | pytest 10,016개, OpenSSL 없는 검사 685개, EXE 111,918,205 bytes `0B819A94…` |
+| `tools/exe_handoff_check.py`(main 합친 뒤) | 통과 | `20261129-005141-640a590664` | 옛 EXE `4B7BF878…` ↔ 새 EXE `0B819A94…`, 합성 데이터 |
+| 새 EXE 안의 가림 worker(main 합친 뒤) | 통과(스크래치 확인) | 저장 안 함 | 합성 PDF 2쪽: 개발 worker와 찾은 곳 26개가 같고 내보내기 됨 |
 | 수동 확인(실제 스캔·휴대폰 사진, 배율·혼합 DPI, 작은 화면, 잠금 중 동작, 시작 시간) | 미실행 | | 사용자 확인 대기 |
 
 ## 미해결과 인계
@@ -125,5 +129,7 @@
 - 모델 파일의 공급 저장소 개정 확인(파일을 다시 받지 않고 저장소 정보만 읽음): `ner.onnx`는 Hugging Face 개정 `1e75c01e…`의 `onnx/model_int8.onnx`와 SHA-256이 같고, `tokenizer.json`·`ner_config.json`은 같은 개정의 `tokenizer.json`·`config.json`과 git blob 해시가 같다. `face.onnx`는 opencv_zoo 개정 `48b10fa5…`의 LFS 기록(SHA-256·크기)과 같다(그 파일을 마지막으로 바꾼 개정은 `f12e1279…`, 2023-06-06). MANIFEST에 `path`·`revision`을 더했다. 이름·주소 모델 저장소에는 LICENSE·NOTICE 파일이 없고 모델 카드 표시(apache-2.0)만 있다. 시험은 먼저 실패를 본 뒤 고침(`test_license_catalog_lists_redaction_models`, `test_manifest_matches_bundled_files`). `quick` `20261128-202324-a10e8ea600` 통과(가림 앱·찾기·라이선스 창·묶기·보안 규칙 시험 파일 다섯). EXE는 다시 만들지 않았다(중간 빌드 `83F579C4…`에는 이 원문이 없다).
 - 남은 문제 / 수동 확인: 이름·주소 모델의 권리 증빙은 모델 카드 표시뿐·SBOM 반영(보류 과제). 실제 스캔 문서·휴대폰 사진, 125/150%·혼합 DPI, 작은 화면, 잠금 중 동작의 수동 확인.
 - 변경한 정본 문서: `docs/REDACTION.md`(새 계약), `AGENTS.md`, `docs/agent-guides/MINI_APPS.md`·`UI.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/SCREEN_TEXT.md`, `README_detail.md`, `docs/RELEASE_HISTORY.md`.
-- 다음 행동: release와 이전 EXE 교대 검증, 그 뒤 main 합치기는 사용자 결정.
-- 배포·커밋·push 여부: `feat/redaction`에만 커밋. push·main 합치기는 하지 않음.
+- main 합치기(2026-11-28 밤~11-29, 사용자 요청): 글자 따기 커밋 `85b5358`이 main에 들어간 뒤 브랜치에 main을 받았다(`76eb2ab`). `screen_text/engine.py`·`screen_text/layout.py`가 겹쳐 `RecognizedBoxes(boxes, grids, rules, *, turned=None)`로 맞췄다. 두 파일이 main과 다른 곳은 `turned`를 싣는 줄과 `skew`·`to_source`뿐이다(판독 경로는 main 그대로). 그 뒤 main을 `76eb2ab`로 이어 붙였다(ff).
+- 합친 뒤 EXE: `기후노트_v5.0.exe` 111,918,205 bytes, SHA-256 `0B819A94BE374DF33207BDEB225D23E1DF873C834592DD6B161B953B3E4CDC8D`, 서명 없음. 위치는 `output/harness/20261129-001337-c5fe74d8ba/dist/`. YuNet 원문이 들어 있다. **루트 `dist/`는 `4B7BF878…` 그대로다(바꾸기는 사용자 결정).**
+- 다음 행동: 루트 dist 교체·push는 사용자 결정. 수동 확인.
+- 배포·커밋·push 여부: main에 합침(`76eb2ab` + 이 기록 커밋). push는 하지 않음.
