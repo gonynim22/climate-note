@@ -65,10 +65,22 @@ EXE 내부 Qt DLL의 버전·해시를 검증 환경과 대조하고, 소스 렌
 | `doctor` | OS·Python·lock·필수 파일·출력 쓰기 확인, 앱 import 없음 | 환경 준비/드리프트 진단 |
 | `quick` | 리소스·시작 경로·공휴일·실행기·핵심 DB/UI 소규모 회귀 | 일상 개발 + `--tests`로 관련 검사 추가 |
 | `data` | DB·암호화·건강 검사·백업·Import/Export·스티키 저장·메인 UI·스트레스. 같은 묶음을 Python용 OpenSSL을 막은 프로세스로 한 번 더 돌린다(`pytest-no-openssl` 단계) | 데이터 또는 저장/보기 전환 변경 |
-| `full` | 전체 pytest 1회 | 공통 실행기·격리 변경, 기능 마무리 |
-| `release` | 공휴일 최신화(네트워크·`.env` 키 필요) → 전체 pytest 1회 → OpenSSL 없는 데이터 검사(`pytest-no-openssl`) → 새 EXE 빌드 → EXE 구성 검사(BINARY 출처·Qt DLL·앱 모듈·OpenSSL 파일과 버전 표시) → 격리 실행 시나리오(신규·기존·차단·v17 업그레이드·v18 업그레이드·새 버전 확인·화면 글자 따기) | 배포 산출물 검증 |
+| `full` | 전체 pytest 1회(두 묶음 동시 실행, 아래 '전체 시험 두 묶음') | 공통 실행기·격리 변경, 기능 마무리 |
+| `release` | 공휴일 최신화(네트워크·`.env` 키 필요) → 전체 pytest 1회(두 묶음 동시) → OpenSSL 없는 데이터 검사(`pytest-no-openssl`) → 새 EXE 빌드 → EXE 구성 검사(BINARY 출처·Qt DLL·앱 모듈·OpenSSL 파일과 버전 표시) → 격리 실행 시나리오(신규·기존·차단·v17 업그레이드·v18 업그레이드·새 버전 확인·화면 글자 따기) | 배포 산출물 검증 |
 
 `data`는 저장 계약 검사가 들어 있는 `test_ui.py`도 포함하므로 짧은 단위 테스트 묶음이 아니다.
+
+**전체 시험 두 묶음**(2026-11-29): `full`·`release`의 pytest 단계는 `tools/pytest_groups.py`가 맡는다. 시험은 하나도
+빼지 않고 pytest 두 개를 동시에 띄운다. `game`은 `tests/test_ministry_fighter_*.py`에서 `KEEP_WITH_APP`을 뺀 파일,
+`app`은 `pytest tests --ignore=<game 파일>…`이라 수집 규칙은 pytest가 정하고 둘을 합치면 예전 `pytest tests`와 같다.
+창·포커스·클립보드를 쓰거나 `output/harness`에 실행 폴더를 만들고 그 목록을 비교하는 시험(정부대전의 `_app`·`_window`·
+`_tools` 포함)은 모두 `app`에 둔다. 새 정부대전 시험이 그런 일을 하면 `KEEP_WITH_APP`에 넣는다(`tests/test_pytest_groups.py`가
+표식으로 막는다). 묶음마다 앱 데이터 폴더(`appdata-<묶음>`, 부모가 실행 폴더라 증거 그림은 예전처럼 실행 폴더에 남는다)·
+`pytest-tmp-<묶음>`·`pytest-cache-<묶음>`·`pytest-<묶음>.log`·`pytest-<묶음>.xml`을 따로 쓰고, 두 junit을 `pytest.xml`
+하나로 합친다(하나라도 없으면 합치지 않아 실패다). 한 묶음이라도 통과한 시험이 0건(전부 skip·0건 수집)이면 실패다. 종료
+코드는 더 나쁜 쪽이다(수집·사용 오류 > 실패 > 0건 > 통과). 정부대전을 걷어낸 빌드는 `app` 하나만 돈다(게임 폴더가 있는데
+game 시험이 없으면 실패). `pytest.log`에는 묶음별 종료 코드·실제 걸린 시간·끝 줄과 실패한 묶음의 로그 끝이 남는다. 이 검사와
+Codex·다른 무거운 작업을 겹쳐 돌리지 않는다(정부대전 승률·그림 묶기 시험이 이미 모든 코어를 쓴다).
 
 **OpenSSL 없는 데이터 검사**(v4.9): 배포 EXE에는 Python용 OpenSSL이 없어 `hashlib`·`hmac`을 Python 내장 구현이 맡는다.
 `tools/run_without_openssl.py`가 어떤 모듈보다 먼저 `_ssl`·`_hashlib`의 import를 막고 pytest를 띄우며(pytest가 먼저
@@ -212,6 +224,8 @@ CTC 출력 진단은 `tests/test_screen_text_lab_ctc.py`의 작은 분포 완전
 
 - `result.json`, `summary.md`: 상태·실제 검사 수·환경·명령·단계별 코드·입력 해시·수동 미검증 범위.
 - `pytest.log`, `pytest.xml`, `pytest-tmp/`, `pytest-cache/`, `appdata/`: 검사 로그와 격리 데이터.
+  `full`·`release`는 묶음마다 `pytest-<묶음>.log`·`pytest-<묶음>.xml`·`pytest-tmp-<묶음>/`·`pytest-cache-<묶음>/`·
+  `appdata-<묶음>/`을 쓰고 `pytest.xml`은 두 묶음을 합친 것이다(위 '전체 시험 두 묶음').
   `pytest-tmp/`에는 실패한 시험의 `tmp_path`만 남는다(`pytest.ini`의 `tmp_path_retention_policy = failed`,
   2026-11-27: 통과한 시험의 파일까지 남아 274GB가 쌓였다). 직접 `pytest`를 돌려도 같다. 통과한 시험의 산출물을
   증거로 남기려면 `tmp_path`가 아니라 실행 폴더에 쓴다.

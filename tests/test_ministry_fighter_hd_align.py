@@ -252,9 +252,28 @@ def _crop(cell: np.ndarray) -> tuple[np.ndarray, int, int]:
     return cell[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()), int(ys.min())
 
 
-def test_baking_the_shipped_fine_sheet_again_changes_nothing(tmp_path):
+@pytest.fixture(scope="module")
+def baked_climate(tmp_path_factory):
+    """저장소 sprites_hd의 기후부를 한 번 다시 구운 폴더와 보고. 굽기 한 번이 약 13초라 읽기만 하는 시험이 나눠 쓴다
+    (2026-11-29 full 줄이기). 이 폴더를 고치는 시험은 쓰지 않는다."""
+    import hashlib
+    import shutil
+
+    def digests():
+        return {path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted(folder.rglob("*")) if path.is_file()}
+
+    folder = tmp_path_factory.mktemp("hd-climate")
+    report = hd_align.bake(DATA / "sprites_hd", "climate", folder, 3)
+    before = digests()
+    yield folder, report
+    assert digests() == before, "나눠 쓰는 구운 폴더를 어떤 시험이 고쳤다(그 시험은 따로 구워 써야 한다)"
+    shutil.rmtree(folder, ignore_errors=True)            # --basetemp를 주는 실행에서는 pytest가 지우지 않는다
+
+
+def test_baking_the_shipped_fine_sheet_again_changes_nothing(baked_climate):
     """맞춘 시트를 다시 맞춰도 그대로다(저장소의 sprites_hd가 이 도구로 구운 결과다)."""
-    report = hd_align.bake(DATA / "sprites_hd", "climate", tmp_path, 3)
+    tmp_path, report = baked_climate
     assert report.moved == 0
     with open(tmp_path / "climate.json", encoding="utf-8") as a, open(DATA / "sprites_hd" / "climate.json",
                                                                       encoding="utf-8") as b:
@@ -337,8 +356,8 @@ def test_report_refuses_pose_names_that_do_not_fit_the_sheet(climate):
         hd_align.report(climate, poses)
 
 
-def test_fine_sheet_reads_a_baked_folder(tmp_path):
-    hd_align.bake(DATA / "sprites_hd", "climate", tmp_path, 3)
+def test_fine_sheet_reads_a_baked_folder(baked_climate):
+    tmp_path, _report = baked_climate
     sheet = hd_align.fine_sheet(tmp_path, "climate")
     assert sheet.path == tmp_path / "climate.png" and sheet.dot_scale == 3
     assert sheet.animations["idle"] == tuple(range(16)) and sheet.cell == (256, 208)

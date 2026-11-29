@@ -213,10 +213,11 @@ def pytest_limit(profile):
 
 
 def pytest_command(profile, extra, run_dir):
-    targets = (list(QUICK_TESTS) + list(extra) if profile == "quick"
-               else list(DATA_TESTS) if profile == "data" else ["tests"])
-    if profile in {"quick", "data"}:
-        targets = validate_targets(targets)
+    if profile in {"full", "release"}:
+        # 전체 시험은 두 묶음(정부대전 계산 / 나머지)으로 동시에 돌고 junit을 run_dir/pytest.xml 하나로 합친다
+        # (2026-11-29, 31분이던 full 줄이기). 시험은 하나도 빼지 않는다. 나누는 규칙은 tools/pytest_groups.py.
+        return [sys.executable, str(ROOT / "tools/pytest_groups.py"), "--run-dir", str(run_dir)]
+    targets = validate_targets(list(QUICK_TESTS) + list(extra) if profile == "quick" else list(DATA_TESTS))
     return [sys.executable, "-m", "pytest", *targets, "-q", "--timeout=120",
             "--basetemp", str(run_dir / "pytest-tmp"),
             "-o", f"cache_dir={run_dir / 'pytest-cache'}",

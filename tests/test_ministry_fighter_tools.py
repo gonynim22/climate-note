@@ -30,18 +30,34 @@ def test_check_reports_a_stale_sheet(qapp, tmp_path, capsys):
     assert "climate" in capsys.readouterr().out
 
 
-def test_bake_writes_png_and_manifest(qapp, tmp_path):
-    folder = tmp_path / "sprites"
+@pytest.fixture(scope="module")
+def baked_sprites(qapp, tmp_path_factory):
+    """도트 시트를 한 번 구운 폴더. 굽기 한 번이 약 17초라 읽기만 하는 시험이 나눠 쓴다(2026-11-29 full 줄이기).
+    이 폴더를 고치는 시험은 쓰지 않는다(test_check_reports_a_stale_sheet는 따로 복사한다)."""
+    folder = tmp_path_factory.mktemp("baked") / "sprites"
     assert bake.main(["--out", str(folder)]) == 0
+    before = _digests(folder)
+    yield folder
+    assert _digests(folder) == before, "나눠 쓰는 구운 폴더를 어떤 시험이 고쳤다(그 시험은 따로 복사해 써야 한다)"
+    shutil.rmtree(folder.parent, ignore_errors=True)     # --basetemp를 주는 실행에서는 pytest가 지우지 않는다
+
+
+def _digests(folder):
+    import hashlib
+    return {path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def test_bake_writes_png_and_manifest(baked_sprites):
+    folder = baked_sprites
     manifest = json.loads((folder / "climate.json").read_text(encoding="utf-8"))
     assert manifest["cell"] and manifest["origin"] and manifest["animations"]["idle"]
     assert (folder / "climate.png").is_file()
-    assert bake.main(["--check", "--out", str(folder)]) == 0
+    assert bake.main(["--check", "--out", str(folder)]) == 0           # 다시 구워 대조한다(독립 재생성)
 
 
-def test_bake_also_writes_the_effects_sheet(qapp, tmp_path):
-    folder = tmp_path / "sprites"
-    assert bake.main(["--out", str(folder)]) == 0
+def test_bake_also_writes_the_effects_sheet(baked_sprites):
+    folder = baked_sprites
     assert (folder / "effects.png").is_file()
     assert json.loads((folder / "effects.json").read_text(encoding="utf-8"))["animations"]["hit_star"]
 

@@ -22,7 +22,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _execute_spec():
-    captured = {}
+    """저장소 build.spec을 가짜 Analysis·PYZ·EXE로 실행해 EXE가 받은 인자를 돌려준다.
+
+    정부대전 자료 묶기(build_app.ministry_fighter_data)는 부른 폴더만 적는다(packed). 실제로 부르면 게임 그림을
+    모두 WebP로 바꿔 build/에 쓰느라 묶음이 없을 때 99초가 걸렸다(2026-11-27 full). 실제 묶기는
+    test_ministry_fighter_pack.py(실제 자료)와 test_ministry_fighter_data_packs_into_the_build_folder(작은 합성 자료)가 본다.
+    """
+    import build_app
+    captured = {"packed": []}
+
+    def packed(root):
+        captured["packed"].append(Path(root))
+        return str(Path(root) / build_app.MINISTRY_FIGHTER_PACK)
 
     def analysis(*_args, **_kwargs):
         return SimpleNamespace(
@@ -51,10 +62,17 @@ def _execute_spec():
     spec_path = ROOT / "build.spec"
     with open(spec_path, encoding="utf-8") as f:
         spec_source = f.read()
-    exec(
-        compile(spec_source, str(spec_path), "exec"),
-        namespace,
-    )
+    saved_path = sys.path[:]  # build.spec이 sys.path 앞에 spec 폴더를 끼워 넣으므로 되돌린다
+    real_pack = build_app.ministry_fighter_data
+    build_app.ministry_fighter_data = packed
+    try:
+        exec(
+            compile(spec_source, str(spec_path), "exec"),
+            namespace,
+        )
+    finally:
+        build_app.ministry_fighter_data = real_pack
+        sys.path[:] = saved_path
     return captured
 
 
@@ -87,6 +105,7 @@ def test_build_spec_embeds_app_info_version_metadata():
     assert strings["OriginalFilename"] == app_exe_name()
     assert kwargs["name"] == app_exe_name().removesuffix(".exe")
     assert kwargs["codesign_identity"] is None
+    assert captured["packed"] == ([ROOT] if (ROOT / "ministry_fighter").is_dir() else [])
 
 
 def test_requirements_lock_matches_verified_direct_dependencies():

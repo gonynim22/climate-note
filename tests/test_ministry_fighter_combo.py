@@ -2,6 +2,7 @@
 
 숫자(띄우는 속도·중력·다시 뜨는 표·올려치기 틱)를 바꾸면 tools/dev_ministry_fighter_combo.py의 표를 다시 보고 여기를 맞춘다.
 """
+import functools
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,13 @@ def edition():
 FULL = content.load_edition(DATA).characters["climate"].stats.health
 
 
+@functools.cache
+def _script(who: str) -> tuple:
+    """보기 콤보 입력 대본(바뀌지 않는 InputFrame의 튜플). 대본을 찾는 데 캐릭터마다 시간이 들어, 한 콤보·참 콤보 두 시험이
+    한 번 만든 것을 각자 새 판에서 다시 넣는다(2026-11-29 full 줄이기)."""
+    return tuple(combo.script(who))
+
+
 @pytest.mark.parametrize("who", WHO)
 def test_every_step_of_the_example_combo_has_room(who):
     """약 → 약 → 올려치기 → (뜸) → 약 → 강 → 특수기: 단계마다 누를 수 있는 틱이 4틱 이상이다(설계 7절).
@@ -44,7 +52,7 @@ def test_example_combo_also_lands_with_the_tapped_launcher(who):
 def test_example_combo_lands_as_one_combo(edition, who):
     character = edition.fighters[who]
     game = combo.start(character)
-    for frame in combo.script(who):
+    for frame in _script(who):
         game.step(frame, NEUTRAL)
     special = character.moves[character.commands[combo.SPECIAL[who]]["heavy"]]
     normals = len(combo.example(who)) - 1                      # 약·약·올려치기·약(·강), 하나씩 맞는다
@@ -64,7 +72,7 @@ def test_example_combo_is_a_true_combo(edition, who):
     game = combo.start(character)
     right = game.fighters[1]
     states, hits = [], []
-    for frame in combo.script(who):
+    for frame in _script(who):
         game.step(frame, NEUTRAL)
         states.append(right.state)
         mark = game.combo_marks[0]

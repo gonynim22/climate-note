@@ -282,9 +282,9 @@ def test_profiles_select_expected_scope(tmp_path):
     assert all(target in data for target in verify.DATA_TESTS)
     assert "tests/test_ui.py" in data  # 저장/소유권 전환 회귀가 이 파일에도 있다.
     for profile in ("full", "release"):
+        # 전체 시험은 두 묶음 실행기(tools/pytest_groups.py)가 tests 아래 파일을 모두 나눠 돈다(2026-11-29)
         command = verify.pytest_command(profile, [], tmp_path)
-        assert command.count("tests") == 1
-        assert "tests/test_ui.py" not in command
+        assert command == [sys.executable, str(verify.ROOT / "tools/pytest_groups.py"), "--run-dir", str(tmp_path)]
 
 
 def test_project_pytest_settings_keep_only_failed_test_folders(tmp_path):

@@ -1,6 +1,7 @@
 """「정부대전」 컴퓨터 상대: 사람처럼 키를 눌러 싸우고, 난이도에 따라 늦게 보고 덜 막는다."""
 import ast
 from dataclasses import replace
+import functools
 import os
 from pathlib import Path
 
@@ -546,9 +547,16 @@ def test_a_final_computer_keeps_its_boost_when_the_level_changes():
 REFERENCE = ("climate", "defense")           # 3단계에서 판 길이를 맞춘 짝. 판 길이는 이 짝으로 지킨다
 
 
+@functools.cache
+def _twenty_rounds_at_normal() -> tuple:
+    """보통 컴퓨터끼리 스무 명 40판(씨앗 0)의 판 길이 결과. 비긴 판·시간 끝 두 시험이 같은 판들을 따로 셌다
+    (2026-11-29 full 줄이기: 같은 계산을 한 번만 한다)."""
+    return balance.round_lengths("normal", 40, 0)
+
+
 def test_draws_stay_rare_at_normal():
     """판 시간을 45초로 줄여 시간 끝 판정이 늘어도 보통 컴퓨터끼리 스무 명 40판에서 비긴 판은 2판(5%) 이하다(5단계 ① 과제 4)."""
-    _seconds, _timeouts, draws = balance.round_lengths("normal", 40, 0)
+    _seconds, _timeouts, draws = _twenty_rounds_at_normal()
     assert draws <= 2, draws
 
 
@@ -565,7 +573,7 @@ def test_rounds_mostly_end_by_ko_at_normal():
 def test_few_rounds_reach_the_time_limit():
     """보통 컴퓨터끼리 스무 명 40판에서 시간 끝은 10판 이하(손질 2묶음 설계 4절). 체력 144에서 평균 28.9초·1판, 체력
     240 때는 44.6초·36판이었다(판이 거의 모두 시간 끝으로 끝나 사용자가 '에너지가 너무 많다'고 했다)."""
-    _seconds, timeouts, _draws = balance.round_lengths("normal", 40, 0)
+    _seconds, timeouts, _draws = _twenty_rounds_at_normal()
     assert timeouts <= 10, timeouts
 
 
