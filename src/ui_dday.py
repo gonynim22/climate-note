@@ -16,6 +16,12 @@ from qfluentwidgets import (
 from ui_sticky import _ColorGridPopup, WIDGET_WIDTH, DDAY_HEIGHT
 from ui_holiday_decor import DecorationLayer
 import database as db
+import ui_motion
+
+
+class _CountLabel(ui_motion.RollingTextMixin, QLabel):
+    """D-Day 숫자. 날이 바뀌면 바뀐 숫자만 위로 굴러가고, 당일이 되면 빛이 한 번 스친다."""
+
 
 WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"]
 
@@ -405,7 +411,7 @@ class DDayWidgetWindow(QWidget):
         bottom.setContentsMargins(0, 0, 0, 0)
         bottom.setSpacing(8)
 
-        self.count_label = QLabel("")
+        self.count_label = _CountLabel("")
         self.count_label.setFont(_dday_font(35, QFont.Weight.ExtraBold))
         self.count_label.setStyleSheet("color:#FFFFFF;background:transparent;")
         bottom.addWidget(self.count_label, 0, Qt.AlignBottom | Qt.AlignLeft)
@@ -437,16 +443,19 @@ class DDayWidgetWindow(QWidget):
         )
 
         if delta > 0:
-            self.count_label.setText(f"D-{delta}")
+            text = f"D-{delta}"
             self.count_label.setStyleSheet("color:#FFFFFF;background:transparent;")
         elif delta == 0:
-            self.count_label.setText("D-Day")
+            text = "D-Day"
             self.count_label.setStyleSheet("color:#FFFFFF;background:transparent;")
         else:
-            self.count_label.setText(f"D+{abs(delta)}")
+            text = f"D+{abs(delta)}"
             self.count_label.setStyleSheet(
                 "color:rgba(255,255,255,140);background:transparent;"
             )
+        # 보이는 동안 숫자가 바뀌면(자정 등) 바뀐 숫자만 굴러간다. 처음 그릴 때는 그냥 쓴다.
+        if self.count_label.roll_text(text) and delta == 0:
+            QTimer.singleShot(ui_motion.ROLL_MS, self.count_label, self.count_label.shine_text)
 
     def _apply_color(self, hex_color: str, save: bool = True):
         """저장색을 커버 hex로 매핑해 배경 적용.

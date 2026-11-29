@@ -9,10 +9,10 @@ from PySide6.QtWidgets import (
 )
 
 _logger = logging.getLogger("app_error")
-from PySide6.QtCore import Qt, QTimer, QPoint, Signal, QRect, QRectF, QSize
+from PySide6.QtCore import Qt, QTimer, QPoint, QPointF, Signal, QRect, QRectF, QSize, QLineF
 from PySide6.QtGui import (
-    QColor, QGuiApplication, QFont, QTextCharFormat, QPainter, QTextCursor,
-    QPen, QPainterPath,
+    QColor, QGuiApplication, QFont, QFontMetricsF, QTextCharFormat, QPainter, QTextCursor,
+    QTextLayout, QPen, QPainterPath,
 )
 
 from qfluentwidgets import (
@@ -21,6 +21,7 @@ from qfluentwidgets import (
 )
 
 import database as db
+import ui_motion
 from fluent_icons import fluent_icon
 from ui_sticky_links import FileLinkTextEdit
 from ui_holiday_decor import (
@@ -251,6 +252,7 @@ class _TodoTextEdit(FileLinkTextEdit):
     _TODO_OUTLINE = QColor("#5B6472")
     _TODO_ICON_SIZE = 15.0
     _TODO_HIT_SIZE = 22.0
+    _TODO_CHECK_MS = 220
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -263,6 +265,14 @@ class _TodoTextEdit(FileLinkTextEdit):
         # 취소선이 상자에 붙어 보인다. 화면 배치에서만 상자 폭을 확보한다.
         self._todo_glyph_highlighter.todo_advance = self._TODO_ICON_SIZE
         self.viewport().setMouseTracking(True)
+        # 체크 순간의 짧은 움직임(표시 전용). 문서 서식은 _toggle_at이 바로 바꾸고, 움직이는
+        # 동안만 그 블록의 레이아웃 서식으로 취소선·흐림을 덮은 뒤 직접 그린 선을 키운다.
+        self._todo_motion = None          # (체크 문자 위치, 체크했나)
+        self._todo_motion_formats = None  # 덮기 전 레이아웃 서식(덮지 않는 줄이면 None)
+        self._todo_anchor = None          # 움직이는 체크 문자를 붙잡은 커서(편집에 따라 움직인다)
+        self._todo_tween = ui_motion.Tween(
+            self, self._TODO_CHECK_MS, self._on_todo_motion_step, self._end_todo_motion)
+        self.document().contentsChange.connect(self._on_todo_contents_change)
 
     @staticmethod
     def _is_todo_char(char):
@@ -370,6 +380,8 @@ class _TodoTextEdit(FileLinkTextEdit):
 
         painter = QPainter(self.viewport())
         painter.setRenderHint(QPainter.Antialiasing)
+        motion = self._todo_motion if self._todo_tween.running else None
+        t = self._todo_tween.value
         for pos, char, icon_rect, _hit_rect in self._visible_todo_visuals():
             hovered = pos == self._hovered_todo_pos
             if hovered:
@@ -379,46 +391,204 @@ class _TodoTextEdit(FileLinkTextEdit):
                 painter.drawRoundedRect(hover_rect, 5.0, 5.0)
 
             checked = char in _ALL_CHECKED
-            if checked:
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(
-                    self._TODO_ACCENT_HOVER if hovered else self._TODO_ACCENT
-                )
-                painter.drawRoundedRect(icon_rect, 3.5, 3.5)
-
-                check_path = QPainterPath()
-                check_path.moveTo(
-                    icon_rect.left() + icon_rect.width() * 0.22,
-                    icon_rect.top() + icon_rect.height() * 0.52,
-                )
-                check_path.lineTo(
-                    icon_rect.left() + icon_rect.width() * 0.43,
-                    icon_rect.top() + icon_rect.height() * 0.72,
-                )
-                check_path.lineTo(
-                    icon_rect.left() + icon_rect.width() * 0.78,
-                    icon_rect.top() + icon_rect.height() * 0.30,
-                )
-                check_pen = QPen(QColor("#FFFFFF"))
-                check_pen.setWidthF(2.0)
-                check_pen.setCapStyle(Qt.RoundCap)
-                check_pen.setJoinStyle(Qt.RoundJoin)
-                painter.setPen(check_pen)
-                painter.setBrush(Qt.NoBrush)
-                painter.drawPath(check_path)
+            moving = motion is not None and motion[0] == pos
+            if moving and checked:
+                # 상자가 살짝 작게 시작해 차오르고, 체크 선이 그려진다.
+                scale = 0.7 + 0.3 * ui_motion.ease_out_back(ui_motion.phase(t, 0.0, 0.55))
+                self._draw_unchecked_box(painter, icon_rect, hovered)
+                self._draw_checked_box(painter, self._scaled_rect(icon_rect, scale), hovered,
+                                       ui_motion.ease_out_cubic(ui_motion.phase(t, 0.25, 0.9)))
+            elif moving:
+                # 체크를 풀면 채움이 살짝 줄며 빠진다(빈 상자는 또렷하게 그대로).
+                self._draw_unchecked_box(painter, icon_rect, hovered)
+                k = ui_motion.ease_out_cubic(t)
+                painter.setOpacity(1.0 - k)
+                self._draw_checked_box(painter, self._scaled_rect(icon_rect, 1.0 - 0.2 * k),
+                                       hovered, 1.0)
+                painter.setOpacity(1.0)
+            elif checked:
+                self._draw_checked_box(painter, icon_rect, hovered, 1.0)
             else:
-                painter.setBrush(QColor(255, 255, 255, 210))
-                outline_pen = QPen(
-                    self._TODO_ACCENT if hovered else self._TODO_OUTLINE
-                )
-                outline_pen.setWidthF(1.5)
-                painter.setPen(outline_pen)
-                painter.drawRoundedRect(
-                    icon_rect.adjusted(0.75, 0.75, -0.75, -0.75),
-                    3.25,
-                    3.25,
-                )
+                self._draw_unchecked_box(painter, icon_rect, hovered)
+        if motion is not None:
+            self._draw_todo_strike(painter, motion, t)
         painter.end()
+
+    @staticmethod
+    def _scaled_rect(rect: QRectF, scale: float) -> QRectF:
+        center = rect.center()
+        width, height = rect.width() * scale, rect.height() * scale
+        return QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+
+    def _draw_checked_box(self, painter, icon_rect: QRectF, hovered: bool, check: float) -> None:
+        """채운 상자와 체크 선. check(0~1)만큼 체크 선을 앞에서부터 그린다."""
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self._TODO_ACCENT_HOVER if hovered else self._TODO_ACCENT)
+        painter.drawRoundedRect(icon_rect, 3.5, 3.5)
+        if check <= 0.0:
+            return
+        points = [
+            QPointF(icon_rect.left() + icon_rect.width() * 0.22,
+                    icon_rect.top() + icon_rect.height() * 0.52),
+            QPointF(icon_rect.left() + icon_rect.width() * 0.43,
+                    icon_rect.top() + icon_rect.height() * 0.72),
+            QPointF(icon_rect.left() + icon_rect.width() * 0.78,
+                    icon_rect.top() + icon_rect.height() * 0.30),
+        ]
+        check_path = QPainterPath()
+        check_path.moveTo(points[0])
+        if check >= 1.0:
+            for point in points[1:]:
+                check_path.lineTo(point)
+        else:
+            lengths = [QLineF(a, b).length() for a, b in zip(points, points[1:])]
+            remaining = sum(lengths) * check
+            for (a, b), length in zip(zip(points, points[1:]), lengths):
+                if remaining <= 0.0:
+                    break
+                k = min(1.0, remaining / length) if length else 1.0
+                check_path.lineTo(a + (b - a) * k)
+                remaining -= length
+        check_pen = QPen(QColor("#FFFFFF"))
+        check_pen.setWidthF(2.0)
+        check_pen.setCapStyle(Qt.RoundCap)
+        check_pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(check_pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(check_path)
+
+    def _draw_unchecked_box(self, painter, icon_rect: QRectF, hovered: bool) -> None:
+        painter.setBrush(QColor(255, 255, 255, 210))
+        outline_pen = QPen(self._TODO_ACCENT if hovered else self._TODO_OUTLINE)
+        outline_pen.setWidthF(1.5)
+        painter.setPen(outline_pen)
+        painter.drawRoundedRect(icon_rect.adjusted(0.75, 0.75, -0.75, -0.75), 3.25, 3.25)
+
+    # ── 체크 순간의 움직임(표시 전용) ─────────────────────────────
+    def _todo_body_range(self, pos: int):
+        """체크 문자 pos의 블록과 본문 범위(블록 안 시작, 길이). 본문이 없으면 길이 0."""
+        block = self.document().findBlock(pos)
+        if not block.isValid():
+            return block, 0, 0
+        start = pos + 1
+        if self.document().characterAt(start) == " ":
+            start += 1
+        end = block.position() + block.length() - 1
+        return block, start - block.position(), max(0, end - start)
+
+    def _start_todo_motion(self, pos: int, checked: bool) -> None:
+        block, _start, length = self._todo_body_range(pos)
+        self._todo_motion = (pos, checked)
+        # 편집으로 블록 번호가 밀려도 되돌릴 블록을 찾도록 커서로 붙잡는다.
+        self._todo_anchor = QTextCursor(self.document())
+        self._todo_anchor.setPosition(pos)
+        # 파일 링크 이름표가 있는 줄은 이름표 배치가 레이아웃 서식을 따로 고치므로 덮지 않는다
+        # (상자만 움직이고 취소선은 문서 그대로 보인다).
+        self._todo_motion_formats = (
+            list(block.layout().formats())
+            if block.isValid() and length > 0 and block.userData() is None else None
+        )
+        if not self._todo_tween.start():
+            self._todo_motion = None
+
+    def _on_todo_motion_step(self, t: float) -> None:
+        motion = self._todo_motion
+        saved = self._todo_motion_formats
+        if motion is None:
+            return
+        if saved is not None and t < 1.0:
+            block, start, length = self._todo_body_range(motion[0])
+            if block.isValid() and length > 0:
+                cover = QTextCharFormat()
+                cover.setFontStrikeOut(False)  # 실제 취소선은 숨기고 _draw_todo_strike가 그린다
+                cover.setForeground(self._todo_text_color(motion[1], t))
+                item = QTextLayout.FormatRange()
+                item.start, item.length, item.format = start, length, cover
+                block.layout().setFormats(saved + [item])
+                self.document().markContentsDirty(block.position(), block.length())
+        self.viewport().update()
+
+    def _end_todo_motion(self) -> None:
+        saved = self._todo_motion_formats
+        anchor = getattr(self, "_todo_anchor", None)
+        self._todo_motion_formats = None
+        self._todo_anchor = None
+        if saved is not None and anchor is not None:
+            block = anchor.block()
+            if block.isValid():
+                block.layout().setFormats(saved)
+                self.document().markContentsDirty(block.position(), block.length())
+        self._todo_motion = None
+        self.viewport().update()
+
+    def _on_todo_contents_change(self, position, removed, added) -> None:
+        """움직이는 중 문서가 바뀌면 바로 끝 상태로 보낸다(같은 길이의 되돌리기도).
+
+        바뀐 곳이 움직이는 줄과 겹치면 서식 입히기가 그 줄을 이미 새로 칠했으므로
+        처음에 붙잡아 둔 레이아웃 서식으로 되돌리지 않고 버린다.
+        """
+        anchor = getattr(self, "_todo_anchor", None)
+        if self._todo_motion is None or anchor is None:
+            return
+        block = anchor.block()
+        end = position + max(removed, added)
+        if block.isValid() and position <= block.position() + block.length() and end >= block.position():
+            self._todo_motion_formats = None
+        self._todo_tween.finish()
+
+    def hideEvent(self, event):
+        self._todo_tween.finish()
+        super().hideEvent(event)
+
+    def _todo_text_color(self, checked: bool, t: float) -> QColor:
+        k = ui_motion.ease_out_cubic(ui_motion.phase(t, 0.15, 1.0))
+        dim, ink = QColor(self._DIM_COLOR), QColor(self._DEFAULT_COLOR)
+        return ui_motion.mix_color(ink, dim, k) if checked else ui_motion.mix_color(dim, ink, k)
+
+    def _draw_todo_strike(self, painter, motion, t: float) -> None:
+        """본문 위로 취소선을 왼쪽→오른쪽으로 긋는다(풀 때는 오른쪽부터 걷힌다)."""
+        pos, checked = motion
+        if self._todo_motion_formats is None:
+            return  # 덮지 않은 줄은 문서의 취소선이 그대로 보인다
+        block, start, length = self._todo_body_range(pos)
+        if not block.isValid() or length <= 0:
+            return
+        k = ui_motion.ease_out_cubic(ui_motion.phase(t, 0.15, 1.0))
+        visible = k if checked else 1.0 - k
+        if visible <= 0.0:
+            return
+        layout = block.layout()
+        origin = self.document().documentLayout().blockBoundingRect(block).topLeft()
+        dx = -self.horizontalScrollBar().value()
+        dy = -self.verticalScrollBar().value()
+        cursor = QTextCursor(self.document())
+        cursor.setPosition(block.position() + start + 1)
+        font = cursor.charFormat().font().resolve(self.document().defaultFont())
+        metrics = QFontMetricsF(font)
+        segments = []
+        for index in range(layout.lineCount()):
+            line = layout.lineAt(index)
+            a = max(start, line.textStart())
+            b = min(start + length, line.textStart() + line.textLength())
+            if b <= a:
+                continue
+            x1 = line.cursorToX(a)[0]
+            x2 = line.cursorToX(b)[0]
+            y = origin.y() + line.y() + line.ascent() - metrics.strikeOutPos()
+            segments.append((origin.x() + min(x1, x2) + dx, origin.x() + max(x1, x2) + dx, y + dy))
+        total = sum(x2 - x1 for x1, x2, _y in segments)
+        if total <= 0:
+            return
+        pen = QPen(self._todo_text_color(checked, t))
+        pen.setWidthF(max(1.0, metrics.lineWidth()))
+        painter.setPen(pen)
+        remaining = total * visible
+        for x1, x2, y in segments:
+            if remaining <= 0:
+                break
+            width = min(x2 - x1, remaining)
+            painter.drawLine(QPointF(x1, y), QPointF(x1 + width, y))
+            remaining -= width
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -512,6 +682,12 @@ class _TodoTextEdit(FileLinkTextEdit):
 
     def _toggle_at(self, pos: int, current: str):
         """pos 위치의 체크박스 문자를 토글하고 블록 서식을 갱신한다."""
+        self._todo_tween.finish()  # 앞 움직임을 끝 상태로 보낸 뒤 바꾼다
+        self._apply_todo_toggle(pos, current)
+        if self.isVisible():
+            self._start_todo_motion(pos, current in _ALL_UNCHECKED)
+
+    def _apply_todo_toggle(self, pos: int, current: str):
         cursor = QTextCursor(self.document())
         block = self.document().findBlock(pos)
         block_start = block.position()

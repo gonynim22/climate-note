@@ -5,10 +5,10 @@ import secrets
 from datetime import datetime, timedelta
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QDialog,
-    QGridLayout, QSizePolicy,
+    QGridLayout, QSizePolicy, QGraphicsOpacityEffect,
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QRectF, QPoint, QEvent
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion
 
 from qfluentwidgets import (
     LineEdit, PrimaryPushButton, PushButton, BodyLabel, CaptionLabel,
@@ -17,6 +17,7 @@ from qfluentwidgets import (
 )
 
 import database as db
+import ui_motion
 from app_paths import resource_root
 from ui_holiday_decor import DecorationLayer
 from ui_holiday_theme import HAT_OFFSET_UNITS, hat_pixmap
@@ -28,6 +29,11 @@ GLANCE_SIZE = (241, 126)
 TOMATO_MINI_IMAGE_SIZE = 38
 TOMATO_IMAGE_SIZE = 50
 FOCUS_BUBBLE_DURATION_MS = 3000
+# 짧은 움직임(표시 전용): 펼칠 때 높이가 부드럽게 늘고, 끝나면 고리가 차오르며 토마토가 한 번 통통
+GLANCE_MS = 200
+RING_FILL_MS = 450
+BOUNCE_MS = 420
+BUBBLE_POP_MS = 170
 FOCUS_CARD_GRADIENT = (
     "qlineargradient("
     "x1:0, y1:0, x2:1, y2:1, "
@@ -188,11 +194,28 @@ class FocusProgressRing(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._progress = 0.0
+        self._fill_from = 0.0
+        self._fill_tween = ui_motion.Tween(self, RING_FILL_MS, lambda _t: self.update(), self.update)
         self.setFixedSize(46, 46)
 
     def set_progress(self, progress: float) -> None:
+        self._fill_tween.stop()
         self._progress = max(0.0, min(1.0, progress))
         self.update()
+
+    def fill_from(self, start: float) -> bool:
+        """지금 값(_progress)까지 start에서부터 차오르는 것처럼 그린다(값은 이미 바뀌어 있다)."""
+        start = max(0.0, min(1.0, start))
+        if start >= self._progress or not self.isVisible():
+            return False
+        self._fill_from = start
+        return self._fill_tween.start()
+
+    def shown_progress(self) -> float:
+        if not self._fill_tween.running:
+            return self._progress
+        k = ui_motion.ease_out_cubic(self._fill_tween.value)
+        return ui_motion.lerp(self._fill_from, self._progress, k)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -208,7 +231,7 @@ class FocusProgressRing(QWidget):
         progress_pen = QPen(QColor(255, 90, 69, 220), 4)
         progress_pen.setCapStyle(Qt.RoundCap)
         painter.setPen(progress_pen)
-        painter.drawArc(rect, 90 * 16, int(-360 * 16 * self._progress))
+        painter.drawArc(rect, 90 * 16, int(-360 * 16 * self.shown_progress()))
 
 
 class FocusGoalLabel(QLabel):
@@ -437,6 +460,9 @@ class FocusWidgetWindow(QWidget):
         self._holiday_theme = None   # 공휴일 테마(표시 전용). 집중 세션·저장값과 따로 쥔다
         self._hat_drawn = {}         # 모자 레이블 이름 -> 마지막으로 그린 (테마 키, 장치 배율)
         self._hat_layers = {}        # 모자 레이블 이름 -> 모자 위 장식 레이어(어린이날 프로펠러)
+        self._glance_tween = ui_motion.Tween(self, GLANCE_MS, self._glance_step, self._glance_done)
+        self._bounce = None          # (토마토 레이블, 원래 그림) 통통 튀는 중
+        self._bounce_tween = ui_motion.Tween(self, BOUNCE_MS, self._bounce_step, self._bounce_done)
 
         x = data.get("x_pos", 160)
         y = data.get("y_pos", 160)
@@ -641,13 +667,18 @@ class FocusWidgetWindow(QWidget):
 
     def _set_display_mode(self, mode: str) -> None:
         self._display_mode = "glance" if mode == "glance" else "ambient"
+        self._bounce_tween.finish()  # 보이는 토마토가 바뀌므로 통통은 끝 상태로
         if self._display_mode == "glance":
             self.setFixedSize(*GLANCE_SIZE)
             self._content_layout.setContentsMargins(12, 8, 12, 8)
             self._content_layout.setSpacing(6)
             self.tomato_mini_label.setVisible(False)
             self.glance_panel.setVisible(True)
+            if self.isVisible():
+                self._glance_tween.start()  # 움직임을 끄면 바로 끝 상태(가림 없음)
         else:
+            self._glance_tween.stop()
+            self._glance_done()
             self.setFixedSize(*AMBIENT_SIZE)
             self._content_layout.setContentsMargins(12, 8, 12, 8)
             self._content_layout.setSpacing(6)
@@ -655,6 +686,58 @@ class FocusWidgetWindow(QWidget):
             self.glance_panel.setVisible(False)
         self._update_view()
         self._place_hats()
+
+    def _glance_step(self, t: float) -> None:
+        """펼침: 창은 이미 커졌고, 보이는 높이(가림)만 늘리며 아래 정보는 서서히 나타난다."""
+        if t >= 1.0:
+            return
+        k = ui_motion.ease_out_cubic(t)
+        height = round(ui_motion.lerp(AMBIENT_SIZE[1], GLANCE_SIZE[1], k))
+        self.setMask(QRegion(0, 0, self.width(), height))
+        effect = self.glance_panel.graphicsEffect()
+        if not isinstance(effect, QGraphicsOpacityEffect):
+            effect = QGraphicsOpacityEffect(self.glance_panel)
+            self.glance_panel.setGraphicsEffect(effect)
+        effect.setOpacity(ui_motion.ease_out_cubic(ui_motion.phase(t, 0.2, 1.0)))
+
+    def _glance_done(self) -> None:
+        self.clearMask()
+        if self.glance_panel.graphicsEffect() is not None:
+            self.glance_panel.setGraphicsEffect(None)
+
+    def _celebrate(self, ring_from: float) -> None:
+        """세션이 끝난 순간: 고리가 끝까지 차오르고 보이는 토마토가 한 번 통통 튄다(표시 전용)."""
+        if not ui_motion.motion_allowed() or not self.isVisible():
+            return
+        self.ring.fill_from(ring_from)
+        label = self.tomato_label if self._display_mode == "glance" else self.tomato_mini_label
+        pixmap = label.pixmap()
+        if label.isHidden() or pixmap is None or pixmap.isNull():
+            return
+        self._bounce_tween.finish()
+        self._bounce = (label, QPixmap(pixmap))
+        QTimer.singleShot(RING_FILL_MS - 120, self, self._start_bounce)
+
+    def _start_bounce(self) -> None:
+        if self._bounce is not None and not self._bounce_tween.running:
+            self._bounce_tween.start()
+
+    def _bounce_step(self, t: float) -> None:
+        if self._bounce is None or t >= 1.0:
+            return
+        label, base = self._bounce
+        sx, sy = ui_motion.squash_scale(t)
+        ratio = base.devicePixelRatio()
+        width = max(1, round(base.width() * sx))
+        height = max(1, round(base.height() * sy))
+        frame = base.scaled(width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        frame.setDevicePixelRatio(ratio)
+        label.setPixmap(frame)
+
+    def _bounce_done(self) -> None:
+        bounce, self._bounce = self._bounce, None
+        if bounce is not None:
+            bounce[0].setPixmap(bounce[1])
 
     def _make_hat_label(self, name: str) -> QLabel:
         """모자를 얹을 투명 레이블. 마우스를 통과시켜 토마토 클릭을 가로채지 않는다."""
@@ -736,6 +819,10 @@ class FocusWidgetWindow(QWidget):
     def _show_encouragement_bubble(self) -> None:
         if self._display_mode != "glance" or self.tomato_label.isHidden():
             return
+        previous = getattr(self.encouragement_bubble, "_motion_slide", None)
+        if previous is not None:
+            previous.finish()  # 이전 말풍선 움직임을 끝낸 뒤 새 자리로 옮긴다
+        was_visible = self.encouragement_bubble.isVisible()
         self.encouragement_bubble.setText(secrets.choice(FOCUS_ENCOURAGEMENT_MESSAGES))
         self.encouragement_bubble.adjustSize()
 
@@ -754,8 +841,13 @@ class FocusWidgetWindow(QWidget):
             y = max(geo.top() + 4, min(y, geo.bottom() - self.encouragement_bubble.height() - 4))
 
         self.encouragement_bubble.move(x, y)
+        if not was_visible and ui_motion.motion_allowed():
+            self.encouragement_bubble.setWindowOpacity(0.0)  # 보이기 전에 출발 상태로
         self.encouragement_bubble.show()
         self.encouragement_bubble.raise_()
+        if not was_visible:  # 톡 튀어나온다(조금 아래로 내려오며 나타남)
+            ui_motion.slide_window(self.encouragement_bubble, QPoint(0, -6), entering=True,
+                                   duration=BUBBLE_POP_MS)
         self._bubble_timer.start()
 
     def _hide_encouragement_bubble(self) -> None:
@@ -823,9 +915,11 @@ class FocusWidgetWindow(QWidget):
         self._show_review(completed)
 
     def _complete_focus_session(self) -> None:
+        ring_from = self.ring.shown_progress()
         self.timer_model.stop()
         self._apply_visual_state("complete")
         self._update_view()
+        self._celebrate(ring_from)
         self._save_review(None, "없음", True)
         if self._ask_break():
             self._start_break_session()
@@ -843,9 +937,11 @@ class FocusWidgetWindow(QWidget):
         self._update_view()
 
     def _complete_break_session(self) -> None:
+        ring_from = self.ring.shown_progress()
         self.timer_model.stop()
         self._apply_visual_state("complete")
         self._update_view()
+        self._celebrate(ring_from)
 
     def _show_review(self, completed: bool) -> None:
         dlg = FocusReviewDialog(self)

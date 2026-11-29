@@ -1,5 +1,6 @@
 """일정 본문의 선두 이모지를 편집하는 공용 선택 도우미와 일정 인라인 편집기(색 원 포함)."""
 import logging
+import math
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 import schedule_rules as rules
+import ui_motion
 from schedule_rules import ScheduleOptions
 # 지름·팝업 위치는 세부 설정 모듈로 옮겼고, 기존 import 경로를 위해 이 이름으로 다시 내보낸다.
 from ui_schedule_options import (  # noqa: F401
@@ -44,14 +46,30 @@ def next_schedule_color(current, slots):
 class SmoothCircleButton(QPushButton):
     """일정 색 원(지름은 부르는 쪽이 정한다). 입력줄과 인라인 편집기가 같은 모양을 쓴다."""
 
+    COLOR_FILL_MS = 200
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._bg_color = QColor("white")
+        self._old_color = None  # 새 색이 가운데서 번지는 동안 밑에 깔리는 옛 색
         self._is_hovered = False
+        self._color_tween = ui_motion.Tween(self, self.COLOR_FILL_MS,
+                                            lambda _v: self.update(), self._end_color_fill)
         self.setCursor(Qt.PointingHandCursor)
 
-    def set_color(self, hex_color: str):
-        self._bg_color = QColor(hex_color)
+    def set_color(self, hex_color: str, animate: bool = False):
+        """색을 바꾼다. animate면 새 색이 가운데서 번지며 원이 살짝 커졌다 돌아온다(표시 전용)."""
+        new = QColor(hex_color)
+        old = self._bg_color
+        self._color_tween.finish()
+        self._bg_color = new
+        if animate and self.isVisible() and old != new:
+            self._old_color = old
+            self._color_tween.start()
+        self.update()
+
+    def _end_color_fill(self):
+        self._old_color = None
         self.update()
 
     def enterEvent(self, event):
@@ -67,7 +85,6 @@ class SmoothCircleButton(QPushButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QBrush(self._bg_color))
         pen = QPen(QColor("black"))
         if self._is_hovered:
             pen.setWidth(2)
@@ -75,9 +92,30 @@ class SmoothCircleButton(QPushButton):
         else:
             pen.setWidth(1)
             margin = 0.5
+        rect = QRectF(self.rect()).adjusted(margin, margin, -margin, -margin)
+        old = self._old_color if self._color_tween.running else None
+        if old is None:
+            painter.setBrush(QBrush(self._bg_color))
+            painter.setPen(pen)
+            painter.drawEllipse(rect)
+            return
+        t = self._color_tween.value
+        # 원 전체는 눌린 듯 8% 줄었다 돌아온다(칸 밖으로 넘치지 않는다).
+        outer = _scaled(rect, 1.0 - 0.08 * math.sin(math.pi * t))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(old))
+        painter.drawEllipse(outer)
+        painter.setBrush(QBrush(self._bg_color))
+        painter.drawEllipse(_scaled(outer, ui_motion.ease_out_cubic(t)))
+        painter.setBrush(Qt.NoBrush)
         painter.setPen(pen)
-        rect = QRectF(self.rect())
-        painter.drawEllipse(rect.adjusted(margin, margin, -margin, -margin))
+        painter.drawEllipse(outer)
+
+
+def _scaled(rect: QRectF, scale: float) -> QRectF:
+    center = rect.center()
+    width, height = rect.width() * scale, rect.height() * scale
+    return QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
 
 
 def schedule_emoji_prefix(text: str) -> str:
@@ -369,12 +407,12 @@ class ScheduleInlineEditor(QWidget):
         if self.color_button is None or not self.can_edit():
             return
         self._color = next_schedule_color(self._color, self._color_slots)
-        self._sync_color_button()
+        self._sync_color_button(animate=True)
 
-    def _sync_color_button(self):
+    def _sync_color_button(self, animate: bool = False):
         # 슬롯이면 설정의 표시색, 팔레트 밖 색이면 그 색 그대로 보인다.
         display = self._display_by_slot.get(str(self._color or "").strip().upper(), self._color)
-        self.color_button.set_color(display)
+        self.color_button.set_color(display, animate=animate)
         name = self._color_names.get(str(display).strip().upper(), "사용자 지정 색")
         self.color_button.setAccessibleName(f"일정 색상 {name} — {COLOR_BUTTON_TOOLTIP_TEXT}")
 
