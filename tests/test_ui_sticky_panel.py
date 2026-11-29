@@ -31,6 +31,42 @@ def test_sticky_mini_card_saves_content(app_dir, qtbot, qapp):
     assert "회의 준비" in notes[nid]["content"]
 
 
+def test_mini_card_keeps_todo_boxes_while_composing_last_line(app_dir, qtbot, qapp):
+    """리그레션(2026-11-29): 넘친 카드의 마지막 줄에서 한글을 조합하는 동안 체크 상자가 사라졌다.
+
+    조합 중에는 Qt 위치 계산이 조합 글자까지 세어 문서 끝 다음 위치를 돌려주고,
+    cursorForPosition이 그 위치를 받지 못해 0(첫 줄)으로 떨어져 보이는 줄 범위가 첫 줄로 줄었다.
+    """
+    from PySide6.QtGui import QInputMethodEvent, QTextCursor
+    from ui_sticky import _UNCHECKED
+    from ui_sticky_panel import StickyMiniCard
+
+    nid = db.create_sticky_note("memo")
+    lines = (["오늘 할 일"] + ["메모"] * 8
+             + [f"{_UNCHECKED} 할 일 {i}" for i in range(3)] + ["ㅁ"])
+    card = StickyMiniCard(nid, "\n".join(lines), db.DEFAULT_STICKY_COLOR, panel_height=120)
+    qtbot.addWidget(card)
+    card.resize(280, card.height())
+    card.show()
+    edit = card.text_edit
+    cursor = edit.textCursor()
+    cursor.movePosition(QTextCursor.End)
+    edit.setTextCursor(cursor)
+    edit.ensureCursorVisible()
+    qapp.processEvents()
+    assert edit.verticalScrollBar().value() > 0  # 넘쳐서 마지막 줄까지 내려 본 상태
+    before = [visual[0] for visual in edit._visible_todo_visuals()]
+    assert len(before) == 3
+
+    QApplication.sendEvent(edit, QInputMethodEvent("ㅁ", []))
+    qapp.processEvents()
+    try:
+        assert edit.document().lastBlock().layout().preeditAreaText() == "ㅁ"
+        assert [visual[0] for visual in edit._visible_todo_visuals()] == before
+    finally:
+        QApplication.sendEvent(edit, QInputMethodEvent("", []))
+
+
 def test_decryption_failed_mini_card_refuses_save(app_dir, qtbot, qapp):
     from ui_sticky_panel import StickyMiniCard
 

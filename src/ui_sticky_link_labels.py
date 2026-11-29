@@ -221,14 +221,42 @@ def refresh_warning_spacing(edit):
         block = block.next()
 
 
+def visible_blocks(edit):
+    """뷰포트에 걸친 블록을 위에서부터 돌려준다.
+
+    모서리 점을 cursorForPosition()으로 블록으로 바꾸지 않는다. 한글 조합 중에는 Qt 위치
+    계산이 조합 글자까지 세어 마지막 줄에서 문서 끝 다음 위치를 돌려주고, QTextCursor가
+    그 위치를 받지 못해 0(첫 줄)으로 떨어진다. 그러면 보이는 줄 범위가 첫 줄로 줄어
+    체크 상자·파일 이름표가 통째로 사라졌다(2026-11-29, 넘친 노트의 마지막 줄 입력).
+    """
+    document = edit.document()
+    blocks = []
+    block = document.begin()
+    if document.pageSize().isNull():
+        # 한 번도 보인 적 없는 편집기는 문서가 아직 배치되지 않아 줄 위치가 없다(0 크기).
+        # 그릴 일은 없지만 위치 계산을 부르는 곳이 있으면 예전처럼 모든 줄을 넘긴다.
+        while block.isValid():
+            blocks.append(block)
+            block = block.next()
+        return blocks
+    layout = document.documentLayout()
+    top = edit.verticalScrollBar().value()
+    bottom = top + edit.viewport().height()
+    while block.isValid():
+        rect = layout.blockBoundingRect(block)
+        if rect.top() >= bottom:
+            break
+        if rect.bottom() > top:
+            blocks.append(block)
+        block = block.next()
+    return blocks
+
+
 def label_visuals(edit):
     refresh_warning_spacing(edit)
     edit.document().documentLayout().documentSize()
-    first = edit.cursorForPosition(edit.viewport().rect().topLeft()).block()
-    last = edit.cursorForPosition(edit.viewport().rect().bottomRight()).block()
     visuals = []
-    block = first
-    while block.isValid() and block.blockNumber() <= last.blockNumber():
+    for block in visible_blocks(edit):
         data = block.userData()
         layout = block.layout()
         if isinstance(data, LabelBlockData) and layout.lineCount():
@@ -272,7 +300,6 @@ def label_visuals(edit):
                             x = min(a, b) + (boundary.after if a > b else boundary.before)
                             glyphs.append((boundary, QPointF(origin.x() + x, origin.y() + line.y() + line.ascent())))
                     visuals.append(LabelVisual(span, rect, badge_rect, warning_rect, spec, glyphs))
-        block = block.next()
     return visuals
 
 

@@ -24,6 +24,7 @@ import database as db
 import ui_motion
 from fluent_icons import fluent_icon
 from ui_sticky_links import FileLinkTextEdit
+from ui_sticky_link_labels import visible_blocks
 from ui_holiday_decor import (
     DecorationLayer, STICKER_BOX, STICKER_INSET, STICKER_PAD, make_sticker_label, sticker_pixmap,
 )
@@ -284,17 +285,9 @@ class _TodoTextEdit(FileLinkTextEdit):
         if viewport.width() <= 0 or viewport.height() <= 0:
             return []
 
-        first_block = self.cursorForPosition(QPoint(0, 0)).block()
-        last_block = self.cursorForPosition(
-            QPoint(max(0, viewport.width() - 1), max(0, viewport.height() - 1))
-        ).block()
-        if not first_block.isValid() or not last_block.isValid():
-            return []
-
         visuals = []
-        block = first_block
-        last_number = last_block.blockNumber()
-        while block.isValid() and block.blockNumber() <= last_number:
+        # 보이는 줄은 화면 위치로 고른다(한글 조합 중 cursorForPosition이 첫 줄로 떨어지는 문제).
+        for block in visible_blocks(self):
             block_text = block.text()
             block_start = block.position()
             for offset, char in enumerate(block_text):
@@ -346,7 +339,6 @@ class _TodoTextEdit(FileLinkTextEdit):
                         hit_rect.setRight(min(hit_rect.right(), body_x - 0.5))
 
                 visuals.append((pos, char, icon_rect, hit_rect))
-            block = block.next()
         return visuals
 
     def _todo_visual_at_pixel(self, pixel_pos):

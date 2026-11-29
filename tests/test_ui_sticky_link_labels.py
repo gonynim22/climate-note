@@ -278,6 +278,30 @@ def test_status_update_preserves_active_ime_preedit(edit, qtbot):
     assert edit.link_label_visuals()[0].warning_rect is not None
 
 
+def test_labels_stay_while_composing_last_line_of_scrolled_note(edit, qtbot):
+    """리그레션(2026-11-29): 넘친 노트의 마지막 줄에서 조합하는 동안 이름표가 빠지면 안 된다.
+
+    체크 상자와 같은 원인이다(조합 중 모서리 위치가 문서 끝 다음이 되어 첫 줄로 떨어짐).
+    """
+    edit.resize(320, 120)
+    edit.setHtml('<p>맨 위</p>' + '<p>메모</p>' * 8 + '<p>' + link_html('자료') + ' 확인</p><p>ㅁ</p>')
+    cursor = QTextCursor(edit.document())
+    cursor.movePosition(QTextCursor.End)
+    edit.setTextCursor(cursor)
+    edit.ensureCursorVisible()
+    QApplication.processEvents()
+    assert edit.verticalScrollBar().value() > 0
+    settle(edit, qtbot)
+    before = [visual.span for visual in edit.link_label_visuals()]
+    assert len(before) == 1
+    QApplication.sendEvent(edit, QInputMethodEvent('ㅁ', []))
+    try:
+        assert edit.document().lastBlock().layout().preeditAreaText() == 'ㅁ'
+        assert [visual.span for visual in edit.link_label_visuals()] == before
+    finally:
+        QApplication.sendEvent(edit, QInputMethodEvent('', []))
+
+
 @pytest.mark.parametrize('mode', ['floating','panel'])
 def test_two_views_labels_toolbar_and_save_roundtrip(qtbot, app_dir, monkeypatch, mode):
     monkeypatch.setattr(links_ui, 'file_link_origin', lambda: ORIGIN)
