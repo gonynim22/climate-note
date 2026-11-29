@@ -419,6 +419,9 @@ from ui_schedule_options import (
 )
 from ui_calendar_spans import CalendarSpanOverlay, SpanBar
 from ui_calendar_grid import LINES_SPACING, PLAIN_SPACING, CalendarGridLines
+from dday_marks import marks_by_date
+from ui_dday import dday_cover_color
+from ui_dday_marks import PILL_GAP, DDayCorner, DDayNameChip, DDayPill
 from ui_schedule_alarm import ScheduleAlarmCard, ScheduleAlarmScheduler
 from ui_update import UpdateDot, UpdateGuideDialog, UpdateToast, show_update_guide
 from ui_update_check import UpdateCheckController
@@ -688,6 +691,25 @@ class CalendarDayButton(QWidget):
         self._chips_layout.setContentsMargins(2, 0, 2, 0)
         self._chips_layout.setSpacing(self._chip_spacing)
         self._chips_layout.setAlignment(Qt.AlignTop)
+
+        # D-Day 표시(표시 전용): 이름 칩은 일정 칩 묶음 바로 위 자기 줄에 둔다. 막대 오버레이와
+        # set_events의 칸 수 계산이 chips_container 기준이라 이 줄만큼 자동으로 밀리고 줄어든다.
+        # 알약(숫자 옆)과 접힌 모서리(기본 크기)는 레이아웃 밖 자식이다.
+        self._calendar_scale = calendar_scale
+        self._ddays = []
+        self._dday_chip_widgets = []
+        self._dday_box = QWidget(self)
+        self._dday_box.setObjectName("calendarDayDDayBox")
+        self._dday_box.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._dday_box.setStyleSheet("#calendarDayDDayBox { background: transparent; border: none; }")
+        self._dday_box_layout = QVBoxLayout(self._dday_box)
+        self._dday_box_layout.setContentsMargins(2, 0, 2, self._chip_spacing)
+        self._dday_box_layout.setSpacing(self._chip_spacing)
+        self._dday_box.hide()
+        layout.addWidget(self._dday_box)
+        self._dday_pill = DDayPill(self)
+        self._dday_corner = DDayCorner(self)
+
         layout.addWidget(self._chips_container, 1)
 
         if self._theme_tint and theme_accent:
@@ -820,6 +842,7 @@ class CalendarDayButton(QWidget):
             self._layout.setAlignment(self.day_label, Qt.AlignmentFlag(0))
             self._layout.setContentsMargins(2, 3, 2, 3)
         self._set_style(self._selected)
+        self._render_ddays()
         if is_expanded:
             self.set_events(self._events)
         else:
@@ -908,9 +931,79 @@ class CalendarDayButton(QWidget):
             self._rendering_events = False
         self.layout_changed.emit()
 
+    # ─── D-Day 표시(표시 전용) ─────────────────────────────────
+    @property
+    def dday_pill(self) -> DDayPill:
+        return self._dday_pill
+
+    @property
+    def dday_corner(self) -> DDayCorner:
+        return self._dday_corner
+
+    def dday_chips(self) -> list:
+        """지금 보이는 D-Day 이름 칩(위에서 아래 순서)."""
+        return [chip for chip in self._dday_chip_widgets if not chip.isHidden()]
+
+    def set_ddays(self, marks: list) -> None:
+        """이 날의 D-Day 표식(DDayMark 목록)을 보인다. set_events보다 먼저 불러야 칸 수가 맞는다."""
+        self._ddays = list(marks)
+        self._render_ddays()
+
+    def _render_ddays(self) -> None:
+        for chip in self._dday_chip_widgets:
+            self._dday_box_layout.removeWidget(chip)
+            chip.hide()
+            chip.deleteLater()
+        self._dday_chip_widgets = []
+        marks = self._ddays
+        if not marks:
+            self._dday_pill.hide()
+            self._dday_corner.set_mark(None)
+            self._dday_box.hide()
+            return
+        first = marks[0]
+        if self._mode == "expanded":
+            self._dday_corner.set_mark(None)
+            scale = "large" if self._calendar_scale == "large" else "medium"
+            self._dday_pill.set_mark(first, scale)
+            self._dday_pill.show()
+            self._dday_pill.raise_()
+            if len(marks) <= 2:
+                entries = [(mark.name, mark) for mark in marks]
+            else:
+                entries = [(first.name, first), (f"+{len(marks) - 1} D-Day", None)]
+            border = 2 if scale == "large" else 1
+            for text, mark in entries:
+                chip = DDayNameChip(self._dday_box)
+                chip.set_text_mark(text, mark, self._chip_height, self._chip_font_px, border)
+                self._dday_box_layout.addWidget(chip)
+                chip.show()
+                self._dday_chip_widgets.append(chip)
+            self._dday_box.show()
+        else:
+            self._dday_pill.hide()
+            self._dday_box.hide()
+            self._dday_corner.set_mark(first)
+            self._dday_corner.show()
+            self._dday_corner.raise_()
+        self._place_dday_marks()
+
+    def _place_dday_marks(self) -> None:
+        """알약은 날짜 숫자 오른쪽 6px·세로 가운데, 접힌 모서리는 칸 왼쪽 위(구분선이면 채움 안쪽 2px)."""
+        if self._mode == "expanded":
+            margins = self._layout.contentsMargins()
+            num = self.day_label
+            x = margins.left() + num.width() + PILL_GAP
+            y = margins.top() + (num.height() - self._dday_pill.height()) // 2
+            self._dday_pill.move(x, y)
+        else:
+            offset = 2 if self._grid_lines else 0
+            self._dday_corner.move(offset, offset)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._place_theme_dot()
+        self._place_dday_marks()
         if self._mode == "expanded":
             self.set_events(self._events)
 
@@ -2712,8 +2805,10 @@ class MainCalendarWindow(QWidget):
         for segment in segments:
             for col in range(segment.first_col, segment.last_col + 1):
                 lanes_by_day.setdefault(weeks[segment.row][col], []).append(segment.lane)
+        dday_marks = self._dday_marks_for_range(first, last)
         for day, cell in self._day_cells.items():
             entries = month.get(day, [])
+            cell.set_ddays(dday_marks.get(day, []))  # 이름 칩 줄이 칸 수를 줄이므로 칩보다 먼저
             cell._update_squares(self._cell_colors(entries, palette))
             cell.set_count(len(entries))
             if expanded:
@@ -2730,6 +2825,21 @@ class MainCalendarWindow(QWidget):
                                 db.schedule_display_color(entry.get("color"), palette)))
         font_px = 13 if self._current_calendar_scale() == "large" else 10
         self._span_overlay.set_bars(self._grid_cells, bars, font_px=font_px, visible=expanded)
+
+    def _dday_marks_for_range(self, first: str, last: str) -> dict:
+        """열린 D-Day를 first~last 날짜별 표식으로 읽는다(읽기만). 실패하면 D-Day만 빼고 {}."""
+        try:
+            widgets = db.get_open_dday_widgets()
+        except (sqlite3.Error, OSError) as exc:
+            _logger.warning("D-Day 달력 표시 조회 실패(일정 표시는 그대로): %s", exc)
+            return {}
+        theme = self._holiday_theme.theme()
+        if theme is not None:
+            def cover_for(_stored: str) -> str:
+                return theme.cover  # 공휴일 테마 중에는 위젯처럼 테마 커버색
+        else:
+            cover_for = dday_cover_color
+        return marks_by_date(widgets, first, last, date.today(), cover_for)
 
     def _on_date_selected(self, date_str: str):
         """날짜 클릭 시 하단 패널 업데이트"""
