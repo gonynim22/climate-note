@@ -46,3 +46,5 @@
 - 설정창 800×560 무스크롤, 캘린더 크기·일정 표시·위젯 수 제한·DPI/스냅·메뉴 수명 등 세부 UI 계약은 [UI_PATTERNS.md](../../docs/UI_PATTERNS.md)를 따른다.
 
 - 설정의 라이선스는 `ui_licenses.py`의 별도 오프라인 원문 창으로 제공한다. 기본 목록 정본은 `licenses/components.json`, 선택형 OCR 목록은 `screen_text/licenses/components.json`이며 OCR 폴더를 제거하면 해당 항목도 제외한다. 루트 GPLv3 원문과 구성요소별 저작권·라이선스·출처를 번들에 포함하고, HWP 명세 지정 문구와 PaddleOCR 원저작권을 보존한다. 열람·전체 복사·닫기와 부모 숨김/잠금 시 닫기를 유지하며 DB·설정 키·모델/사전·의존성을 변경하지 않는다. 전수 SBOM·대응 소스 전달·기관/자산/공모전 조건·서명 확인을 고지 화면 구현만으로 완료 처리하지 않는다. 상세 계약과 증빙은 [UI 계약](../../docs/UI_PATTERNS.md), [라이선스 정비 기록](../../docs/work/2026-10-09-license-notices-update.md)을 따른다.
+
+- 마이크로 인터랙션(2026-11-29)은 표시 전용 짧은 움직임이다. 새 움직임은 `src/ui_motion.py` 도우미를 쓰고 `ui_motion.motion_allowed()`가 False면 바로 끝 상태로 둔다. 문서 서식·저장값·저장 시점을 늦추거나 바꾸지 않는다. 세부 계약은 [UI_PATTERNS.md의 마이크로 인터랙션](../../docs/UI_PATTERNS.md#마이크로-인터랙션-2026-11-29-v50-개발-범위)을 따른다.

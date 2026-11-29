@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QListWidget, QListWidgetItem, QApplication, QLabel,
     QSizePolicy, QLineEdit, QPushButton, QDialog, QFileDialog, QInputDialog,
-    QScrollArea, QFrame,
+    QScrollArea, QFrame, QGraphicsOpacityEffect,
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QUrl, QPoint, QPointF, QRect, QRectF, QObject
 from PySide6.QtGui import (
@@ -440,9 +440,32 @@ import holidays
 import holiday_theme
 from ui_holiday_decor import DecorationLayer
 from ui_holiday_theme import HolidayThemeController
+import ui_motion
+from ui_calendar_motion import CalendarMotionLayer
 
 # 공휴일 테마가 없을 때의 머리줄·오늘 칸 남색(holiday_theme.DEFAULT_HEADER와 같은 값)
 NAVY = holiday_theme.DEFAULT_HEADER
+
+# 새 일정 줄: 펼침 → 연한 파랑이 잠깐 머문 뒤 서서히 사라짐(움직임을 끄면 1.2초 뒤 한 번에 지움)
+NEW_ROW_UNFOLD_MS = 200
+NEW_ROW_HOLD_MS = 700
+NEW_ROW_FADE_MS = 600
+# [오늘] 물결: 같은 달이면 고른 날 채움이 거의 닿을 즈음, 달을 넘겼으면 날짜판이 다 들어온 뒤
+TODAY_RIPPLE_DELAY_MS = 90
+TODAY_RIPPLE_AFTER_SLIDE_MS = 280
+# PIN: 틀리면 흔들림 + 빨간 표시, 맞으면 덮개가 살짝 떠오르며 걷힘
+PIN_ERROR_MARK_MS = 700
+PIN_DISMISS_MS = 200
+PIN_DISMISS_LIFT = 10
+
+
+class _MonthLabel(ui_motion.RollingTextMixin, BodyLabel):
+    """머리줄 연월. 달을 넘기면 바뀐 숫자만 굴러간다(글자는 바로 바뀐다)."""
+
+
+def _new_row_qss(alpha: int) -> str:
+    color = "#EFF6FF" if alpha >= 255 else f"rgba(239, 246, 255, {alpha})"
+    return f"#scheduleRowNew {{ background: {color}; border-radius: 6px; }}"
 # 메뉴 아이콘 칸은 14px이라 점(전체 11px)을 아이콘에 그리면 시안처럼 칸 밖으로 걸치지 못한다.
 # 그래서 메뉴 목록 위에 위젯으로 얹는다. 값은 항목 왼쪽 위 기준.
 MENU_DOT_OFFSET = QPoint(27, 3)
@@ -1089,6 +1112,9 @@ class LockOverlay(QWidget):
         layout.addWidget(unlock_btn, 0, Qt.AlignCenter)
 
     def _check_pin(self):
+        tween = getattr(self, "_dismiss_tween", None)
+        if tween is not None and tween.running:
+            return  # 이미 풀려 걷히는 중(Enter를 한 번 더 눌러도 빈 PIN으로 세지 않는다)
         remaining = self._pin_retry_at - time.monotonic()
         if remaining > 0:
             self.error_lbl.setText(f"잠시 기다린 뒤 다시 입력해 주세요. ({int(remaining) + 1}초)")
@@ -1117,6 +1143,63 @@ class LockOverlay(QWidget):
                 self._pin_retry_at = time.monotonic() + delay
                 self.error_lbl.setText(f"입력이 반복해서 틀렸습니다. {delay}초 뒤 다시 시도해 주세요.")
             self.pin_input.clear()
+            self._signal_wrong_pin()
+
+    def _signal_wrong_pin(self) -> None:
+        """틀리면 입력칸이 좌우로 짧게 흔들리고 잠깐 빨간 표시가 된다(움직임을 끄면 문구만)."""
+        if not ui_motion.motion_allowed() or not self.isVisible():
+            return
+        ui_motion.shake(self.pin_input)
+        self.pin_input.setError(True)
+        timer = getattr(self, "_error_mark_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(PIN_ERROR_MARK_MS)
+            timer.timeout.connect(lambda: self.pin_input.setError(False))
+            self._error_mark_timer = timer
+        timer.start()  # 다시 틀리면 처음부터 다시 잰다
+
+    def dismiss(self) -> None:
+        """잠금 덮개를 걷는다. 움직임이 켜져 있으면 살짝 떠오르며 사라진다(표시 전용)."""
+        self.cancel_dismiss()
+        if not ui_motion.motion_allowed() or not self.isVisible():
+            self.hide()
+            return
+        effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(effect)
+        base = QPoint(self.pos())
+        self._dismiss_base = base
+
+        def step(t: float) -> None:
+            k = ui_motion.ease_in_cubic(t)
+            effect.setOpacity(1.0 - k)
+            self.move(base.x(), base.y() - round(PIN_DISMISS_LIFT * k))
+
+        def done() -> None:
+            self.hide()
+            self._clear_dismiss()
+            tween.dispose()
+
+        tween = ui_motion.Tween(self, PIN_DISMISS_MS, step, done)
+        self._dismiss_tween = tween
+        tween.start()
+
+    def cancel_dismiss(self) -> None:
+        """걷히는 중에 다시 잠그면 덮개를 원래 자리·불투명으로 돌린다."""
+        tween = getattr(self, "_dismiss_tween", None)
+        if tween is not None:
+            tween.dispose()
+            self._dismiss_tween = None
+        self._clear_dismiss()
+
+    def _clear_dismiss(self) -> None:
+        base = getattr(self, "_dismiss_base", None)
+        if base is not None:
+            self.move(base)
+            self._dismiss_base = None
+        if self.graphicsEffect() is not None:
+            self.setGraphicsEffect(None)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2220,6 +2303,8 @@ class MainCalendarWindow(QWidget):
         # 칸 사이 구분선(v4.9, 설정 스위치)은 칸·여러 날 막대보다 아래 층이다.
         self._grid_lines_overlay = CalendarGridLines(calendar_section)
         self._span_overlay = CalendarSpanOverlay(calendar_section, self.calendar_grid)
+        # 달 넘기기·고른 날 이동·오늘 물결 같은 짧은 움직임은 맨 위 그림 층에서만 보인다(표시 전용).
+        self._calendar_motion = CalendarMotionLayer(calendar_section)
 
         # ── 구분선 ──
         divider = QLabel()
@@ -2301,7 +2386,7 @@ class MainCalendarWindow(QWidget):
         today_btn.setFixedSize(52, 32)
         today_btn.setToolTip("오늘 날짜로 이동")
         today_btn.setStyleSheet(header_pill_style)
-        today_btn.clicked.connect(self._on_today)
+        today_btn.clicked.connect(self._on_today_clicked)
         left_group.addWidget(today_btn)
 
         self._add_btn = TransparentToolButton(FIF.ADD, self)
@@ -2344,7 +2429,7 @@ class MainCalendarWindow(QWidget):
         self.prev_btn.clicked.connect(self._on_prev_month)
         nav_group.addWidget(self.prev_btn)
 
-        self.month_label = BodyLabel("", self)
+        self.month_label = _MonthLabel("", self)
         self.month_label.setAlignment(Qt.AlignCenter)
         self.month_label.setStyleSheet("color: #FFFFFF;")
         self.month_label.setFixedSize(92, 32)
@@ -2703,6 +2788,8 @@ class MainCalendarWindow(QWidget):
         short_year = self._current_year % 100
         self.month_label.setText(f"{short_year}년 {self._current_month}월")
 
+        # 옛 칸을 가리키는 움직임(고른 날 이동 등)은 칸을 지우기 전에 끝 상태로 보낸다.
+        self._calendar_motion.finish_all()
         # 그리드 초기화. 막대·구분선 오버레이는 칸을 지우기 전, DB를 읽기 전에 먼저 비운다. 아래 설정·월
         # 조회가 실패해 일찍 끝나도 그리기가 지워진 옛 칸을 건드리지 않는다(건드리면 다시 그릴 때마다 오류).
         self._span_overlay.clear()
@@ -2767,7 +2854,7 @@ class MainCalendarWindow(QWidget):
                 cell.layout_changed.connect(self._span_overlay.update)
                 self._grid_cells[row_idx].append(cell)
                 if target_date:
-                    cell.set_callback(self._on_date_selected)
+                    cell.set_callback(self._on_date_cell_clicked)
                     self._day_cells[target_date] = cell
                     if target_date == self._selected_date:
                         cell.set_selected(True)
@@ -2870,10 +2957,18 @@ class MainCalendarWindow(QWidget):
             cover_for = dday_cover_color
         return marks_by_date(widgets, first, last, date.today(), cover_for)
 
+    def _on_date_cell_clicked(self, date_str: str):
+        """날짜 칸을 눌렀을 때. 달을 넘기는 움직임 중에는 화면의 옛 날짜판과 실제 칸이 달라 무시한다."""
+        if self._calendar_motion.sliding():
+            return
+        self._on_date_selected(date_str)
+
     def _on_date_selected(self, date_str: str):
         """날짜 클릭 시 하단 패널 업데이트"""
         if not self._save_schedule_edit():
             return  # 저장하지 못한 편집기를 날짜 이동으로 폐기하지 않는다.
+        # 앞 이동은 먼저 끝 상태로(같은 칸을 다시 골라도 채움이 둘로 보이지 않게).
+        self._calendar_motion.finish_glide()
         old_cell = self._day_cells.get(self._selected_date)
         if old_cell is not None:
             try:
@@ -2883,8 +2978,10 @@ class MainCalendarWindow(QWidget):
         if date_str != self._selected_date:
             self._rebase_pending_options(self._selected_date, date_str)
         self._selected_date = date_str
-        if date_str in self._day_cells:
-            self._day_cells[date_str].set_selected(True)
+        new_cell = self._day_cells.get(date_str)
+        # 움직임이 켜져 있으면 고른 날 채움이 옛 칸에서 미끄러져 와 닿을 때 입혀진다(표시 전용).
+        if new_cell is not None and not self._glide_selection(old_cell, new_cell, date_str):
+            new_cell.set_selected(True)
         try:
             d = datetime.strptime(date_str, "%Y-%m-%d")
             self.selected_date_label.setText(
@@ -3283,6 +3380,16 @@ class MainCalendarWindow(QWidget):
                 position=InfoBarPosition.BOTTOM,
                 duration=3000,
             )
+            return
+        # 저장이 끝난 뒤의 표시 효과(실패해도 저장 결과와 무관하다).
+        self._flash_day_cell(self._selected_date, self._schedule_color)
+
+    def _finish_row_motion(self, item) -> None:
+        """새 줄 펼침이 진행 중이면 끝 높이로 보낸다(편집기가 정한 높이를 덮지 않게)."""
+        row = self.schedule_list.itemWidget(item) if item is not None else None
+        tweens = getattr(row, "_motion_tweens", None)
+        if tweens:
+            tweens[0].finish()
 
     def _on_edit_schedule(self, item: QListWidgetItem, *, scope="series"):
         """더블클릭 → 인라인 편집 모드"""
@@ -3294,6 +3401,7 @@ class MainCalendarWindow(QWidget):
                 self._finish_current_edit(True)
             if self._editing_item is not None:
                 return
+        self._finish_row_motion(item)
         schedule_id = item.data(Qt.UserRole)
         old_text = item.data(Qt.UserRole + 1)
         old_options = item.data(Qt.UserRole + 4) or ScheduleOptions()
@@ -3519,9 +3627,37 @@ class MainCalendarWindow(QWidget):
             if isinstance(row, ScheduleRow):
                 row.setObjectName("scheduleRowNew")
                 row.setAttribute(Qt.WA_StyledBackground, True)
-                row.setStyleSheet("#scheduleRowNew { background: #EFF6FF; border-radius: 6px; }")
-                QTimer.singleShot(1200, row, lambda r=row: r.setStyleSheet(""))
+                row.setStyleSheet(_new_row_qss(255))
+                if not ui_motion.motion_allowed():
+                    QTimer.singleShot(1200, row, lambda r=row: r.setStyleSheet(""))
+                    return
+                # 새 줄이 위에서 펼쳐지고, 연한 파랑은 잠깐 머문 뒤 서서히 사라진다(표시 전용).
+                full = item.sizeHint()
+
+                def unfold(t, r=row, size=full):
+                    # 목록을 다시 만들면 옛 항목은 지워지므로 매번 지금 목록에서 이 줄의 항목을 찾는다.
+                    live = self._schedule_item_for_row(r)
+                    if live is not None:
+                        height = max(1, round(size.height() * ui_motion.ease_out_cubic(t)))
+                        live.setSizeHint(QSize(size.width(), height))
+
+                def fade(t, r=row):
+                    alpha = round(255 * (1.0 - ui_motion.ease_in_cubic(t)))
+                    r.setStyleSheet(_new_row_qss(alpha) if alpha > 0 else "")
+
+                unfolder = ui_motion.Tween(row, NEW_ROW_UNFOLD_MS, unfold)
+                fader = ui_motion.Tween(row, NEW_ROW_FADE_MS, fade)
+                row._motion_tweens = (unfolder, fader)  # 줄이 사는 동안 진행값을 붙잡아 둔다
+                unfolder.start()
+                QTimer.singleShot(NEW_ROW_HOLD_MS, row, fader.start)
             return
+
+    def _schedule_item_for_row(self, row):
+        for index in range(self.schedule_list.count()):
+            item = self.schedule_list.item(index)
+            if self.schedule_list.itemWidget(item) is row:
+                return item
+        return None
 
     # ─── 일정 알림 ─────────────────────────────────────────────
     def _alarm_screen(self):
@@ -3572,27 +3708,130 @@ class MainCalendarWindow(QWidget):
         n = self.schedule_list.count()
         self.count_label.setText(f"총 {n}개" if n > 0 else "")
 
-    def _update_schedule_color_btn(self):
+    def _update_schedule_color_btn(self, animate: bool = False):
         self.schedule_color_btn.set_color(
-            db.schedule_display_color(self._schedule_color)
+            db.schedule_display_color(self._schedule_color), animate=animate
         )
 
     def _on_cycle_schedule_color(self):
         # 인라인 편집기의 색 원과 같은 순환 규칙(1→2→3→1)을 쓴다.
         self._schedule_color = next_schedule_color(self._schedule_color, db.SCHEDULE_COLOR_SLOTS)
-        self._update_schedule_color_btn()
+        self._update_schedule_color_btn(animate=True)
 
     # ─── 오늘로 이동 ─────────────────────────────────────────────
-    def _on_today(self):
+    def _on_today(self, *, motion: bool = False):
         if not self._save_schedule_edit():
             return
         today = date.today()
+        shown = (self._current_year, self._current_month)
         self._today = today.isoformat()
         self._current_year = today.year
         self._current_month = today.month
         self._holiday_theme.refresh()  # 바뀌면 신호가 달력까지 다시 그린다
-        self._refresh_calendar()
+        slid = motion and shown != (today.year, today.month)
+        if slid:
+            self._refresh_calendar_animated(1 if shown < (today.year, today.month) else -1)
+        else:
+            self._refresh_calendar()
         self._on_date_selected(today.isoformat())
+        if motion and ui_motion.motion_allowed():
+            # 달이 밀려 들어오는 중이면 다 들어온 뒤에 퍼진다.
+            QTimer.singleShot(TODAY_RIPPLE_AFTER_SLIDE_MS if slid else TODAY_RIPPLE_DELAY_MS,
+                              self, self._ripple_today)
+
+    def _on_today_clicked(self):
+        """[오늘] 단추: 오늘로 옮긴 뒤 오늘 칸에 물결이 한 번 퍼진다(표시 전용)."""
+        self._on_today(motion=True)
+
+    def _ripple_today(self) -> None:
+        cell = self._day_cells.get(self._today)
+        if (cell is None or not isValid(cell) or not cell.isVisible() or self._is_locked
+                or not self.isVisible() or self._selected_date != self._today):
+            return
+        if cell._mode == "expanded":
+            label = cell.day_label
+            center = QPointF(label.mapTo(self._calendar_section, label.rect().center()))
+            radius = 13.0
+        else:
+            rect = QRectF(cell.geometry())
+            center, radius = rect.center(), min(rect.width(), rect.height()) / 2
+        self._calendar_motion.ripple(center, radius, QColor(cell._today_color))
+
+    def _refresh_calendar_animated(self, direction: int) -> None:
+        """달을 바꿔 다시 그리며 넘긴 방향으로 날짜판이 밀린다(표시 전용, 칸 위젯은 바로 새 달)."""
+        layer = self._calendar_motion
+        layer.finish_all()
+        rect = QRectF(self.calendar_grid.geometry())
+        animate = (ui_motion.motion_allowed() and self.isVisible() and not self._is_locked
+                   and rect.width() > 0 and rect.height() > 0)
+        old = self._calendar_section.grab(rect.toAlignedRect()) if animate else None
+        old_label = self.month_label.text()
+        self._refresh_calendar()
+        if not animate:
+            return
+        self.month_label.roll_from(old_label, direction)  # 연월은 바뀐 숫자만 굴러간다
+        # 주 수가 달라(5주↔6주) 격자 높이가 바뀌면 새 영역까지 덮는다.
+        self._calendar_section.layout().activate()
+        cover = rect.united(QRectF(self.calendar_grid.geometry()))
+        layer.cover(old, rect, cover)
+        # 새 칸은 다음 차례에 보이고 배치되므로, 그때 새 화면을 그림으로 떠서 밀어 넣는다.
+        QTimer.singleShot(0, self, lambda: self._finish_month_slide(direction))
+
+    def _finish_month_slide(self, direction: int) -> None:
+        layer = self._calendar_motion
+        if not layer.sliding():
+            return  # 그 사이 다른 갱신이 덮개를 걷었다
+        if not self.isVisible() or self._is_locked:
+            layer.cancel_cover()
+            return
+        new_rect = QRectF(self.calendar_grid.geometry())
+        layer.hide()  # 새 화면만 뜨도록 잠깐 숨긴다(다시 보이기 전까지 화면에 그리지 않는다)
+        new = self._calendar_section.grab(new_rect.toAlignedRect())
+        layer.show()
+        layer.raise_()
+        layer.slide(new, direction, new_rect)
+
+    def _finish_calendar_motion(self) -> None:
+        self._calendar_motion.finish_all()
+        self.month_label.stop_text_motion()
+
+    def _flash_day_cell(self, date_str: str, stored_color: str) -> None:
+        """새 일정을 넣은 날짜 칸이 그 표시색으로 한 번 반짝인다(표시 전용, 실패해도 저장과 무관)."""
+        cell = self._day_cells.get(date_str)
+        if (cell is None or not isValid(cell) or not cell.isVisible() or not self.isVisible()
+                or not ui_motion.motion_allowed()):
+            return
+        try:
+            color = db.schedule_display_color(stored_color)
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            _logger.warning("새 일정 반짝임 색 조회 실패(일정은 저장됨): %s", type(exc).__name__)
+            return
+        rect = QRectF(cell.geometry())
+        radius = 5.0 if cell._grid_lines else 6.0
+        if cell._grid_lines:
+            rect = rect.adjusted(2, 2, -2, -2)
+        self._calendar_motion.flash(rect, QColor(color), radius)
+
+    def _glide_selection(self, old_cell, new_cell, date_str: str) -> bool:
+        """고른 날 채움이 옛 칸에서 새 칸으로 미끄러진다. 움직였으면 True(채움은 끝날 때 입힌다)."""
+        if (old_cell is None or new_cell is None or old_cell is new_cell
+                or not isValid(old_cell) or not old_cell.isVisible() or not new_cell.isVisible()
+                or not self.isVisible() or not ui_motion.motion_allowed()
+                or self._calendar_motion.sliding()):
+            return False
+        # 기본 크기에서는 오늘 칸을 남색으로 채워 고른 날 채움이 보이지 않으므로 움직이지 않는다.
+        if new_cell._mode == "compact" and (old_cell._is_today or new_cell._is_today):
+            return False
+        inset = 2 if new_cell._grid_lines else 0
+        radius = 5.0 if new_cell._grid_lines else 6.0
+        start = QRectF(old_cell.geometry()).adjusted(inset, inset, -inset, -inset)
+        end = QRectF(new_cell.geometry()).adjusted(inset, inset, -inset, -inset)
+
+        def land(cell=new_cell, target=date_str):
+            if isValid(cell) and self._selected_date == target and self._day_cells.get(target) is cell:
+                cell.set_selected(True)
+
+        return self._calendar_motion.glide(start, end, radius, land)
 
     def _sync_to_today_if_changed(self):
         """트레이에서 다시 보일 때, 날짜가 바뀌었으면 오늘로 이동한다.
@@ -3818,7 +4057,7 @@ class MainCalendarWindow(QWidget):
             self._current_month = 12
         else:
             self._current_month -= 1
-        self._refresh_calendar()
+        self._refresh_calendar_animated(-1)
 
     def _on_next_month(self):
         if not self._save_schedule_edit():
@@ -3828,7 +4067,7 @@ class MainCalendarWindow(QWidget):
             self._current_month = 1
         else:
             self._current_month += 1
-        self._refresh_calendar()
+        self._refresh_calendar_animated(1)
 
     # ─── 주기적 자동 저장 ─────────────────────────────────────────
     def _periodic_save(self):
@@ -4704,6 +4943,7 @@ class MainCalendarWindow(QWidget):
         self._hide_document_converter()
         self._hide_optional_mini_apps()
         self._hidden_to_tray = True
+        self._finish_calendar_motion()
         self._close_update_toast()
         self._finish_calendar_move_edit()
         self._close_schedule_emoji_popups()
@@ -5437,6 +5677,7 @@ class MainCalendarWindow(QWidget):
             self._document_converter.setEnabled(False)
         self._disable_optional_mini_apps()
         self._is_locked = True
+        self._finish_calendar_motion()  # 달력 위 움직임은 잠금 덮개 뒤에 남기지 않는다
         self._holiday_theme.set_paused(True)  # 잠금 화면 뒤에서 장식이 돌지 않게 한다
         self._close_update_toast()
         self._finish_calendar_move_edit()
@@ -5462,6 +5703,7 @@ class MainCalendarWindow(QWidget):
             self.lock_overlay = LockOverlay(self.container)
             self.lock_overlay.unlocked.connect(self._unlock)
         
+        self.lock_overlay.cancel_dismiss()  # 걷히던 중이면 원래 자리·불투명으로
         self.lock_overlay.resize(self.container.size())
         self.lock_overlay.show()
         self.lock_overlay.raise_()
@@ -5483,7 +5725,7 @@ class MainCalendarWindow(QWidget):
         if self._alarm_card is not None and isValid(self._alarm_card):
             self._alarm_card.set_locked(False)
         if hasattr(self, "lock_overlay"):
-            self.lock_overlay.hide()
+            self.lock_overlay.dismiss()  # 움직임이 켜져 있으면 살짝 떠오르며 걷힌다
 
         for win in (self._search_window, self._settings_window, self._trash_window):
             if win is not None:

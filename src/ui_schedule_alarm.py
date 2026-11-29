@@ -8,7 +8,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QObject, QPoint, QTimer, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
@@ -16,6 +16,7 @@ from shiboken6 import isValid
 
 import database as db
 import schedule_rules as rules
+import ui_motion
 from popup_border_fix import remove_dwm_border
 from ui_schedule_options import ElidedLabel, icon_pixmap
 
@@ -30,6 +31,13 @@ CARD_MARGIN = 16
 SCREEN_GAP = 12
 MAX_ROWS = 3
 UNREADABLE = "내용을 읽을 수 없는 일정"
+# 카드가 오른쪽에서 미끄러져 들어오고(나갈 때는 오른쪽으로 빠짐) 종이 한 번 흔들린다(표시 전용).
+SLIDE_IN_MS = 240
+SLIDE_OUT_MS = 160
+SLIDE_DISTANCE = 28
+BELL_DELAY_MS = 200
+BELL_MS = 600
+BELL_DEGREES = 14.0
 
 
 def _parse_seen(value: str) -> datetime | None:
@@ -205,6 +213,9 @@ class ScheduleAlarmCard(QWidget):
         self._locked = False
         self._now = datetime.now()
         self._screen = None  # show_at이 정한 화면: 크기가 바뀌면 이 화면 오른쪽 아래에 다시 맞춘다.
+        self._dismissing = False
+        self._bell_base = None  # 흔들지 않은 종 그림
+        self._bell_tween = ui_motion.Tween(self, BELL_MS, self._bell_step, self._bell_done)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(CARD_MARGIN, CARD_MARGIN, CARD_MARGIN, CARD_MARGIN)
         self.frame = QFrame(self)
@@ -234,7 +245,7 @@ class ScheduleAlarmCard(QWidget):
         self.close_button.setFixedSize(24, 24)
         self.close_button.setCursor(Qt.PointingHandCursor)
         self.close_button.setAccessibleName("알림 닫기")
-        self.close_button.clicked.connect(self.close)
+        self.close_button.clicked.connect(self.dismiss)
         head.addWidget(self.close_button)
         layout.addLayout(head)
         self.rows_box = QWidget(self.frame)
@@ -255,7 +266,7 @@ class ScheduleAlarmCard(QWidget):
         self.ok_button = QPushButton("확인", self.frame)
         self.ok_button.setObjectName("scheduleAlarmOk")
         self.ok_button.setCursor(Qt.PointingHandCursor)
-        self.ok_button.clicked.connect(self.close)
+        self.ok_button.clicked.connect(self.dismiss)
         for button in (self.snooze_button, self.ok_button):
             button.setFixedHeight(28)
             buttons.addWidget(button)
@@ -266,6 +277,7 @@ class ScheduleAlarmCard(QWidget):
         return list(self._items)
 
     def add_items(self, items, *, missed: bool, locked: bool, now: datetime | None = None) -> None:
+        self._cancel_dismiss()  # 나가던 카드에 새 알림이 오면 닫지 않고 다시 붙잡는다
         known = {item.key for item in self._items}
         fresh = [item for item in items if item.key not in known]
         self._missed = (self._missed if self._items else True) and missed
@@ -283,6 +295,7 @@ class ScheduleAlarmCard(QWidget):
         return self._locked
 
     def _render(self) -> None:
+        self._bell_tween.stop()
         while self.rows_layout.count():
             item = self.rows_layout.takeAt(0)
             if item.widget():
@@ -312,6 +325,7 @@ class ScheduleAlarmCard(QWidget):
         # 잠금 중에는 건수를 늘 보인다(내용은 가려도 몇 건인지는 알린다).
         self.title_label.setText(f"일정 알림 {count}건" if count > 1 or self._locked else "일정 알림")
         if self._locked:
+            self._bell_base = None
             self.icon_label.setPixmap(icon_pixmap("lock", 16, "#475569", ratio))
             locked = QLabel("PIN 잠금 중이라 내용을 숨겼습니다.", self.rows_box)
             locked.setObjectName("scheduleAlarmLocked")
@@ -320,7 +334,8 @@ class ScheduleAlarmCard(QWidget):
             locked.show()
             self.more_label.hide()
         else:
-            self.icon_label.setPixmap(icon_pixmap("bell", 16, "#2563EB", ratio))
+            self._bell_base = icon_pixmap("bell", 16, "#2563EB", ratio)
+            self.icon_label.setPixmap(self._bell_base)
             for item in self._items[:MAX_ROWS]:
                 row = self._row(item)
                 self.rows_layout.addWidget(row)
@@ -351,6 +366,9 @@ class ScheduleAlarmCard(QWidget):
 
     def _anchor(self) -> None:
         """기억한 화면 작업 영역의 오른쪽 아래, 12px 안쪽에 카드 틀이 닿게 옮긴다."""
+        slide = getattr(self, "_motion_slide", None)
+        if slide is not None and not self._dismissing:
+            slide.finish()  # 들어오던 중에 크기가 바뀌면 바로 자리를 잡고 다시 맞춘다
         screen = self._screen if self._screen is not None and isValid(self._screen) else self.screen()
         if screen is None:
             return
@@ -363,23 +381,89 @@ class ScheduleAlarmCard(QWidget):
     def show_at(self, screen) -> None:
         """screen 작업 영역의 오른쪽 아래, 12px 안쪽에 보인다."""
         self._screen = screen
+        self._cancel_dismiss()
+        was_visible = self.isVisible()
         self._anchor()
+        if not was_visible and ui_motion.motion_allowed():
+            self.setWindowOpacity(0.0)  # 첫 장면이 끝 자리에 비치지 않게 보이기 전에 숨겨 둔다
         self.show()
         self.raise_()
         remove_dwm_border(self)
+        if not was_visible:
+            ui_motion.slide_window(self, QPoint(SLIDE_DISTANCE, 0), entering=True,
+                                   duration=SLIDE_IN_MS)
+        if not self._locked and ui_motion.motion_allowed():
+            QTimer.singleShot(BELL_DELAY_MS, self, self._ring_bell)
+
+    def dismiss(self) -> None:
+        """사용자가 닫을 때: 오른쪽으로 빠지며 사라진 뒤 닫는다(움직임을 끄면 바로 닫는다)."""
+        if self._dismissing:
+            return
+        if not ui_motion.motion_allowed() or not self.isVisible():
+            self.close()
+            return
+        self._dismissing = True
+        ui_motion.slide_window(self, QPoint(SLIDE_DISTANCE - 4, 0), entering=False,
+                               duration=SLIDE_OUT_MS, on_finish=self._finish_dismiss)
+
+    def _finish_dismiss(self) -> None:
+        if self._dismissing and isValid(self):
+            self.close()
+
+    def _cancel_dismiss(self) -> None:
+        """나가던 움직임을 멈추고 카드를 나가기 전 자리·불투명으로 돌린다."""
+        if not self._dismissing:
+            return
+        self._dismissing = False
+        ui_motion.cancel_window_slide(self)
+        self.setWindowOpacity(1.0)
+
+    def _ring_bell(self) -> None:
+        if self._bell_base is not None and self.isVisible() and not self._dismissing:
+            self._bell_tween.start()
+
+    def _bell_step(self, t: float) -> None:
+        base = self._bell_base
+        if base is None or base.isNull():
+            return
+        angle = ui_motion.wiggle_angle(t, BELL_DEGREES)
+        if abs(angle) < 0.05:
+            self.icon_label.setPixmap(base)
+            return
+        ratio = base.devicePixelRatio()
+        frame = QPixmap(base.size())
+        frame.setDevicePixelRatio(ratio)
+        frame.fill(Qt.transparent)
+        width, height = base.width() / ratio, base.height() / ratio
+        painter = QPainter(frame)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.translate(width / 2, height * 0.12)  # 종 꼭지를 축으로 흔든다
+        painter.rotate(angle)
+        painter.translate(-width / 2, -height * 0.12)
+        painter.drawPixmap(0, 0, base)
+        painter.end()
+        self.icon_label.setPixmap(frame)
+
+    def _bell_done(self) -> None:
+        if self._bell_base is not None:
+            self.icon_label.setPixmap(self._bell_base)
 
     def _snooze(self) -> None:
-        if self._locked:  # 잠금 중에는 다시 알림을 받지 않는다(버튼도 숨겨져 있다).
+        if self._locked or self._dismissing:  # 잠금 중·나가는 중에는 다시 알림을 받지 않는다.
             return
         self.snooze_requested.emit(list(self._items))
-        self.close()
+        self.dismiss()
 
     def mouseReleaseEvent(self, event):
         inside = self.frame.geometry().contains(event.position().toPoint())
+        if self._dismissing:  # 나가는 중인 카드는 더 누르지 않는다
+            event.accept()
+            return
         if event.button() == Qt.LeftButton and inside and self._items:
             if not self._locked:
                 self.open_date_requested.emit(self._items[0].occurrence_date)
-            self.close()
+            self.dismiss()
             event.accept()
             return
         super().mouseReleaseEvent(event)

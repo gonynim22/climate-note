@@ -60,6 +60,19 @@ def _silent_ministry_fighter_music(monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_micro_motion(monkeypatch):
+    """마이크로 인터랙션은 기본으로 끈다: 시험이 실제 Windows '애니메이션 효과' 설정과 무관하게
+    바로 끝 상태를 본다. 움직임을 보는 시험만 ui_motion.motion_allowed를 다시 켠다."""
+    try:
+        import ui_motion
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(ui_motion, "motion_allowed", lambda: False)
+    yield
+
+
 @pytest.fixture
 def app_dir(tmp_path, monkeypatch):
     """각 테스트에 격리된 앱 디렉토리를 제공하는 픽스처.
