@@ -556,3 +556,76 @@ def test_real_model_reads_excel_table_whose_column_vanishes_at_exact_double_size
     for phrase in ("정보통신 역량 향상과정", "우수부서 인센티브", "디지털트", "평가 기준 및 방법", "슈퍼컴퓨터 프로그",
                    "직무-23 이해하기", "탄소중립포인트제 목표물량", "국제업무에", "총 작품 내외 선", "막으로 도출된", "영향을"):
         assert phrase in text, text
+
+
+# ── 향상된 읽기: 넓게 고른 작은 글씨를 사용자가 고를 때만 2배로 읽는다(2026-11-29) ──
+class ShapeInk(InkDetector):
+    """위치 모델 입력 크기도 적어 두는 InkDetector."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.shapes = []
+
+    def run(self, _, feed):
+        self.shapes.append(feed["x"].shape[2:])
+        return super().run(_, feed)
+
+
+def wide_small_text(ink=5, width=2300):
+    """넓게 고른 작은 글씨 세 줄. 획 5px이면 1배로 다시 찾은 상자 높이가 13, 7px이면 18이다."""
+    image = np.full((200, width, 3), 255, np.uint8)
+    for top in (30, 80, 130):
+        image[top:top + ink, 40:width - 40:3] = 0
+    return image
+
+
+def test_wide_small_text_is_not_doubled_but_marked_enhanceable():
+    det = ShapeInk()
+    boxes = fake_engine(det).recognize(wide_small_text())
+    assert det.calls == 2                                  # 줄여 찾기, 1배로 다시 찾기. 2배는 하지 않는다
+    assert boxes.can_enhance is True and boxes.enhanced is False
+
+
+def test_enhanced_read_doubles_wide_small_text_at_scale_1_5():
+    det = ShapeInk()
+    boxes = fake_engine(det).recognize(wide_small_text(), enhanced=True)
+    assert det.calls == 3
+    assert det.shapes[2][1] == 3552                        # (2300+64)×2×0.75=3546 → 32 배수 3552. 1.6배면 3808이다
+    assert boxes.enhanced is True and boxes.can_enhance is False
+    assert len(boxes) == 3 and all(box.x < 2300 for box in boxes)   # 결과는 원본 좌표다
+
+
+@pytest.mark.parametrize("image", [wide_small_text(ink=7), wide_small_text(width=2700)], ids=["높이 18", "긴 변 2,764"])
+def test_outside_the_condition_enhanced_read_is_the_plain_read(image):
+    plain, det = fake_engine(ShapeInk()).recognize(image), ShapeInk()
+    boxes = fake_engine(det).recognize(image, enhanced=True)
+    assert det.calls == 2
+    assert plain.can_enhance is False and boxes.can_enhance is False and boxes.enhanced is False
+    assert [(b.x, b.y, b.w, b.h) for b in boxes] == [(b.x, b.y, b.w, b.h) for b in plain]
+
+
+def test_region_the_product_already_doubles_keeps_scale_1_6():
+    det = ShapeInk()
+    boxes = fake_engine(det).recognize(wide_small_text(width=1900), enhanced=True)
+    assert det.calls == 3 and det.shapes[2][1] == 3168     # (1900+64)×2×0.8=3142 → 3168. 제품의 2배는 그대로다
+    assert boxes.can_enhance is False and boxes.enhanced is False
+
+
+@pytest.mark.parametrize("error", [MemoryError, RuntimeException])
+def test_enhanced_read_that_runs_out_of_memory_is_not_marked_enhanced(error):
+    det = ShapeInk(fail={3: error})
+    boxes = fake_engine(det).recognize(wide_small_text(), enhanced=True)
+    assert len(boxes) == 3 and boxes.enhanced is False and boxes.can_enhance is False
+
+
+def test_other_errors_in_the_enhanced_read_are_not_hidden():
+    with pytest.raises(ValueError):
+        fake_engine(ShapeInk(fail={3: ValueError})).recognize(wide_small_text(), enhanced=True)
+
+
+def test_detect_again_called_directly_follows_the_scale_constant(monkeypatch):
+    """진단 도구는 DET_SMALL_MIN_SCALE을 덮어쓰고 _detect_again을 직접 부른다. 기본 인자가 정의할 때의 1.6에 묶이면 안 된다."""
+    monkeypatch.setattr(engine, "DET_SMALL_MIN_SCALE", 2.0)
+    det = ShapeInk()
+    fake_engine(det)._detect_again(np.full((200, 2000, 3), 255, np.uint8), 2, lambda: False)
+    assert det.shapes[0][1] == 4000                        # 2배 그림 4,000을 줄이지 않는다. 1.6이면 3,200이다

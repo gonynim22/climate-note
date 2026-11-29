@@ -122,11 +122,13 @@ class RecognizedBoxes(list):
     turned는 기운 스캔본을 바로 세워 읽었을 때만 있다: (돌린 각도, 세우기 전 폭·높이, 세운 뒤 폭·높이, 그때의 배율,
     잘라 낸 왼쪽·위 화소). 상자 좌표는 세운 그림 기준이므로, 넣은 그림 위의 자리가 필요하면 to_source로 되돌린다(개인정보 가림)."""
 
-    def __init__(self, boxes=(), grids=(), rules=(), *, turned=None):
+    def __init__(self, boxes=(), grids=(), rules=(), *, turned=None, can_enhance=False, enhanced=False):
         super().__init__(boxes)
         self.grids = tuple(grids)
         self.rules = tuple(tuple(rule) for rule in rules)   # (x 가운데, 위, 아래), 원본 이미지 좌표(table_lines.free_rules)
         self.turned = turned
+        self.can_enhance = bool(can_enhance)   # 넓게 고른 작은 글씨라 enhanced=True로 다시 읽으면 2배로 읽는다(engine.recognize)
+        self.enhanced = bool(enhanced)         # 그 조건으로 실제 2배로 읽은 결과다
 
     @property
     def skew(self):

@@ -5,6 +5,7 @@
 """
 import logging
 import threading
+import time
 
 from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPixmap, QTextCursor
@@ -35,7 +36,16 @@ MESSAGES = {
     "model": "인식 모델을 확인하지 못했습니다.",
     "failed": "글자를 읽지 못했습니다. 다시 시도해 주세요.",
     "limit": "한 번에 읽기에는 영역이 너무 크거나 가늘고 깁니다. 영역을 나누어 다시 골라 주세요.",
+    "enhance": "향상된 읽기를 하지 못했습니다. 처음 결과를 그대로 둡니다.",
 }
+# 향상된 읽기: 넓게 고른 작은 글씨(engine.recognize의 can_enhance)의 결과 위에 띄우는 창 안 팝업
+ENHANCE_TITLE = "글자가 작아 틀린 곳이 있을 수 있습니다."
+ENHANCE_BODY = "향상된 읽기를 시도할까요? 몇 초 더 걸립니다."
+ENHANCE_POPUP_WIDTH = 340
+# 팝업이 뜬 직후 이만큼은 팝업의 입력을 받지 않는다. '읽는 중'의 [취소]와 [향상된 읽기 시도]가 같은 자리라, 취소를 두 번 누르거나
+# 읽기가 끝나는 순간 누른 클릭이 시도로 넘어간다
+ENHANCE_GRACE_MS = 400
+SWAP_TO_FIRST, SWAP_TO_ENHANCED = "처음 결과로", "향상된 결과로"
 STYLE = """
     QWidget { color:#253447; }
     QWidget#screenTextSurface { background:#FDFDFB; border-radius:16px; }
@@ -54,6 +64,9 @@ STYLE = """
     QPushButton[tab="true"] { background:transparent; border:0; color:#677180; padding:6px 14px; }
     QPushButton[tab="true"]:checked { background:#EAF2FE; color:#1D4ED8; font-weight:bold; }
     QPlainTextEdit, QTableWidget { border:1px solid #DCE1E8; border-radius:6px; font-size:13px; }
+    QWidget#screenTextEnhanceScrim { background:rgba(253, 253, 251, 185); }
+    QWidget#screenTextEnhancePopup { background:#FFFFFF; border:1px solid #CDD5E0; border-radius:12px; }
+    QLabel#screenTextEnhanceTitle { color:#172B4D; font-size:14px; font-weight:bold; }
 """
 
 
@@ -103,11 +116,17 @@ class ScreenTextWindow(QWidget):
         self._engine_factory = engine_factory
         self._engine = None
         self._engine_lock = threading.Lock()
+        self._read_lock = threading.Lock()   # 한 엔진의 recognize는 한 번에 하나만 돈다(_work)
         self._generation = 0
         self._cancel_event = None
         self._blocks = []
         self._result_preview = QPixmap()  # 현재 결과를 만든 영역 그림(다시 고르기를 취소하면 되돌린다)
         self._pending_preview = QPixmap()  # 읽는 중인 영역 그림
+        self._pending_buffer = None  # 읽는 중인 영역의 화소(_image_buffer). 결과가 오면 아래로 옮기거나 버린다
+        self._enhance_buffer = None  # 향상된 읽기를 권할 수 있는 결과의 화소. 팝업에 답하거나 창을 닫으면 버린다(메모리 전용)
+        self._enhancing = False      # 향상된 읽기가 돌고 있다
+        self._other_result = None    # 향상된 읽기가 성공한 뒤, 지금 보이지 않는 쪽 결과(_result_state). 고친 내용을 지닌다
+        self._showing_enhanced = False
         self._table_rows = []
         self._text_spans = []  # (글자 탭에서 확인 필요 칸을 따라가는 QTextCursor, 칸 글자)
         self._text_unsure_left = 0
@@ -263,8 +282,13 @@ class ScreenTextWindow(QWidget):
         self.copy_button.clicked.connect(self.copy_result)
         self.again_button = QPushButton("다시 고르기")
         self.again_button.clicked.connect(self.start_capture)
+        self.swap_button = QPushButton(SWAP_TO_FIRST)  # 향상된 읽기가 성공한 뒤에만 보인다. 처음 결과와 향상된 결과를 오간다
+        self.swap_button.setAccessibleName("처음 결과와 향상된 결과 바꿔 보기")
+        self.swap_button.clicked.connect(self._swap_result)
+        self.swap_button.hide()
         actions.addWidget(self.copy_button)
         actions.addWidget(self.again_button)
+        actions.addWidget(self.swap_button)
         actions.addStretch()
         self.help_button = QPushButton("사용법")
         self.help_button.setToolTip("사용 방법 보기")
@@ -297,6 +321,46 @@ class ScreenTextWindow(QWidget):
         guide_layout.addWidget(self.back_button)
         guide_layout.addStretch()
         self.stack.addWidget(self.guide_page)
+
+        # 향상된 읽기 팝업. 별도 창이 아니라 쪽 묶음 위에 얹는 자식이라 창과 함께 숨고 닫힌다. 쪽에 넣지 않아 결과 화면을 꺼도 살아 있다
+        self.enhance_scrim = QWidget(self.stack)
+        self.enhance_scrim.setObjectName("screenTextEnhanceScrim")
+        self.enhance_scrim.setAttribute(Qt.WA_StyledBackground)
+        scrim = QVBoxLayout(self.enhance_scrim)
+        scrim.setContentsMargins(0, 0, 0, 0)
+        self.enhance_popup = QWidget(self.enhance_scrim)
+        self.enhance_popup.setObjectName("screenTextEnhancePopup")
+        self.enhance_popup.setAttribute(Qt.WA_StyledBackground)
+        self.enhance_popup.setFixedWidth(ENHANCE_POPUP_WIDTH)
+        popup = QVBoxLayout(self.enhance_popup)
+        popup.setContentsMargins(18, 16, 18, 16)
+        popup.setSpacing(8)
+        title = QLabel(ENHANCE_TITLE)
+        title.setObjectName("screenTextEnhanceTitle")
+        title.setWordWrap(True)
+        popup.addWidget(title)
+        body = QLabel(ENHANCE_BODY)
+        body.setWordWrap(True)
+        popup.addWidget(body)
+        choices = QHBoxLayout()
+        choices.setContentsMargins(0, 6, 0, 0)
+        self.enhance_try_button = QPushButton("향상된 읽기 시도")
+        self.enhance_try_button.setProperty("primary", True)
+        self.enhance_try_button.clicked.connect(self._start_enhanced)
+        self.enhance_skip_button = QPushButton("그대로 보기")
+        self.enhance_skip_button.clicked.connect(self._skip_enhanced)
+        choices.addStretch()
+        choices.addWidget(self.enhance_try_button)
+        choices.addWidget(self.enhance_skip_button)
+        popup.addLayout(choices)
+        scrim.addStretch()
+        scrim.addWidget(self.enhance_popup, 0, Qt.AlignHCenter)
+        scrim.addStretch()
+        self.enhance_scrim.hide()
+        self._popup_since = 0.0
+        self.stack.installEventFilter(self)
+        # 쪽이 바뀌면 새 쪽이 맨 위로 올라온다. 쪽을 바꾸는 곳마다 맞추는 약속에 기대지 않고 여기서 팝업을 맞춘다
+        self.stack.currentChanged.connect(lambda _index: self._sync_enhance_popup())
         for button in self.findChildren(QPushButton):
             button.installEventFilter(self)
 
@@ -328,6 +392,9 @@ class ScreenTextWindow(QWidget):
             self._cancel_event.set()
         self._cancel_event = None
         self._generation += 1
+        # 향상된 읽기를 취소하면(사용자·잠금·숨김) 그 결과의 화소는 두어, 결과 화면이 다시 보일 때 팝업으로 다시 묻는다
+        self._enhancing = False
+        self._pending_buffer = None
         self._restore_preview()
         if busy:
             if self._blocks:
@@ -359,7 +426,9 @@ class ScreenTextWindow(QWidget):
 
     def shutdown(self):
         self.hide_owned_popups()
+        self._enhance_buffer = None
         self.cancel_work()
+        self._drop_pair()
         self._blocks, self._table_rows, self._text_spans = [], [], []
         self._had_unsure = False
         self._result_preview = QPixmap()
@@ -376,8 +445,8 @@ class ScreenTextWindow(QWidget):
 
     # ── 사용자 동작 ──
     def start_capture(self):
-        if not self.isEnabled() or self.stack.currentWidget() is self.busy_page:
-            return
+        if not self.isEnabled() or self.stack.currentWidget() is self.busy_page or self._enhance_pending():
+            return   # 팝업에 답하기 전에는 뒤의 [다시 고르기]가 막혀 있다
         self.result_message_label.hide()  # 지난 시도의 안내는 새 시도와 함께 지운다
         self.hide()
         self._capture_timer.start()
@@ -395,6 +464,120 @@ class ScreenTextWindow(QWidget):
         self._sync_capture_buttons()
         self.stack.setCurrentWidget(self.result_page)
         self.help_button.setFocus(Qt.OtherFocusReason)  # 눌렀던 단추로 돌아간다
+        self._sync_enhance_popup()
+
+    # ── 향상된 읽기 ──
+    def _enhance_pending(self):
+        """팝업으로 물어야 하는가: 향상된 읽기를 권할 결과의 화소를 쥐고 있고 아직 돌리지 않았다."""
+        return self._enhance_buffer is not None and not self._enhancing
+
+    def _sync_enhance_popup(self):
+        """팝업은 결과 화면이 보이고 물을 것이 남았을 때만 뜬다. 떠 있는 동안 뒤의 결과 화면은 막는다."""
+        show = self._enhance_pending() and self.stack.currentWidget() is self.result_page
+        self.result_page.setEnabled(not show)
+        if not show:
+            self.enhance_scrim.hide()
+            return
+        if self.enhance_scrim.isHidden():
+            self._popup_since = time.monotonic()
+        self.enhance_scrim.setGeometry(self.stack.rect())
+        self.enhance_scrim.show()
+        self.enhance_scrim.raise_()
+        self.enhance_try_button.setFocus(Qt.OtherFocusReason)
+
+    def _start_enhanced(self):
+        """[향상된 읽기 시도]: 같은 영역을 2배로 다시 읽는다. 처음 결과는 새 결과가 올 때까지 그대로 둔다."""
+        if not self._enhance_pending() or not self.isEnabled() or self._popup_fresh():
+            return
+        self._enhancing = True
+        self.result_message_label.hide()
+        self._generation += 1
+        generation, event = self._generation, threading.Event()
+        self._cancel_event = event
+        self.first_load_label.setVisible(self._engine is None)
+        self.stack.setCurrentWidget(self.busy_page)
+        self._sync_enhance_popup()
+        threading.Thread(target=self._work, args=(generation, self._enhance_buffer, event, True),
+                         name="screen-text-ocr", daemon=True).start()
+        self.cancel_button.setFocus(Qt.OtherFocusReason)
+
+    def _skip_enhanced(self):
+        """[그대로 보기]·Esc: 화소를 버리고 이 결과에서는 다시 묻지 않는다."""
+        if self._popup_fresh():
+            return
+        self._enhance_buffer = None
+        self._sync_enhance_popup()
+        if self.stack.currentWidget() is self.result_page:
+            self.copy_button.setFocus(Qt.OtherFocusReason)
+
+    def _popup_fresh(self):
+        """팝업이 방금 떴다(ENHANCE_GRACE_MS). 그 전에 누르던 입력이 팝업에 떨어진 것으로 보고 받지 않는다."""
+        return (time.monotonic() - self._popup_since) * 1000 < ENHANCE_GRACE_MS
+
+    def _finish_enhanced(self, blocks, kind):
+        """향상된 읽기가 끝났다. blocks가 비면 실패(kind)라 처음 결과를 그대로 두고 안내한다."""
+        self._enhancing = False
+        self._enhance_buffer = None
+        self._cancel_event = None
+        self._restore_preview()
+        if blocks:
+            self._accept_enhanced(blocks)
+        else:
+            self._show_problem(kind)
+        self.copy_button.setFocus(Qt.OtherFocusReason)
+
+    def _accept_enhanced(self, blocks):
+        """향상된 결과를 보이고, 처음 결과는 고친 내용째 떠 두어 [처음 결과로]로 돌아갈 수 있게 한다."""
+        self.result_message_label.hide()
+        self._other_result = self._result_state()
+        self._showing_enhanced = True
+        self._sync_swap_button()
+        self._load_blocks(blocks)
+
+    def _result_state(self):
+        """지금 보이는 결과를 떠 둔다. 표의 고친 내용은 블록이, 글자 탭은 글과 확인 필요 칸의 자리가 지닌다."""
+        # 커서의 앞뒤 순서(anchor·position)까지 떠 둔다. 고친 뒤에는 position이 anchor보다 앞설 수 있고, 순서가 바뀌면 그 뒤 편집에서
+        # 노란 표시가 따라가는 방식이 달라진다
+        spans = [(cursor.anchor(), cursor.position(), token) for cursor, token in self._text_spans]
+        return {"blocks": self._blocks, "text": self.text_edit.toPlainText(), "spans": spans, "dirty": self._text_dirty,
+                "had_unsure": self._had_unsure, "tab": self._tab}
+
+    def _swap_result(self):
+        """[처음 결과로]·[향상된 결과로]: 보이는 결과와 떠 둔 결과를 맞바꾼다."""
+        if self._other_result is None or self.stack.currentWidget() is not self.result_page:
+            return
+        state, self._other_result = self._other_result, self._result_state()
+        # 같은 자리를 견주려고 오간다. 두 결과는 같은 영역이라 보던 높이를 그대로 옮긴다
+        scrolls = [(view, view.verticalScrollBar().value()) for view in (self.text_edit, self.table)]
+        self._showing_enhanced = not self._showing_enhanced
+        self._blocks, self._had_unsure, self._tab = state["blocks"], state["had_unsure"], state["tab"]
+        self._fill_table()
+        self._filling = True
+        self.text_edit.setPlainText(state["text"])
+        self._filling = False
+        self._text_dirty = state["dirty"]
+        document = self.text_edit.document()
+        self._text_spans = []
+        for anchor, position, token in state["spans"]:   # 고쳐진 칸은 글이 달라져 _highlight_text가 표시하지 않는다
+            cursor = QTextCursor(document)
+            cursor.setPosition(anchor)
+            cursor.setPosition(position, QTextCursor.KeepAnchor)
+            cursor.setKeepPositionOnInsert(True)
+            self._text_spans.append((cursor, token))
+        self._highlight_text()
+        self._sync_swap_button()
+        self._show_result()
+        for view, value in scrolls:
+            view.verticalScrollBar().setValue(value)
+
+    def _sync_swap_button(self):
+        self.swap_button.setVisible(self._other_result is not None)
+        self.swap_button.setText(SWAP_TO_FIRST if self._showing_enhanced else SWAP_TO_ENHANCED)
+
+    def _drop_pair(self):
+        """새 결과·초기화: 떠 둔 쪽 결과를 버린다."""
+        self._other_result, self._showing_enhanced = None, False
+        self._sync_swap_button()
 
     def copy_result(self):
         mime = QMimeData()
@@ -420,6 +603,9 @@ class ScreenTextWindow(QWidget):
         page = self.stack.currentWidget()
         target = (self.copy_button if page is self.result_page
                   else self.back_button if page is self.guide_page else self.capture_button)
+        if page is self.result_page and self._enhance_pending():
+            self._sync_enhance_popup()   # 숨은 동안 창 크기가 바뀌었으면 가림막을 다시 맞춘다
+            target = self.enhance_try_button
         target.setFocus(Qt.OtherFocusReason)
 
     def _on_blocked(self):
@@ -441,9 +627,11 @@ class ScreenTextWindow(QWidget):
         self._generation += 1
         generation, event = self._generation, threading.Event()
         self._cancel_event = event
+        self._enhancing = False
+        self._pending_buffer = _image_buffer(image)
         self.first_load_label.setVisible(self._engine is None)
         self.stack.setCurrentWidget(self.busy_page)
-        threading.Thread(target=self._work, args=(generation, _image_buffer(image), event),
+        threading.Thread(target=self._work, args=(generation, self._pending_buffer, event),
                          name="screen-text-ocr", daemon=True).start()
         self._reappear()
         self.cancel_button.setFocus(Qt.OtherFocusReason)
@@ -475,8 +663,8 @@ class ScreenTextWindow(QWidget):
                 self._engine = built
             return self._engine
 
-    def _work(self, generation, buffer, event):
-        """작업 스레드. Qt 위젯을 만지지 않고 신호로만 결과를 보낸다."""
+    def _work(self, generation, buffer, event, enhanced=False):
+        """작업 스레드. Qt 위젯을 만지지 않고 신호로만 결과를 보낸다. enhanced면 향상된 읽기다."""
         try:
             from screen_text.engine import ModelIntegrityError, RecognitionCancelled, RecognitionLimitError, rgb_from_buffer
         except ImportError as error:  # except 절이 쓸 이름이 없으므로 따로 처리한다
@@ -484,7 +672,15 @@ class ScreenTextWindow(QWidget):
             _emit(self._bridge.failed, generation, "model")
             return
         try:
-            boxes = self._engine_for_work(event).recognize(rgb_from_buffer(*buffer), event.is_set)
+            engine = self._engine_for_work(event)
+            # 취소해도 돌던 모델 호출은 끝까지 돈다. 바로 다시 시작한 읽기가 같은 엔진에 겹쳐 들어가면 엔진의 중간 상태(기울기용 덩어리
+            # 등)가 섞이므로 앞 읽기가 나올 때까지 기다린다. 기다리는 동안 취소되면 읽지 않는다
+            with self._read_lock:
+                if event.is_set():
+                    raise RecognitionCancelled
+                rgb = rgb_from_buffer(*buffer)
+                # 평소 읽기는 예전처럼 두 인자로만 부른다(enhanced 인자를 모르는 엔진 대역과 같은 호출)
+                boxes = engine.recognize(rgb, event.is_set, enhanced=True) if enhanced else engine.recognize(rgb, event.is_set)
         except RecognitionCancelled:
             return
         except RecognitionLimitError:
@@ -506,15 +702,26 @@ class ScreenTextWindow(QWidget):
     def _on_finished(self, generation, boxes):
         if generation != self._generation:
             return
+        if self._enhancing:   # 실제로 2배로 읽지 못했거나(메모리 부족) 글자가 없으면 실패다. 같은 판독을 향상된 결과로 보이지 않는다
+            self._finish_enhanced(build_blocks(boxes) if getattr(boxes, "enhanced", False) else [], "enhance")
+            return
         self._cancel_event = None
+        buffer, self._pending_buffer = self._pending_buffer, None
         blocks = build_blocks(boxes)
         if not blocks:
             self._restore_preview()
             self._show_problem("empty")
             return
         self.result_message_label.hide()
-        self._blocks = blocks
         self._result_preview, self._pending_preview = self._pending_preview, QPixmap()
+        # 엔진 대역은 속성 없는 목록을 돌려준다
+        self._enhance_buffer = buffer if getattr(boxes, "can_enhance", False) else None
+        self._drop_pair()
+        self._load_blocks(blocks)
+
+    def _load_blocks(self, blocks):
+        """새 결과를 결과 화면에 채워 보인다."""
+        self._blocks = blocks
         self._had_unsure = any(cell.flagged for block in blocks for row in rows_of(block) for cell in row)
         self._tab = "table" if has_table(blocks) else "text"
         self._fill_table()
@@ -524,7 +731,11 @@ class ScreenTextWindow(QWidget):
     def _on_failed(self, generation, kind):
         if generation != self._generation:
             return
+        if self._enhancing:   # 모델 오류는 평소 규칙대로 안내하고 버튼을 막는다
+            self._finish_enhanced([], kind if kind == "model" else "enhance")
+            return
         self._cancel_event = None
+        self._pending_buffer = None
         self._restore_preview()
         self._show_problem(kind)
 
@@ -545,6 +756,7 @@ class ScreenTextWindow(QWidget):
         self.message_label.setVisible(kind is not None)
         self._sync_capture_buttons()
         self.stack.setCurrentWidget(self.intro_page)
+        self._sync_enhance_popup()
 
     def _sync_capture_buttons(self):
         """모델 오류가 나면 두 화면의 다시 읽기 버튼([영역 고르기]·[다시 고르기])을 함께 막는다."""
@@ -556,6 +768,7 @@ class ScreenTextWindow(QWidget):
         self.stack.setCurrentWidget(self.result_page)
         self.table_tab.setVisible(has_table(self._blocks))
         self._set_tab(self._tab)
+        self._sync_enhance_popup()
 
     def _set_tab(self, name):
         self._tab = name
@@ -681,6 +894,8 @@ class ScreenTextWindow(QWidget):
             if not event.isAutoRepeat():
                 watched.click()
             return True
+        if event.type() == QEvent.Resize and watched is getattr(self, "stack", None) and not self.enhance_scrim.isHidden():
+            self.enhance_scrim.setGeometry(self.stack.rect())
         if watched in (getattr(self, "header", None), getattr(self, "title_label", None)):
             if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
                 self._drag_origin = (event.globalPosition().toPoint(), self.pos())
@@ -695,15 +910,31 @@ class ScreenTextWindow(QWidget):
                 return True
         return super().eventFilter(watched, event)
 
+    def focusNextPrevChild(self, next):
+        """팝업이 떠 있으면 Tab은 팝업의 두 버튼만 돈다(제목 줄의 닫기 버튼은 마우스로 누른다)."""
+        if self.enhance_scrim.isVisible():
+            # 창이 활성 창이 아니어도 맞게 돌도록 앱 전체가 아니라 이 창의 포커스 위젯을 본다
+            target = self.enhance_skip_button if self.focusWidget() is self.enhance_try_button else self.enhance_try_button
+            target.setFocus(Qt.TabFocusReason if next else Qt.BacktabFocusReason)
+            return True
+        return super().focusNextPrevChild(next)
+
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
-            self.close()
+            if self.enhance_scrim.isVisible():   # 팝업의 Esc는 [그대로 보기]다. 창은 닫지 않는다
+                self._skip_enhanced()
+            else:
+                self.close()
             event.accept()
         else:
             super().keyPressEvent(event)
 
     def closeEvent(self, event):
-        """사용자가 닫으면 작업을 멈추고 모델을 내린다. 결과는 다음 열기까지 유지한다."""
+        """사용자가 닫으면 작업을 멈추고 모델을 내린다. 결과는 다음 열기까지 유지한다.
+
+        잘라낸 화면의 화소는 닫은 창에 남기지 않는다. 답하지 않은 향상된 읽기 팝업은 [그대로 보기]로 친다."""
+        self._enhance_buffer = None
+        self._sync_enhance_popup()
         self.hide_owned_popups()
         self.cancel_work()
         self.release_model()
