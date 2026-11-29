@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QListWidget, QListWidgetItem, QApplication, QLabel,
     QSizePolicy, QLineEdit, QPushButton, QDialog, QFileDialog, QInputDialog,
-    QScrollArea, QFrame, QGraphicsOpacityEffect,
+    QScrollArea, QFrame, QGraphicsOpacityEffect, QSpacerItem,
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QEvent, QUrl, QPoint, QPointF, QRect, QRectF, QObject
 from PySide6.QtGui import (
@@ -421,7 +421,7 @@ from ui_calendar_spans import CalendarSpanOverlay, SpanBar
 from ui_calendar_grid import LINES_SPACING, PLAIN_SPACING, CalendarGridLines
 from dday_marks import marks_by_date
 from ui_dday import dday_cover_color
-from ui_dday_marks import PILL_GAP, DDayCorner, DDayNameChip, DDayPill, DDayRowsBox
+from ui_dday_marks import PILL_GAP, DDayMiniPill, DDayNameChip, DDayPill, DDayRowsBox
 from ui_schedule_alarm import ScheduleAlarmCard, ScheduleAlarmScheduler
 from ui_update import UpdateDot, UpdateGuideDialog, UpdateToast, show_update_guide
 from ui_update_check import UpdateCheckController
@@ -697,11 +697,29 @@ class CalendarDayButton(QWidget):
         self.squares_label.setTextFormat(Qt.RichText)
         layout.addWidget(self.squares_label)
 
-        # 색 네모로 다 보이지 못한 일정 수('+N', 디자인 점검 12번)
-        self.count_label = QLabel("")
+        # 색 네모로 다 보이지 못한 일정 수('+N', 디자인 점검 12번). 기본 크기 D-Day 알약(2026-11-29 A안)이
+        # 같은 줄 '+N' 왼쪽에 붙고 둘을 묶어 가운데 둔다. 줄은 열 최소 폭에 끼지 않는다
+        # (긴 'D+1234'가 그 요일 열만 넓히지 않게, 일정 칩의 Ignored와 같은 이유).
+        self._count_row = QWidget(self)
+        self._count_row.setObjectName("calendarDayCountRow")
+        self._count_row.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._count_row.setFixedHeight(12)
+        self._count_row.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        count_row = QHBoxLayout(self._count_row)
+        count_row.setContentsMargins(0, 0, 0, 0)
+        count_row.setSpacing(0)
+        count_row.addStretch(1)
+        self._dday_mini = DDayMiniPill(self._count_row)
+        count_row.addWidget(self._dday_mini)
+        self._count_gap = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
+        count_row.addItem(self._count_gap)
+        self.count_label = QLabel("", self._count_row)
         self.count_label.setAlignment(Qt.AlignCenter)
         self.count_label.setFixedHeight(12)
-        layout.addWidget(self.count_label)
+        count_row.addWidget(self.count_label)
+        count_row.addStretch(1)
+        self._count_row_layout = count_row
+        layout.addWidget(self._count_row)
 
         # expanded 전용: 일정 칩 컨테이너
         self._chips_container = QWidget(self)
@@ -717,7 +735,7 @@ class CalendarDayButton(QWidget):
 
         # D-Day 표시(표시 전용): 이름 칩은 일정 칩 묶음 바로 위 자기 줄에 둔다. 막대 오버레이와
         # set_events의 칸 수 계산이 chips_container 기준이라 이 줄만큼 자동으로 밀리고 줄어든다.
-        # 알약(숫자 옆)과 접힌 모서리(기본 크기)는 레이아웃 밖 자식이다.
+        # 중간·크게 알약(숫자 옆)은 레이아웃 밖 자식이고, 기본 크기 알약은 '+N' 줄 안에 있다.
         self._calendar_scale = calendar_scale
         self._ddays = []
         self._dday_reserve_rows = 0
@@ -732,7 +750,6 @@ class CalendarDayButton(QWidget):
         self._dday_box.hide()
         layout.addWidget(self._dday_box)
         self._dday_pill = DDayPill(self)
-        self._dday_corner = DDayCorner(self)
 
         layout.addWidget(self._chips_container, 1)
 
@@ -785,6 +802,16 @@ class CalendarDayButton(QWidget):
         # 네모는 날짜별 서로 다른 색마다 하나(최대 3개)라, 남는 일정만 숫자로 알린다(디자인 점검 12번).
         extra = self._count - len(self._event_colors[:3])
         self.count_label.setText(f"+{extra}" if extra > 0 else "")
+        self._sync_count_gap()
+
+    def _sync_count_gap(self):
+        """기본 크기 D-Day 알약과 '+N'이 둘 다 있을 때만 사이를 3px 띄운다(하나뿐이면 칸 가운데).
+        빈 QLabel도 몇 px 폭을 요구하므로 '+N'이 없으면 폭을 0으로 묶어 알약이 한쪽으로 밀리지 않게 한다."""
+        has_count = bool(self.count_label.text())
+        self.count_label.setMaximumWidth(16777215 if has_count else 0)
+        gap = 3 if has_count and not self._dday_mini.isHidden() else 0
+        self._count_gap.changeSize(gap, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
+        self._count_row_layout.invalidate()
 
     def _update_squares(self, colors: list):
         """색상 사각형 업데이트 (최대 3개)"""
@@ -854,7 +881,7 @@ class CalendarDayButton(QWidget):
         self._mode = mode if mode in ("compact", "expanded") else "compact"
         is_expanded = self._mode == "expanded"
         self.squares_label.setVisible(not is_expanded)
-        self.count_label.setVisible(not is_expanded)
+        self._count_row.setVisible(not is_expanded)
         self._chips_container.setVisible(is_expanded)
         # 중간·크게는 숫자를 일정 칩과 같은 왼쪽 기준선(왼쪽 위)에 둔다.
         if is_expanded:
@@ -962,8 +989,8 @@ class CalendarDayButton(QWidget):
         return self._dday_pill
 
     @property
-    def dday_corner(self) -> DDayCorner:
-        return self._dday_corner
+    def dday_mini_pill(self) -> DDayMiniPill:
+        return self._dday_mini
 
     def dday_chips(self) -> list:
         """지금 보이는 D-Day 이름 칩(위에서 아래 순서)."""
@@ -990,12 +1017,13 @@ class CalendarDayButton(QWidget):
         reserve = self._dday_reserve_rows if expanded else 0
         if not marks:
             self._dday_pill.hide()
-            self._dday_corner.set_mark(None)
+            self._dday_mini.hide()
+            self._sync_count_gap()
             self._set_dday_box_rows(reserve)  # 같은 주에 D-Day가 있으면 빈 자리만 맞춘다
             return
         first = marks[0]
         if expanded:
-            self._dday_corner.set_mark(None)
+            self._dday_mini.hide()
             scale = "large" if self._calendar_scale == "large" else "medium"
             self._dday_pill.set_mark(first, scale)
             self._dday_pill.show()
@@ -1015,9 +1043,9 @@ class CalendarDayButton(QWidget):
         else:
             self._dday_pill.hide()
             self._set_dday_box_rows(0)
-            self._dday_corner.set_mark(first)
-            self._dday_corner.show()
-            self._dday_corner.raise_()
+            self._dday_mini.set_mark(first, self._today_color if self._is_today else None)
+            self._dday_mini.show()
+        self._sync_count_gap()
         self._place_dday_marks()
 
     def _set_dday_box_rows(self, rows: int) -> None:
@@ -1031,16 +1059,14 @@ class CalendarDayButton(QWidget):
         self._layout.activate()
 
     def _place_dday_marks(self) -> None:
-        """알약은 날짜 숫자 오른쪽 6px·세로 가운데, 접힌 모서리는 칸 왼쪽 위(구분선이면 채움 안쪽 2px)."""
-        if self._mode == "expanded":
-            margins = self._layout.contentsMargins()
-            num = self.day_label
-            x = margins.left() + num.width() + PILL_GAP
-            y = margins.top() + (num.height() - self._dday_pill.height()) // 2
-            self._dday_pill.move(x, y)
-        else:
-            offset = 2 if self._grid_lines else 0
-            self._dday_corner.move(offset, offset)
+        """중간·크게 알약은 날짜 숫자 오른쪽 6px·세로 가운데(기본 크기 알약은 '+N' 줄 레이아웃이 놓는다)."""
+        if self._mode != "expanded":
+            return
+        margins = self._layout.contentsMargins()
+        num = self.day_label
+        x = margins.left() + num.width() + PILL_GAP
+        y = margins.top() + (num.height() - self._dday_pill.height()) // 2
+        self._dday_pill.move(x, y)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

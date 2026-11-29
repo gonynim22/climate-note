@@ -83,11 +83,11 @@ def test_floating_rename_and_color_refresh(qtbot, fake_dialog):
                         Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
     floating.mouseDoubleClickEvent(event)
     QApplication.processEvents()
-    assert not win._day_cells[day].dday_corner.isVisible()
-    assert win._day_cells[other].dday_corner.isVisible()
+    assert not win._day_cells[day].dday_mini_pill.isVisible()
+    assert win._day_cells[other].dday_mini_pill.isVisible()
     floating._apply_color("#B25C8B", save=True)
     QApplication.processEvents()
-    assert win._day_cells[other].dday_corner.color == "#B25C8B"
+    assert win._day_cells[other].dday_mini_pill.cover == "#B25C8B"
 
 
 def test_panel_edit_and_delete_refresh_calendar(qtbot, fake_dialog):

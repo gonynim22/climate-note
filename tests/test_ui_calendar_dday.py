@@ -61,17 +61,78 @@ def test_medium_sizes(qtbot):
     assert cell.dday_pill.isVisible()
     assert cell.dday_pill.height() == 15
     assert cell.dday_chips()[0].height() == 16
+    assert not cell.dday_mini_pill.isVisible()
 
 
-def test_compact_shows_corner_only(qtbot):
+def _x(widget, cell) -> int:
+    return widget.mapTo(cell, QPoint(0, 0)).x()
+
+
+def test_compact_shows_mini_pill_in_count_row(qtbot):
+    """기본 크기(2026-11-29 A안): 칸 아래 '+N' 줄 가운데에 작은 D-값 알약만 둔다."""
     day = _iso(11)
     db.create_dday_widget("연말 보고", day, x=100, y=100, color="#C4D5FF")
     win = _window(qtbot, "compact", day)
     cell = win._day_cells[day]
-    assert cell.dday_corner.isVisible()
-    assert cell.dday_corner.geometry().topLeft() == QPoint(0, 0)
+    mini = cell.dday_mini_pill
+    assert mini.isVisible()
+    assert mini.text() == "D-11"
+    assert mini.height() == 12
+    assert mini.cover == "#46679C"  # 옛 파스텔 저장색도 커버색으로 보인다
+    assert mini.mapTo(cell, QPoint(0, 0)).y() == cell.count_label.mapTo(cell, QPoint(0, 0)).y()
+    assert abs(_x(mini, cell) + mini.width() / 2 - cell.width() / 2) <= 1.5
     assert not cell.dday_pill.isVisible()
     assert cell.dday_chips() == []
+
+
+def test_compact_mini_pill_sits_left_of_count(qtbot):
+    day = _iso(11)
+    db.create_dday_widget("연말 보고", day, x=100, y=100, color="#C4D5FF")
+    db.add_schedule(day, "회의", "#FFD166")
+    db.add_schedule(day, "점심", "#FFD166")  # 같은 색 둘 → 네모 하나 + '+1'
+    win = _window(qtbot, "compact", day)
+    cell = win._day_cells[day]
+    mini, count = cell.dday_mini_pill, cell.count_label
+    assert count.text() == "+1"
+    assert _x(count, cell) - (_x(mini, cell) + mini.width()) == 3
+    left, right = _x(mini, cell), _x(count, cell) + count.width()
+    assert abs((left + right) / 2 - cell.width() / 2) <= 1.5
+
+
+def test_compact_past_mini_pill_uses_pale_tint_not_opacity(qtbot):
+    day = _iso(-3)
+    db.create_dday_widget("지난 일", day, x=100, y=100, color="#C4D5FF")
+    win = _window(qtbot, "compact", day)
+    mini = win._day_cells[day].dday_mini_pill
+    assert mini.text() == "D+3"
+    assert mini.graphicsEffect() is None
+    from PySide6.QtGui import QColor
+    from ui_dday_marks import dday_ink
+    ink = QColor(dday_ink("#46679C"))
+    assert "background:rgba(70,103,156,36)" in mini.styleSheet()  # 커버색 #46679C 14%
+    assert f"color:rgba({ink.red()},{ink.green()},{ink.blue()},204)" in mini.styleSheet()  # 진한 커버색 80%
+
+
+def test_compact_today_dday_mini_pill_is_white_on_today_cell(qtbot):
+    from ui_main import NAVY
+    day = _iso(0)
+    db.create_dday_widget("오늘", day, x=100, y=100, color="#C4D5FF")
+    win = _window(qtbot, "compact", day)
+    mini = win._day_cells[day].dday_mini_pill
+    assert mini.text() == "D-Day"
+    assert "background:#FFFFFF" in mini.styleSheet()
+    assert f"color:{NAVY}" in mini.styleSheet()
+
+
+def test_compact_long_mini_pill_does_not_widen_its_column(qtbot):
+    day = _iso(-1234)
+    db.create_dday_widget("아주 오래전", day, x=100, y=100, color="#C4D5FF")
+    for index in range(3):
+        db.add_schedule(day, f"일정 {index}", "#FFD166")
+    win = _window(qtbot, "compact", day)
+    assert win._day_cells[day].dday_mini_pill.text() == "D+1234"
+    widths = [cell.width() for key, cell in win._day_cells.items() if key[:7] == day[:7]]
+    assert max(widths) - min(widths) <= 1
 
 
 def test_past_dday_is_dimmed(qtbot):
@@ -111,7 +172,7 @@ def test_cell_without_dday_has_nothing(qtbot):
     win = _window(qtbot, "large", day)
     other = win._day_cells[_iso(12)] if _iso(12) in win._day_cells else win._day_cells[_iso(10)]
     assert not other.dday_pill.isVisible()
-    assert not other.dday_corner.isVisible()
+    assert not other.dday_mini_pill.isVisible()
     assert other.dday_chips() == []
 
 
