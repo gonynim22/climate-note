@@ -45,7 +45,7 @@ def _edit(folder: Path, change) -> None:
 def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
     roll = [entry.id for entry in shipped_opening.roll_call]
     assert set(shipped.captains) == set(roll) and len(roll) == 20
-    assert shipped.length == 5190 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.length == 5790 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3300, 3960)
     assert shipped.captains["climate"].partner == "industry"
     assert shipped.captains["defense"].partner == "interior"
     assert len({captain.partner for captain in shipped.captains.values()}) == 20
@@ -54,6 +54,8 @@ def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
     assert shipped.farewell[-1] == "내년 대회에서 다시 만나요."
     assert [line.who for line in shipped.lines["wake"]] == ["finance", "budget"]
     assert {line.who for line in shipped.lines["night"]} == {None}
+    assert [line.text for line in shipped.lines["comfort"]] == ["그때, 누군가 먼저 손을 내밀었다.", "\"같이 가요. 다들 기다려요.\""]
+    assert {line.who for line in shipped.lines["comfort"]} == {None}                   # 실루엣은 누구도 아니다
     assert shipped.names["family"][0] == "성평등부" and set(shipped.names) == set(roll)    # 명단 밖도 출전 순서에서
     assert set(shipped.pictures) == {*ending.COMMON, *(f"captain_{ident}" for ident in roll), ending.TEASER}
 
@@ -61,16 +63,16 @@ def test_shipped_ending_loads_with_twenty_captains(shipped, shipped_opening):
 # ── 크레딧 중간 2027 예고(계획 2026-11-19 과제 1) ──
 
 def test_shipped_ending_has_the_2027_teaser(shipped):
-    assert shipped.length == 5190 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3360)
+    assert shipped.length == 5790 and shipped.scenes == (0, 540, 1440, 2100, 2700, 3300, 3960)
     assert shipped.teaser == ending.Teaser(195, "???", "다음 판은… 우리 차례다.", ("그들은", "정부대전 2027로 돌아온다."))
-    assert shipped.teaser_span() == (3555, 4845) and shipped.credit_ticks() == 540
+    assert shipped.teaser_span() == (4155, 5445) and shipped.credit_ticks() == 540
     assert ending.image_size(shipped.pictures["teaser"]) == ending.PICTURE_SIZE
 
 
 def _without_teaser(folder):
     def change(raw):
         del raw["teaser"]
-        raw["length"] = 3900
+        raw["length"] = 4500                         # 크레딧 시작 3960 + 540
     _edit(folder, change)
     (folder / "2026" / "ending" / "teaser.webp").unlink()
 
@@ -104,7 +106,7 @@ def _same_partner(raw):
 
 
 def _shrinking_scenes(raw):
-    raw["scenes"] = [0, 540, 500, 2100, 2700, 3360]
+    raw["scenes"] = [0, 540, 500, 2100, 2700, 3300, 3960]
 
 
 def _no_picture(folder):
@@ -133,7 +135,7 @@ def _teaser_no_who(raw):
 
 
 def _teaser_short_ending(raw):
-    raw["length"] = 4000                            # 예고를 빼면 크레딧이 −590틱
+    raw["length"] = 4600                            # 예고를 빼면 크레딧이 −650틱
 
 
 def _teaser_no_card(raw):
@@ -191,7 +193,7 @@ def test_image_size_reads_three_webp_kinds(tmp_path):
 
 def test_ending_pictures_fit_the_size_limit():
     pictures = sorted(ENDING.glob("*.webp"))
-    assert len(pictures) == 24
+    assert len(pictures) == 25                      # 공통 넷(내민 손 2026-11-27) + 주장 스물 + 예고
     assert sum(path.stat().st_size for path in pictures) <= ending.LIMIT_BYTES
 
 
@@ -242,7 +244,7 @@ def test_every_ending_tick_stays_on_screen(edition, shipped, shipped_opening):
 
 
 def test_only_the_captain_scene_changes_with_the_captain(edition, shipped):
-    captain_start, spring_start = shipped.scenes[3], shipped.scenes[4]
+    captain_start, spring_start = shipped.scenes[4], shipped.scenes[5]
     outside = (100, 600, 1500, captain_start - 1, spring_start + 40, 3500, shipped.length - 1)
     inside = (captain_start + 50, (captain_start + spring_start) // 2, spring_start - 30)
     for tick in outside:
@@ -264,7 +266,7 @@ def test_the_wake_scene_shows_only_the_two_bosses(edition, shipped):
 
 
 def test_the_captain_tag_names_both_ministries(edition, shipped):
-    shot = _shot(shipped, edition, "labor", (shipped.scenes[3] + shipped.scenes[4]) // 2)
+    shot = _shot(shipped, edition, "labor", (shipped.scenes[4] + shipped.scenes[5]) // 2)
     words = [text.text for text in _all(shot, "texts")]
     assert "노동부" in words and "성평등부" in words
     colours = {box.color.lower() for box in _all(shot, "boxes")}
@@ -280,17 +282,17 @@ def test_one_line_at_a_time_in_the_right_colours(edition, shipped):
         band, line = _band(_shot(shipped, edition, "climate", tick)), shipped.lines["dusk"][index]
         assert [(text.lead, text.text, text.color) for text in band] == [(shipped.names[line.who][0], line.text, WHITE)]
         assert band[0].lead_color == ending_scenes.speaker_color(shipped.names[line.who][1]) != GOLD   # 한 줄 앞에
-    for tick in _middles(shipped, 2):                                          # ③ 겨울밤
+    for tick in _middles(shipped, 2) + _middles(shipped, 3):                  # ③ 겨울밤·④ 내민 손
         assert {text.color for text in _band(_shot(shipped, edition, "climate", tick))} == {ending_scenes.NIGHT}
-    last = _band(_shot(shipped, edition, "climate", _middles(shipped, 4)[-1]))  # ⑤ 마지막 줄
+    last = _band(_shot(shipped, edition, "climate", _middles(shipped, 5)[-1]))  # ⑥ 마지막 줄
     assert [(text.text, text.color) for text in last] == [(shipped.lines["spring"][-1].text, ending_scenes.BLOSSOM)]
-    roles = {text.lead: text.lead_color for text in _all(_shot(shipped, edition, "climate", shipped.scenes[5] + 200),
+    roles = {text.lead: text.lead_color for text in _all(_shot(shipped, edition, "climate", shipped.scenes[6] + 200),
                                                          "texts") if text.lead}
     assert any(word.startswith(shipped.credits[0][0]) and colour == ending_scenes.ROLE for word, colour in roles.items())
     for tick in range(0, shipped.length, 15):
         shot = _shot(shipped, edition, "climate", tick)
         assert len({colour for text in _all(shot, "texts") for colour in (text.color, text.lead_color) if colour}) <= 3, tick
-        if tick < shipped.scenes[5]:
+        if tick < shipped.scenes[6]:
             assert len({text.y for text in _band(shot)}) <= 1, tick                # 한 번에 한 줄
 
 
@@ -308,16 +310,16 @@ def test_speaker_colours_are_readable(shipped):
 
 
 def test_motion_off_holds_still_within_a_line(edition, shipped):
-    for number in range(5):
+    for number in range(6):
         for start, end in ending_scenes.slots(shipped, number):
             first = _shot(shipped, edition, "climate", start + 30, motion=False)
             assert first == _shot(shipped, edition, "climate", end - 30, motion=False), (number, start)
             assert not [box for box in _all(first, "boxes") if box.w * box.h <= 4], (number, start)    # 눈송이·꽃잎 없음
 
 
-def test_ending_pictures_are_the_five_scene_pictures():
-    assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:captain_labor", "ending:spring",
-                                               "ending:teaser")
+def test_ending_pictures_are_the_six_scene_pictures():
+    assert ending_scenes.pictures("labor") == ("ending:dusk", "ending:night", "ending:comfort", "ending:captain_labor",
+                                               "ending:spring", "ending:teaser")
 
 
 # ── 크레딧 중간 2027 예고 장면(계획 2026-11-19 과제 2) ──
@@ -457,7 +459,7 @@ def test_no_teaser_means_no_break(tmp_path, edition, shipped_opening):
     folder = _copy_data(tmp_path)
     _without_teaser(folder)
     story = ending.load_ending(folder, edition, shipped_opening.roll_call)
-    for tick in range(story.scenes[5], story.length, 15):
+    for tick in range(story.scenes[6], story.length, 15):
         texts = _all(_shot(story, edition, "climate", tick), "texts")
         assert not [t for t in texts if t.lead == "???"], tick
     last = _shot(story, edition, "climate", story.length - 1)
@@ -478,3 +480,23 @@ def test_ending_uses_edition_final_arena_and_bosses(edition, shipped, shipped_op
         ending.load_ending(DATA, dataclasses.replace(edition, final_arena=None), shipped_opening.roll_call)
     with pytest.raises(content.ContentError):
         ending.load_ending(DATA, dataclasses.replace(edition, bosses={}, boss_bases={}), shipped_opening.roll_call)
+
+
+# ── 내민 손(엔딩 '내민 손' 설계, 2026-11-27) ──
+
+def test_comfort_scene_sits_between_the_night_and_the_captain(edition, shipped):
+    start, end = shipped.scenes[3], shipped.scenes[4]
+    assert ending.SCENE_KEYS[3] == "comfort" and end - start == 600
+    middle = _shot(shipped, edition, "climate", (start + end) // 2)
+    assert [p.name for p in _all(middle, "pictures")] == ["ending:comfort"]
+    assert any(box.w * box.h <= 4 for box in _all(middle, "boxes"))                    # 눈송이
+    still = _shot(shipped, edition, "climate", (start + end) // 2, motion=False)
+    assert not [box for box in _all(still, "boxes") if box.w * box.h <= 4]
+    crossing = _shot(shipped, edition, "climate", start + 10)                           # 겨울밤 위로 떠오른다
+    assert {"ending:night", "ending:comfort"} <= {p.name for p in _all(crossing, "pictures")}
+
+
+def test_comfort_picture_slowly_comes_closer(edition, shipped):
+    start, end = shipped.scenes[3], shipped.scenes[4]
+    widths = [_all(_shot(shipped, edition, "climate", tick), "pictures")[-1].w for tick in (start + 40, end - 1)]
+    assert widths[0] < widths[1] <= VIEW_W * 1.05 + 1

@@ -14,6 +14,7 @@
 - rivals(맞수 쌍, 손질 다섯 설계 6절)를 주면 그 짝이 이 겨루기에서 처음 마주 선 판 앞에 맞수 연출(prelude)이 붙는다. 같은
   겨루기에서 짝은 한 번만(판을 이겨 남은 사람이 새로 나온 맞수를 만나도 처음이면 나온다). 연출뿐이라 결과가 같다.
 - evolve(보스의 바탕 캐릭터, 손질 다섯 설계 7.1절)를 주면 첫 판 앞에 무대 변신(오른쪽 보스 자리)이 붙는다(맞수보다 먼저).
+- talk(보스 말풍선, 보스 말풍선 설계 5절)를 주면 첫 판의 무대 변신 뒤에, 변신이 없으면 그것만으로 보스 말풍선이 붙는다.
 """
 from ministry_fighter import prelude
 from ministry_fighter.inputs import InputFrame
@@ -26,10 +27,10 @@ RECOVER_SHARE = 8       # 이긴 사람은 최대 체력의 1/8을 되찾는다(
 
 class TeamBout:
     def __init__(self, characters: dict, teams: tuple, *, round_ticks: int | None = None, start: tuple = (0, 0),
-                 recover: tuple = (True, True), rivals: tuple = (), evolve=None):
+                 recover: tuple = (True, True), rivals: tuple = (), evolve=None, talk: tuple = ()):
         """start는 양쪽이 처음 내보낼 자리 번호다. 한쪽이라도 남은 사람이 없으면 ValueError. recover는 양쪽이 판을 이겼을 때
         체력을 되찾는가(보스 쪽은 거짓). rivals는 content.Rival 쌍들(대회 겨루기만 넘긴다). evolve는 진화 장면을 거쳐 온
-        보스 회전에서 보스의 바탕 Character(첫 판만 무대 변신)."""
+        보스 회전에서 보스의 바탕 Character(첫 판만 무대 변신). talk는 보스 회전 첫 판의 말풍선 ((자리, 대사), …)."""
         self.characters = characters
         self.recover = tuple(recover)
         self.teams = (tuple(teams[0]), tuple(teams[1]))
@@ -45,6 +46,7 @@ class TeamBout:
         self._rivals = {frozenset((rival.first, rival.second)): rival for rival in rivals}
         self._met: set = set()                   # 이 겨루기에서 이미 맞수 연출을 한 짝
         self._evolve = evolve                    # 첫 판 무대 변신의 바탕 캐릭터(쓰면 None)
+        self._talk = tuple(talk)                 # 첫 판 보스 말풍선(쓰면 ())
         self.match = self._new_match(intro=(True, True), health=(None, None), meter=(0, 0))
 
     def _new_match(self, *, intro: tuple, health: tuple, meter: tuple) -> Match:
@@ -53,11 +55,14 @@ class TeamBout:
                      prelude=self._prelude(left.id, right.id))
 
     def _prelude(self, left: str, right: str):
-        """이 판 앞 연출: 첫 판의 무대 변신, 아직 만나지 않은 맞수면 맞수 연출(먼저 말하는 쪽은 자료의 first, 서는 자리와
+        """이 판 앞 연출: 첫 판의 무대 변신·보스 말풍선, 아직 만나지 않은 맞수면 맞수 연출(먼저 말하는 쪽은 자료의 first, 서는 자리와
         무관), 아니면 None."""
-        if self._evolve is not None:
-            base, self._evolve = self._evolve, None
-            return prelude.evolve(1, base)
+        base, talk = self._evolve, self._talk
+        self._evolve, self._talk = None, ()
+        if base is not None:
+            return prelude.evolve(1, base, talk)
+        if talk:
+            return prelude.talk(talk)
         pair = frozenset((left, right))
         rival = self._rivals.get(pair)
         if rival is None or pair in self._met:

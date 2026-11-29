@@ -19,6 +19,7 @@
 """
 from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 from ministry_fighter import prelude as prelude_rules
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, text_width
@@ -33,6 +34,7 @@ GAUGE_BG, GAUGE, GAUGE_HALF, GAUGE_FULL = "#20253d", "#3aa0e8", "#5ad17a", "#ffd
 GAUGE_SHINE, GAUGE_SHINE_FULL = "#cfeaff", "#ffffff"
 TEXT_WIN, TEXT_LOSE, TEXT_DRAW, TEXT_TIME = "승인되었습니다", "반려당하셨습니다", "재검토 바랍니다", "기한 만료"
 TEXT_AGAIN, TEXT_READY, TEXT_METER = "Z: 다시 겨루기", "필살기 준비!", "기력"
+TEXT_AGAIN_KEYS = "{main_light}: 다시 겨루기"     # 조작키 바꾸기(2026-11-27): screens.scene_options가 지금 키로 채워 again에 넘긴다
 TEXT_ENDLESS = "∞"                               # 연습 방의 시계(시간이 없다)
 TEXT_SUPER = "초필살기"                           # 초필살기 컷인 띠의 작은 금색 글
 TEXT_CAUGHT = "회수!"                            # 받아넘기기로 받은 순간 받은 쪽 머리 위(사용자 2026-11-19 '반려 아니라 회수')
@@ -407,6 +409,7 @@ def stage_camera(match, motion: bool = True) -> int:
 BUBBLE_TOP, BUBBLE_PX, BUBBLE_PAD = 36, 6, 3     # 말풍선 위 끝(이름 아래, 키 큰 캐릭터 머리 위), 글자 높이, 안쪽 여백(도트)
 BUBBLE_H = 12                                    # 말풍선 높이(글 6도트 + 위아래 여백)
 BUBBLE_EDGE = 2                                  # 화면 가장자리와 띄우는 도트
+BUBBLE_LINE = 7                                  # 여러 줄 말풍선(보스 대사)의 줄 간격: 한 줄 더할 때마다 위로 자란다
 
 # 맞수 가운데 번개(설계 6.4, 2026-11-25 영상 의견 "불꽃이 너무 약해"). 모양은 틱·번호를 섞은 정수로만 정한다(난수 없음).
 BOLT_Y = GROUND_Y - 34                           # 번개 가운데 줄(얼굴~목: 새 그림 시트엔 얼굴점이 없어 모두 같은 높이)
@@ -431,9 +434,9 @@ def prelude_layers(match, motion: bool = True) -> tuple:
     boxes, texts = [], []
     if show.kind == "rival":
         _bolt(match, show, motion, boxes)                     # 번개가 먼저(말풍선 아래 층)
-        _bubble(match, show, motion, boxes, texts)
-    elif motion:
+    elif show.kind == "evolve" and motion:
         _aura(match, show, boxes)
+    _bubble(match, show, motion, boxes, texts)                # 보스 말풍선(talk·변신 뒤)에는 번개가 없다
     return boxes, texts
 
 
@@ -638,25 +641,31 @@ def _screen_x(match, fighter) -> int:
 
 def _bubble(match, show, motion: bool, boxes: list, texts: list) -> None:
     """말하는 사람 머리 위 말풍선: 먹 테두리·흰 바탕·말하는 부처 대표색 아랫줄·아래 꼬리, 글은 왼쪽부터 한 글자씩.
-    폭은 대사 전체로 정해 글이 나오는 동안 풍선이 커지지 않는다."""
+    폭·높이는 대사 전체로 정해 글이 나오는 동안 풍선이 커지지 않는다. 긴 대사(보스)는 split_line대로 여러 줄이고,
+    아래 끝은 한 줄 말풍선과 같은 채 줄마다 BUBBLE_LINE씩 위로 자란다."""
     spoken = prelude_rules.speech(show, match.prelude_tick, motion)
     if spoken is None:
         return
     side, words = spoken
     line = dict(show.speakers)[side]
+    rows = prelude_rules.split_line(line)
     speaker = match.fighters[side]
-    width = text_width(line, BUBBLE_PX) + 2 * BUBBLE_PAD
+    width = max(text_width(row, BUBBLE_PX) for row in rows) + 2 * BUBBLE_PAD
+    height = BUBBLE_H + (len(rows) - 1) * BUBBLE_LINE
     centre = _screen_x(match, speaker)
     left = max(BUBBLE_EDGE + 1, min(centre - width // 2, VIEW_W - BUBBLE_EDGE - 1 - width))
-    top = BUBBLE_TOP
-    boxes.append(Box(left - 1, top - 1, width + 2, BUBBLE_H + 2, INK))
-    boxes.append(Box(left, top, width, BUBBLE_H, WHITE))
-    boxes.append(Box(left, top + BUBBLE_H - 1, width, 1, speaker.character.accent))
+    top = BUBBLE_TOP + BUBBLE_H - height
+    bottom = BUBBLE_TOP + BUBBLE_H
+    boxes.append(Box(left - 1, top - 1, width + 2, height + 2, INK))
+    boxes.append(Box(left, top, width, height, WHITE))
+    boxes.append(Box(left, bottom - 1, width, 1, speaker.character.accent))
     tail = max(left + 3, min(centre, left + width - 4))           # 꼬리는 말하는 사람 쪽(풍선 안)
-    boxes += [Box(tail - 2, top + BUBBLE_H + 1, 5, 1, INK), Box(tail - 1, top + BUBBLE_H + 1, 3, 1, WHITE),
-              Box(tail - 1, top + BUBBLE_H + 2, 3, 1, INK), Box(tail, top + BUBBLE_H + 2, 1, 1, WHITE),
-              Box(tail, top + BUBBLE_H + 3, 1, 1, INK)]
-    texts.append(Text(left + BUBBLE_PAD, top + (BUBBLE_H - 1 - BUBBLE_PX) // 2, words, BUBBLE_PX, "left", INK))
+    boxes += [Box(tail - 2, bottom + 1, 5, 1, INK), Box(tail - 1, bottom + 1, 3, 1, WHITE),
+              Box(tail - 1, bottom + 2, 3, 1, INK), Box(tail, bottom + 2, 1, 1, WHITE),
+              Box(tail, bottom + 3, 1, 1, INK)]
+    first = top + (BUBBLE_H - 1 - BUBBLE_PX) // 2
+    for index, shown in enumerate(prelude_rules.bubble_lines(line, words)):
+        texts.append(Text(left + BUBBLE_PAD, first + index * BUBBLE_LINE, shown, BUBBLE_PX, "left", INK))
 
 
 def counter_glow(fighter, motion: bool = True) -> bool:
@@ -665,6 +674,29 @@ def counter_glow(fighter, motion: bool = True) -> bool:
     if not fighter.catching():
         return False
     return not motion or (fighter.move_tick - fighter.move.counter.window[0]) % (GLOW_ON + GLOW_OFF) < GLOW_ON
+
+
+GHOST_AGES = (9, 6, 3)          # 달리기 점프 잔상: 몇 틱 전 자리인가(그리는 순서, 옅은 것부터. 2026-11-28 설계)
+GHOST_ALPHA = (48, 88, 128)     # 같은 순서의 불투명도(0~255): 몸에 가까울수록 진하다
+
+
+class Ghost(NamedTuple):
+    """달리기 점프 잔상 하나: 그 틱의 자리·그림 장과 불투명도. 색은 캐릭터 대표색(accent) 단색 실루엣."""
+    x: int
+    y: int
+    anim: str
+    frame: int
+    facing: int
+    alpha: int
+
+
+def run_jump_ghosts(fighter, motion: bool = True) -> tuple:
+    """이 틱에 그릴 달리기 점프 잔상(옅은 것부터). 움직임 끄기거나 달리기 점프가 아니면 없다. 지난 자리가 아직 모자라면
+    그 나이의 잔상만 뺀다. 앱(render)·브라우저 확인판이 같은 값을 쓴다."""
+    if not motion or not fighter.run_jumping():
+        return ()
+    trail = fighter.trail
+    return tuple(Ghost(*trail[-1 - age], alpha) for age, alpha in zip(GHOST_AGES, GHOST_ALPHA) if age < len(trail))
 
 
 def _cutin_age(match) -> int | None:
@@ -857,6 +889,7 @@ def _result_texts(match, again: bool = True, final: bool = True, outcome: str | 
     line = _RESULT_NAMES.get(outcome or match.result, _RESULT_NAMES["draw"])[2]
     shifted = middle + RESULT_SHIFT                       # 큰 글자와 같은 가운데(오른쪽은 도장 자리)
     result.append(Text(shifted, 63, line, 14, "center", WHITE, outline=INK))
-    if again:
-        result.append(Text(shifted, 82, TEXT_AGAIN, 7, "center", WHITE, bold=False, outline=INK))
+    if again:                                             # again이 글이면 그 글(바꾼 키 이름), 참이면 기본 글
+        words = again if isinstance(again, str) else TEXT_AGAIN
+        result.append(Text(shifted, 82, words, 7, "center", WHITE, bold=False, outline=INK))
     return result

@@ -1,4 +1,4 @@
-"""엔딩 여섯 장면의 층(엔딩 설계 2026-11-16 5절, 계획 '정한 것' 표). Qt·시계를 쓰지 않는다.
+"""엔딩 일곱 장면의 층(엔딩 설계 2026-11-16 5절, 계획 '정한 것' 표). Qt·시계를 쓰지 않는다.
 
 scene(엔딩 자료, 연도판, 주장, 틱, 움직임)이 그 틱에 칠할 장면(무대·층)을 낸다. 앱 창(render.GamePainter)과 브라우저
 확인판이 같은 장면을 칠한다. 장면 시작 틱은 자료(ending.scenes)에서 읽는다.
@@ -6,9 +6,11 @@ scene(엔딩 자료, 연도판, 주장, 틱, 움직임)이 그 틱에 칠할 장
 1. 정신을 차림: 결승 무대에 지쳐 주저앉은 진화 보스 둘. 옅은 흰 빛이 감쌌다 걷히며 원래 모습 도트로 바뀐다.
 2. 흑화한 이유(dusk): 노을 진 계단의 두 사람. 그림이 아주 천천히 다가온다.
 3. 연말 겨울밤(night): 그림이 아래로 내려오며(눈길이 위로) 눈송이가 내린다.
-4. 주장 장면(captain_<주장>): 그림이 옆으로 흐르고, 위 왼쪽에 두 부처의 대표색 점과 약칭.
-5. 봄, 다시 함께(spring): 그림이 물러나며 꽃잎이 날린다.
-6. 크레딧: 봄 그림이 가라앉고 위 가운데 로고 아래로 크레딧이 올라와 마지막 인사 둘이 가운데에 멈춘다.
+4. 내민 손(comfort, 2026-11-27): 눈 내린 계단의 두 사람에게 검은 실루엣이 손을 내민다. 그림이 아주 천천히 다가오고
+   옅은 눈송이가 내린다.
+5. 주장 장면(captain_<주장>): 그림이 옆으로 흐르고, 위 왼쪽에 두 부처의 대표색 점과 약칭.
+6. 봄, 다시 함께(spring): 그림이 물러나며 꽃잎이 날린다.
+7. 크레딧: 봄 그림이 가라앉고 위 가운데 로고 아래로 크레딧이 올라와 마지막 인사 둘이 가운데에 멈춘다.
    자료에 예고(ending.teaser)가 있으면 굴러가던 크레딧 중간에 21.5초 동안 2027 예고가 끼어든다(계획 2026-11-19, 손질 다섯 2026-11-25): 화면이
    깨지고 → 암전 → '??? 글' → 예고 그림이 떠오름(10초) → 다시 깨지고 암전 → 끝 문구(card, 3초) → 크레딧이 멈춘
    자리부터 다시 굴러간다.
@@ -21,7 +23,7 @@ from dataclasses import replace
 
 from ministry_fighter import screens
 from ministry_fighter.prelude import GLOW_PEAK, GLOW_SHAPE
-from ministry_fighter.ending import PICTURE_SIZE, TEASER_TICKS
+from ministry_fighter.ending import PICTURE_SIZE, SCENE_KEYS, TEASER_TICKS
 from ministry_fighter.hud import INK, WHITE, Box, Figure, Layout, Picture, Text
 from ministry_fighter.opening_scenes import MENU_CAMERA, Scene, Stage, _ease, _lerp
 from ministry_fighter.view_math import GROUND_Y, VIEW_H, VIEW_W
@@ -37,7 +39,8 @@ WAKE_DIM = 110                                    # 장면 ① 가라앉힘(무�
 WAKE_SPOTS = ((screens.MIDDLE - 30, 1), (screens.MIDDLE + 30, -1))       # 보스 차례대로 (발 x, 보는 쪽)
 GLOW_FROM, GLOW_SWAP, GLOW_TO = 120, 150, 180     # 흰 빛이 감쌌다 걷힘, 150틱에 몸이 바뀐다(빛 모양·세기는 무대 변신과 같은 prelude 것)
 EXHAUSTED_LAST = 7                               # exhausted 마지막 장(주저앉음)
-ZOOM = {"dusk": (1.0, 1.06), "night": (1.08, 1.08), "captain": (1.06, 1.06), "spring": (1.06, 1.0)}
+ZOOM = {"dusk": (1.0, 1.06), "night": (1.08, 1.08), "comfort": (1.0, 1.05), "captain": (1.06, 1.06),
+        "spring": (1.06, 1.0)}
 FLAKES = 40                                      # 눈송이·꽃잎 수
 SNOW, PETAL = "#FFFFFF", "#FFB7CF"
 CREDIT_DIM, CREDIT_DIM_TICKS = 110, 60           # 크레딧: 봄 그림을 알파 110으로 가라앉힌다(150은 글이 덜 읽혔다)
@@ -47,7 +50,10 @@ HOLD = 180                                       # 마지막 인사가 멈춘 �
 LOGO_SCALE, LOGO_TOP = 0.6, 4                    # 크레딧 위 가운데 로고(제목 판 로고의 0.6배)
 FADE_TOP, FADE_BOTTOM = 40, VIEW_H - TEXT_PX - 2  # 크레딧 줄이 옅어지기 시작하는 위(로고 아래)·아래 끝
 STILL_TOP = 34                                   # 움직임 끄기: 크레딧 전체가 멈춰 보이는 위 끝
-_LINE_KEYS = ("wake", "dusk", "night", None, "spring")       # 장면 번호 → 글(None은 주장 장면의 두 줄)
+_LINE_KEYS = ("wake", "dusk", "night", "comfort", None, "spring")    # 장면 번호 → 글(None은 주장 장면의 두 줄)
+CAPTAIN, SPRING = SCENE_KEYS.index("captain"), SCENE_KEYS.index("spring")
+PICTURE_SCENES = range(1, SCENE_KEYS.index("credits"))       # 겹쳐 바뀌는 그림 장면(②~⑥)
+NIGHT_SCENES = ("night", "comfort")                          # 이야기 글이 밤 색인 장면
 # 크레딧 중간 2027 예고(계획 2026-11-19 '정한 것', 손질 다섯 2026-11-25 8절에서 깨짐을 길고 세게): 예고 안의 틱.
 # 그동안 크레딧 시계는 멈춘다. 시작 깨짐이 90 → 150틱이 되며 그 뒤 시간표는 모두 60틱씩 뒤로 갔다.
 BREAK_TO, DARK_TO = 150, 180                     # 멈춘 크레딧이 깨진다(2.5초) → 암전
@@ -74,7 +80,8 @@ SHADOW, CYAN, PINK, BLACK = "#AEB8D0", "#3FE0FF", "#FF3FA8", "#000000"
 
 def pictures(captain: str) -> tuple:
     """엔딩이 쓰는 장면 그림(render가 엔딩 첫 틱에 다른 스레드에서 미리 푼다. 예고가 없는 자료면 예고 그림은 건너뛴다)."""
-    return "ending:dusk", "ending:night", f"ending:captain_{captain}", "ending:spring", "ending:teaser"
+    return ("ending:dusk", "ending:night", "ending:comfort", f"ending:captain_{captain}", "ending:spring",
+            "ending:teaser")
 
 
 def _channel(value: float) -> float:
@@ -110,7 +117,7 @@ def _lines(ending, number: int, captain: str) -> tuple:
 
 
 def slots(ending, number: int) -> tuple:
-    """장면 number(0~4)의 글 줄마다 (시작 틱, 끝 틱): 첫 줄 자리부터 장면 끝까지 고르게 나눈다(주장 장면은 두 줄)."""
+    """장면 number(0~5, 크레딧 앞)의 글 줄마다 (시작 틱, 끝 틱): 첫 줄 자리부터 장면 끝까지 고르게 나눈다(주장 장면은 두 줄)."""
     start, end = _bounds(ending, number)
     count = 2 if _LINE_KEYS[number] is None else len(ending.lines[_LINE_KEYS[number]])
     first = start + (WAKE_TEXT_FROM if number == 0 else TEXT_FROM)
@@ -169,8 +176,8 @@ def _band(layer: _Layer, ending, number: int, captain: str, tick: int, motion: b
             short, accent = ending.names[who]
             _pair(layer, y, short, speaker_color(accent), words, WHITE, alpha)
         else:
-            color = NIGHT if number == 2 else NARRATION
-            if number == 4 and index == len(lines) - 1:
+            color = NIGHT if SCENE_KEYS[number] in NIGHT_SCENES else NARRATION
+            if number == SPRING and index == len(lines) - 1:
                 color = BLOSSOM
             layer.text(screens.MIDDLE, y, words, color, alpha)
 
@@ -182,7 +189,7 @@ def _cover(name: str, zoom: float, focus_x: float = 0.5, focus_y: float = 0.5, a
 
 
 def _picture(kind: str, name: str, local: int, length: int, motion: bool, alpha: int = 255) -> tuple:
-    """장면 그림의 움직임(계획 '정한 것': ② 다가감, ③ 아래로 내려옴, ④ 옆으로 흐름, ⑤ 물러남)."""
+    """장면 그림의 움직임(계획 '정한 것': ② 다가감, ③ 아래로 내려옴, ④ 아주 천천히 다가감, ⑤ 옆으로 흐름, ⑥ 물러남)."""
     if not motion:
         return _cover(name, 1.0, alpha=alpha)
     share = min(1.0, max(0.0, local / max(1, length - 1)))
@@ -226,12 +233,14 @@ def _wake(ending, edition, captain, local: int, length: int, motion: bool, tick:
 
 def _scene_picture(kind: str, name: str):
     def draw(ending, edition, captain, local: int, length: int, motion: bool, tick: int, sizes) -> tuple:
-        number = {"dusk": 1, "night": 2, "captain": 3, "spring": 4}[kind]
+        number = SCENE_KEYS.index(kind)
         back, front, band = _Layer(), _Layer(), _Layer()
         picture = name.format(captain=captain)
         back.picture(*_picture(kind, picture, local, length, motion))
         if motion and kind == "night":
             _flakes(front, tick, SNOW, 0.35, 0.0, 210)
+        if motion and kind == "comfort":
+            _flakes(front, tick, SNOW, 0.25, 0.0, 150)               # 밤 장면보다 느리고 옅게
         if motion and kind == "spring":
             _flakes(front, tick, PETAL, 0.2, 0.15, 230)
         if kind == "captain":
@@ -242,7 +251,7 @@ def _scene_picture(kind: str, name: str):
 
 
 def _tag_span(ending) -> tuple:
-    start, end = _bounds(ending, 3)
+    start, end = _bounds(ending, CAPTAIN)
     return start + TEXT_FROM, end
 
 
@@ -428,8 +437,8 @@ def _credits_scene(ending, edition, captain, local: int, length: int, motion: bo
 
 
 _SCENES = (_wake, _scene_picture("dusk", "ending:dusk"), _scene_picture("night", "ending:night"),
-           _scene_picture("captain", "ending:captain_{captain}"), _scene_picture("spring", "ending:spring"),
-           _credits_scene)
+           _scene_picture("comfort", "ending:comfort"), _scene_picture("captain", "ending:captain_{captain}"),
+           _scene_picture("spring", "ending:spring"), _credits_scene)
 
 
 def _faded(layout: Layout, share: float) -> Layout:
@@ -448,7 +457,7 @@ def scene(ending, edition, captain: str, clock: int, motion: bool = True, sizes:
     number = max(index for index, start in enumerate(ending.scenes) if start <= tick)
     start, end = _bounds(ending, number)
     stage, layers = _SCENES[number](ending, edition, captain, tick - start, end - start, motion, tick, sizes)
-    if motion and 1 <= number <= 4 and tick - start < OVERLAP:          # 겹쳐 바뀜: 앞 장면 마지막 모습 위로 떠오른다
+    if motion and number in PICTURE_SCENES and tick - start < OVERLAP:          # 겹쳐 바뀜: 앞 장면 마지막 모습 위로 떠오른다
         before_start, before_end = _bounds(ending, number - 1)
         stage, before = _SCENES[number - 1](ending, edition, captain, before_end - 1 - before_start,
                                             before_end - before_start, motion, tick, sizes)

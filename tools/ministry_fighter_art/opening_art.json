@@ -61,6 +61,16 @@
   "crop": null,
   "source": "67abdfda96eafc35"
  },
+ "title_backdrop": {
+  "crop": null,
+  "made_by": "tools/dev_ministry_fighter_title_art.py",
+  "source": "a3d2cc4a6af1ec7e"
+ },
+ "title_band": {
+  "crop": null,
+  "made_by": "tools/dev_ministry_fighter_title_art.py",
+  "source": "73565e4f4ccd5035"
+ },
  "versus": {
   "crop": null,
   "source": "614e73057d5d4559"

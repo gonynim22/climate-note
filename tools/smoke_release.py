@@ -817,7 +817,9 @@ def quiet_ministry_fighter_progress() -> dict:
     """음악·효과음 끈 새 진행(progress.to_dict(Progress(music=False, sfx=False), 연도판))."""
     years = [int(path.name) for path in (ROOT / "ministry_fighter" / "data").iterdir() if path.name.isdigit()]
     return {"edition": max(years), "level": "normal", "home": None, "endings": [], "bosses_open": False,
-            "unlock_notice": False, "music": False, "sfx": False, "tournament": None}
+            "unlock_notice": False, "music": False, "sfx": False, "tournament": None,
+            "keys": {"up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "main_light": 0x5A, "main_heavy": 0x58,
+                     "sub_light": 0x41, "sub_heavy": 0x53}}             # 기본 조작키(keymap.DEFAULT, 2026-11-27)
 
 
 def ministry_fighter_scenario(exe, run_dir):

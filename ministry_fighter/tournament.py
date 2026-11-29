@@ -1,23 +1,26 @@
 """대회 진행(설계 3절, 진화 보스 설계 5절). Qt·시계를 쓰지 않는다. 난수는 주입한 주사위(randbelow)만 쓴다.
 
-- 내 팀 세 명(첫째가 주장). 1~5회전(TEAM_STAGES)은 명단 전체(기획처·재경부의 보통 모습 포함)에서 내 팀에 없는 캐릭터를
-  섞어 한 대회 안에서 겹치지 않게 뽑은 세 명 팀이다. 모자라면 명단 전체로 다시 채우고, 그래도 모자라면 한 팀 안에서도
-  겹친다(캐릭터가 모자란 동안. 설계 14절 3단계).
-- 그 뒤 보스마다 한 회전: 상대가 보스 혼자인 3:1(6회전 중간 보스, 7회전 최종 보스). 내 팀에 바탕 캐릭터가 있어도 나온다.
-  보스 자료가 없는 연도판은 다섯 판이다(대회 길이 = 상대 목록 길이).
+- 내 팀 세 명(첫째가 주장). 새 대회의 1~4회전(TEAM_STAGES, 4판 대회 설계 2026-11-26)은 명단 전체(기획처·재경부의 보통
+  모습 포함)에서 내 팀에 없는 캐릭터를 섞어 한 대회 안에서 겹치지 않게 뽑은 세 명 팀이다. 모자라면 명단 전체로 다시 채우고,
+  그래도 모자라면 한 팀 안에서도 겹친다(캐릭터가 모자란 동안. 설계 14절 3단계).
+- 그 뒤 보스마다 한 회전: 상대가 보스 혼자인 3:1(중간 보스, 최종 보스). 내 팀에 바탕 캐릭터가 있어도 나온다.
+  보스 자료가 없는 연도판은 네 판이다(대회 길이 = 상대 목록 길이).
+- 몇 회전이 세 명 팀인지는 상수가 아니라 대회 자신(team_stages, 앞에서부터 세 명짜리 상대의 수)에게 묻는다. 2026-11-26 전의
+  저장은 세 명 팀 다섯이라 저장된 모양대로 5회전까지 일반, 그 뒤 보스로 끝까지 간다(SAVED_TEAM_STAGES).
 - 이기면 다음 상대, 지면 같은 상대와 다시 겨룬다. 다시 겨루기 전에 순서를 바꿀 수 있다(자리 번호로).
 - 진 겨루기 이어 하기(2026-11-14 사용자 결정): 진(비긴) 겨루기에서 쓰러뜨린 상대는 다시 나오지 않는다(beaten, 상대 팀
   앞에서부터 센 수). 다시 겨룰 때 상대 팀의 남은 사람(remaining)이 체력·기력 가득으로 나오고 내 팀은 세 명 모두 나온다.
   마지막 사람은 늘 남는다(다 쓰러뜨린 무승부여도. 보스 회전은 늘 보스부터). 끝나지 않은 겨루기는 세지 않는다.
-- 회전마다 무대(무대 설계 9절): 상대 팀을 다 뽑은 뒤 연도판의 regular 무대를 섞어 1~5회전에 차례로(적으면 되풀이),
+- 회전마다 무대(무대 설계 9절): 상대 팀을 다 뽑은 뒤 연도판의 regular 무대를 섞어 세 명 팀 회전에 차례로(적으면 되풀이),
   보스 회전에 보스전 무대를 둔다. 무대가 없던 저장·모르는 무대는 막지 않고 회전 번호로 정한다(arena_of).
 """
 from dataclasses import dataclass, replace
 
 from ministry_fighter.team import TEAM_SIZE
 
-TEAM_STAGES = 5          # 세 명 팀과 겨루는 회전 수(1~5회전)
-MAX_BOSSES = 2           # 보스 회전 수의 상한(6·7회전)
+TEAM_STAGES = 4          # 새 대회가 세 명 팀과 겨루는 회전 수(1~4회전, 4판 대회 설계 2026-11-26. 그 전은 5)
+SAVED_TEAM_STAGES = (4, 5)   # 저장에서 받는 세 명 팀 회전 수(5는 2026-11-26 전의 대회, 그대로 끝까지 간다)
+MAX_BOSSES = 2           # 보스 회전 수의 상한(중간 보스·최종 보스)
 
 
 class TournamentError(ValueError):
@@ -27,7 +30,7 @@ class TournamentError(ValueError):
 @dataclass(frozen=True)
 class Tournament:
     team: tuple                          # 내 팀(첫째가 주장)
-    opponents: tuple                     # 1~5회전 세 명 팀, 이어서 보스마다 (보스,)
+    opponents: tuple                     # 세 명 팀 회전(새 대회 넷, 옛 저장 다섯), 이어서 보스마다 (보스,)
     stage: int = 0                       # 지금 겨루는 상대(0부터)
     beaten: int = 0                      # 지금 상대 팀에서 진 겨루기들로 이미 쓰러뜨린 사람 수(앞에서부터)
     arenas: tuple = ()                   # 회전마다 무대 식별자(상대 수만큼). 비면 회전 번호로 정한다
@@ -46,9 +49,19 @@ class Tournament:
         return self.opponent[self.beaten:]
 
     @property
+    def team_stages(self) -> int:
+        """세 명 팀 회전 수: 앞에서부터 세 명짜리 상대의 수(새 대회 넷, 2026-11-26 전 저장 다섯)."""
+        count = 0
+        for team in self.opponents:
+            if len(team) != TEAM_SIZE:
+                break
+            count += 1
+        return count
+
+    @property
     def is_boss(self) -> bool:
-        """보스 회전(6·7회전, 상대가 보스 혼자)인가."""
-        return self.stage >= TEAM_STAGES
+        """보스 회전(세 명 팀 회전 뒤, 상대가 보스 혼자)인가."""
+        return self.stage >= self.team_stages
 
     @property
     def finished(self) -> bool:
@@ -120,7 +133,7 @@ def new_tournament(roster: tuple, team: tuple, dice, *, bosses: tuple = (), aren
 
 
 def _arena_rounds(arenas: tuple, boss_arena: str | None, bosses: int, dice) -> tuple:
-    """섞은 regular를 1~5회전에 차례로(적으면 되풀이), 보스 회전에 boss_arena(없으면 섞은 차례의 다음). regular가 비면 ()."""
+    """섞은 regular를 1~4회전에 차례로(적으면 되풀이), 보스 회전에 boss_arena(없으면 섞은 차례의 다음). regular가 비면 ()."""
     if not arenas:
         return ()
     order = _shuffled(arenas, dice)
@@ -137,7 +150,7 @@ def arena_of(t: Tournament, regular: tuple, boss_arena: str | None) -> str | Non
     known = set(regular) | ({boss_arena} if boss_arena is not None else set())
     if len(t.arenas) == t.stages and t.arenas[stage] in known:
         return t.arenas[stage]
-    if stage >= TEAM_STAGES and boss_arena is not None:
+    if stage >= t.team_stages and boss_arena is not None:
         return boss_arena
     return regular[stage % len(regular)] if regular else None
 
@@ -159,17 +172,19 @@ def _count(value, below: int) -> bool:
 def from_dict(raw) -> Tournament:
     """모양만 본다(캐릭터가 명단·보스에 있는지는 progress가 본다). 맞지 않으면 TournamentError.
 
-    상대는 세 명 팀 다섯 다음 한 명짜리 보스 회전 0~2개다. beaten이 없으면 0이다(이어 하기 전의 저장). arenas가 없거나
-    상대 수만큼의 비지 않은 글이 아니면 ()(무대 전의 저장).
+    상대는 세 명 팀 넷 또는 다섯(SAVED_TEAM_STAGES, 다섯은 2026-11-26 전 저장) 다음 한 명짜리 보스 회전 0~2개다. beaten이
+    없으면 0이다(이어 하기 전의 저장). arenas가 없거나 상대 수만큼의 비지 않은 글이 아니면 ()(무대 전의 저장).
     """
     if not isinstance(raw, dict):
         raise TournamentError("대회 형식이 맞지 않습니다")
     team, opponents, stage, beaten = raw.get("team"), raw.get("opponents"), raw.get("stage"), raw.get("beaten", 0)
     if not _names(team, TEAM_SIZE):
         raise TournamentError("내 팀이 맞지 않습니다")
-    if not (isinstance(opponents, list) and TEAM_STAGES <= len(opponents) <= TEAM_STAGES + MAX_BOSSES
-            and all(_names(item, TEAM_SIZE) for item in opponents[:TEAM_STAGES])
-            and all(_names(item, 1) for item in opponents[TEAM_STAGES:])):
+    teams = 0
+    while isinstance(opponents, list) and teams < len(opponents) and _names(opponents[teams], TEAM_SIZE):
+        teams += 1
+    if not (teams in SAVED_TEAM_STAGES and len(opponents) - teams <= MAX_BOSSES
+            and all(_names(item, 1) for item in opponents[teams:])):
         raise TournamentError("상대 팀이 맞지 않습니다")
     if not _count(stage, len(opponents)):
         raise TournamentError("몇 번째 상대인지가 맞지 않습니다")

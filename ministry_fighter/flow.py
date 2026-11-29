@@ -11,14 +11,19 @@
 - 멈춤 메뉴는 Esc로 멈춘 동안 누르고 있던 방향을 계속하기에서 이어 준다. 창이 초점을 잃으면 모두 잊는다.
 - 연습 방은 끝나지 않는 판(match practice)과 연습 상대(controllers.Dummy)다. 자유 대전(free_match)은 개발
   미리보기 전용 1대1이다(배포 창은 늘 제목에서 시작한다).
-- 엔딩(엔딩 설계 7절): 보스 회전이 있는 대회를 우승하면 우승 화면 앞에 엔딩(약 86.5초, 크레딧 중간 2027 예고 21.5초 포함)이 나온다. 본 엔딩(주장)은 겨루기가
+- 엔딩(엔딩 설계 7절): 보스 회전이 있는 대회를 우승하면 우승 화면 앞에 엔딩(약 96.5초, 크레딧 중간 2027 예고 21.5초 포함)이 나온다. 본 엔딩(주장)은 겨루기가
   정해진 틱에 저장한다. 건너뛰기는 Esc만, ENDING_SKIP_GUARD틱부터다(마지막 타격의 공격 키로 넘어가지 않게). 보스가 처음
   열리면 알림(unlock_notice)을 저장해 두고 우승 화면 다음, 또는 다음 오프닝 다음에 한 번 보인다.
+- 첫판 이야기(4판 대회·첫판 이야기 설계 2026-11-26 6절): 팀 짜기에서 새 대회를 확정하면(대회를 먼저 저장한 뒤) 1회전 대진
+  소개 앞에 주장의 이야기(prologue.LENGTH틱)가 한 번 나온다. 처음 PROLOGUE_GUARD틱은 키를 받지 않고(팀을 확정한 Z가
+  첫 줄을 넘기지 않게), 그 뒤 확인 키는 다음 줄, Esc는 확인 없이 전체 건너뛰기, 다른 키는 안내다. 이어 하기·다시 겨루기·
+  순서 바꾸기에서는 나오지 않고, 자료가 없거나 그 주장의 이야기가 없으면 곧바로 대진 소개다.
 """
 from dataclasses import dataclass, field, replace
 import logging
 
-from ministry_fighter import evolution, inputs, labels, movelist, opening as opening_data, progress as progress_store, tournament
+from ministry_fighter import evolution, inputs, keymap, labels, movelist, opening as opening_data, progress as progress_store, tournament
+from ministry_fighter import prologue as prologue_data
 from ministry_fighter.controllers import KINDS, Dummy, make_opponent
 from ministry_fighter.cpu import LEVELS, Cpu, SecretDice
 from ministry_fighter.fighter import MAX_METER
@@ -40,12 +45,15 @@ GALLERY_CELLS = 20      # 엔딩 모음 칸 수(5×4, 스무 부처)
 SKIP_GUARD = 10         # 오프닝·진화 장면이 시작된 뒤 이만큼(틱) 지나야 건너뛰기를 받는다(앞 화면의 키로 건너뛰지 않게)
 IDLE_REPLAY = 3600      # 제목 화면에서 키 없이 이만큼(틱, 60초) 지나면 오프닝을 다시 튼다(오프닝 설계 7.3)
 ENDING_SKIP_GUARD = 60  # 엔딩은 이만큼(틱) 지나야 Esc로 건너뛴다
-SKIP_HINT_TICKS = 120   # 엔딩에서 Esc 아닌 키를 누르면 이만큼(틱) 'Esc: 건너뛰기'를 보인다
+SKIP_HINT_TICKS = 120   # 엔딩·첫판 이야기에서 건너뛰는 키가 아닌 키를 누르면 이만큼(틱) 안내를 보인다
+PROLOGUE_GUARD = 60     # 첫판 이야기는 이만큼(틱, 1초) 지나야 키를 받는다(팀을 확정한 Z로 첫 줄이 넘어가지 않게)
 TITLE_GUARD_TICKS = 12  # 다른 화면에서 제목으로 오면 이만큼(틱) 확인 키를 버린다(빨리 두 번 눌러 새 대회로 들어가지 않게)
 HINT_AFTER = 2          # 보통·어려움에서 같은 보스 회전에 이만큼 지면(비기면) 결과 화면에 난이도 낮추기를 권한다(2026-11-17)
 _CONFIRM = ("main_light", "confirm")
 _BACK = ("main_heavy", "menu")
 _DIRECTIONS = ("up", "down", "left", "right")
+_TITLE_MODES = ("title", "confirm_new")          # 제목 시계(title_ticks)가 가는 화면
+KEY_REFUSED_TICKS = 90                           # '쓸 수 없는 키입니다'를 보이는 틱(1.5초)
 _FIGHTING = ("fight", "paused", "movelist")
 SOUND_KEEP = 16                         # 꺼내지 않은 효과음은 최근 이만큼만 남긴다(효과음 설계 4.4절)
 
@@ -86,14 +94,15 @@ class Pick:
 class Game:
     def __init__(self, edition, progress: Progress | None = None, *, dice=None, save=None,
                  notice: str | None = None, on_fresh=None, autoplay=None, opening=None, play_opening: bool = False,
-                 ending=None):
+                 ending=None, prologue=None, keyboard: bool = True):
         """edition이 None이면(자료를 읽지 못한 창) notice가 있어야 하고 그 화면에 머문다.
 
         save(data) -> bool은 progress.to_dict 내용을 쓴다(없으면 저장하지 않는다). on_fresh() -> bool은 읽지 못한 저장을
         옮기고 새로 시작해도 되는가. autoplay는 개발 도구·시험용 조종기로, 있으면 대전에서 내 쪽 입력을 낸다.
         opening은 오프닝 자료(opening.Opening, 없으면 None)이고, play_opening이면 창이 보일 때(show) 오프닝 규칙을
         쓴다(오프닝 설계 7절). play_opening이 거짓이면 지금과 똑같다(시험·개발 미리보기의 title·match 시작).
-        ending은 엔딩 자료(ending.Ending, 없으면 None: 우승하면 바로 우승 화면)다.
+        ending은 엔딩 자료(ending.Ending, 없으면 None: 우승하면 바로 우승 화면)다. prologue는 첫판 이야기 자료
+        (prologue.Prologue, 없으면 None: 새 대회는 바로 1회전 대진 소개)다.
         """
         if edition is None and notice is None:
             raise ValueError("게임 자료가 없으면 안내 글이 있어야 합니다")
@@ -129,9 +138,18 @@ class Game:
         self._play_opening = play_opening
         self._fresh_show = True                  # 다음 show가 '숨김 뒤 처음 보이는 것'인가(맨 처음 포함)
         self._motion = True                      # 마지막 show의 Windows '애니메이션 효과'
+        self.menu_turn = (0, 0, 0, False)        # (줄을 옮긴 틱, 방향 ±1, 옮긴 뒤 줄, 설정 중): 제목 회전식 메뉴(저장 안 함)
+        self.keyboard = keyboard                 # 키보드가 있는가(휴대폰 체험판은 거짓: 설정에 조작키 줄이 없다)
+        self.keys_open = False                   # 설정 위에 조작키 화면(조작키 바꾸기 설계 2026-11-27 4절)
+        self.key_cursor = 0                      # 0~7 동작(두 열 네 줄, keymap.ACTIONS 차례), 8 기본값으로, 9 돌아가기
+        self.binding: str | None = None          # 새 키를 기다리는 동작
+        self.key_refused_until = 0               # 이 틱까지 '쓸 수 없는 키입니다'
+        self.title_ticks = 0                     # 제목 시계: 제목·'새 대회 확인'에서만 가고 다른 화면에서 제목으로 올 때 0(띠가 흐른다)
         self._idle = 0                           # 제목 화면에서 키 없이 지난 틱
         self.ending = ending if edition is not None else None
         self.ending_captain: str | None = None   # 지금(마지막으로) 튼 엔딩의 주장
+        self.prologue = prologue if edition is not None else None
+        self.prologue_captain: str | None = None  # 지금(마지막으로) 튼 첫판 이야기의 주장
         self._hint_until = 0                     # 엔딩에서 이 틱 전까지 건너뛰기 안내를 보인다
         self._replay = False                     # 지금 엔딩은 엔딩 모음에서 다시 보는 것(끝나면 엔딩 모음으로)
         self.ending_asking = False               # 엔딩에서 Esc로 '건너뛸까요?'를 묻는 중(menu_index 0 계속 보기·1 건너뛰기)
@@ -234,7 +252,7 @@ class Game:
                      if ident in self.edition.characters and ident in self.ending.captains)
 
     def stage_name(self, saved: tournament.Tournament) -> str:
-        return labels.stage_name(saved.stage)
+        return labels.stage_name(saved.stage, saved.team_stages)
 
     def hud_marks(self) -> tuple | None:
         """겨루기 중이면 양쪽 자리마다 (캐릭터, 'now'·'wait'·'out')(상태 표시의 팀 얼굴 칸, 2026-11-20). 아니면 None."""
@@ -254,8 +272,9 @@ class Game:
     def settings_lines(self) -> list:
         """설정의 세 줄(효과음 설계 4.2절): 음악·효과음 켬끔과 돌아가기."""
         states = labels.MUSIC_STATES
+        keys = [labels.MENU_KEYS] if self.keyboard else []          # 조작키(조작키 설계 4절, 휴대폰 체험판에는 없다)
         return [f"{labels.MENU_MUSIC} {states[self.progress.music]}", f"{labels.MENU_SFX} {states[self.progress.sfx]}",
-                labels.MENU_BACK]
+                *keys, labels.MENU_BACK]
 
     def toggle_music(self) -> None:
         """음악 켬·끔을 바꾸고 저장한다(M 키·설정, 음악 설계 8절). 소리는 창이 progress.music을 보고 낸다."""
@@ -285,16 +304,70 @@ class Game:
             self.toggle_music()
         elif line.startswith(labels.MENU_SFX):
             self.toggle_sfx()
+        elif line == labels.MENU_KEYS:
+            self.keys_open, self.key_cursor, self.binding = True, 0, None
         elif line == labels.MENU_BACK:
             self._close_settings()
+
+    # ── 조작키(조작키 바꾸기 설계 2026-11-27) ──
+    def key_text(self, template: str) -> str:
+        """문구 틀의 키 자리를 지금 키 이름으로(labels의 틀, 기본 배치면 바꾸기 전 글 그대로)."""
+        return keymap.fill(template, self.progress.keys)
+
+    def key_name(self, action: str) -> str:
+        return keymap.key_name(keymap.key_of(self.progress.keys, action))
+
+    def _close_keys(self) -> None:
+        """조작키 화면을 닫고 설정의 조작키 줄에 커서."""
+        self.keys_open, self.binding = False, None
+        self.menu_index = self.menu_labels().index(labels.MENU_KEYS)
+
+    def _key_keys(self, action: str) -> None:
+        """조작키 화면: 두 열 다섯 줄 격자(넷째 줄 밑은 기본값으로·돌아가기). 확인이면 동작 칸은 새 키를 기다리고, 뒤로는 닫는다.
+        새 키를 기다리는 동안 키보드 키는 창이 capture_key로 보낸다. 여기로 오는 메뉴 동작(⏸·Esc)은 그만두기다."""
+        if self.binding is not None:
+            if action == "menu":
+                self.binding = None
+            return
+        row, column = divmod(self.key_cursor, 2)
+        if action in ("up", "down"):
+            row = min(4, max(0, row + (1 if action == "down" else -1)))
+            self.key_cursor = row * 2 + column
+        elif action in ("left", "right"):
+            self.key_cursor = row * 2 + (1 - column)
+        elif action in _CONFIRM:
+            if self.key_cursor < len(keymap.ACTIONS):
+                self.binding, self.key_refused_until = keymap.ACTIONS[self.key_cursor], 0
+            elif self.key_cursor == len(keymap.ACTIONS):
+                self.progress = replace(self.progress, keys=keymap.DEFAULT)
+                self.save_now()
+            else:
+                self._close_keys()
+        elif action in _BACK:
+            self._close_keys()
+
+    def capture_key(self, vk: int) -> bool:
+        """새 키를 기다리면 vk를 받는다(참): Esc는 그만두기, 쓸 수 있는 키면 그 동작의 키(겹치면 서로 바꿈)로 바로 저장, 그 밖은
+        잠깐 '쓸 수 없는 키입니다'. 기다리지 않으면 거짓(창이 보통 키로 처리한다)."""
+        if self.binding is None:
+            return False
+        if vk == keymap.ESC:
+            self.binding = None
+        elif vk in keymap.ALLOWED:
+            self.progress = replace(self.progress, keys=keymap.assign(self.progress.keys, self.binding, vk))
+            self.binding = None
+            self.save_now()
+        else:
+            self.key_refused_until = self.clock + KEY_REFUSED_TICKS
+        return True
 
     def _level_line(self, level: str | None = None) -> str:
         return f"{labels.MENU_LEVEL} {labels.LEVEL_NAMES[level or self.progress.level]}"
 
     @property
     def skip_hint(self) -> bool:
-        """엔딩에서 Esc 아닌 키를 누른 뒤 SKIP_HINT_TICKS틱 동안 참('Esc: 건너뛰기')."""
-        return self.mode == "ending" and self.clock < self._hint_until
+        """엔딩·첫판 이야기에서 건너뛰는 키가 아닌 키를 누른 뒤 SKIP_HINT_TICKS틱 동안 참(안내 글)."""
+        return self.mode in ("ending", "prologue") and self.clock < self._hint_until
 
     @property
     def motion(self) -> bool:
@@ -353,7 +426,8 @@ class Game:
         self._held.pop(action, None)
         self._held[action] = None
         self._idle = 0
-        handler = self._key_settings if self.settings_open else getattr(self, f"_key_{self.mode}", None)
+        handler = (self._key_keys if self.keys_open else self._key_settings if self.settings_open
+                   else getattr(self, f"_key_{self.mode}", None))
         if handler is not None:
             handler(action)
 
@@ -388,6 +462,8 @@ class Game:
         """
         self._held.clear()
         self.keys.clear()
+        if self.keys_open:                       # 새 키를 기다리던 중이면 바꾸지 않고 조작키 화면을 닫는다
+            self._close_keys()
         if self.mode == "fight" and self.match is not None and (self.kind == "tour" or self.match.phase != "over"):
             self._go("paused")
 
@@ -397,7 +473,11 @@ class Game:
         if not lines:
             return None
         if action in ("up", "down"):
-            self.menu_index = (self.menu_index + (1 if action == "down" else -1)) % len(lines)
+            step = 1 if action == "down" else -1
+            moved = self.menu_index + step
+            self.menu_index = moved % len(lines)
+            self.menu_turn = (self.clock, step if 0 <= moved < len(lines) else 0,    # 끝에서 넘어가면 옮겨 가지 않는다
+                              self.menu_index, self.settings_open)
         elif action in _CONFIRM:
             return lines[self.menu_index]
         return None
@@ -426,6 +506,21 @@ class Game:
         elif action == "menu":
             if self.clock >= ENDING_SKIP_GUARD:
                 self.ending_asking, self.menu_index = True, 0
+        else:
+            self._hint_until = self.clock + SKIP_HINT_TICKS
+
+    def _key_prologue(self, action: str) -> None:
+        """첫 PROLOGUE_GUARD틱은 받지 않는다. 확인 키는 다음 줄(마지막 줄이면 끝), Esc는 확인 없이 전체 건너뛰기, 다른 키는 안내."""
+        if self.clock < PROLOGUE_GUARD:
+            return
+        if action == "menu":
+            self._versus()
+        elif action in _CONFIRM:
+            target = prologue_data.skip_to(self.clock)
+            if target >= prologue_data.LENGTH:
+                self._versus()
+            else:
+                self.clock = target
         else:
             self._hint_until = self.clock + SKIP_HINT_TICKS
 
@@ -604,6 +699,8 @@ class Game:
         if self.mode == "ending" and self.ending_asking:
             return                               # 묻는 동안 엔딩(크레딧·예고)이 멈춘다
         self.clock += 1
+        if self.mode in _TITLE_MODES:
+            self.title_ticks += 1
         if self.mode == "opening":
             waiting, again = opening_data.prompt_loop(self.opening)
             if self.clock == again:              # '아무 키나 누르세요'에서 키를 기다린다(되감아 깜빡임을 이어 간다)
@@ -625,6 +722,9 @@ class Game:
         elif self.mode == "ending":
             if self.clock >= self.ending.length:
                 self._after_ending()
+        elif self.mode == "prologue":
+            if self.clock >= prologue_data.LENGTH:
+                self._versus()
         elif self.mode == "versus" and self.clock >= VERSUS_TICKS:
             self._fight()
         elif self.mode == "fight" and self.bout is not None:
@@ -667,8 +767,12 @@ class Game:
     # ── 화면 옮기기 ──
     def _go(self, mode: str, *, clock: int = 0, menu_index: int = 0) -> None:
         self.keys.clear()
+        if mode in _TITLE_MODES and self.mode not in _TITLE_MODES:
+            self.title_ticks = 0                 # 확인 창을 오갈 때는 띠가 이어서 흐른다
         self.mode, self.clock, self.menu_index = mode, clock, menu_index
+        self.menu_turn = (0, 0, 0, False)        # 화면을 옮기면 메뉴가 옮겨 가던 것을 잊는다(돌아와서 저절로 돌지 않게)
         self.settings_open = False               # 다른 화면으로 가면 설정은 닫힌다
+        self.keys_open, self.binding = False, None   # 조작키 화면도
         self.ending_asking = False               # 엔딩을 떠나면(건너뛰기·숨김 뒤 오프닝) 묻는 창도 닫힌다
         self._idle = 0
         self._hint_until = 0                     # 시계가 0부터 다시 돈다: 앞 엔딩의 안내를 다음 엔딩에 남기지 않는다
@@ -703,6 +807,11 @@ class Game:
         else:
             self.progress = replace(self.progress, tournament=self.progress.tournament.reordered(tuple(pick.chosen)))
         self.save_now()
+        captain = self.progress.tournament.team[0]
+        if pick.purpose == "team" and self.prologue is not None and captain in self.prologue.lines:
+            self.prologue_captain = captain
+            self._go("prologue")                 # 첫판 이야기 뒤 1회전 대진 소개(설계 6.1)
+            return
         self._versus()
 
     def _after_ending(self) -> None:
@@ -782,10 +891,21 @@ class Game:
         self._evolve_next = None
         base = self.edition.characters.get(self.edition.boss_bases.get(boss)) if boss is not None else None
         self.bout = TeamBout(self.edition.fighters, (saved.team, saved.opponent), start=(0, saved.beaten),
-                             recover=(True, not saved.is_boss), rivals=self.edition.rivals, evolve=base)
+                             recover=(True, not saved.is_boss), rivals=self.edition.rivals, evolve=base,
+                             talk=self._boss_talk(saved))
         self.opponent = Cpu(self.progress.level, self._dice, final=saved.is_boss)
         self._after_bout = None                      # 겨루기가 정해지면 끝난 뒤 갈 화면("result"·"champion")
         self._go("fight")
+
+    def _boss_talk(self, saved) -> tuple:
+        """보스 회전 첫 판의 말풍선(보스 말풍선 설계 5절): 보스(오른쪽)가 진화 장면의 대사, 우리 편 첫 사람(겨루기는 늘
+        0번 자리부터)이 그 보스에게 하는 받아치기. 받아치기 자료가 없으면 보스만. 보스 회전이 아니면 ()."""
+        boss = saved.opponent[0] if saved.is_boss else None
+        line = self.edition.boss_lines.get(boss)
+        if line is None:
+            return ()
+        reply = self.edition.boss_replies.get(boss, {}).get(saved.team[0])
+        return ((1, line), (0, reply)) if reply else ((1, line),)
 
     def _settle(self, outcome: str) -> None:
         """정해진 겨루기를 대회에 넣고 저장한다. 화면은 판 사이 2초 뒤(bout.finished)에 바꾼다.
@@ -800,7 +920,7 @@ class Game:
             advanced = self.progress.tournament.won()
             if advanced.finished:
                 self.champion_team = advanced.team
-                bossed = advanced.stages > tournament.TEAM_STAGES
+                bossed = advanced.stages > advanced.team_stages
                 # 보스 회전이 있는 대회를 처음 이기면 보스가 열린다(진화 보스 설계 9절, 난이도 무관). 알림은 보일 때까지 남긴다
                 if bossed and not self.progress.bosses_open:
                     self.progress = replace(self.progress, bosses_open=True, unlock_notice=True)

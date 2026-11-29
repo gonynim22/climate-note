@@ -931,13 +931,13 @@ def test_settings_toggle_music_and_sfx_and_save(edition):
     game, saves = make(edition)
     choose(game, labels.MENU_SETTINGS)
     assert game.mode == "title" and game.settings_open
-    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_BACK] and game.menu_index == 0
+    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_KEYS, labels.MENU_BACK] and game.menu_index == 0
     press(game, "main_light")
     assert game.progress.music is False and saves.last["music"] is False
     assert game.menu_labels()[game.menu_index] == "음악 끔"            # 줄에 남는다
     press(game, "down", "main_light")
     assert game.progress.sfx is False and saves.last["sfx"] is False and saves.last["music"] is False
-    assert game.menu_labels() == ["음악 끔", "효과음 끔", labels.MENU_BACK] and game.menu_index == 1
+    assert game.menu_labels() == ["음악 끔", "효과음 끔", labels.MENU_KEYS, labels.MENU_BACK] and game.menu_index == 1
     press(game, "main_light")
     assert game.progress.sfx is True and [call["sfx"] for call in saves.calls] == [True, False, True]
 
@@ -1168,12 +1168,12 @@ def test_a_new_tournament_in_the_game_draws_its_arenas(edition):
     choose(game, labels.TITLE_NEW)
     pick_team(game, "climate", "defense", "budget")
     arenas = game.progress.tournament.arenas
-    assert len(arenas) == tournament.TEAM_STAGES and set(arenas) == {"a", "b"}            # 보스 자료가 없으면 다섯 판
+    assert len(arenas) == tournament.TEAM_STAGES == 4 and set(arenas) == {"a", "b"}       # 보스 자료가 없으면 네 판
     bossed, _ = make(with_arenas(edition))                                                # 실제 연도판의 보스 둘
     choose(bossed, labels.TITLE_NEW)
     pick_team(bossed, "climate", "defense", "budget")
     arenas = bossed.progress.tournament.arenas
-    assert len(arenas) == 7 and arenas[5:] == ("cyber", "cyber") and set(arenas[:5]) == {"a", "b"}
+    assert len(arenas) == 6 and arenas[4:] == ("cyber", "cyber") and set(arenas[:4]) == {"a", "b"}
 
 
 def test_game_arena_follows_the_tournament_round(edition):
@@ -1581,6 +1581,20 @@ def test_evolution_follows_a_win_into_a_boss_round(edition):
     assert (last.mode, last.evolving) == ("evolve", "boss_budget")
     plain = won_round(make(edition, boss_saved(3))[0])
     assert (plain.mode, plain.evolving) == ("versus", None)              # 5회전 앞은 보통 대진 소개
+
+
+def test_old_save_evolves_after_the_fifth_round(edition):
+    """4판 대회 설계 5.2: 2026-11-26 전의 다섯 판 저장(THEIRS 다섯)은 5회전을 이기면 진화 장면, 새 대회 모양(세 명 팀 넷)은
+    4회전을 이기면 진화 장면이다. 회전 이름도 그 대회의 세 명 팀 수를 따른다."""
+    old = won_round(make(edition, boss_saved(4))[0])
+    assert (old.mode, old.evolving) == ("evolve", "boss_finance")
+    four = Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS[:4] + BOSS_ROUNDS, 3))
+    new = won_round(make(edition, four)[0])
+    assert (new.mode, new.evolving) == ("evolve", "boss_finance")
+    assert new.stage_name(new.progress.tournament) == "중간 보스"
+    early = won_round(make(edition, Progress(home=ANSWERED, tournament=Tournament(MINE, THEIRS[:4] + BOSS_ROUNDS, 2)))[0])
+    assert (early.mode, early.evolving) == ("versus", None)
+    assert early.stage_name(early.progress.tournament) == "4회전"
 
 
 def test_no_evolution_on_retry_or_continue(edition):
@@ -2328,7 +2342,8 @@ def test_stage_evolve_follows_the_evolve_scene_even_when_skipped(edition, skippe
 
 
 def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
-    """보스에게 지고 다시 겨루기, 저장에서 이어 하기, 진화 장면 도중 숨겼다 이어 하기에는 무대 변신이 없다."""
+    """보스에게 지고 다시 겨루기, 저장에서 이어 하기, 진화 장면 도중 숨겼다 이어 하기에는 무대 변신이 없다(보스 말풍선만,
+    보스 말풍선 설계 5.1절)."""
     game = won_round(make(edition, boss_saved(4))[0])
     run(game, evolution.LENGTH + VERSUS_TICKS)
     assert game.bout.match.prelude is not None
@@ -2336,10 +2351,10 @@ def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
     run(game, RESULT_DELAY)
     choose(game, labels.RESULT_RETRY)
     run(game, VERSUS_TICKS)
-    assert game.mode == "fight" and game.bout.match.prelude is None
+    assert game.mode == "fight" and game.bout.match.prelude.kind == "talk"
     saved_game, _ = make(edition, boss_saved(5))
     to_fight(saved_game)
-    assert saved_game.bout.match.prelude is None
+    assert saved_game.bout.match.prelude.kind == "talk"
     hidden, _ = make(edition, boss_saved(4), opening=shipped, play_opening=True)
     hidden.show(True)
     run(hidden, flow.SKIP_GUARD)
@@ -2356,4 +2371,313 @@ def test_stage_evolve_not_on_retry_continue_or_title(edition, shipped):
         watch += 1
     settle_title(hidden)
     to_fight(hidden)
-    assert hidden.bout.match.prelude is None
+    assert hidden.bout.match.prelude.kind == "talk"
+
+
+# ── 첫판 이야기(4판 대회·첫판 이야기 설계 6절, 계획 과제 5) ──
+
+from dataclasses import replace as _replace  # noqa: E402
+
+from ministry_fighter import prologue as prologue_data, prologue_scenes  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def shipped_prologue(shipped):
+    return prologue_data.load_prologue(DATA, shipped.roll_call)
+
+
+def new_with_prologue(edition, story, captain: str = "labor", start: Progress | None = None, **options):
+    """제목에서 새 대회를 골라 captain을 주장으로 팀을 확정한다(첫판 이야기 자료를 실은 게임)."""
+    game, saves = make(edition, start, prologue=story, **options)
+    choose(game, labels.TITLE_NEW)
+    if game.mode == "confirm_new":
+        choose(game, labels.ASK_YES)
+    pick_team(game, captain, *[ident for ident in ("climate", "defense", "budget") if ident != captain][:2])
+    return game, saves
+
+
+def test_new_tournament_opens_with_the_captains_prologue(edition, shipped_prologue):
+    game, saves = new_with_prologue(edition, shipped_prologue, "labor")
+    assert (game.mode, game.prologue_captain, game.clock) == ("prologue", "labor", 0)
+    assert saves.last["tournament"]["team"][0] == "labor" and saves.last["tournament"]["stage"] == 0   # 대회는 먼저 저장
+
+
+def test_prologue_ends_on_the_first_versus(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, prologue_scenes.LENGTH - 1)
+    assert game.mode == "prologue"
+    run(game, 1)
+    assert game.mode == "versus" and game.progress.tournament.stage == 0
+
+
+def test_prologue_ignores_keys_for_the_first_second(edition, shipped_prologue):
+    """팀을 확정한 Z를 곧바로 다시 눌러도(누른 채여도) 첫 1초는 줄이 넘어가지 않고 안내도 뜨지 않는다."""
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    for _ in range(flow.PROLOGUE_GUARD - 1):
+        press(game, "main_light", "confirm", "menu", "left")
+        assert not game.skip_hint
+        run(game, 1)
+    assert (game.mode, game.clock) == ("prologue", flow.PROLOGUE_GUARD - 1)
+
+
+def test_confirm_skips_a_line_and_menu_skips_all(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, flow.PROLOGUE_GUARD)
+    press(game, "main_light")
+    assert (game.mode, game.clock) == ("prologue", prologue_scenes.line_start(1))
+    press(game, "confirm")
+    assert (game.mode, game.clock) == ("prologue", prologue_scenes.line_start(2))
+    press(game, "main_light")
+    assert game.mode == "versus"                                  # 마지막 줄에서 Z면 끝
+    other, _ = new_with_prologue(edition, shipped_prologue)
+    run(other, flow.PROLOGUE_GUARD)
+    press(other, "menu")
+    assert other.mode == "versus"                                 # Esc는 확인 없이 전체 건너뛰기
+
+
+def test_other_keys_show_the_hint(edition, shipped_prologue):
+    game, _ = new_with_prologue(edition, shipped_prologue)
+    run(game, flow.PROLOGUE_GUARD)
+    press(game, "left")
+    assert game.mode == "prologue" and game.skip_hint
+    run(game, flow.SKIP_HINT_TICKS)
+    assert not game.skip_hint
+
+
+def test_resume_and_rematch_skip_the_prologue(edition, shipped_prologue):
+    game, _ = make(edition, saved(0), prologue=shipped_prologue)
+    choose(game, labels.TITLE_CONTINUE)
+    assert game.mode == "versus"                                  # 저장에서 이어 하기
+    run(game, VERSUS_TICKS)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    assert game.mode == "versus"                                  # 진 뒤 다시 겨루기
+    run(game, VERSUS_TICKS)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_REORDER)
+    for slot in (2, 0, 1):
+        point_at(game, slot)
+        press(game, "main_light")
+    press(game, "main_light")
+    assert game.mode == "versus"                                  # 순서 바꾸기
+
+
+def test_same_captain_sees_it_again(edition, shipped_prologue):
+    """같은 주장으로 대회를 새로 시작하면(저장한 대회를 지우고) 다시 나온다."""
+    mine = ("labor", "climate", "defense")
+    game, _ = new_with_prologue(edition, shipped_prologue, "labor", start=saved(2, mine=mine))
+    assert (game.mode, game.prologue_captain) == ("prologue", "labor")
+
+
+def test_no_prologue_data_goes_straight_to_versus(edition, shipped_prologue):
+    plain, _ = new_with_prologue(edition, None)
+    assert plain.mode == "versus" and plain.prologue is None
+    partial = _replace(shipped_prologue, lines={ident: lines for ident, lines in shipped_prologue.lines.items()
+                                                if ident != "labor"})
+    missing, _ = new_with_prologue(edition, partial, "labor")
+    assert missing.mode == "versus"                               # 그 주장의 이야기가 없으면 대진 소개로
+    kept, _ = new_with_prologue(edition, partial, "climate")
+    assert kept.mode == "prologue"
+
+
+def test_hidden_during_prologue_resumes_without_it(edition, shipped, shipped_prologue):
+    """이야기 도중 창을 숨기면(잠금·트레이) 다음에 보일 때 오프닝, 이어 하기는 이야기 없이 1회전 대진 소개."""
+    game, _ = opened(edition, shipped, prologue=shipped_prologue)
+    skip(game)
+    assert game.mode == "title"
+    choose(game, labels.TITLE_NEW)
+    pick_team(game, "labor", "climate", "defense")
+    assert game.mode == "prologue"
+    run(game, 100)
+    game.hidden()
+    game.show(True)
+    assert game.mode == "opening"
+    skip(game)
+    choose(game, labels.TITLE_CONTINUE)
+    assert game.mode == "versus" and game.progress.tournament.stage == 0
+
+
+# ── 조작키 바꾸기(조작키 설계 2026-11-27) ──
+
+from ministry_fighter import keymap  # noqa: E402
+
+TODAY_TEXTS = {        # 키 이름이 든 문구: 기본 배치에서는 바꾸기 전과 글자 하나 다르지 않다
+    "KEYS_HINT": "방향키 이동 · A S Z X 공격 · Esc 멈춤",
+    "RESULT_NEXT": "Z: 다음 상대",
+    "TO_TITLE": "Z: 제목으로",
+    "NOTICE_UNREADABLE": "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)",
+    "NOTICE_LOCKED": "다른 프로그램이 저장 파일을 쓰고 있어 읽지 못했습니다. Z: 이번에는 저장하지 않고 하기",
+    "MENU_HINT": "↑↓ 고르기 · Z 확인 · Esc 계속",
+    "MOVES_HINT": "Z · X · Esc 돌아가기",
+    "HINT_SETTINGS": "↑↓ 고르기 · Z 바꾸기 · X 돌아가기",
+    "HINT_MENU": "↑↓ 고르기 · Z 확인",
+    "HINT_TITLE": "↑↓ 고르기 · Z 확인 · M 음악",
+    "PICK_HINT": "방향키 고르기 · Z 넣기 · X 빼기",
+    "PICK_HINT_FULL": "Z 확정 · X 빼기",
+    "PROLOGUE_SKIP_TEXT": "Z: 다음 · Esc: 건너뛰기",
+    "GALLERY_HINT": "방향키 고르기 · Z 보기 · X 돌아가기",
+}
+
+
+def _keys_game(edition, start: Progress | None = None, **options):
+    game, saves = make(edition, start, **options)
+    settle_title(game)
+    choose(game, labels.MENU_SETTINGS)
+    return game, saves
+
+
+def _open_keys(edition, start: Progress | None = None, **options):
+    game, saves = _keys_game(edition, start, **options)
+    choose(game, labels.MENU_KEYS)
+    assert game.keys_open and game.key_cursor == 0 and game.binding is None
+    return game, saves
+
+
+def test_default_keys_keep_todays_texts(edition):
+    game, _ = make(edition)
+    assert {name: game.key_text(getattr(labels, name)) for name in TODAY_TEXTS} == TODAY_TEXTS
+    assert not hasattr(labels, "KEY_NAMES")
+    assert [game.key_name(action) for action in keymap.ACTIONS] == ["↑", "↓", "←", "→", "Z", "X", "A", "S"]
+
+
+def test_settings_have_a_keys_line_on_the_title_and_the_pause(edition):
+    game, _ = _keys_game(edition)
+    assert game.menu_labels() == ["음악 켬", "효과음 켬", labels.MENU_KEYS, labels.MENU_BACK]
+
+
+def test_touch_trial_has_no_keys_line(edition):
+    game, _ = _keys_game(edition, keyboard=False)
+    assert labels.MENU_KEYS not in game.menu_labels() and game.menu_labels()[-1] == labels.MENU_BACK
+
+
+def test_keys_screen_moves_in_two_columns_and_closes_to_the_keys_line(edition):
+    game, _ = _open_keys(edition)
+    press(game, "right")
+    assert game.key_cursor == 1                                    # 아래(오른쪽 열)
+    press(game, "down", "down", "down")
+    assert game.key_cursor == 7                                    # 몸 강
+    press(game, "down")
+    assert game.key_cursor == 9                                    # 오른쪽 열 밑은 돌아가기
+    press(game, "left")
+    assert game.key_cursor == 8                                    # 기본값으로
+    press(game, "up")
+    assert game.key_cursor == 6                                    # 몸 약
+    press(game, "main_heavy")                                      # 기다리지 않을 때 X는 돌아가기
+    assert not game.keys_open and game.settings_open and game.menu_labels()[game.menu_index] == labels.MENU_KEYS
+
+
+def test_capturing_a_key_rebinds_and_saves(edition):
+    game, saves = _open_keys(edition)
+    point = keymap.ACTIONS.index("main_light")
+    game.key_cursor = point
+    press(game, "main_light")
+    assert game.binding == "main_light"
+    assert game.capture_key(0x4A) is True                          # J
+    assert game.binding is None and game.key_name("main_light") == "J"
+    assert saves.calls[-1]["keys"]["main_light"] == 0x4A
+    assert game.capture_key(0x4A) is False                         # 기다리지 않으면 먹지 않는다
+
+
+def test_capturing_a_key_in_use_swaps(edition):
+    game, _ = _open_keys(edition)
+    game.key_cursor = keymap.ACTIONS.index("main_light")
+    press(game, "main_light")
+    game.capture_key(0x58)                                         # X(장비 강의 키)
+    assert game.key_name("main_light") == "X" and game.key_name("main_heavy") == "Z"
+
+
+def test_escape_cancels_and_fixed_keys_are_refused(edition):
+    game, saves = _open_keys(edition)
+    calls = len(saves.calls)
+    press(game, "main_light")
+    for vk in (keymap.ENTER, keymap.MUSIC, 0x70):
+        assert game.capture_key(vk) is True and game.binding == "up" and game.key_refused_until > game.clock
+    assert game.capture_key(keymap.ESC) is True and game.binding is None
+    press(game, "main_light")
+    press(game, "menu")                                            # 휴대폰 ⏸(메뉴 동작)도 그만두기
+    assert game.binding is None and game.keys_open
+    assert game.progress.keys == keymap.DEFAULT and len(saves.calls) == calls
+
+
+def test_defaults_line_resets_and_saves(edition):
+    start = Progress(home=ANSWERED, keys=keymap.assign(keymap.DEFAULT, "main_light", 0x4A))
+    game, saves = _open_keys(edition, start)
+    game.key_cursor = 8
+    press(game, "confirm")
+    assert game.progress.keys == keymap.DEFAULT and saves.calls[-1]["keys"] == keymap.as_dict(keymap.DEFAULT)
+
+
+def test_losing_focus_cancels_waiting_for_a_key(edition):
+    game, _ = _open_keys(edition)
+    press(game, "main_light")
+    game.lose_focus()
+    assert game.binding is None and not game.keys_open
+    assert game.progress.keys == keymap.DEFAULT
+
+
+def test_rebound_keys_drive_the_menus(edition):
+    """바꾼 장비 약(J)으로 제목 확인이 되고 Z는 이제 장비 약이 아니다(창이 Z를 보내지 않는다).
+    flow는 동작 이름을 받으므로 메뉴는 바꾼 키의 동작을 그대로 따른다. 문구는 바꾼 이름을 쓴다."""
+    keys = keymap.assign(keymap.assign(keymap.DEFAULT, "main_light", 0x4A), "up", 0x57)
+    game, _ = make(edition, Progress(home=ANSWERED, keys=keys))
+    assert game.key_text(labels.HINT_TITLE) == "W↓ 고르기 · J 확인 · M 음악"
+    assert game.key_text(labels.PICK_HINT) == "W ← ↓ → 고르기 · J 넣기 · X 빼기"
+
+
+# ── 보스 말풍선(보스 말풍선 설계 5.1절, 2026-11-27) ──
+
+def _boss_talk(edition, boss: str, mine_first: str) -> tuple:
+    return (1, edition.boss_lines[boss]), (0, edition.boss_replies[boss][mine_first])
+
+
+def test_boss_round_first_fight_has_the_boss_talk(edition):
+    game = won_round(make(edition, boss_saved(4))[0])
+    run(game, evolution.LENGTH)
+    run(game, VERSUS_TICKS)
+    assert game.mode == "fight"
+    show = game.match.prelude
+    assert show.kind == "evolve" and show.speakers == _boss_talk(edition, "boss_finance", MINE[0])
+
+
+def test_boss_round_retry_and_continue_have_talk_without_evolve(edition):
+    game, _ = make(edition, boss_saved(5))
+    to_fight(game)                                                       # 저장에서 이어 하기
+    show = game.match.prelude
+    assert show.kind == "talk" and show.speakers == _boss_talk(edition, "boss_finance", MINE[0])
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_RETRY)
+    run(game, VERSUS_TICKS)
+    assert game.match.prelude.kind == "talk"                             # 지고 다시 겨루기
+
+
+def test_boss_talk_reply_follows_the_reordered_first_fighter(edition):
+    game, _ = make(edition, boss_saved(5))
+    to_fight(game)
+    end_bout(game, loser=(0,))
+    run(game, RESULT_DELAY)
+    choose(game, labels.RESULT_REORDER)
+    for slot in (1, 0, 2):
+        point_at(game, slot)
+        press(game, "main_light")
+    press(game, "main_light")
+    run(game, VERSUS_TICKS)
+    assert game.bout.teams[0][0] == MINE[1]
+    assert game.match.prelude.speakers == _boss_talk(edition, "boss_finance", MINE[1])
+
+
+def test_boss_talk_when_my_first_is_the_boss_base(edition):
+    game, _ = make(edition, boss_saved(5, mine=("finance", "climate", "defense")))
+    to_fight(game)
+    assert game.match.prelude.speakers[1] == (0, "제 주판이 더 빠릅니다!")
+    last, _ = make(edition, boss_saved(6, mine=("budget", "climate", "defense")))
+    to_fight(last)
+    assert last.match.prelude.speakers[1] == (0, "그 결재, 제가 올렸죠!")
+
+
+def test_regular_rounds_have_no_boss_talk(edition):
+    game, _ = make(edition, saved())
+    to_fight(game)
+    assert game.match.prelude is None or game.match.prelude.kind == "rival"

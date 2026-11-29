@@ -749,8 +749,8 @@ def test_forgetting_the_opening_keeps_only_the_logos(edition, shipped):
         painter.picture(f"art:{entry.id}")
     assert painter.picture_cache_size() >= len(opening.PICTURES)
     painter.forget_opening()
-    assert painter.picture_cache_size() == 2
-    assert painter.picture("logo_title") is not None
+    assert painter.picture_cache_size() == 4                                    # 로고 둘·제목 바탕·띠(제목 명단 띠)
+    assert all(painter.picture(name) is not None for name in render.KEEP_AFTER_OPENING)
 
 
 # ── 오프닝 화면 그리기(오프닝 설계 8절) ──
@@ -806,7 +806,32 @@ def test_leaving_the_opening_forgets_its_pictures(edition, shipped):
     game.click()
     assert game.mode == "title"
     painter.frame(game, 2)
-    assert painter.picture_cache_size() == 2                                    # 제목 화면 로고 둘만
+    assert painter.picture_cache_size() == 4                                    # 제목 화면 로고 둘·바탕·띠만
+
+
+def test_title_bands_move_in_the_painted_frame(edition, shipped):
+    """제목의 얼굴 띠가 앱 그리기에서도 흐르고(위 띠 자리의 화소가 바뀐다), 움직임 끄기면 그대로다."""
+    from ministry_fighter.flow import Game
+    painter, game = render.GamePainter(edition, shipped), Game(edition, opening=shipped)
+    game._go("title")
+    frames = {}
+    for motion in (True, False):
+        game._motion = motion
+        for clock in (0, 600):
+            game.title_ticks = clock
+            frames[motion, clock] = rgb(painter.frame(game, 2))[:24].astype(int)
+    assert np.abs(frames[True, 0] - frames[True, 600]).mean() > 3
+    assert np.array_equal(frames[False, 0], frames[False, 600])
+
+
+def test_opening_hands_over_to_the_title_without_a_jump(edition, shipped):
+    """오프닝 마지막 틱과 제목 첫 틱의 위 띠 자리(위 20도트)가 거의 같다(단체 그림은 거의 다 옅어졌다)."""
+    painter, game = render.GamePainter(edition, shipped), _opening_game(edition, shipped)
+    game.clock = 1799
+    last = rgb(painter.frame(game, 2))[:40].astype(int)
+    game._go("title")
+    first = rgb(painter.frame(game, 2))[:40].astype(int)
+    assert np.abs(last - first).mean() < 8
 
 
 # ── 번쩍임(오프닝 설계 5절, WCAG 2.3.1) ──
@@ -985,7 +1010,7 @@ def test_evolution_draws_within_a_tick_at_zoom_six(edition, shipped):
         game.tick()
     assert game.mode == "versus"
     painter.frame(game, 2)
-    assert painter.picture_cache_size() <= 2                           # 제목 로고 둘만 남긴다
+    assert painter.picture_cache_size() <= len(render.KEEP_AFTER_OPENING)   # 제목 로고 둘·바탕·띠만 남긴다
 
 
 def test_a_boss_bout_draws_every_screen(edition, shipped):
@@ -1246,7 +1271,7 @@ def test_ending_pictures_are_dropped_after_the_ending(edition, shipped, shipped_
     assert painter.picture_cache_size() > 2
     game._go("title")
     painter.frame(game, 2)
-    assert painter.picture_cache_size() == 2                                      # 제목 화면 로고 둘만
+    assert painter.picture_cache_size() == 4                                      # 제목 화면 로고 둘·바탕·띠만
 
 
 def test_ending_frame_paints_the_scene_picture(edition, shipped, shipped_ending):
@@ -1290,9 +1315,9 @@ def _centred(row, k) -> tuple:
 def test_ending_lines_sit_in_the_middle_at_every_scale(edition, shipped, shipped_ending, k):
     """글 띠의 줄(말한 사람 + 대사)과 크레딧 줄(역할 + 이름)은 어느 배율에서도 화면 가운데(좌우 여백 차 1.5도트 안)에
     있고 화면 안이다. 판 짜기 어림으로 둘을 나눠 놓으면 배율 4에서 30도트 치우치고 배율 7에서 잘렸다."""
-    from ministry_fighter import ending_scenes
+    from ministry_fighter import ending, ending_scenes
     problems = []
-    for number in range(5):
+    for number in range(len(ending.SCENE_KEYS) - 1):          # 크레딧 앞 장면 모두(내민 손 2026-11-27)
         for start, end in ending_scenes.slots(shipped_ending, number):
             shot = ending_scenes.scene(shipped_ending, edition, "climate", (start + end) // 2, sizes=shipped.sizes)
             band = [t for layout in shot.layers for t in layout.texts if t.y >= ending_scenes.BAND_Y]
@@ -1300,7 +1325,7 @@ def test_ending_lines_sit_in_the_middle_at_every_scale(edition, shipped, shipped
                 left, right = _centred(row, k)
                 if left < 0 or right < 0 or abs(left - right) > 1.5 * k:
                     problems.append((number, y, [t.text for t in row], left, right))
-    credits = shipped_ending.scenes[5]
+    credits = shipped_ending.scenes[-1]
     shot = ending_scenes.scene(shipped_ending, edition, "climate", credits + 60, motion=False, sizes=shipped.sizes)
     for y, row in _rows(t for layout in shot.layers for t in layout.texts).items():
         left, right = _centred(row, k)
@@ -1762,15 +1787,22 @@ def test_game_painter_uses_menu_sprites_only_with_hd(edition):
     assert isinstance(render.GamePainter(edition, hd=True).sprites, render.MenuSprites)
 
 
-def test_title_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edition):
+def test_menu_screen_draws_fine_figures_and_a_match_lets_the_menu_sheets_go(edition):
+    """메뉴 화면(대진 소개, 제목에는 2026-11-27부터 캐릭터가 없다)은 세밀 그림 시트로 그리고, 판 화면이 되면 놓는다."""
     from ministry_fighter.flow import Game
+    from ministry_fighter.progress import Progress
+    from ministry_fighter.tournament import Tournament
     from tools.dev_ministry_fighter_balance import SeededDice
 
-    game = Game(edition, dice=SeededDice(0))
+    team = ("climate", "defense", "climate")
+    game = Game(edition, Progress(tournament=Tournament(team, (("defense", "climate", "defense"),) * 4, 0)),
+                dice=SeededDice(0))
     game.show(True)
+    game._versus()
+    assert game.mode == "versus"
     fine, dots = render.GamePainter(edition, hd=True), render.GamePainter(edition)
     assert not np.array_equal(rgb(fine.frame(game, 3)), rgb(dots.frame(game, 3)))
-    assert fine.sprites.menu_count() == 2                                           # 제목 양옆 두 사람
+    assert fine.sprites.menu_count() == 2                                           # 대진 소개의 두 사람
     game.free_match("climate", "defense", "cpu", "normal")
     fine.frame(game, 3)
     assert fine.sprites.menu_count() == 0                                           # 판 화면에서는 놓는다
@@ -2162,3 +2194,137 @@ def test_shaded_picture_is_one_colour_and_cached(edition, shipped):
     solid = rgba_alpha(image) == 255
     assert solid.any() and (rgb(image)[solid] == color("#14121C")).all()
     assert painter.picture("art:budget") is not image
+
+
+# ── 첫판 이야기 그리기(4판 대회·첫판 이야기 계획 과제 6) ──
+
+@pytest.fixture(scope="module")
+def shipped_prologue(shipped):
+    from ministry_fighter import prologue
+    return prologue.load_prologue(DATA, shipped.roll_call)
+
+
+def _prologue_game(edition, shipped, story, captain="climate"):
+    from ministry_fighter.flow import Game
+    game = Game(edition, opening=shipped, prologue=story)
+    game.prologue_captain = captain
+    game._go("prologue")
+    return game
+
+
+def test_prologue_frame_paints_with_and_without_the_picture(edition, shipped, shipped_prologue):
+    """그림이 있어도 없어도(경로가 빠진 자료) 첫판 이야기 화면을 오류 없이 그리고, 그림이 있으면 그 그림이 보인다."""
+    from dataclasses import replace
+    from ministry_fighter import prologue
+    frames = {}
+    for label, story in (("with", shipped_prologue), ("without", replace(shipped_prologue, pictures={}))):
+        painter, game = render.GamePainter(edition, shipped, prologue=story), _prologue_game(edition, shipped, story)
+        for motion in (True, False):
+            for tick in (0, 100, 300, prologue.LENGTH - 1):
+                game.clock = tick
+                image = painter.frame(game, 2, motion=motion)
+                assert (image.width(), image.height()) == (VIEW_W * 2, VIEW_H * 2)
+        game.clock = 100
+        frames[label] = painter.frame(game, 2)
+        game.clock = 450
+        frames[label + "_cut2"] = painter.frame(game, 2)
+    assert np.abs(rgb(frames["with"]).astype(int) - rgb(frames["without"]).astype(int)).mean() > 5
+    assert np.abs(rgb(frames["with_cut2"]).astype(int) - rgb(frames["with"]).astype(int)).mean() > 5     # 셋째 대사 틱엔 2컷(설계 6.7)
+
+
+def test_prologue_preloads_both_cuts(edition, shipped, shipped_prologue):
+    """두 컷(설계 6.7): 이야기 첫 틱에 1컷을 그리면서 2컷도 다른 스레드에서 미리 푼다(둘째 대사 틱에 풀면 16ms를 넘는다)."""
+    painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
+    game = _prologue_game(edition, shipped, shipped_prologue)
+    game.clock = 0
+    painter.frame(game, 1)
+    held = set(painter.loading()) | set(painter._pictures)
+    assert {"prologue:climate", "prologue:climate_2"} <= held
+
+
+def test_every_prologue_line_fits_at_scales_3_to_6(shipped_prologue):
+    """설계 6.2 '엔딩과 같은 시험': 스무 명 × 세 줄이 실제 글꼴(render.text_rect)로 배율 3~6에서 화면 안에 든다."""
+    from ministry_fighter import prologue, prologue_scenes
+    for k in (3, 4, 5, 6):
+        for captain in shipped_prologue.lines:
+            for index in range(prologue.LINES):
+                tick = (prologue.line_start(index) + prologue.line_start(index + 1)) // 2
+                shot = prologue_scenes.scene(shipped_prologue, captain, tick)
+                for text in (t for layout in shot.layers for t in layout.texts):
+                    x, _, width, _ = render.text_rect(text, k)
+                    assert 0 <= x and x + width <= VIEW_W * k, (k, captain, text.text)
+
+
+def test_leaving_the_prologue_forgets_its_picture(edition, shipped, shipped_prologue):
+    painter = render.GamePainter(edition, shipped, prologue=shipped_prologue)
+    game = _prologue_game(edition, shipped, shipped_prologue)
+    from ministry_fighter import prologue
+    for tick in (0, 1, 2, prologue.CUT_AT + 6):                                   # 끝 틱은 두 컷이 겹쳐 보이는 때
+        game.clock = tick
+        painter.frame(game, 1)
+    assert painter.picture_cache_size() == 2                                      # 주장 그림 두 컷만 둔다(설계 6.7)
+    game._go("title")
+    painter.frame(game, 2)
+    assert painter.picture_cache_size() == 4                                      # 제목 화면 로고 둘·바탕·띠만(이야기 그림은 버림)
+    assert not [name for name in painter.loading() if name.startswith("prologue:")]
+
+
+# ── 달리기 점프 잔상(2026-11-28 설계): 몸 뒤 대표색, 물 무대는 수면 위만 ──
+
+def _run_jump_match(edition, air_ticks: int) -> Match:
+    climate = edition.characters["climate"]
+    game = Match(climate, climate, intro=False)
+    for direction in (6, 5, 6, 9, 9, 9, 9, 9) + (5,) * (air_ticks - 1):
+        game.step(inputs.hold(direction), InputFrame())
+    assert game.fighters[0].run_jumping() and len(game.fighters[0].trail) == min(air_ticks, 10)
+    return game
+
+
+def _no_ghosts(monkeypatch) -> None:
+    monkeypatch.setattr(hud, "run_jump_ghosts", lambda fighter, motion=True: ())
+
+
+@pytest.mark.parametrize("hd, k", [(True, 3), (False, 3), (False, 1)])
+def test_run_jump_paints_accent_ghosts_behind_the_body(edition, hd, k, monkeypatch):
+    game = _run_jump_match(edition, 15)
+    me = game.fighters[0]
+    scene = render.ScenePainter(edition, hd=hd)
+    paint = (lambda: scene.paint(game)) if k == 1 else (lambda: scene.paint_scaled(game, k))
+    lit = rgb(paint()).astype(int)
+    _no_ghosts(monkeypatch)
+    plain = rgb(paint()).astype(int)
+    changed = np.any(lit != plain, axis=2)
+    assert changed.sum() > 20 * k * k
+    accent = np.array(color(me.character.accent))
+    nearer = np.abs(lit[changed] - accent).sum(axis=1) < np.abs(plain[changed] - accent).sum(axis=1)
+    assert nearer.mean() > 0.9                            # 바뀐 화소는 대표색 쪽으로 물든다
+    body_x = render.screen_x(game, me.x) * k
+    assert np.flatnonzero(changed.any(axis=0)).mean() < body_x      # 오른쪽을 보고 뛰니 잔상은 몸 뒤(왼쪽)
+
+
+@pytest.mark.parametrize("hd, k", [(True, 3), (False, 1)])
+def test_run_jump_ghost_is_clipped_at_the_water_line(edition, hd, k, monkeypatch):
+    game = _run_jump_match(edition, 4)                    # 3틱 전 잔상은 첫 공중 틱(발이 수면 아래 1도트)
+    scene = render.ScenePainter(edition, hd=hd)
+    paint = (lambda: scene.paint(game, arena="river")) if k == 1 else (lambda: scene.paint_scaled(game, k, arena="river"))
+    lit = rgb(paint())
+    _no_ghosts(monkeypatch)
+    plain = rgb(paint())
+    changed = np.any(lit != plain, axis=2)
+    surface = (GROUND_Y - edition.arenas["river"].wade.depth) * k
+    assert changed[:surface].sum() > 0 and changed[surface:].sum() == 0
+
+
+@pytest.mark.parametrize("hd", [True, False])
+def test_run_jump_ghost_tints_are_reused_on_the_scaled_screen(edition, hd, monkeypatch):
+    """최종 검토 I1: 키운 화면의 장은 부를 때마다 새로 만들어지므로 잔상 실루엣은 장 이름(캐릭터·동작·장·방향·배율·색)으로
+    담아 둔다. 같은 틱을 다시 그리면 실루엣을 새로 칠하지 않는다."""
+    game = _run_jump_match(edition, 15)
+    scene = render.ScenePainter(edition, hd=hd)
+    scene.paint_scaled(game, 3)
+    calls = []
+    real = render.silhouette
+    monkeypatch.setattr(render, "silhouette", lambda frame, color: calls.append(color) or real(frame, color))
+    scene.paint_scaled(game, 3)
+    accent = game.fighters[0].character.accent
+    assert accent not in calls

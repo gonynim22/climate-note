@@ -184,6 +184,6 @@
   "versus": "versus.png",
   "ink": "ink.png",
   "sparkle": "sparkle.png",
-  "group": "group.png"
+  "group": "group.png", "title_backdrop": "title_backdrop.png", "title_band": "title_band.png"
  }
 }

@@ -13,7 +13,7 @@ STAGES = ("assembly", "sejong", "parade", "river", "gym", "cyber")
 _FIGHTING = ("fight", "paused", "movelist")
 MODES = {
     "opening": "title", "title": "title", "confirm_new": "title", "notice": "title", "unlocked": "title",
-    "endings": "title", "pick": "pick", "versus": "versus", "evolve": "evolve", "ending": "ending",
+    "endings": "title", "pick": "pick", "prologue": "pick", "versus": "versus", "evolve": "evolve", "ending": "ending",
     "champion": "ending", "result": None, "fight": None, "paused": None, "movelist": None,
 }
 

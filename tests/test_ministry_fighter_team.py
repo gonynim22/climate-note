@@ -26,7 +26,7 @@ def tick(bout: TeamBout, count: int = 1) -> None:
 
 def fighting(bout: TeamBout) -> TeamBout:
     """등장을 지나 겨루는 상태로."""
-    for _ in range(300):
+    for _ in range(600):                              # 무대 변신 + 보스 말풍선(305틱) + 등장
         if bout.match.phase == "fight":
             return bout
         tick(bout)
@@ -351,4 +351,32 @@ def test_evolve_prelude_only_on_the_first_round():
     tick(bout)
     assert boss.shown.id == "boss_budget"
     finish_round(bout, left=True)
+    assert bout.match.prelude is None
+
+
+# ── 보스 말풍선(보스 말풍선 설계 5.1절, 2026-11-27) ──
+BOSS_TALK = ((1, "이 대회의 마지막 결재는 제가 합니다."), (0, "복지 예산부터 결재요!"))
+
+
+def _boss_bout(evolve: bool):
+    from ministry_fighter import content as content_module
+    edition = content_module.load_edition(DATA)
+    return TeamBout(edition.fighters, (("welfare", "defense", "climate"), ("boss_budget",)), recover=(True, False),
+                    rivals=edition.rivals, evolve=edition.characters["budget"] if evolve else None, talk=BOSS_TALK)
+
+
+def test_boss_talk_after_evolve_on_the_first_round():
+    show = _boss_bout(evolve=True).match.prelude
+    assert show.kind == "evolve" and show.base.id == "budget" and show.speakers == BOSS_TALK and show.length == 305
+
+
+def test_boss_talk_without_evolve_on_retry():
+    show = _boss_bout(evolve=False).match.prelude
+    assert show.kind == "talk" and show.speakers == BOSS_TALK and show.length == 200
+
+
+@pytest.mark.parametrize("evolve", [True, False])
+def test_boss_talk_only_on_the_first_round(evolve):
+    bout = _boss_bout(evolve)
+    finish_round(bout, left=True)                        # 첫 사람이 지고 둘째 사람이 나온다
     assert bout.match.prelude is None

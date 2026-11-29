@@ -19,7 +19,8 @@ from pathlib import Path
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter
 
-from ministry_fighter import content, ending_scenes, evolution, hud, opening_scenes, screens
+from ministry_fighter import content, ending_scenes, evolution, hud, opening_scenes, prologue_scenes, screens
+from ministry_fighter.prologue import PREFIX as PROLOGUE_PREFIX
 from ministry_fighter.content import Arena, Edition, Sheet, Wade
 from ministry_fighter.hud import TEXT_AGAIN, TEXT_DRAW, TEXT_LOSE, TEXT_TIME, TEXT_WIN, Picture, Text  # noqa: F401 (창이 쓴다)
 from ministry_fighter.view_math import GLYPH, GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W, camera_x, glyph_pixels
@@ -253,6 +254,42 @@ def _paint_glow(painter: QPainter, frame: QImage, left: int, top: int, unit: int
             surface = (GROUND_Y - wade.depth) * unit
             painter.setClipRect(QRect(left - unit, top - unit, frame.width() + 2 * unit, max(0, surface - top + unit)))
         painter.drawImage(left - unit, top - unit, glow_outline(frame, unit))
+    finally:
+        painter.restore()
+
+
+GHOST_CACHE = 32    # 달리기 점프 잔상 실루엣을 담아 두는 수(넘치면 비운다. 한 점프에 장 수가 적어 틱마다 새로 칠하지 않는다)
+_ghost_tints: dict = {}
+
+
+def ghost_tint(key: tuple, frame, color: str) -> QImage:
+    """달리기 점프 잔상: 그 장의 실루엣을 대표색 한 색으로. 키운 화면의 장은 부를 때마다 새로 만들어지므로 장 이름
+    key(캐릭터·동작·장·방향·배율·그림 종류)와 색으로 담아 두고, 없을 때만 frame()으로 장을 꺼내 칠한다(최종 검토 I1)."""
+    found = _ghost_tints.get((key, color))
+    if found is None:
+        if len(_ghost_tints) >= GHOST_CACHE:
+            _ghost_tints.clear()
+        found = _ghost_tints[(key, color)] = silhouette(frame(), color)
+    return found
+
+
+def _paint_ghosts(painter: QPainter, fighter, place, unit: int, wade: Wade | None, motion: bool) -> None:
+    """달리기 점프 잔상(hud.run_jump_ghosts)을 몸 밑에 옅은 것부터 깐다. place(ghost)는 (장 이름, 장 꺼내기, 왼쪽, 위).
+    물 무대면 빛 테두리처럼 수면 줄 위로만."""
+    ghosts = hud.run_jump_ghosts(fighter, motion)
+    if not ghosts:
+        return
+    color = fighter.shown.accent
+    painter.save()
+    try:
+        for ghost in ghosts:
+            key, frame, left, top = place(ghost)
+            tint = ghost_tint(key, frame, color)
+            if wade is not None:
+                surface = (GROUND_Y - wade.depth) * unit
+                painter.setClipRect(QRect(left, top, tint.width(), max(0, surface - top)))
+            painter.setOpacity(ghost.alpha / 255)
+            painter.drawImage(left, top, tint)
     finally:
         painter.restore()
 
@@ -832,9 +869,20 @@ class ScenePainter:
     def _fighter(self, painter: QPainter, fighter, camera: int, wade: Wade | None = None, tick: int = 0,
                  motion: bool = True) -> None:
         atlas = self.atlases[fighter.shown.id]
-        origin_x, origin_y = atlas.origin(fighter.facing)
-        left, top = fighter.x // SUB - camera - origin_x, GROUND_Y - fighter.y // SUB - origin_y
-        frame = atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing)
+
+        def place(x: int, y: int, anim: str, index: int, facing: int) -> tuple:
+            origin_x, origin_y = atlas.origin(facing)
+            return atlas.frame(anim, index, facing), x // SUB - camera - origin_x, GROUND_Y - y // SUB - origin_y
+
+        frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
+
+        def ghost_place(g) -> tuple:
+            origin_x, origin_y = atlas.origin(g.facing)
+            return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, 1, "dot"),
+                    lambda: atlas.frame(g.anim, g.frame, g.facing),
+                    g.x // SUB - camera - origin_x, GROUND_Y - g.y // SUB - origin_y)
+
+        _paint_ghosts(painter, fighter, ghost_place, 1, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, 1, wade)
         if wade is None:
@@ -845,15 +893,29 @@ class ScenePainter:
     def _fighter_scaled(self, painter: QPainter, fighter, camera: int, k: int, fine: HdAtlas | None,
                         wade: Wade | None, tick: int, motion: bool) -> None:
         """k배 화면에 캐릭터 하나: 새 시트면 HdAtlas 장, 아니면 도트 장을 k배 해 같은 자리에."""
-        x, y = fighter.x // SUB - camera, GROUND_Y - fighter.y // SUB
-        if fine is not None:
-            frame = fine.frame(fighter.anim, fighter.anim_frame, fighter.facing, k)
-            left, top = fine.place(x, y, fighter.facing, k)
-        else:
-            atlas = self.atlases[fighter.shown.id]
-            origin_x, origin_y = atlas.origin(fighter.facing)
-            frame = upscale(atlas.frame(fighter.anim, fighter.anim_frame, fighter.facing), k)   # 키운 장은 쌓지 않는다
-            left, top = (x - origin_x) * k, (y - origin_y) * k
+        atlas = self.atlases[fighter.shown.id]
+
+        def place(x: int, y: int, anim: str, index: int, facing: int) -> tuple:
+            x, y = x // SUB - camera, GROUND_Y - y // SUB
+            if fine is not None:
+                return (fine.frame(anim, index, facing, k), *fine.place(x, y, facing, k))
+            origin_x, origin_y = atlas.origin(facing)
+            frame = upscale(atlas.frame(anim, index, facing), k)          # 키운 장은 쌓지 않는다
+            return frame, (x - origin_x) * k, (y - origin_y) * k
+
+        frame, left, top = place(fighter.x, fighter.y, fighter.anim, fighter.anim_frame, fighter.facing)
+
+        def ghost_place(g) -> tuple:                  # 장은 실루엣이 담겨 있지 않을 때만 꺼낸다
+            x, y = g.x // SUB - camera, GROUND_Y - g.y // SUB
+            if fine is not None:
+                left, top = fine.place(x, y, g.facing, k)
+                return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, k, "hd"),
+                        lambda: fine.frame(g.anim, g.frame, g.facing, k), left, top)
+            origin_x, origin_y = atlas.origin(g.facing)
+            return ((fighter.shown.id, g.anim, g.frame, g.facing >= 0, k, "dot"),
+                    lambda: upscale(atlas.frame(g.anim, g.frame, g.facing), k), (x - origin_x) * k, (y - origin_y) * k)
+
+        _paint_ghosts(painter, fighter, ghost_place, k, wade, motion)
         if hud.counter_glow(fighter, motion):
             _paint_glow(painter, frame, left, top, k, wade)
         if wade is None:
@@ -989,7 +1051,8 @@ def _warm_text() -> None:
 
 
 RECENT_ARTS = 3                          # GamePainter가 기억하는 일러스트 캐릭터 수(선택 화면에서 커서로 훑는 동안)
-LOGOS = ("logo_title", "logo_year")      # 오프닝이 끝나도 남기는 그림(제목 화면 로고)
+# 오프닝이 끝나도 남기는 그림: 제목 화면 로고 둘과 제목 바탕·얼굴 띠(제목 명단 띠 2026-11-27)
+KEEP_AFTER_OPENING = ("logo_title", "logo_year", "title_backdrop", "title_band")
 
 
 _UNDECODABLE: set = set()                # app_error에 이미 남긴, 파일은 있는데 풀지 못한 그림
@@ -1022,12 +1085,14 @@ class GamePainter:
     키운 뒤, 그 위에 screens.layers의 층을 칠한다. 자료를 읽지 못했으면(edition None) 안내 화면만 그린다.
     """
 
-    def __init__(self, edition: Edition | None, opening=None, ending=None, *, hd: bool = False):
+    def __init__(self, edition: Edition | None, opening=None, ending=None, *, prologue=None, hd: bool = False):
         """opening은 오프닝 자료(opening.Opening, 없으면 None: 오프닝 그림·제목 로고를 그리지 않는다), ending은 엔딩
-        자료(ending.Ending, 없으면 None). hd면 판 화면의 캐릭터와 메뉴·오프닝·엔딩의 몸 그림·얼굴 칸을 새 그림으로 그린다."""
+        자료(ending.Ending, 없으면 None), prologue는 첫판 이야기 자료(prologue.Prologue, 없으면 None). hd면 판 화면의
+        캐릭터와 메뉴·오프닝·엔딩의 몸 그림·얼굴 칸을 새 그림으로 그린다."""
         self.edition = edition
         self.opening = opening if edition is not None else None
         self.ending = ending if edition is not None else None
+        self.prologue = prologue if edition is not None else None
         self.scene = ScenePainter(edition, hd=hd) if edition is not None else None
         self.sprites = MenuSprites(edition) if edition is not None and hd else None
         self._arts: dict = {}                # 캐릭터 → 읽은 일러스트(못 읽으면 None). 최근 RECENT_ARTS 캐릭터만, 오래된 것부터
@@ -1078,12 +1143,20 @@ class GamePainter:
             self._loading[name] = self._loader.submit(_decoded, path)
 
     def _keep_captain(self, captain: str) -> None:
-        """엔딩 그림은 공통 셋과 지금 주장 한 장(예고가 있으면 예고 그림 한 장 더)만 둔다(엔딩 설계 8절): 엔딩 모음에서 주장을 바꿔 다시 보면 앞 주장의
+        """엔딩 그림은 공통 넷과 지금 주장 한 장(예고가 있으면 예고 그림 한 장 더)만 둔다(엔딩 설계 8절): 엔딩 모음에서 주장을 바꿔 다시 보면 앞 주장의
         그림을 버리고 풀던 것은 취소한다."""
         keep = f"ending:captain_{captain}"
         for name in [name for name in self._pictures if name.startswith("ending:captain_") and name != keep]:
             del self._pictures[name]
         for name in [name for name in self._loading if name.startswith("ending:captain_") and name != keep]:
+            self._loading.pop(name).cancel()
+
+    def _forget_prologue(self) -> None:
+        """첫판 이야기 그림은 이야기 화면에서만 둔다: 다른 화면이 되면 곧바로 버리고 풀던 것은 취소한다(한 장뿐이라 로고 둘보다
+        적어 forget_opening의 '로고보다 많으면' 규칙에 바로 걸리지 않는다)."""
+        for name in [name for name in self._pictures if name.startswith(PROLOGUE_PREFIX)]:
+            del self._pictures[name]
+        for name in [name for name in self._loading if name.startswith(PROLOGUE_PREFIX)]:
             self._loading.pop(name).cancel()
 
     def loading(self) -> tuple:
@@ -1102,11 +1175,13 @@ class GamePainter:
             return next((entry.art for entry in entries if entry.id == ident), None)
         if name.startswith("ending:"):
             return self.ending.pictures.get(name[len("ending:"):]) if self.ending is not None else None
+        if name.startswith(PROLOGUE_PREFIX):
+            return self.prologue.pictures.get(name[len(PROLOGUE_PREFIX):]) if self.prologue is not None else None
         return self.opening.pictures.get(name) if self.opening is not None else None
 
     def forget_opening(self) -> None:
-        """오프닝 그림을 버린다(제목 화면이 쓰는 로고 둘만 남긴다)."""
-        self._pictures = {name: image for name, image in self._pictures.items() if name in LOGOS}
+        """오프닝 그림을 버린다(제목 화면이 쓰는 KEEP_AFTER_OPENING만 남긴다)."""
+        self._pictures = {name: image for name, image in self._pictures.items() if name in KEEP_AFTER_OPENING}
         for future in self._loading.values():
             future.cancel()                                          # 이미 풀고 있는 것은 끝난 뒤 버려진다
         self._loading = {}
@@ -1151,6 +1226,11 @@ class GamePainter:
         if (game.mode == "ending" and self.ending is not None and self.scene is not None
                 and getattr(game, "ending_captain", None) in self.ending.captains):
             return self._ending_frame(game, k, motion)
+        if (game.mode == "prologue" and self.prologue is not None and self.scene is not None
+                and getattr(game, "prologue_captain", None) in self.prologue.lines):
+            return self._prologue_frame(game, k, motion)
+        if self.prologue is not None:
+            self._forget_prologue()
         if game.mode == "evolve" and self.edition is not None:
             wanted = evolution.pictures(self.edition, game.evolving)
             shaded = evolution.shaded(self.edition, game.evolving)
@@ -1158,7 +1238,7 @@ class GamePainter:
                 self.picture(wanted[game.clock])
             elif game.clock < len(wanted) + len(shaded):         # 그림자 둘도 그림자 단계 전에 한 틱에 하나씩 만든다
                 self.picture(shaded[game.clock - len(wanted)], screens.EVOLVE_SHADE)
-        elif game.mode != "endings" and self.picture_cache_size() > len(LOGOS):   # 엔딩 모음에서는 다시 볼 그림을 둔다
+        elif game.mode != "endings" and self.picture_cache_size() > len(KEEP_AFTER_OPENING):   # 엔딩 모음은 다시 볼 그림을 둔다
             self.forget_opening()
         match = game.match
         on_stage = self.scene is not None and match is not None and game.mode in _ON_STAGE
@@ -1198,12 +1278,26 @@ class GamePainter:
         return self._scene_frame(game, k, motion, shot)
 
     def _ending_frame(self, game, k: int, motion: bool) -> QImage:
-        """엔딩 한 장: 장면 그림(넷과 예고 한 장)을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
+        """엔딩 한 장: 장면 그림(다섯과 예고 한 장)을 다른 스레드에서 미리 풀고(처음 쓰는 장면 ②는 9초 뒤), ending_scenes의 장면 위에
         screens의 층(건너뛰기 안내)을 칠한다."""
         self._keep_captain(game.ending_captain)
         self.load_ahead(ending_scenes.pictures(game.ending_captain))
         sizes = self.opening.sizes if self.opening is not None else None
         shot = ending_scenes.scene(self.ending, self.edition, game.ending_captain, game.clock, motion, sizes=sizes)
+        image = self._scene_frame(game, k, motion, shot)
+        painter = QPainter(image)
+        try:
+            paint_layers(painter, screens.layers(game), k, self.atlases, self.art, self.picture, self.sprites,
+                         battle=self.scene)
+        finally:
+            painter.end()
+        return image
+
+    def _prologue_frame(self, game, k: int, motion: bool) -> QImage:
+        """첫판 이야기 한 장(4판 대회·첫판 이야기 설계 6.2): 주장 그림을 다른 스레드에서 미리 풀고, prologue_scenes의 장면 위에
+        screens의 층(건너뛰기 안내)을 칠한다. 이야기를 벗어나면 그 그림을 곧바로 버린다(_forget_prologue)."""
+        self.load_ahead(prologue_scenes.pictures(game.prologue_captain))
+        shot = prologue_scenes.scene(self.prologue, game.prologue_captain, game.clock, motion)
         image = self._scene_frame(game, k, motion, shot)
         painter = QPainter(image)
         try:

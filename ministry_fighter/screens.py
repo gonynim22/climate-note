@@ -12,7 +12,7 @@ layers(game)이 지금 화면에 칠할 층(hud.Layout)을 차례로 낸다. 앱
 """
 import math
 
-from ministry_fighter import evolution, hud, inputs, labels, movelist
+from ministry_fighter import evolution, hud, inputs, keymap, labels, movelist
 from ministry_fighter.flow import PICK_COLUMNS
 from ministry_fighter.hud import (FACE_BG, FACE_BG_TOP, GOLD, INK, PLATE, PLATE_LIGHT,
                                   WHITE, Art, Box, EffectCell, Figure, Layout, Picture, Portrait, Text, frame_boxes)
@@ -21,8 +21,17 @@ from ministry_fighter.view_math import ART_PX_PER_DOT, GROUND_Y, VIEW_H, VIEW_W,
 DIM = "#141c38"                                   # 아래를 가라앉히는 색
 PAUSE_ALPHA, PICK_ALPHA, VERSUS_ALPHA, RESULT_ALPHA, NOTICE_ALPHA, CONFIRM_ALPHA = 215, 170, 110, 120, 170, 150
 LOCKED, LOCKED_SHAPE = "#2f3552", "#4a5275"       # 아직 없는 자리·빈 자리(`?`)
-TITLE_PAIR = ("climate", "defense")                                     # 제목 화면 양옆(기준 캐릭터와 첫 승인 캐릭터)
-LOGO_BOX, YEAR_BOX = (42, 7, 140, 26), (92, 33, 40, 10)                 # 제목 판(40, 6, 144, 38) 안의 로고·연도 상자(오프닝 끝과 같다)
+LOGO_BOX, YEAR_BOX = (62, 18, 100, 25), (95, 41, 34, 10)               # 제목 로고·연도 상자(오프닝 끝과 같다, 제목 명단 띠 설계 4절)
+# 제목 명단 띠(설계 2026-11-27 4절): 바탕·띠는 오프닝 그림(tools/dev_ministry_fighter_title_art.py, 1도트 = BAND_SCALE px).
+BAND_SCALE, BAND_LEN, BAND_H = 6, 260, 18          # 띠 그림 배율, 화면에 그리는 띠 길이·높이(도트)
+BAND_Y, BAND_ANGLE = (8, 112), -8.0                # 위·아래 띠의 가운데 y(화면 가운데 x에서), 기울기(시계 방향 도)
+BAND_CYCLE, BAND_TICKS = 320, 2400                 # 스무 명 한 바퀴(도트)와 그 틱(40초)
+WHEEL_Y = {-2: 54, -1: 60, 0: 67, 1: 85, 2: 92}    # 회전식 메뉴: 고른 줄에서 떨어진 칸 → 글자 y(실제 글꼴 높이로 배율 3~8에서 띠 사이)
+WHEEL_PX = {0: 9, 1: 5, 2: 4}
+WHEEL_COLORS = {0: GOLD, 1: WHITE, 2: "#9aa3c0"}
+WHEEL_TOP = 54                                     # 메뉴 맨 위(고른 줄 밑 설명은 2026-11-28 사용자 "너무 글자가 많아"로 뺐다)
+WHEEL_SLIDE = 6                                    # 줄을 옮긴 뒤 줄들이 새 자리로 옮겨 가는 틱
+TITLE_HINT_X, TITLE_HINT_Y, TITLE_HINT_PX = 222, 120, 4     # 안내(오른쪽 맞춤, 아래 띠 밑)
 MIDDLE = VIEW_W // 2
 IDLE_TICKS, WIN_TICKS, REST_TICKS = 5, 5, 10      # 몸 그림의 장을 넘기는 틱(대전 중의 서 있기·이김·숨 고르기와 같다)
 
@@ -57,6 +66,7 @@ def _mirrored(rows: tuple) -> tuple:
 _ARROWS = {"r": ("..#..", "...#.", "#####", "...#.", "..#.."), "dr": ("#....", ".#...", "..#.#", "...##", "..###")}
 _ARROWS.update(d=_turned(_ARROWS["r"]), l=_mirrored(_ARROWS["r"]), dl=_mirrored(_ARROWS["dr"]))
 _ARROWS["u"] = _turned(_ARROWS["l"])
+_ARROWS["ur"] = tuple(reversed(_ARROWS["dr"]))     # ↗(달리기 점프 줄)
 _MOTION_KEYS = {"qcf": ("d", "dr", "r"), "qcb": ("d", "dl", "l"), "charge_up": ("r", "d", "r"), "launch": ("r", "d", "r"),
                 "super": ("d", "dr", "r")}       # charge_up(솟구치는 기술)·launch(올려치기)는 같은 →↓→ 묶음(모으기는 없앴다)
 # 종류 아이콘 7×7(시안 output/design/ministry-fighter-movelist-20261120의 BMP)
@@ -109,7 +119,8 @@ def scene_options(game) -> dict:
     결과를 보인다. 1대1은 None). TeamBout.decided는 끝내는 판이 끝난 그 틱에 정해진다."""
     bout = game.bout
     decided = bout.decided if bout is not None else None
-    return {"marks": game.hud_marks(), "again": game.kind == "free", "final": bout is None or decided is not None,
+    again = _named(game, hud.TEXT_AGAIN_KEYS) if game.kind == "free" else False     # 바꾼 장비 약 키 이름
+    return {"marks": game.hud_marks(), "again": again, "final": bout is None or decided is not None,
             "outcome": decided}
 
 
@@ -185,14 +196,6 @@ class _Layer:
         for left, top, width, height in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)):
             self.box(left, top, width, height, color, alpha)
 
-    def menu(self, lines: list, picked: int, *, top: int, px: int, step: int, minimum: int) -> None:
-        """가운데 판에 줄을 세운다. 고른 줄은 ▶와 금색."""
-        widest = max((text_width(f"▶ {line}", px) for line in lines), default=0)
-        self.centered_panel(top, max(minimum, widest + 12), 6 + step * len(lines))
-        for index, line in enumerate(lines):
-            here = index == picked
-            self.text(MIDDLE, top + 4 + index * step, f"▶ {line}" if here else line, px, color=GOLD if here else WHITE)
-
     def picture(self, box: tuple, name: str, **options) -> None:
         self.pictures.append(Picture(*box, name, **options))
 
@@ -232,34 +235,66 @@ def _sentences(words: str) -> list:
     return [f"{part}." for part in parts[:-1]] + parts[-1:]
 
 
-# ── 제목 ──
-def title_pair(roster: tuple) -> tuple:
-    """제목 화면 양옆의 두 캐릭터: 기준 둘(TITLE_PAIR)이 명단에 있으면 그 둘, 아니면 명단의 첫·끝(명단이 늘어도 그대로)."""
-    if all(ident in roster for ident in TITLE_PAIR):
-        return TITLE_PAIR
-    return roster[0], roster[-1]
+# ── 제목(제목 명단 띠 설계 2026-11-27) ──
+def title_backdrop(layer: _Layer, clock: int, motion: bool) -> None:
+    """제목 바탕(빨강·파랑 사선, 화면 가득)과 얼굴 띠 둘. 띠는 그림을 BAND_ANGLE만큼 돌려 그리고 source 창을 옮겨 흐르게 한다:
+    위 띠는 왼쪽, 아래 띠는 오른쪽으로 BAND_TICKS틱에 한 바퀴. 움직임 끄기면 멈춘다. 오프닝 마지막 장면도 clock 0으로 부른다."""
+    layer.picture((0, 0, VIEW_W, VIEW_H), "title_backdrop")
+    shift = (clock * BAND_CYCLE / BAND_TICKS) % BAND_CYCLE if motion else 0.0
+    for y, offset in zip(BAND_Y, (shift, (BAND_CYCLE - shift) % BAND_CYCLE)):
+        layer.picture((MIDDLE - BAND_LEN / 2, y - BAND_H / 2, BAND_LEN, BAND_H), "title_band", angle=BAND_ANGLE,
+                      source=(offset * BAND_SCALE, 0, BAND_LEN * BAND_SCALE, BAND_H * BAND_SCALE))
+
+
+def band_edges(x: float) -> tuple:
+    """x에서 (위 띠 아래 가장자리, 아래 띠 위 가장자리, 아래 띠 아래 가장자리)의 도트 y(띠는 오른쪽이 올라간다)."""
+    lean = (x - MIDDLE) * math.tan(math.radians(-BAND_ANGLE))
+    half = BAND_H / 2 / math.cos(math.radians(BAND_ANGLE))
+    return BAND_Y[0] - lean + half, BAND_Y[1] - lean - half, BAND_Y[1] - lean + half
+
+
+def _wheel_progress(game) -> tuple:
+    """(줄을 옮긴 방향, 옮겨 간 정도 0~1). 움직임 끄기·제목이 아닌 화면·지난 시각이거나, 그 뒤 메뉴가 바뀌었으면(설정을
+    열고 닫음 등) 다 옮겨 간 것으로 본다."""
+    tick, step, index, settings = getattr(game, "menu_turn", (0, 0, 0, False))
+    fresh = index == game.menu_index and settings == game.settings_open and 0 <= game.clock - tick < WHEEL_SLIDE
+    if not step or not fresh or not game.motion or game.mode != "title":
+        return 0, 1.0
+    return step, (game.clock - tick) / WHEEL_SLIDE
+
+
+def _wheel(layer: _Layer, lines: list, picked: int, game) -> None:
+    """회전식 메뉴: 고른 줄은 가운데 크게(`▶ 줄 ◀`, 금색), 위아래로 두 칸까지 멀수록 작고 흐리게. 줄을 옮기면 WHEEL_SLIDE틱
+    동안 이전 자리에서 새 자리로 옮겨 간다."""
+    step, share = _wheel_progress(game)
+    big = picked if share >= 0.5 else picked - step          # 크게 그리는 줄은 언제나 하나(옮기는 앞 절반은 옛 줄)
+    for index, line in enumerate(lines):
+        slot = index - picked + step * (1 - share)
+        if abs(slot) > 2:
+            continue
+        low = math.floor(slot)
+        y = WHEEL_Y[low] if low == slot else WHEEL_Y[low] + (WHEEL_Y[low + 1] - WHEEL_Y[low]) * (slot - low)
+        near = 0 if index == big else min(2, max(1, abs(round(slot))))
+        words = f"▶ {line} ◀" if index == big else line
+        layer.text(MIDDLE, round(y), words, WHEEL_PX[near], color=WHEEL_COLORS[near])
 
 
 def _title(game) -> tuple:
     layer = _Layer()
-    left, right = title_pair(tuple(game.edition.characters))
-    layer.figure(34, GROUND_Y, left, "idle", _looped(game, left, "idle", IDLE_TICKS), 1)
-    layer.figure(190, GROUND_Y, right, "idle", _looped(game, right, "idle", IDLE_TICKS), -1)
-    layer.panel(40, 6, 144, 38)
-    layer.box(42, 8, 140, 1, PLATE_LIGHT)
+    title_backdrop(layer, game.title_ticks, game.motion)
     if game.opening is not None:                         # 오프닝 끝과 같은 로고(오프닝 설계 7.3)
         layer.picture(fit_box(LOGO_BOX, game.opening.sizes["logo_title"]), "logo_title")
         layer.picture(fit_box(YEAR_BOX, game.opening.sizes["logo_year"]), "logo_year")
     else:
-        layer.text(MIDDLE, 9, labels.GAME_NAME, 16)
-        layer.text(MIDDLE, 28, str(game.edition.year), 9, color=GOLD)
-    layer.text(MIDDLE, 47, labels.SUBTITLE, 6)
+        layer.text(MIDDLE, 18, labels.GAME_NAME, 16)
+        layer.text(MIDDLE, 38, str(game.edition.year), 9, color=GOLD)
     settings = game.settings_open                        # 설정(효과음 설계 4.2절): 메뉴 자리에 설정 세 줄
     lines = game.menu_labels() if settings else game.title_lines()
     picked = game.menu_index if game.mode == "title" else lines.index(labels.TITLE_NEW)
-    layer.menu(lines, picked, top=58, px=6, step=10 if len(lines) <= 5 else 8, minimum=76)   # 여섯 줄이면 좁혀 안내 위에 둔다
-    layer.text(MIDDLE, 114, labels.HINT_SETTINGS if settings else labels.HINT_TITLE, 5)
-    return (layer.done(),)
+    _wheel(layer, lines, picked, game)
+    layer.text(TITLE_HINT_X, TITLE_HINT_Y, _named(game, labels.HINT_SETTINGS if settings else labels.HINT_TITLE), TITLE_HINT_PX,
+               align="right")
+    return (layer.done(),) + _keys_layers(game)
 
 
 def _confirm_new(game) -> tuple:
@@ -303,7 +338,7 @@ def _pick(game) -> tuple:
         marks.text(x + shift + 3, y - 1, str(order + 1), 5, color=INK, outline=None)
     if seats <= GRID_CELLS:                     # 보스가 열린 연습 고르기는 다섯째 줄이 보스 칸이라 자리 판을 두지 않는다
         _slots(board, marks, pick)
-    hint = labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT
+    hint = _named(game, labels.PICK_HINT_FULL if pick.full else labels.PICK_HINT)
     board.text(TEAM_BAR[0] + TEAM_BAR[2] // 2, HINT_Y, hint, 5)
     character = game.edition.fighters[pick.entries[pick.cursor]]
     _panel(board, front, game, character)
@@ -427,10 +462,10 @@ def _result(game) -> tuple:
     if won:
         panel.panel(50, 4, 124, 56 + RESULT_ROOM)
         _result_mark(panel, "victory_small", "stamp_approve", 50, 4, 124)
-        panel.text(MIDDLE, 26 + RESULT_ROOM, f"{labels.stage_name(saved.stage - 1)} {labels.CLEARED}", 6)
+        panel.text(MIDDLE, 26 + RESULT_ROOM, f"{labels.stage_name(saved.stage - 1, saved.team_stages)} {labels.CLEARED}", 6)
         rival = labels.HIDDEN_RIVAL if saved.is_boss else _names(game, saved.opponent)   # 진화 장면 전에는 숨긴다
         panel.text(MIDDLE, 36 + RESULT_ROOM, f"{labels.NEXT_OPPONENT}: {rival}", 5, bold=False)
-        panel.text(MIDDLE, 47 + RESULT_ROOM, labels.RESULT_NEXT, 6, color=GOLD)
+        panel.text(MIDDLE, 47 + RESULT_ROOM, _named(game, labels.RESULT_NEXT), 6, color=GOLD)
         return scene.done(), panel.done()
     rival = labels.fighter_name(game.edition.fighters[saved.opponent[0]])
     left = [f"{labels.RIVALS_LEFT}: {_names(game, saved.remaining)}"] if saved.beaten else []   # 다시 겨룰 상대
@@ -447,7 +482,7 @@ def _result(game) -> tuple:
         here = index == game.menu_index
         panel.text(MIDDLE, 35 + RESULT_ROOM + 8 * (len(left) + len(hint)) + index * 9, f"▶ {line}" if here else line, 6,
                    color=GOLD if here else WHITE)
-    panel.text(MIDDLE, 114, labels.HINT_MENU, 5)
+    panel.text(MIDDLE, 114, _named(game, labels.HINT_MENU), 5)
     return scene.done(), panel.done()
 
 
@@ -462,7 +497,7 @@ def _champion(game) -> tuple:
     panel.panel(52, 6, 120, 34)
     panel.text(MIDDLE, 8, labels.CHAMPION, 15, color=GOLD)
     panel.text(MIDDLE, 28, f"{labels.SUBTITLE} {game.edition.year}", 5)
-    panel.text(MIDDLE, 114, labels.TO_TITLE, 5)
+    panel.text(MIDDLE, 114, _named(game, labels.TO_TITLE), 5)
     return scene.done(), panel.done()
 
 
@@ -477,14 +512,14 @@ def _unlocked(game) -> tuple:
     panel.panel(40, 8, 144, 34)
     panel.text(MIDDLE, 12, labels.UNLOCKED, 9, color=GOLD)
     panel.text(MIDDLE, 27, labels.UNLOCKED_HINT, 6)
-    panel.text(MIDDLE, 114, labels.TO_TITLE, 5)
+    panel.text(MIDDLE, 114, _named(game, labels.TO_TITLE), 5)
     return scene.done(), panel.done()
 
 
 def _notice(game) -> tuple:
     layer = _Layer()
     layer.dim(NOTICE_ALPHA)
-    lines = _sentences(game.notice)
+    lines = _sentences(_named(game, game.notice))
     px = 6 if all(text_width(line, 6) <= 196 for line in lines) else 5
     height = 16 + 12 * len(lines)
     top = (VIEW_H - height) // 2
@@ -507,8 +542,9 @@ def _paused(game) -> tuple:
         here = index == game.menu_index
         layer.text(MIDDLE, top + index * step, f"▶ {line}" if here else line, 9, color=GOLD if here else WHITE,
                    outline=None)
-    layer.text(MIDDLE, 104, labels.HINT_SETTINGS if settings else labels.MENU_HINT, 6, bold=False, outline=None)
-    return (layer.done(),)
+    layer.text(MIDDLE, 104, _named(game, labels.HINT_SETTINGS if settings else labels.MENU_HINT), 6, bold=False,
+               outline=None)
+    return (layer.done(),) + _keys_layers(game)
 
 
 def _movelist(game) -> tuple:
@@ -539,13 +575,13 @@ def _movelist(game) -> tuple:
         layer.box(10, top + 1, 7, 7, color)
         layer.bitmap(_ICONS[icon], 10, top + 1, ink)
         layer.text(21, top + 1, title, 6, "left", GOLD if here else WHITE, outline=None)
-    _keycap(layer, 10, 103, "u")
-    _keycap(layer, 20, 103, "d")
+    _keycap(layer, 10, 103, _move_cap(game, "up", "u"))
+    _keycap(layer, 20, 103, _move_cap(game, "down", "d"))
     layer.text(32, 105, labels.MOVES_PICK, 5, "left", MUTED, bold=False, outline=None)
-    layer.text(10, 114, labels.MOVES_HINT, 5, "left", MUTED, bold=False, outline=None)
+    layer.text(10, 114, _named(game, labels.MOVES_HINT), 5, "left", MUTED, bold=False, outline=None)
     layer.panel(*DETAIL_PANEL)
     if game.movelist_cursor == 0 or not rows:
-        _movelist_basics(layer, me)
+        _movelist_basics(layer, me, game)
     else:
         _movelist_detail(layer, game, me, rows[game.movelist_cursor - 1])
     return (layer.done(),)
@@ -587,17 +623,18 @@ def _movelist_detail(layer, game, me, entry) -> None:
         x += _tag(layer, x, TAGS_Y, tag) + 3
 
 
-def _movelist_basics(layer, me) -> None:
+def _movelist_basics(layer, me, game) -> None:
     """기본 조작: 공격 단추 넷(키·이름), 막기·달리기·빠지기·잡기, 강화판·이어 넣기·자세별 기본기."""
     layer.text(DETAIL_X, 7, labels.MOVES_BASICS, 8, "left", GOLD, outline=None)
     for index, button in enumerate(inputs.BUTTONS):
         x, y = DETAIL_X + index % 2 * 58, 21 + index // 2 * 12
-        _keycap(layer, x, y, labels.KEY_NAMES[button])
+        _keycap(layer, x, y, game.key_name(button))
         layer.text(x + 11, y + 1, labels.button_label(me.stance, button), 6, "left", outline=None)
-    lines = ((labels.BASIC_BLOCK, ("l", "/", "dl")), (labels.BASIC_RUN, ("r", "r")), (labels.BASIC_BACK, ("l", "l")),
-             (labels.BASIC_THROW, (labels.BASIC_NEAR, "r", "+", labels.KEY_NAMES["main_heavy"])))
+    lines = ((labels.BASIC_BLOCK, ("l", "/", "dl")), (labels.BASIC_RUN, ("r", "r")),
+             (labels.BASIC_RUN_JUMP, ("r", "r", "ur")), (labels.BASIC_BACK, ("l", "l")),
+             (labels.BASIC_THROW, (labels.BASIC_NEAR, "r", "+", game.key_name("main_heavy"))))
     for index, (name, keys) in enumerate(lines):
-        y = 47 + index * 12
+        y = 47 + index * 10                               # 다섯 줄(키 9도트 + 1도트 틈), 강화판 줄(97) 위에서 끝난다
         layer.text(DETAIL_X, y + 1, name, 6, "left", outline=None)
         x = 132
         for key in keys:
@@ -616,6 +653,61 @@ def _movelist_basics(layer, me) -> None:
     layer.text(DETAIL_X, 111, labels.BASIC_POSTURES, 5, "left", MUTED, bold=False, outline=None)
 
 
+def _named(game, template: str) -> str:
+    """문구 틀을 지금 키 이름으로(game.progress.keys, 없으면 기본 배치: 시험·체험판의 대역 game도 그린다)."""
+    keys = getattr(getattr(game, "progress", None), "keys", keymap.DEFAULT)
+    return keymap.fill(template, keys)
+
+
+def _move_cap(game, action: str, arrow: str) -> str:
+    """기술표 고르기 키: 이동 키가 방향키 그대로면 화살표 그림, 바꿨으면 그 키 이름(조작키 바꾸기)."""
+    default = dict(keymap.DEFAULT)[action]
+    return arrow if keymap.key_of(game.progress.keys, action) == default else game.key_name(action)
+
+
+# ── 조작키 화면(조작키 바꾸기 설계 2026-11-27 4절): 제목·멈춤 설정 위 ──
+KEYS_PANEL = (20, 12, 184, 104)                    # 판(x, y, w, h)
+KEYS_ROWS = (30, 43, 56, 69, 84)                   # 동작 네 줄과 기본값·돌아가기 줄의 y
+KEYS_COLUMNS = ((28, 74), (116, 162))              # (이름 x, 키 칸 x) 왼쪽·오른쪽 열
+KEY_CELL, KEY_BLINK = (20, 10), 30                 # 키 칸 크기, 기다리는 칸 `?` 깜빡임(틱)
+
+
+def _keys_layers(game) -> tuple:
+    if not getattr(game, "keys_open", False):
+        return ()
+    layer = _Layer()
+    layer.dim(CONFIRM_ALPHA)
+    layer.panel(*KEYS_PANEL)
+    left, top, width, _ = KEYS_PANEL
+    layer.text(left + width // 2, top + 5, labels.KEYS_TITLE, 7, color=GOLD)
+    for index, action in enumerate(keymap.ACTIONS):
+        row, column = divmod(index, 2)
+        name_x, cell_x = KEYS_COLUMNS[column]
+        y = KEYS_ROWS[row]
+        here = index == game.key_cursor
+        layer.text(name_x, y + 1, labels.KEY_ACTION_NAMES[action], 6, "left", GOLD if here else WHITE)
+        layer.box(cell_x, y, *KEY_CELL, INK)
+        waiting = game.binding == action
+        if not waiting:
+            layer.text(cell_x + KEY_CELL[0] // 2, y + 2, game.key_name(action), 6)
+        elif game.clock // KEY_BLINK % 2 == 0:
+            layer.text(cell_x + KEY_CELL[0] // 2, y + 2, "?", 6, color=GOLD)
+        if here:
+            layer.frame(name_x - 3, y - 2, cell_x + KEY_CELL[0] + 3 - (name_x - 3), KEY_CELL[1] + 4, GOLD)
+    for index, (words, (name_x, cell_x)) in enumerate(zip((labels.KEY_DEFAULTS, labels.MENU_BACK), KEYS_COLUMNS)):
+        here = game.key_cursor == len(keymap.ACTIONS) + index
+        middle = (name_x + cell_x + KEY_CELL[0]) // 2
+        layer.text(middle, KEYS_ROWS[4], words, 6, color=GOLD if here else WHITE)
+        if here:
+            layer.frame(name_x - 3, KEYS_ROWS[4] - 3, cell_x + KEY_CELL[0] + 3 - (name_x - 3), KEY_CELL[1] + 4, GOLD)
+    if game.binding is not None:
+        hint = labels.KEYS_REFUSED if game.clock < game.key_refused_until else labels.KEYS_WAITING
+    else:
+        hint = labels.KEYS_HINT_SCREEN
+    layer.text(left + width // 2, top + 89, hint, 5, color=GOLD if game.binding is not None else WHITE)
+    return (layer.done(),)
+
+
 def _keycap(layer, x: int, y: int, glyph: str) -> int:
     """9×9 키: 화살표(_ARROWS)는 5×5 도트 그림, 그 밖에는 5도트 글자(Z·X·A·S). 폭을 돌려준다."""
     layer.box(x, y, 9, 9, INK)
@@ -624,7 +716,7 @@ def _keycap(layer, x: int, y: int, glyph: str) -> int:
     if glyph in _ARROWS:
         layer.bitmap(_ARROWS[glyph], x + 2, y + 2, WHITE)
     else:
-        layer.text(x + 5, y + 2, glyph, 5, "center", WHITE, outline=None)
+        layer.text(x + 5, y + 2, "Sp" if glyph == "Space" else glyph, 5, "center", WHITE, outline=None)
     return 9
 
 
@@ -812,7 +904,7 @@ def _endings(game) -> tuple:
     width = text_width(line, 6) + 12
     marks.box(MIDDLE - width // 2, GALLERY_BAND_Y, width, 9, DIM, NAME_BAND_ALPHA)
     marks.text(MIDDLE, GALLERY_BAND_Y + 1, line, 6)
-    marks.text(MIDDLE, HINT_Y, labels.GALLERY_HINT, 5)
+    marks.text(MIDDLE, HINT_Y, _named(game, labels.GALLERY_HINT), 5)
     return board.done(), marks.done()
 
 
@@ -835,6 +927,16 @@ def _ending(game) -> tuple:
     return (layer.done(),)
 
 
+def _prologue(game) -> tuple:
+    """첫판 이야기 화면에서 screens가 내는 것은 건너뛰기 안내뿐이다(장면은 prologue_scenes가 낸다, 설계 6.3)."""
+    if not game.skip_hint:
+        return ()
+    layer = _Layer()
+    layer.text(VIEW_W - 4, HINT_Y, _named(game, labels.PROLOGUE_SKIP_TEXT), 5, "right")
+    return (layer.done(),)
+
+
 _SCREENS = {"title": _title, "confirm_new": _confirm_new, "pick": _pick, "versus": _versus, "result": _result,
             "champion": _champion, "notice": _notice, "paused": _paused, "movelist": _movelist,
-            "unlocked": _unlocked, "evolve": _evolve, "endings": _endings, "ending": _ending}
+            "unlocked": _unlocked, "evolve": _evolve, "endings": _endings, "ending": _ending,
+            "prologue": _prologue}

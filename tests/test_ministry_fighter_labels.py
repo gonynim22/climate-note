@@ -9,6 +9,12 @@ from ministry_fighter import content, inputs, labels
 DATA = Path(__file__).resolve().parent.parent / "ministry_fighter" / "data"
 
 
+
+def _k(text: str) -> str:
+    """키 이름 문구 틀을 기본 배치로 채운 글(조작키 바꾸기 2026-11-27: 화면은 Game.key_text로 채운다)."""
+    from ministry_fighter import keymap
+    return keymap.fill(text, keymap.DEFAULT)
+
 @pytest.fixture(scope="module")
 def climate():
     return content.load_edition(DATA).characters["climate"]
@@ -41,7 +47,7 @@ def test_specials_show_their_version_and_the_super_only_its_name(climate):
 
 
 def test_keys_hint_names_the_one_layout():
-    assert labels.KEYS_HINT == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
+    assert _k(labels.KEYS_HINT) == "방향키 이동 · A S Z X 공격 · Esc 멈춤"
 
 
 def test_labels_module_does_not_use_qt_or_random():
@@ -70,11 +76,11 @@ def test_screen_words_live_in_labels():
     assert (labels.CONFIRM_NEW, labels.ASK_NO, labels.ASK_YES) == ("지금 대회를 지우고 새로 시작할까요?", "아니오", "예")
     assert (labels.PICK_TEAM, labels.PICK_ORDER, labels.PICK_PRACTICE, labels.CAPTAIN) == (
         "세 명을 고르세요 · 첫째가 주장", "나가는 순서를 고르세요", "연습할 캐릭터를 고르세요", "주장")
-    assert (labels.RESULT_NEXT, labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT) == (
+    assert (_k(labels.RESULT_NEXT), labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT) == (
         "Z: 다음 상대", "다시 겨루기", "순서 바꾸기", "그만두기")
-    assert (labels.CHAMPION, labels.TO_TITLE) == ("우승!", "Z: 제목으로")
+    assert (labels.CHAMPION, _k(labels.TO_TITLE)) == ("우승!", "Z: 제목으로")
     assert labels.NOTICE_NEWER == "더 새로운 기후노트에서 저장한 대회라 열 수 없습니다."
-    assert labels.NOTICE_UNREADABLE == "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
+    assert _k(labels.NOTICE_UNREADABLE) == "저장한 대회를 읽지 못했습니다. Z: 새로 시작(읽지 못한 저장은 이름을 바꿔 남깁니다)"
     assert labels.NOTICE_KEEP_FAILED == "읽지 못한 저장을 옮기지 못해 시작할 수 없습니다."
     assert labels.STATUS_SAVE_FAILED == "저장하지 못했습니다"
 
@@ -83,7 +89,7 @@ def test_menu_words_moved_from_the_window_keep_their_text():
     from ministry_fighter import controllers
     assert (labels.MENU_TITLE, labels.MENU_RESUME, labels.MENU_MOVES, labels.MENU_RESTART) == (
         "멈춤", "계속하기", "기술표", "다시 겨루기")
-    assert (labels.MENU_HINT, labels.MOVES_HINT) == ("↑↓ 고르기 · Z 확인 · Esc 계속", "Z · X · Esc 돌아가기")
+    assert (_k(labels.MENU_HINT), _k(labels.MOVES_HINT)) == ("↑↓ 고르기 · Z 확인 · Esc 계속", "Z · X · Esc 돌아가기")
     assert labels.NOTICE_CONTENT == "게임 자료를 읽지 못했습니다."
     assert (labels.MENU_DUMMY, labels.MENU_TO_TITLE, labels.MENU_QUIT) == ("상대", "제목으로", "그만두기")
     assert labels.DUMMY_NAMES == {"stand": "가만히", "crouch": "앉기", "block": "막기", "jump": "점프",
@@ -100,12 +106,10 @@ def test_fighter_name_carries_the_boss_tag(climate):
 
 
 # ── 5단계 ② 과제 4: 회전 이름·보스 회전 문구 ──
-def test_stage_names_follow_team_stages(monkeypatch):
-    """회전 이름은 대회의 팀 회전 수(tournament.TEAM_STAGES)를 따른다(예전에는 문구 쪽에 따로 박혀 있었다)."""
-    from ministry_fighter import tournament
-    assert [labels.stage_name(stage) for stage in (0, 4, 5, 6)] == ["1회전", "5회전", "중간 보스", "최종 보스 · 예산 심의"]
-    monkeypatch.setattr(tournament, "TEAM_STAGES", 4)
-    assert [labels.stage_name(stage) for stage in (3, 4, 5)] == ["4회전", "중간 보스", "최종 보스 · 예산 심의"]
+def test_stage_names_follow_the_tournaments_team_stages():
+    """회전 이름은 그 대회의 세 명 팀 회전 수(Tournament.team_stages)를 따른다: 새 대회 넷, 2026-11-26 전 저장 다섯."""
+    assert [labels.stage_name(stage, 5) for stage in (0, 4, 5, 6)] == ["1회전", "5회전", "중간 보스", "최종 보스 · 예산 심의"]
+    assert [labels.stage_name(stage, 4) for stage in (3, 4, 5)] == ["4회전", "중간 보스", "최종 보스 · 예산 심의"]
 
 
 def test_a_lone_boss_is_never_called_a_team():

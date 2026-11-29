@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 
 from ministry_fighter.content import Character
 from ministry_fighter.fighter import HELD_TICKS, MAX_METER, Fighter
-from ministry_fighter import prelude as prelude_rules
+from ministry_fighter import prelude as prelude_rules, throws
 from ministry_fighter.inputs import InputFrame
 from ministry_fighter.prelude import Prelude
 from ministry_fighter.view_math import STAGE_W, SUB
@@ -149,6 +149,7 @@ class Match:
         self.round_ticks = ROUND_TICKS if round_ticks is None else round_ticks
         self._was_falling = False        # 지난 틱에 누가 넘어지는 중이었는가(_keep_apart)
         self._settling = False           # 넘어지며 겹친 몸을 천천히 떼는 중
+        self._carries: dict = {}         # 잡힌 쪽 자리 → [잡은 동작의 표, 붙든 틱, 잡힌 순간 (x, y), 붙드는 틱, 휘돌림]
         self.tick = 0                    # 지나간 모든 틱
         self.clock = 0                   # 겨룬 틱(등장·멈춤은 세지 않는다)
         self.phase = "intro" if any(intros) else "fight"
@@ -205,7 +206,10 @@ class Match:
                 fighter.step(_NEUTRAL)
             for was, fighter in zip(before, self.fighters):
                 self._note_landing(was, fighter)       # KO로 넘어지던 사람도 끝난 뒤에 쿵
+            self._carry_held()                         # 판을 끝낸 잡기도 붙들어 던진다(최종 검토 I1)
             self._keep_apart()
+            for fighter in self.fighters:
+                fighter.settle_trail()
             return
         self._fight(left_frame, right_frame)
 
@@ -262,7 +266,10 @@ class Match:
             if self.fighters[1 - side].state not in _COMBO_STATES:
                 self.combos[side] = 0
         self._carry()
+        self._carry_held()
         self._keep_apart(places)
+        for fighter in self.fighters:
+            fighter.settle_trail()                # 잔상 자리는 밀려난 뒤의 최종 자리(달리기 점프 최종 검토 I2)
         self._resolve_hits()
         self._move_shots()
         self.clock += 1
@@ -401,8 +408,10 @@ class Match:
             y = (max(box[1], body[1]) + min(box[3], body[3])) // (2 * SUB)
             if grab:
                 self._count(side, self._move_source(attacker), start=True)    # 잡기는 콤보의 첫 타격이다(보정 없음)
-                defender.take_throw(hit.damage, toward=attacker.facing, hold=attacker.move.hold or HELD_TICKS)
+                held = attacker.move.hold or HELD_TICKS
+                defender.take_throw(hit.damage, toward=attacker.facing, hold=held)
                 attacker.begin_toss()
+                self._begin_carry(attacker, defender, held)
             elif catcher and not blocked:
                 # 치면서 받는 동작(법 앞에 평등, 2026-11-22): 맞으면 받아넘김과 같은 마무리. 이어 넣었으면 콤보 보정을 받는다
                 dealt = combo_damage(hit.damage, self._count(side, self._move_source(attacker)))
@@ -443,6 +452,37 @@ class Match:
             target = attacker.x + attacker.facing * (attacker.stats.width + defender.stats.width) * SUB // 2
             step = max(-CARRY_STEP * SUB, min(CARRY_STEP * SUB, target - defender.x))
             defender.x += step
+
+    def _begin_carry(self, attacker: Fighter, defender: Fighter, hold: int) -> None:
+        """잡기·받아넘기기가 들어갔다(attacker는 이미 넘기는 동작): 놓을 때까지 defender를 손 앞에 붙든다."""
+        self._carries[self.fighters.index(defender)] = [self._move_source(attacker), 0, (defender.x, defender.y),
+                                                         hold, attacker.move.swing]
+
+    def _carry_held(self) -> None:
+        """붙든 상대를 잡은 쪽 손 앞(throws.carry_point)으로 옮긴다(잡기가 진짜 붙잡아 던지게, 2026-11-27).
+
+        잡은 쪽이 넘기는 동작을 그만두면(맞거나 끊기면) 따라가기를 멈춘다: 상대는 그 자리에서 남은 틱을 채우고 지금 규칙대로
+        넘어진다. 휘돌림이 아니면 공중에서 받힌 쪽의 높이는 한 틱에 CARRY_DROP까지만 내린다. 무대 밖으로는 옮기지 않는다.
+        """
+        for side, record in list(self._carries.items()):
+            defender, attacker = self.fighters[side], self.fighters[1 - side]
+            source, ticks, start, hold, swing = record
+            if (defender.state != "held" or attacker.state != "attack"
+                    or self._move_source(attacker) != source):
+                defender.lofted = False
+                del self._carries[side]
+                continue
+            record[1] = ticks = ticks + 1
+            head = attacker.stats.hurt_stand[3] * SUB
+            grip = (attacker.x + attacker.facing * throws.grip_distance(attacker.stats.width, defender.stats.width),
+                    throws.CARRY_LIFT)
+            x, y = throws.carry_point(ticks, hold, start, grip, center=attacker.x, swing=swing,
+                                      top=head + throws.SWING_TOP, back=-attacker.facing * 6 * SUB)
+            if not swing and y < defender.y:
+                y = max(y, defender.y - throws.CARRY_DROP)
+            defender.x = min(max(x, WALL * SUB), (STAGE_W - WALL) * SUB)
+            defender.y = y
+            defender.lofted = y > head
 
     def _move_source(self, attacker: Fighter) -> tuple:
         """attacker가 지금 하는 동작의 표(뜬 상대가 같은 동작의 다음 타격을 알아본다)."""
@@ -493,8 +533,10 @@ class Match:
     def _toss(self, catcher: Fighter, caught: Fighter, damage: int) -> None:
         """catcher의 받는 동작(counter)대로 caught를 붙들어 넘긴다. 받아넘김과 치면서 받는 동작의 타격이 함께 쓴다."""
         counter = catcher.move.counter
-        caught.take_throw(damage, toward=catcher.facing, hold=counter.hold or HELD_TICKS)
+        held = counter.hold or HELD_TICKS
+        caught.take_throw(damage, toward=catcher.facing, hold=held)
         catcher.begin_toss(counter.toss)
+        self._begin_carry(catcher, caught, held)
 
     def _reward(self, attacker: Fighter, defender: Fighter, damage: int, blocked: bool) -> None:
         """기력은 맞은 쪽 최대 체력에 대한 피해의 비율로 번다: 맞히면 ×1.5, 막히면 ×0.5, 맞은 쪽은 ×1(체력 100이면 피해 그대로)."""

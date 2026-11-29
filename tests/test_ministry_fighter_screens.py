@@ -27,11 +27,24 @@ THEIRS = (("defense", "climate", "defense"), ("climate", "defense", "defense"), 
           ("climate", "climate", "defense"), ("defense", "climate", "climate"))
 
 
+
+def _k(text: str) -> str:
+    """키 이름 문구 틀을 기본 배치로 채운 글(조작키 바꾸기 2026-11-27: 화면은 Game.key_text로 채운다)."""
+    from ministry_fighter import keymap
+    return keymap.fill(text, keymap.DEFAULT)
+
 @pytest.fixture(scope="module")
 def edition():
     return content.load_edition(DATA)
 
 
+from ministry_fighter import keymap  # noqa: E402
+
+# 바꾼 배치(조작키 바꾸기 시험): WASD 이동, J·K 장비 약·강, U·I 몸 약·강
+REBOUND = keymap.DEFAULT
+for _action, _vk in (("up", 0x57), ("left", 0x41), ("down", 0x53), ("right", 0x44), ("main_light", 0x4A),
+                     ("main_heavy", 0x4B), ("sub_light", 0x55), ("sub_heavy", 0x49)):
+    REBOUND = keymap.assign(REBOUND, _action, _vk)
 ANSWERED = None      # 우리 기관(2026-11-18부터 새 대회에서 묻지 않는다)
 
 
@@ -138,6 +151,25 @@ def states(edition) -> dict:
     press(paused_settings, "menu")
     choose(paused_settings, labels.MENU_SETTINGS)
     found["paused_settings"] = paused_settings
+    keys_title = game_at(edition, saved(4))                    # 조작키 화면(조작키 바꾸기 설계 2026-11-27)
+    choose(keys_title, labels.MENU_SETTINGS)
+    choose(keys_title, labels.MENU_KEYS)
+    found["keys_title"] = keys_title
+    keys_waiting = game_at(edition, saved(4))
+    choose(keys_waiting, labels.MENU_SETTINGS)
+    choose(keys_waiting, labels.MENU_KEYS)
+    press(keys_waiting, "main_light")
+    found["keys_waiting"] = keys_waiting
+    keys_paused = to_fight(game_at(edition, saved()))
+    press(keys_paused, "menu")
+    choose(keys_paused, labels.MENU_SETTINGS)
+    choose(keys_paused, labels.MENU_KEYS)
+    found["keys_paused"] = keys_paused
+    found["keys_rebound"] = game_at(edition, Progress(home=ANSWERED, tournament=saved(4).tournament, keys=REBOUND))
+    moves_rebound = to_fight(game_at(edition, Progress(home=ANSWERED, tournament=saved().tournament, keys=REBOUND)))
+    press(moves_rebound, "menu")
+    choose(moves_rebound, labels.MENU_MOVES)
+    found["movelist_rebound"] = moves_rebound
     practice = game_at(edition)
     choose(practice, labels.TITLE_PRACTICE)
     press(practice, "main_light", "main_light")
@@ -180,8 +212,8 @@ def states(edition) -> dict:
     picking = game_at(edition, Progress(home="welfare"))         # 옛 저장의 우리 기관(2026-11-18부터 쓰지 않는다)
     choose(picking, labels.TITLE_NEW)
     found["pick_team_old_home"] = picking
-    for key, notice in (("notice_unreadable", labels.NOTICE_UNREADABLE), ("notice_newer", labels.NOTICE_NEWER),
-                        ("notice_keep_failed", labels.NOTICE_KEEP_FAILED), ("notice_locked", labels.NOTICE_LOCKED)):
+    for key, notice in (("notice_unreadable", _k(labels.NOTICE_UNREADABLE)), ("notice_newer", labels.NOTICE_NEWER),
+                        ("notice_keep_failed", labels.NOTICE_KEEP_FAILED), ("notice_locked", _k(labels.NOTICE_LOCKED))):
         found[key] = game_at(edition, notice=notice)
     found["notice_content"] = Game(None, notice=labels.NOTICE_CONTENT)
     expected = {"title": "title", "title_continue": "title", "confirm_new": "confirm_new", "pick_empty": "pick",
@@ -190,7 +222,9 @@ def states(edition) -> dict:
                 "practice": "fight", "practice_paused": "paused", "free": "fight", "result_win": "result",
                 "result_loss": "result", "result_draw": "result", "champion": "champion",
                 "versus_retry": "versus", "result_loss_left": "result", "result_boss_hint": "result", "evolve": "evolve", "evolve_final": "evolve",
-                "evolve_flash": "evolve", "title_full": "title", "pick_team_old_home": "pick"}
+                "evolve_flash": "evolve", "title_full": "title", "pick_team_old_home": "pick",
+                "keys_title": "title", "keys_waiting": "title", "keys_paused": "paused", "keys_rebound": "title",
+                "movelist_rebound": "movelist"}
     for key, mode in expected.items():
         assert found[key].mode == mode, key
     return found
@@ -220,23 +254,116 @@ def test_every_screen_has_layers_inside_the_view(states):
 
 
 def test_title_shows_the_name_year_and_menu(states):
+    """제목 명단 띠(2026-11-27): 이름·연도·회전식 메뉴·안내. 부제와 양옆 캐릭터는 없다. 고른 줄은 `▶ 줄 ◀`(px 9, 금색)이고
+    그 아래가 차례대로 이웃 줄(맨 위 줄을 골랐으니 위쪽 줄은 없다)."""
     layers = screens.layers(states["title_continue"])
     found = words(layers)
-    assert {labels.GAME_NAME, "2026", labels.SUBTITLE, labels.HINT_TITLE} <= set(found)
-    assert labels.HINT_MENU not in found and not any(word.lstrip("▶ ").startswith(labels.MENU_MUSIC) for word in found)
-    assert ["▶ 이어 하기 · 5회전", labels.TITLE_NEW, labels.TITLE_PRACTICE, "난이도 보통"] == [
+    assert {labels.GAME_NAME, "2026", _k(labels.HINT_TITLE)} <= set(found) and labels.SUBTITLE not in found
+    assert _k(labels.HINT_MENU) not in found and not any(word.lstrip("▶ ").startswith(labels.MENU_MUSIC) for word in found)
+    assert ["▶ 이어 하기 · 5회전 ◀", labels.TITLE_NEW, labels.TITLE_PRACTICE] == [
         word for word in found if word.lstrip("▶ ").startswith((labels.TITLE_CONTINUE, labels.TITLE_NEW,
                                                                 labels.TITLE_PRACTICE, labels.MENU_LEVEL))]
-    assert [(figure.character_id, figure.facing) for figure in figures(layers)] == [("climate", 1), ("defense", -1)]
+    picked = next(text for layout in layers for text in layout.texts if text.text.startswith("▶ "))
+    assert (picked.y, picked.px, picked.color) == (screens.WHEEL_Y[0], 9, hud.GOLD)
+    assert not figures(layers)
 
 
-@pytest.mark.parametrize("roster, expected", [
-    (("climate", "defense"), ("climate", "defense")),
-    (("budget", "climate", "finance", "defense", "culture"), ("climate", "defense")),      # 명단이 늘어도 그대로
-    (("budget", "finance"), ("budget", "finance")),                                         # 기준 둘이 없으면 첫·끝
-])
-def test_title_shows_climate_and_defense_whatever_the_roster_order(roster, expected):
-    assert screens.title_pair(roster) == expected
+def test_title_draws_backdrop_bands_logo_and_wheel(edition):
+    from ministry_fighter import opening
+    shipped = opening.load_opening(DATA, edition)
+    layers = screens.layers(Game(edition, opening=shipped))
+    names = [picture.name for layout in layers for picture in layout.pictures]
+    assert names[:3] == ["title_backdrop", "title_band", "title_band"] and names[3:] == ["logo_title", "logo_year"]
+    backdrop = next(p for layout in layers for p in layout.pictures if p.name == "title_backdrop")
+    assert (backdrop.x, backdrop.y, backdrop.w, backdrop.h) == (0, 0, VIEW_W, VIEW_H)
+    bands = [p for layout in layers for p in layout.pictures if p.name == "title_band"]
+    assert [(p.angle, p.y + p.h / 2, p.x + p.w / 2) for p in bands] == [(-8.0, 8, VIEW_W / 2), (-8.0, 112, VIEW_W / 2)]
+
+
+def _bands(game) -> list:
+    return [p for layout in screens.layers(game) for p in layout.pictures if p.name == "title_band"]
+
+
+def test_title_bands_scroll_and_stop_without_motion(states):
+    """위 띠는 왼쪽(source 창이 오른쪽으로), 아래 띠는 오른쪽으로 흐른다. 2400틱에 스무 명 한 바퀴(1920px). 오래 머물러도
+    창이 그림(5760px) 밖으로 나가지 않는다. 움직임 끄기면 멈춘다."""
+    game = states["title"]
+    starts = []
+    for clock in (0, 600, 10 ** 6):
+        game.title_ticks = clock
+        starts.append([p.source[0] for p in _bands(game)])
+    assert starts[1][0] - starts[0][0] == pytest.approx(480)
+    assert (starts[0][1] - starts[1][1]) % 1920 == pytest.approx(480)
+    for top, bottom in starts:
+        for x in (top, bottom):
+            assert 0 <= x < 1920 and x + 260 * 6 <= 5760
+    assert all(p.source[1:] == (0, 260 * 6, 108) for p in _bands(game))
+    game._motion = False
+    for clock in (0, 600, 12345):
+        game.title_ticks = clock
+        assert [p.source[0] for p in _bands(game)] == [0, 0]
+    game._motion, game.title_ticks = True, 0
+
+
+def _keeps_clear(game) -> None:
+    """실제 글꼴 상자(render.text_rect, 배율 3~8, 테두리 포함)의 양 끝 x에서 띠 가장자리를 본다. 글자 이름·연도는 오프닝
+    자료가 없을 때만 쓰는 대신 표시이고, 그때는 띠 그림(오프닝 그림)도 없어서 보지 않는다."""
+    hints = (_k(labels.HINT_TITLE), _k(labels.HINT_SETTINGS))
+    stand_ins = (labels.GAME_NAME, str(game.edition.year))
+    for text in (t for layout in screens.layers(game) for t in layout.texts if t.text not in stand_ins):
+        for k in range(3, 9):
+            x, y, w, h = (value / k for value in render.text_rect(text, k))
+            for edge in (x, x + w):
+                top_band_bottom, bottom_band_top, bottom_band_bottom = screens.band_edges(edge)
+                if text.text in hints:
+                    assert bottom_band_bottom <= y and y + h <= VIEW_H, (text.text, k, edge)
+                else:
+                    assert top_band_bottom <= y and y + h <= bottom_band_top, (text.text, k, edge)
+
+
+def test_title_text_keeps_clear_of_the_bands(qapp, states):
+    """메뉴 여섯 줄(이어 하기 있음)의 어느 줄을 골라도, 설정 세 줄에서도 글자가 띠에 가리지 않는다(안내는 아래 띠 밑)."""
+    game = states["title_full"]
+    for index in range(len(game.title_lines())):
+        game.menu_index = index
+        _keeps_clear(game)
+    game.menu_index = 0
+    _keeps_clear(states["title_settings"])
+
+
+OLD_TITLE_NOTES = ("하던 대회를 이어서", "주장을 고르고 네 팀과 겨룬 뒤 보스 둘에게 도전", "상대와 무대를 골라 기술 연습",
+                   "본 엔딩을 다시 보기", "확인 키로 쉬움 · 보통 · 어려움", "음악 · 효과음 켜고 끄기")
+
+
+def test_title_wheel_has_no_notes(states):
+    """제목 메뉴에서 고른 줄 밑의 작은 설명은 없다(사용자 2026-11-28 "너무 글자가 많아"). 어느 줄·설정 화면에서도."""
+    game = states["title_full"]
+    for index in range(len(game.title_lines())):
+        game.menu_index = index
+        found = words(screens.layers(game))
+        assert not set(OLD_TITLE_NOTES) & set(found), index
+    game.menu_index = 0
+    assert not set(OLD_TITLE_NOTES) & set(words(screens.layers(states["title_settings"])))
+    assert not set(OLD_TITLE_NOTES) & set(words(screens.layers(states["confirm_new"])))
+
+
+def test_title_wheel_slides_after_a_move(states):
+    """줄을 옮긴 뒤 WHEEL_SLIDE틱 동안 고른 줄이 이전 자리에서 가운데로 옮겨 온다. 움직임 끄기면 바로 가운데."""
+    game = states["title_full"]
+
+    def picked_y():
+        return next(t.y for layout in screens.layers(game) for t in layout.texts if t.text.startswith("▶ "))
+
+    game.menu_index, game.clock = 1, 500
+    game.menu_turn = (499, 1, 1, False)
+    assert picked_y() != screens.WHEEL_Y[0]
+    game.clock = 499 + screens.WHEEL_SLIDE
+    assert picked_y() == screens.WHEEL_Y[0]
+    game.clock = 500
+    game._motion = False
+    assert picked_y() == screens.WHEEL_Y[0]
+    game._motion = True
+    game.menu_index, game.menu_turn = 0, (0, 0, 0, False)
 
 
 def test_pick_numbers_follow_the_slots(edition):
@@ -258,9 +385,9 @@ def test_pick_numbers_follow_the_slots(edition):
     assert [number for _x, number in badges] == ["1", "2"] and badges[0][0] != badges[1][0]   # 한 칸에 따로 붙는다
     found = words(layers)
     assert labels.PICK_HEADINGS["team"] in found and not [word for word in found if labels.PICK_TEAM in word]
-    assert labels.PICK_HINT in found
+    assert _k(labels.PICK_HINT) in found
     press(game, "right", "main_light")                          # 셋째 칸
-    assert labels.PICK_HINT_FULL in words(screens.layers(game))  # 다 차면 Z로 확정
+    assert _k(labels.PICK_HINT_FULL) in words(screens.layers(game))  # 다 차면 Z로 확정
 
 
 def test_the_pick_board_has_twenty_seats_and_the_cursor_shows_its_character(states, edition):
@@ -303,13 +430,13 @@ def pictures_of(layers) -> set:
 
 def test_result_shows_the_outcome_and_the_menu(states):
     win = screens.layers(states["result_win"])
-    assert {"1회전 통과", "다음 상대: 기후부 · 국방부 · 국방부", labels.RESULT_NEXT} <= set(words(win))
+    assert {"1회전 통과", "다음 상대: 기후부 · 국방부 · 국방부", _k(labels.RESULT_NEXT)} <= set(words(win))
     assert pictures_of(win) == {"banner:victory_small", "banner:stamp_approve_small"}   # 제목은 결과 그림과 도장
     assert hud.TEXT_WIN not in words(win)
     assert [(figure.anim, figure.facing) for figure in figures(win)] == [("win", 1), ("exhausted", -1)]
     loss = screens.layers(states["result_loss"])
     lost = words(loss)
-    assert "1회전 · 국방부 팀에게" in lost and labels.HINT_MENU in lost and hud.TEXT_LOSE not in lost
+    assert "1회전 · 국방부 팀에게" in lost and _k(labels.HINT_MENU) in lost and hud.TEXT_LOSE not in lost
     assert pictures_of(loss) == {"banner:defeat_small", "banner:stamp_reject_small"}
     assert [word for word in lost if word.endswith((labels.RESULT_RETRY, labels.RESULT_REORDER, labels.RESULT_QUIT))
             ] == ["▶ 다시 겨루기", "순서 바꾸기", "그만두기"]
@@ -363,15 +490,17 @@ def test_result_screen_fits_the_easier_hint(states):
 
 def test_title_full_lines_fit(states):
     """이어 하기·새 대회·연습·엔딩 모음·난이도·설정 여섯 줄(우리 기관 줄은 2026-11-18에 없앴다, 설정 줄은 2026-11-20):
-    글 줄끼리, 메뉴 판과 아래 안내가 겹치지 않는다."""
+    어느 줄을 골라도 글 줄끼리 겹치지 않는다(회전식 메뉴는 고른 줄에서 두 칸까지만 그린다)."""
     game = states["title_full"]
     assert len(game.title_lines()) == 6 and not any(line.startswith("우리 기관") for line in game.title_lines())
-    layers = screens.layers(game)
-    texts = sorted((text for layout in layers for text in layout.texts), key=lambda text: text.y)
-    for upper, lower in zip(texts, texts[1:]):
-        assert upper.y + upper.px <= lower.y, (upper.text, lower.text)
-    hint = next(text for text in texts if text.text == labels.HINT_TITLE)
-    assert max(box.y + box.h for layout in layers for box in layout.boxes) <= hint.y
+    for index in range(6):
+        game.menu_index = index
+        texts = sorted((text for layout in screens.layers(game) for text in layout.texts if text.align == "center"),
+                       key=lambda text: text.y)
+        assert len([text for text in texts if text.y >= screens.WHEEL_TOP]) <= 6
+        for upper, lower in zip(texts, texts[1:]):
+            assert upper.y + upper.px <= lower.y, (upper.text, lower.text)
+    game.menu_index = 0
 
 
 def test_an_old_saved_home_shows_no_badge_or_mark(states, edition):
@@ -427,7 +556,7 @@ def test_result_after_a_loss_names_the_rivals_left(states):
 
 def test_champion_shows_the_winning_team(states):
     layers = screens.layers(states["champion"])
-    assert {labels.CHAMPION, f"{labels.SUBTITLE} 2026", labels.TO_TITLE} <= set(words(layers))
+    assert {labels.CHAMPION, f"{labels.SUBTITLE} 2026", _k(labels.TO_TITLE)} <= set(words(layers))
     assert [(figure.character_id, figure.anim) for figure in figures(layers)] == [(ident, "win") for ident in MINE]
 
 
@@ -435,30 +564,31 @@ def test_pause_and_move_list_dim_the_scene(states, edition):
     paused = screens.layers(states["paused"])
     assert paused[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
     found = words(paused)
-    assert found[0] == labels.MENU_TITLE and found[-1] == labels.MENU_HINT
+    assert found[0] == labels.MENU_TITLE and found[-1] == _k(labels.MENU_HINT)
     assert found[1:-1] == ["▶ 계속하기", labels.MENU_MOVES, "난이도 보통", labels.MENU_SETTINGS, labels.MENU_QUIT]
     assert words(screens.layers(states["practice_paused"]))[3] == "상대 가만히"
     moves = screens.layers(states["movelist"])
     assert moves[0].boxes[0] == Box(0, 0, VIEW_W, VIEW_H, screens.DIM, screens.PAUSE_ALPHA)
     found = words(moves)
-    assert found[0] == labels.MENU_MOVES and labels.MOVES_FACING in found and labels.MOVES_HINT in found
+    assert found[0] == labels.MENU_MOVES and labels.MOVES_FACING in found and _k(labels.MOVES_HINT) in found
 
 
 def test_title_settings_draws_settings_lines_and_hint(states):
     found = words(screens.layers(states["title_settings"]))
-    assert labels.HINT_SETTINGS in found and labels.HINT_TITLE not in found and labels.TITLE_NEW not in found
-    assert ["▶ 음악 켬", "효과음 켬", labels.MENU_BACK] == [
-        word for word in found if word.lstrip("▶ ").startswith((labels.MENU_MUSIC, labels.MENU_SFX, labels.MENU_BACK))]
+    assert _k(labels.HINT_SETTINGS) in found and _k(labels.HINT_TITLE) not in found and labels.TITLE_NEW not in found
+    assert ["▶ 음악 켬 ◀", "효과음 켬", labels.MENU_KEYS] == [                   # 회전식이라 두 칸까지(돌아가기는 셋째)
+        word for word in found if word.lstrip("▶ ").startswith((labels.MENU_MUSIC, labels.MENU_SFX, labels.MENU_BACK,
+                                                                labels.MENU_KEYS))]
 
 
 def test_pause_settings_header_and_hint(states):
     found = words(screens.layers(states["paused_settings"]))
-    assert found[0] == labels.MENU_SETTINGS and found[-1] == labels.HINT_SETTINGS
-    assert found[1:-1] == ["▶ 음악 켬", "효과음 켬", labels.MENU_BACK]
+    assert found[0] == labels.MENU_SETTINGS and found[-1] == _k(labels.HINT_SETTINGS)
+    assert found[1:-1] == ["▶ 음악 켬", "효과음 켬", labels.MENU_KEYS, labels.MENU_BACK]
 
 
 def test_settings_hint_fits_the_screen():
-    assert screens.text_width(labels.HINT_SETTINGS, 6) <= VIEW_W - 8
+    assert screens.text_width(_k(labels.HINT_SETTINGS), 6) <= VIEW_W - 8
 
 
 def test_every_pause_menu_ends_above_its_hint(states):
@@ -466,14 +596,14 @@ def test_every_pause_menu_ends_above_its_hint(states):
     8절): 마지막 줄이 아래 안내 줄과 겹치지 않는다. 다섯 줄 넘는 메뉴는 42부터 안내 줄 위에 들게 좁힌다."""
     for name in ("paused", "practice_paused"):
         texts = [text for layout in screens.layers(states[name]) for text in layout.texts]
-        hint = next(text for text in texts if text.text == labels.MENU_HINT)
-        lines = [text for text in texts if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+        hint = next(text for text in texts if text.text == _k(labels.MENU_HINT))
+        lines = [text for text in texts if text.text not in (labels.MENU_TITLE, _k(labels.MENU_HINT))]
         assert lines[-1].y + lines[-1].px + 2 <= hint.y, (name, [(line.text, line.y) for line in lines], hint.y)
     five = [text.y for layout in screens.layers(states["paused"]) for text in layout.texts
-            if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+            if text.text not in (labels.MENU_TITLE, _k(labels.MENU_HINT))]
     assert five == [42, 54, 66, 78, 90]
     six = [text.y for layout in screens.layers(states["practice_paused"]) for text in layout.texts
-           if text.text not in (labels.MENU_TITLE, labels.MENU_HINT)]
+           if text.text not in (labels.MENU_TITLE, _k(labels.MENU_HINT))]
     assert six == [42, 52, 62, 72, 82, 92]
 
 
@@ -481,7 +611,7 @@ def test_confirm_and_notice_screens(states):
     found = words(screens.layers(states["confirm_new"]))
     assert {labels.CONFIRM_NEW, "▶ 아니오", labels.ASK_YES} <= set(found)
     assert labels.GAME_NAME in found                              # 제목 화면 위에 묻는다
-    assert " ".join(words(screens.layers(states["notice_unreadable"]))) == labels.NOTICE_UNREADABLE   # 줄만 나눈다
+    assert " ".join(words(screens.layers(states["notice_unreadable"]))) == _k(labels.NOTICE_UNREADABLE)   # 줄만 나눈다
     assert words(screens.layers(states["notice_content"])) == [labels.NOTICE_CONTENT]
 
 
@@ -504,7 +634,7 @@ def test_hud_team_faces_follow_the_bout(edition):
 
 
 def test_free_match_alone_says_press_z_again(states, edition):
-    assert screens.scene_options(states["free"]) == {"marks": None, "again": True, "final": True, "outcome": None}
+    assert screens.scene_options(states["free"]) == {"marks": None, "again": hud.TEXT_AGAIN, "final": True, "outcome": None}
     tour = screens.scene_options(states["fight"])
     lineups = tuple(tuple(zip(team, ("now", "wait", "wait"))) for team in states["fight"].bout.teams)   # 팀 얼굴 칸
     assert tour == {"marks": lineups, "again": False, "final": False, "outcome": None}
@@ -823,12 +953,14 @@ def test_title_uses_the_logo_pictures_when_the_opening_is_there(edition):
     assert pictures["logo_title"] == pytest.approx(screens.fit_box(screens.LOGO_BOX, shipped.sizes["logo_title"]))
     assert pictures["logo_year"] == pytest.approx(screens.fit_box(screens.YEAR_BOX, shipped.sizes["logo_year"]))
     found = words(layers)
-    assert labels.GAME_NAME not in found and "2026" not in found and labels.SUBTITLE in found
+    assert labels.GAME_NAME not in found and "2026" not in found and labels.SUBTITLE not in found
+    assert screens.LOGO_BOX == (62, 18, 100, 25) and screens.YEAR_BOX == (95, 41, 34, 10)
 
 
 def test_title_without_opening_data_keeps_the_text_name(edition):
+    """오프닝 자료가 없으면 로고 그림 대신 글자 이름·연도. 바탕·띠 그림 이름은 그대로 낸다(그림이 없으면 render가 빈칸)."""
     layers = screens.layers(Game(edition))
-    assert not any(layout.pictures for layout in layers)
+    assert [p.name for layout in layers for p in layout.pictures] == ["title_backdrop", "title_band", "title_band"]
     assert {labels.GAME_NAME, "2026"} <= set(words(layers))
 
 
@@ -1163,8 +1295,8 @@ def test_every_screen_text_fits_its_panel_at_scales_7_and_8(qapp, states, more_s
 
 def test_title_hint_mentions_music_and_fits():
     """제목 아래 안내 글에 M 음악(음악 설계 8절). 게임 화면 폭 안에 들어간다."""
-    assert labels.HINT_TITLE == "↑↓ 고르기 · Z 확인 · M 음악"
-    assert screens.text_width(labels.HINT_TITLE, 5) <= VIEW_W - 8
+    assert _k(labels.HINT_TITLE) == "↑↓ 고르기 · Z 확인 · M 음악"
+    assert screens.text_width(_k(labels.HINT_TITLE), 5) <= VIEW_W - 8
 
 
 # ── 기술표 C안(2026-11-20): 왼쪽 목록 + 고른 기술 시범 ──
@@ -1182,7 +1314,7 @@ def test_movelist_shows_the_list_and_the_picked_detail(more_states, edition):
     for motion in ("qcf", "qcb", "charge_up", "super"):
         assert climate.command_names[motion] in shown
     for word in (labels.MENU_MOVES, labels.MOVES_BASICS, labels.MOVES_FACING, labels.KIND_NAMES["shot"],
-                 labels.KIND_TEXT["shot"], labels.MOVES_HINT, labels.MOVES_PICK):
+                 labels.KIND_TEXT["shot"], _k(labels.MOVES_HINT), labels.MOVES_PICK):
         assert word in shown, word
     picked = [text for text in found if text.text == climate.command_names["qcf"]]
     assert {text.color for text in picked} == {hud.GOLD, hud.WHITE}        # 목록의 고른 줄(금색)과 오른쪽 이름(흰색)
@@ -1324,3 +1456,146 @@ def test_launcher_detail_shows_the_heavy_button_and_the_launch_tag(edition):
     for word in (labels.TAG_LAUNCH, labels.LAUNCH_TEXT, labels.STRENGTHS["heavy"]):
         assert word in shown, word
     assert labels.BUTTON_STRENGTHS not in shown
+
+
+def test_prologue_hint_text_fits_and_shows_only_when_asked():
+    """첫판 이야기 안내(`Z: 다음 · Esc: 건너뛰기`)는 화면 폭 안이고, 안내가 참일 때만 오른쪽 아래에 나온다."""
+    from types import SimpleNamespace
+    assert screens.text_width(_k(labels.PROLOGUE_SKIP_TEXT), 5) <= VIEW_W - 8
+    shown_ = screens.layers(SimpleNamespace(mode="prologue", skip_hint=True))
+    texts = [text for layout in shown_ for text in layout.texts]
+    assert [(text.text, text.align) for text in texts] == [(_k(labels.PROLOGUE_SKIP_TEXT), "right")]
+    assert screens.layers(SimpleNamespace(mode="prologue", skip_hint=False)) == ()
+
+
+def test_moving_in_the_title_menu_records_the_turn(edition):
+    """위아래로 줄을 옮기면 (틱, 방향, 옮긴 뒤 줄, 설정 중)을 적는다. 끝에서 반대쪽으로 넘어가면 방향 0(옮겨 가지 않는다)."""
+    game = game_at(edition, saved(4))
+    assert game.mode == "title"
+    run(game, 3)
+    press(game, "down")
+    assert game.menu_turn == (game.clock, 1, 1, False)
+    press(game, "up", "up")
+    assert game.menu_index == len(game.title_lines()) - 1 and game.menu_turn[1:] == (0, game.menu_index, False)
+
+
+# ── 제목 명단 띠 최종 검토 고침(2026-11-27) ──
+
+def _band_x(game) -> float:
+    return _bands(game)[0].source[0]
+
+
+def test_title_bands_keep_flowing_through_the_new_tournament_question(edition):
+    """'새 대회 확인' 창을 열고 닫아도 띠가 처음 자리로 튀지 않는다(띠는 제목 시계 title_ticks로 흐른다)."""
+    game = game_at(edition, saved(4))
+    run(game, 600)
+    before = _band_x(game)
+    assert before == pytest.approx(480, abs=6)
+    choose(game, labels.TITLE_NEW)
+    assert game.mode == "confirm_new"
+    assert abs(_band_x(game) - before) <= 18                      # 확인 창에서도 이어서(몇 틱 차이)
+    run(game, 30)
+    press(game, "menu")
+    assert game.mode == "title"
+    assert abs(_band_x(game) - before) <= 60
+
+
+def test_returning_to_the_title_does_not_replay_a_menu_slide(edition):
+    """줄을 옮긴 뒤 다른 화면에 갔다 오면, 제목 시계가 같은 틱이 돼도 메뉴가 저절로 돌지 않는다."""
+    game = game_at(edition, saved(4))
+    run(game, 20)
+    press(game, "down")
+    tick = game.menu_turn[0]
+    game._go("pick")
+    game._go("title", menu_index=1)
+    game.clock = tick + 1
+    picked = next(t for layout in screens.layers(game) for t in layout.texts if t.text.startswith("▶ "))
+    assert picked.y == screens.WHEEL_Y[0]
+
+
+def test_only_one_big_gold_line_while_the_menu_slides(states):
+    game = states["title_full"]
+    game.menu_index, game.clock = 2, 600
+    game.menu_turn = (600, 1, 2, False)
+    for clock in range(600, 600 + screens.WHEEL_SLIDE + 1):
+        game.clock = clock
+        big = [t for layout in screens.layers(game) for t in layout.texts
+               if t.px == screens.WHEEL_PX[0] and t.y >= screens.WHEEL_TOP]
+        assert len(big) == 1 and big[0].text.startswith("▶ "), clock
+    game.menu_index, game.menu_turn = 0, (0, 0, 0, False)
+
+
+# ── 조작키 화면과 바꾼 키 이름(조작키 바꾸기 설계 2026-11-27) ──
+
+def test_keys_screen_shows_every_action_and_its_key(states):
+    found = words(screens.layers(states["keys_title"]))
+    assert labels.KEYS_TITLE in found and labels.KEY_DEFAULTS in found and labels.MENU_BACK in found
+    assert set(labels.KEY_ACTION_NAMES.values()) <= set(found)
+    assert {"↑", "↓", "←", "→", "Z", "X", "A", "S"} <= set(found)
+    assert labels.KEYS_HINT_SCREEN in found and labels.KEYS_WAITING not in found
+    paused = words(screens.layers(states["keys_paused"]))
+    assert labels.KEYS_TITLE in paused and labels.KEYS_HINT_SCREEN in paused
+
+
+def test_waiting_for_a_key_blinks_a_question_mark(states):
+    game = states["keys_waiting"]
+    assert game.binding == "up"
+    shown = []
+    for clock in range(0, 60, 5):
+        game.clock = clock
+        found = words(screens.layers(game))
+        assert labels.KEYS_WAITING in found and labels.KEYS_HINT_SCREEN not in found
+        shown.append("?" in found and "↑" not in found)
+    assert any(shown) and not all(shown)                          # 깜빡인다
+    game.key_refused_until = game.clock + 10
+    assert labels.KEYS_REFUSED in words(screens.layers(game))
+    game.key_refused_until = 0
+
+
+def test_rebound_keys_name_the_hints_and_the_movelist(states):
+    title = words(screens.layers(states["keys_rebound"]))
+    assert "WS 고르기 · J 확인 · M 음악" in title
+    states["movelist_rebound"].movelist_cursor = 0                 # 기본 조작
+    moves = words(screens.layers(states["movelist_rebound"]))
+    assert {"J", "K", "U", "I"} <= set(moves) and not {"Z", "X"} & set(moves)
+    assert "J · K · Esc 돌아가기" in moves
+
+
+def test_free_match_again_hint_names_the_bound_key(states):
+    """자유 대전 끝 '다시 겨루기' 안내도 바꾼 장비 약 키를 말한다(조작키 최종 검토 중요 3). 기본 배치면 hud.TEXT_AGAIN 그대로."""
+    from dataclasses import replace
+    game = states["free"]
+    assert screens.scene_options(game)["again"] == hud.TEXT_AGAIN
+    keep = game.progress
+    game.progress = replace(keep, keys=REBOUND)
+    assert screens.scene_options(game)["again"] == "J: 다시 겨루기"
+    game.progress = keep
+
+
+# ── 기본 조작의 달리기 점프 줄(2026-11-28 설계) ──
+
+BASIC_NAMES = (labels.BASIC_BLOCK, labels.BASIC_RUN, labels.BASIC_RUN_JUMP, labels.BASIC_BACK, labels.BASIC_THROW)
+
+
+def _basic_lines(edition) -> tuple:
+    game = _movelist_game(edition, "climate")
+    press(game, "up")
+    layers = screens.layers(game)
+    texts = [text for text in _texts(layers) if text.px == 6 and text.x == screens.DETAIL_X]
+    keys = [box for layout in layers for box in layout.boxes if (box.w, box.h, box.color) == (9, 9, hud.INK)]
+    return {text.text: text.y - 1 for text in texts}, keys
+
+
+def test_basics_show_the_run_jump_line(edition):
+    rows, keys = _basic_lines(edition)
+    assert labels.BASIC_RUN_JUMP == "달려 점프" and labels.BASIC_RUN_JUMP in rows
+    assert len([key for key in keys if key.y == rows[labels.BASIC_RUN_JUMP]]) == 3     # → → ↗
+    assert screens._ARROWS["ur"] == tuple(reversed(screens._ARROWS["dr"]))
+
+
+def test_basics_five_lines_do_not_overlap(edition):
+    rows, _keys = _basic_lines(edition)
+    ys = [rows[name] for name in BASIC_NAMES]
+    assert ys == sorted(ys) and all(b - a >= 10 for a, b in zip(ys, ys[1:]))
+    assert ys[-1] + 9 < 97                                # 강화판 줄 위
+    assert all(screens.text_width(name, 6) < 132 - screens.DETAIL_X for name in BASIC_NAMES)

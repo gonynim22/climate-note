@@ -247,10 +247,23 @@ def test_the_group_key_art_is_one_picture_that_fades_to_the_menu_stage(edition, 
     assert scene(shipped, edition, 5000) == last                              # 끝 밖은 마지막 틱
 
 
-def test_logo_boxes_sit_inside_the_title_plate():
-    for box in (screens.LOGO_BOX, screens.YEAR_BOX):
-        x, y, w, h = box
-        assert 40 <= x and x + w <= 40 + 144 and 6 <= y and y + h <= 6 + 38
+def test_logo_boxes_sit_in_the_middle_of_the_title():
+    """제목 명단 띠(2026-11-27): 로고판이 없어졌다. 로고·연도는 화면 안 가운데이고 연도는 로고 바로 밑."""
+    (lx, ly, lw, lh), (yx, yy, yw, yh) = screens.LOGO_BOX, screens.YEAR_BOX
+    assert 0 <= lx and lx + lw <= VIEW_W and 0 <= yx and yx + yw <= VIEW_W
+    assert lx + lw / 2 == yx + yw / 2 == VIEW_W / 2 and ly + lh - 2 <= yy <= ly + lh
+
+
+def test_opening_ends_on_the_title_backdrop(edition, shipped):
+    """오프닝 마지막 장면의 맨 아래 층은 제목 바탕과 띠 둘(띠는 제목 첫 틱과 같은 자리), 단체 그림은 그 위에서 옅어진다.
+    그래서 오프닝 끝과 제목 첫 장면이 같은 바탕으로 이어진다."""
+    from ministry_fighter.screens import _Layer
+    wanted = _Layer()
+    screens.title_backdrop(wanted, 0, False)
+    for tick in (1620, 1799):
+        shot = scene(shipped, edition, tick)
+        assert shot.layers[0].pictures == tuple(wanted.done().pictures)
+        assert "group" not in [p.name for p in shot.layers[0].pictures] and _group(shot) is not None
 
 
 def test_only_four_white_flashes(edition, shipped):
@@ -343,3 +356,10 @@ def test_short_scene_three_is_a_content_error(edition, tmp_path):
         scenes[3] = scenes[2] + len(edition.characters) - 1
     _edit_opening(folder, squeeze)
     assert "장면 3" in _problems(folder, edition)
+
+
+def test_opening_has_the_title_pictures(shipped):
+    """제목 명단 띠(2026-11-27): 사선 바탕과 얼굴 띠는 오프닝 그림이다(앱과 웹 체험판이 같은 이름으로 읽는다)."""
+    assert shipped.sizes["title_backdrop"] == (1344, 756)
+    assert shipped.sizes["title_band"] == (5760, 108)
+    assert {"title_backdrop", "title_band"} <= set(shipped.pictures)

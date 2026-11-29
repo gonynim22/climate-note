@@ -59,11 +59,14 @@
  "captain_welfare": {
   "source": "54dc4ff9d49c5c04"
  },
+ "comfort": {
+  "source": "f980d7b5c4c154fc"
+ },
  "dusk": {
   "source": "ec2851dc16117f1c"
  },
  "night": {
-  "source": "9fc9db870c103ac2"
+  "source": "fb77a1db660ca5b7"
  },
  "spring": {
   "source": "f691c5737172f221"

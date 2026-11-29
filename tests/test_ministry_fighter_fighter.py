@@ -423,6 +423,58 @@ def test_being_thrown_holds_then_launches(me, climate):
     assert me.x > START                                   # 던진 쪽이 보는 방향으로 날아간다
 
 
+def test_thrown_fall_lands_where_the_old_throw_landed(me, climate):
+    """잡기가 진짜 붙잡아 던지게(2026-11-27): 붙든 동안 match가 옮겨 두어도 떨어지는 x는 잡힌 순간 자리에서 지금처럼
+    FALL_TICKS × FALL_SPEED 앞이고, 놓은 뒤 FALL_TICKS틱에 땅에 닿는다. 보통 넘어지기보다 높이 솟는다."""
+    me.take_throw(10, toward=1, hold=8)
+    assert me.thrown_from == START
+    me.x, me.y = START + 12 * SUB, 6 * SUB                 # match가 붙는 자리로 옮겨 둔 셈
+    run(me, hold(5), 8)
+    assert me.state == "fall"
+    peak = 0
+    for _ in range(fighter_module.FALL_TICKS):
+        assert me.state == "fall"
+        run(me, hold(5))
+        peak = max(peak, me.y)
+    assert me.x == START + fighter_module.FALL_TICKS * fighter_module.FALL_SPEED and me.y == 0
+    assert me.state != "fall"
+    assert peak > fighter_module.FALL_RISE
+
+
+def test_thrown_fall_is_an_exact_mirror_left_and_right(climate):
+    """좌우를 바꾼 판이 같은 결과를 내도록 던져진 넘어지기의 x도 화소까지 거울이다(음수 나눗셈 내림 차이 없이)."""
+    width = 320 * SUB
+    one, two = Fighter(climate, START, 1), Fighter(climate, width - START, -1)
+    for fighter, toward in ((one, 1), (two, -1)):
+        fighter.take_throw(5, toward=toward, hold=1)
+        fighter.x += toward * (13 * SUB + 5)                   # 붙는 자리로 옮겨진 셈(나누어떨어지지 않는 거리)
+    for _ in range(fighter_module.FALL_TICKS + 1):
+        run(one, hold(5))
+        run(two, hold(5))
+        assert width - one.x == two.x and one.y == two.y
+
+
+def test_a_knockdown_hit_still_falls_the_old_way(me, climate):
+    """잡기가 아닌 넘어지기는 지금 그대로(놓은 자리에서 FALL_SPEED씩, 솟는 높이 FALL_RISE 이하)."""
+    run(me, hold(8), 10)
+    me.take_hit(climate.moves["stand_main_light"].hits[0], blocked=False, toward=-1)
+    peak, before = 0, me.x
+    for _ in range(fighter_module.FALL_TICKS):
+        run(me, hold(5))
+        peak = max(peak, me.y)
+    assert me.x == before - fighter_module.FALL_TICKS * fighter_module.FALL_SPEED
+    assert peak <= fighter_module.FALL_RISE + me.stats.jump_height * SUB
+
+
+def test_lofted_held_fighter_shows_the_air_pose(me):
+    me.take_throw(5, toward=1)
+    assert (me.anim, me.anim_frame) == ("hit_high", 1)
+    me.lofted = True
+    assert (me.anim, me.anim_frame) == ("fall", 0)
+    me.take_throw(5, toward=1)                               # 새로 잡히면 표시를 내린다
+    assert me.lofted is False
+
+
 def test_a_longer_hold_keeps_the_thrown_fighter_longer(me):
     """붙잡기 특수기·받아넘기기는 붙드는 틱(hold)을 따로 정한다(4단계)."""
     me.take_throw(20, toward=1, hold=20)
@@ -613,12 +665,69 @@ def test_buttons_work_out_of_a_run(me, climate):
     assert grabber.move.name == "throw"
 
 
-def test_up_forward_out_of_a_run_is_a_forward_jump(me):
+def test_up_forward_out_of_a_run_is_a_longer_run_jump(me):
+    """달리다 ↗는 달리기 점프: 가로 속도만 1.2배(24 → 28), 높이·떠 있는 틱은 그대로(달리기 점프 설계 2026-11-28)."""
     double_tap(me, 6)
+    before = me.x
+    run(me, hold(9), 5)
+    assert me.run_jumping()
+    run(me, hold(5), 37)
+    assert me.x == before + 38 * (24 * 6 // 5)
+    assert (me.state, me.run_jumping(), me.trail) == ("land", False, [])
+
+
+def test_up_or_up_back_out_of_a_run_stays_a_plain_jump(me, climate):
+    double_tap(me, 6)
+    before = me.x
+    run(me, hold(8), 5)
+    run(me, hold(5), 37)
+    assert me.x == before and not me.run_jumping()
+    back = Fighter(climate, START, 1)
+    double_tap(back, 6)
+    before = back.x
+    run(back, hold(7), 5)
+    run(back, hold(5), 37)
+    assert back.x == before - 38 * 24
+
+
+def test_run_jump_trail_keeps_the_last_ten_positions(me):
+    double_tap(me, 6)
+    run(me, hold(9), 5)
+    assert len(me.trail) == 1 and me.trail[-1][:2] == (me.x, me.y)
+    run(me, hold(5), 15)
+    assert len(me.trail) == fighter_module.TRAIL_KEEP and me.trail[-1] == (me.x, me.y, me.anim, me.anim_frame, me.facing)
+
+
+def test_run_jump_trail_clears_when_hit_in_the_air(me, climate):
+    double_tap(me, 6)
+    run(me, hold(9), 12)
+    assert me.run_jumping() and me.trail
+    me.take_hit(_hit(climate), blocked=False, toward=1)
+    assert me.state != "air" and not me.run_jumping()
+    run(me, hold(5))
+    assert me.trail == []
+
+
+def test_run_jump_flag_does_not_leak_into_the_next_jump(me):
+    double_tap(me, 6)
+    run(me, hold(9))                                      # 점프 준비
+    motion(me, 2, 3, 6, button="main_light")              # 준비 중 특수기(↓↘→)
+    assert me.state == "attack"
+    run(me, hold(5), 120)
+    assert me.state == "idle"
     before = me.x
     run(me, hold(9), 5)
     run(me, hold(5), 37)
     assert me.x == before + 38 * 24
+
+
+def test_frozen_ticks_do_not_grow_the_trail(me):
+    double_tap(me, 6)
+    run(me, hold(9), 8)
+    kept = list(me.trail)
+    for _ in range(5):
+        me.remember(hold(5))
+    assert me.trail == kept
 
 
 def test_running_fighter_cannot_block_but_can_act(me):

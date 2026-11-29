@@ -10,6 +10,7 @@ import pytest
 
 from ministry_fighter import content, hud
 from ministry_fighter import match as match_module
+from ministry_fighter.fighter import Fighter
 from ministry_fighter.inputs import InputFrame, hold, tap
 from ministry_fighter.match import Match
 from ministry_fighter.view_math import GROUND_Y, STAGE_W, SUB, VIEW_H, VIEW_W
@@ -1091,3 +1092,129 @@ def test_stage_evolve_team_face_follows_the_body_too(edition):
     run(match, 1)
     faces = [face.character_id for face in hud.Hud().layout(match, marks=marks).portraits]
     assert faces.count("boss_budget") == 2
+
+
+# ── 보스 말풍선(보스 말풍선 설계 5.3절, 2026-11-27) ──
+BOSS_LINES = {"boss_finance": "여기까지 오셨군요. 이제 제대로 셈해 봅시다.", "boss_budget": "이 대회의 마지막 결재는 제가 합니다."}
+
+
+def _talk_match(edition, boss: str = "boss_finance", mine: str = "climate", *, evolve: bool = False, swap: bool = False):
+    talk = ((1, edition.boss_lines[boss]), (0, edition.boss_replies[boss][mine]))
+    show = prelude_module.evolve(1, edition.characters[edition.boss_bases[boss]], talk) if evolve \
+        else prelude_module.talk(talk)
+    match = Match(edition.characters[mine], edition.bosses[boss], prelude=show)
+    if swap:                                             # 보스가 화면 왼쪽에 서도 자리는 그대로
+        match.fighters[0].x, match.fighters[1].x = match.fighters[1].x, match.fighters[0].x
+    return match
+
+
+def _bubble_box(boxes):
+    return max((box for box in boxes if box.color == hud.WHITE), key=lambda box: box.w * box.h)
+
+
+def test_shipped_boss_lines_are_the_evolution_lines(edition):
+    assert {boss: edition.boss_lines[boss] for boss in BOSS_LINES} == BOSS_LINES
+
+
+@pytest.mark.parametrize("evolve", [False, True])
+def test_boss_talk_has_no_bolt(edition, evolve):
+    """보스 말풍선에는 번개·섬광·불티가 없다: 말풍선이 보이는 모든 틱에 상자는 말풍선 띠 안에만(무대 변신의 기운은
+    변신 시간 150틱 안에서만)."""
+    match = _talk_match(edition, evolve=evolve)
+    first = prelude_module.EVOLVE_TALK_FIRST if evolve else prelude_module.TALK_FIRST
+    run(match, first)
+    while match.phase == "prelude":
+        boxes, texts = hud.prelude_layers(match, True)
+        if texts and match.prelude_tick >= prelude_module.EVOLVE_TICKS * evolve:
+            assert all(box.y < BOLT_ZONE for box in boxes), (match.prelude_tick, [b for b in boxes if b.y >= BOLT_ZONE])
+        run(match, 1)
+
+
+@pytest.mark.parametrize("boss", sorted(BOSS_LINES))
+@pytest.mark.parametrize("swap", [False, True])
+def test_boss_bubble_is_two_lines_and_stays_on_screen(edition, boss, swap):
+    from ministry_fighter.screens import text_width
+    match = _talk_match(edition, boss, swap=swap)
+    run(match, prelude_module.TALK_SECOND - 1)
+    boxes, texts = hud.prelude_layers(match, True)
+    lines = prelude_module.split_line(BOSS_LINES[boss])
+    assert len(lines) == 2 and tuple(text.text for text in texts) == lines
+    for box in boxes:
+        assert 0 <= box.x and box.x + box.w <= VIEW_W, box
+        assert box.y >= hud.TEAM_Y + hud.TEAM_SIZE, box                  # 팀 얼굴 칸 아래
+    bubble = _bubble_box(boxes)
+    assert bubble.y + bubble.h == hud.BUBBLE_TOP + hud.BUBBLE_H            # 아래 끝은 한 줄 말풍선과 같다
+    assert bubble.h == hud.BUBBLE_H + hud.BUBBLE_LINE
+    assert all(bubble.x <= text.x and text.x + text_width(text.text, text.px) <= bubble.x + bubble.w for text in texts)
+    assert texts[1].y - texts[0].y == hud.BUBBLE_LINE
+
+
+def test_boss_bubble_width_stays_while_the_words_come(edition):
+    match = _talk_match(edition)
+    widths, counts = set(), set()
+    for until in (prelude_module.TALK_FIRST, 30, 50, 70, prelude_module.TALK_SECOND - 1):
+        run(match, until - match.prelude_tick)
+        boxes, texts = hud.prelude_layers(match, True)
+        bubble = _bubble_box(boxes)
+        widths.add((bubble.w, bubble.h, bubble.y))
+        counts.add(len(texts))
+    assert len(widths) == 1 and counts == {1, 2}
+
+
+def test_reply_bubble_is_one_line_over_my_fighter(edition):
+    match = _talk_match(edition)
+    run(match, prelude_module.TALK_SECOND + 30)
+    boxes, texts = hud.prelude_layers(match, True)
+    assert [text.text for text in texts] == ["탄소 값도 셈하시죠!"[:len(texts[0].text)]] and len(texts) == 1
+    bubble = _bubble_box(boxes)
+    assert bubble.h == hud.BUBBLE_H
+    mine_x = match.fighters[0].x // SUB - hud.stage_camera(match, True)
+    assert bubble.x <= mine_x <= bubble.x + bubble.w
+    assert any(box.color == edition.characters["climate"].accent for box in boxes)
+
+
+def test_boss_bubble_without_motion_shows_both_lines_at_once(edition):
+    match = _talk_match(edition)
+    run(match, prelude_module.TALK_FIRST)
+    _, texts = hud.prelude_layers(match, False)
+    assert tuple(text.text for text in texts) == prelude_module.split_line(BOSS_LINES["boss_finance"])
+
+
+def test_evolve_talk_keeps_the_aura_and_adds_the_bubble(edition):
+    match = _talk_match(edition, evolve=True)
+    run(match, 60)
+    boxes, texts = hud.prelude_layers(match, True)
+    assert boxes and not texts                                           # 변신 중: 기운만
+    run(match, 130 - match.prelude_tick)
+    boxes, texts = hud.prelude_layers(match, True)
+    assert boxes and texts and texts[0].text.startswith("여")
+
+
+# ── 달리기 점프 잔상(2026-11-28 설계): 3·6·9틱 전 자리, 움직임 끄기면 없다 ──
+
+def _run_jumper(edition, air_ticks: int):
+    me = Fighter(edition.characters["climate"], 100 * SUB, 1)
+    for direction in (6, 5, 6, 9, 9, 9, 9, 9) + (5,) * (air_ticks - 1):
+        me.step(hold(direction))
+    assert me.run_jumping() and len(me.trail) == min(air_ticks, 10)
+    return me
+
+
+def test_run_jump_ghosts_follow_ages_and_vanish_without_motion(edition):
+    me = _run_jumper(edition, 15)
+    ghosts = hud.run_jump_ghosts(me)
+    assert [g.alpha for g in ghosts] == list(hud.GHOST_ALPHA)
+    assert [(g.x, g.y, g.anim, g.frame, g.facing) for g in ghosts] == [me.trail[-1 - age] for age in hud.GHOST_AGES]
+    assert hud.run_jump_ghosts(me, motion=False) == ()
+
+
+def test_early_run_jump_shows_only_the_ghosts_it_has(edition):
+    me = _run_jumper(edition, 5)                          # 지난 자리 다섯 → 3틱 전 하나만
+    assert [g.alpha for g in hud.run_jump_ghosts(me)] == [hud.GHOST_ALPHA[-1]]
+
+
+def test_plain_jump_and_standing_have_no_ghosts(edition):
+    me = Fighter(edition.characters["climate"], 100 * SUB, 1)
+    for direction in (9,) * 5 + (5,) * 12:
+        me.step(hold(direction))
+    assert me.state == "air" and hud.run_jump_ghosts(me) == ()

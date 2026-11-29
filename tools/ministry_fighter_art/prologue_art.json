@@ -1,0 +1,122 @@
+{
+ "agriculture": {
+  "source": "8b45eeaffe1e3806"
+ },
+ "agriculture_2": {
+  "source": "b7dad7dc818ca45a"
+ },
+ "budget": {
+  "source": "04a3a9af65f0453e"
+ },
+ "budget_2": {
+  "source": "9b23353512de4979"
+ },
+ "climate": {
+  "source": "a77a9194bb916e1b"
+ },
+ "climate_2": {
+  "source": "01572f4ccf01a417"
+ },
+ "culture": {
+  "source": "7520c7aee0546969"
+ },
+ "culture_2": {
+  "source": "1c3c13aa7b8bad47"
+ },
+ "defense": {
+  "source": "f2c72644e648997c"
+ },
+ "defense_2": {
+  "source": "cb488151b7d711d4"
+ },
+ "education": {
+  "source": "951f9a355b067ddb"
+ },
+ "education_2": {
+  "source": "12f78b6df3ef7644"
+ },
+ "family": {
+  "source": "b1f33508936eddf5"
+ },
+ "family_2": {
+  "source": "a5766bd9d48aeecb"
+ },
+ "finance": {
+  "source": "e31401c209616df7"
+ },
+ "finance_2": {
+  "source": "1158ec3868f2f1ea"
+ },
+ "foreign": {
+  "source": "291191e3f44a9de2"
+ },
+ "foreign_2": {
+  "source": "1d581ad05b75e1c2"
+ },
+ "industry": {
+  "source": "3ea904b3306bbde4"
+ },
+ "industry_2": {
+  "source": "eacac5517f31f4e8"
+ },
+ "interior": {
+  "source": "52117e07b73d3770"
+ },
+ "interior_2": {
+  "source": "528aaa5fac4f104e"
+ },
+ "justice": {
+  "source": "cbf13e471be12029"
+ },
+ "justice_2": {
+  "source": "c332a47e9a8a421b"
+ },
+ "labor": {
+  "source": "7e6c4d520428631b"
+ },
+ "labor_2": {
+  "source": "b9d23380c3b5ad08"
+ },
+ "land": {
+  "source": "7de81fa5aecf4c8e"
+ },
+ "land_2": {
+  "source": "3460aad53a7b450f"
+ },
+ "ocean": {
+  "source": "9b73d16e8561e52c"
+ },
+ "ocean_2": {
+  "source": "0301761e37c560b2"
+ },
+ "science": {
+  "source": "3f88b1c490e58731"
+ },
+ "science_2": {
+  "source": "6241df67448e353a"
+ },
+ "sme": {
+  "source": "eb6afebe6f285d48"
+ },
+ "sme_2": {
+  "source": "678559b5e1b5070b"
+ },
+ "unification": {
+  "source": "638a3f6201df27c5"
+ },
+ "unification_2": {
+  "source": "5731523794fa2032"
+ },
+ "veterans": {
+  "source": "8df4eeab0b8bb3eb"
+ },
+ "veterans_2": {
+  "source": "e9d30963661f3822"
+ },
+ "welfare": {
+  "source": "be162f0d8a9e1c32"
+ },
+ "welfare_2": {
+  "source": "6db92dc508a43885"
+ }
+}

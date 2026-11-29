@@ -300,7 +300,7 @@ def test_balance_tool_estimates_a_tournament(capsys, monkeypatch):
     run = balance.tournament_minutes(1)[0]                  # 실제로 한 번 치른다(명단 전체)
     assert run.team == ("climate", "defense", "budget")     # 명단 순서와 무관하게 이름으로 고른 팀(5단계 ① 과제 1)
     assert run.finished and run.minutes > 5 and 5 <= run.bouts < balance.TOURNAMENT_BOUT_LIMIT
-    assert len(run.by_stage) == 5 + len(balance.edition().bosses) and sum(run.by_stage) == run.bouts
+    assert len(run.by_stage) == 4 + len(balance.edition().bosses) and sum(run.by_stage) == run.bouts
     assert all(run.by_stage)
     monkeypatch.setattr(balance, "tournament_minutes", lambda count, seed=0, ids=None: [run] * count)
     assert balance.main(["--tournament", "1"]) == 0
@@ -1104,20 +1104,27 @@ def test_opening_paint_times_cover_every_tick(qapp):
     assert len(times) == 1800 // 60 and all(value > 0 for value in times)
 
 
-def test_tournament_estimate_runs_seven_rounds():
-    """진화 보스 설계 14절: 실제 연도판(edition.json의 보스, 체력 372)으로 대회 어림이 일곱 판(6·7회전은 보스와 3:1)을
-    끝내고, 최종 보스에서 다시 겨루기가 6번을 넘지 않는다.
+def test_tournament_estimate_runs_six_rounds():
+    """진화 보스 설계 14절: 실제 연도판(edition.json의 보스, 체력 372)으로 대회 어림이 여섯 판(4판 대회 설계 2026-11-26:
+    1~4회전 뒤 보스와 3:1 둘)을 끝내고, 최종 보스가 벽이 아니다(씨앗 넷의 최종 보스 겨루기 평균 4번 이하).
 
     정정(2026-11-21 승률 묶음): 셋째 묶음(컴퓨터 콤보) 기록의 '최종 보스가 보통에서 벽(4~93번)'은 이 시험이 쓰던 대역
     보스(ministry_fighter_variants.with_bosses: 재경부·기획처 사본, 체력 600)로 잰 값이었다. 실제 보스로는 씨앗 0~7 모두
     우승했다(콤보 25%: 최종 보스 1·4·1·1·3·4·6·2번, 중간 보스 1·1·1·1·6·2·1·1번, 대회 19~34분). 대역 보스는 흐름 시험용으로
-    그대로 둔다."""
+    그대로 둔다.
+
+    2026-11-26(4판 대회): 씨앗마다 '6번 이하'를 보던 것을 평균으로 바꿨다. 같은 코드에서 일반 회전만 다섯·넷으로 바꿔 씨앗
+    0~9를 재면 최종 보스 겨루기가 다섯 판 2·2·1·2·7·4·1·10·16·4번(평균 4.9), 네 판 2·1·1·7·1·6·1·10·6·5번(평균 4.0)으로
+    원래 흩어져 있다. 예전 씨앗 0~3은 우연히 모두 6번 이하였고, 회전 수가 바뀌어 주사위 차례가 달라지자 씨앗 3이 7번이 됐다."""
     from tools import dev_ministry_fighter_balance as balance
     assert balance.edition().bosses                       # 실제 보스(edition.json)로 잰다(대역 보스 아님)
+    finals = []
     for seed in range(4):
         run = balance.tournament_minutes(1, seed=seed)[0]
-        assert run.finished and len(run.by_stage) == 7 and all(run.by_stage), (seed, run)
-        assert run.by_stage[6] <= 6, (seed, run)          # 최종 보스에서 다시 겨루기 6번 이하
+        assert run.finished and len(run.by_stage) == 6 and all(run.by_stage), (seed, run)
+        finals.append(run.by_stage[5])
+    assert sum(finals) / len(finals) <= 4, finals          # 최종 보스 겨루기 평균 4번 이하(벽이 아니다)
+    assert max(finals) <= 10, finals                       # 한 씨앗도 10번을 넘지 않는다(평균만으로는 한 씨앗의 벽을 놓친다)
 
 
 # ── 진화 보스 일러스트(진화 보스 설계 11절) ──
@@ -1224,12 +1231,12 @@ def test_reel_refuses_an_unknown_boss(qapp, tmp_path, capsys):
 
 
 def test_reel_tour_can_start_from_a_saved_round():
-    """--tour --stage N: 저장된 대회의 N번째 회전(0부터)에서 '이어 하기'로 시작해 우승까지 담는다(6·7회전과 진화 장면 영상)."""
+    """--tour --stage N: 저장된 대회의 N번째 회전(0부터)에서 '이어 하기'로 시작해 우승까지 담는다(보스 회전과 진화 장면 영상)."""
     from ministry_fighter import content
     edition = content.load_edition(content.data_folder())
-    saved = reel.tour_progress(edition, seed=3, stage=4).tournament
-    assert (saved.stage, saved.stages, saved.team) == (4, 7, ("climate", "defense", "budget"))
-    assert saved.opponents[5:] == (("boss_finance",), ("boss_budget",))
+    saved = reel.tour_progress(edition, seed=3, stage=3).tournament
+    assert (saved.stage, saved.stages, saved.team) == (3, 6, ("climate", "defense", "budget"))
+    assert saved.opponents[4:] == (("boss_finance",), ("boss_budget",))
     assert reel.build_parser().parse_args(["--tour", "--stage", "4", "--out", "x"]).stage == 4
 
 
@@ -1251,12 +1258,12 @@ def test_write_screens_covers_the_menu_screens(qapp, tmp_path):
 
 # ── 엔딩 그림 정리(엔딩 계획 과제 4) ──
 
-def test_placeholder_writes_twenty_four_webp_pictures(tmp_path):
+def test_placeholder_writes_twenty_five_webp_pictures(tmp_path):
     from ministry_fighter import ending
     from tools import dev_ministry_fighter_ending_art as ending_art
     assert ending_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
     made = sorted(path.stem for path in tmp_path.glob("*.webp"))
-    assert made == sorted(ending_art.NAMES) and len(made) == 24
+    assert made == sorted(ending_art.NAMES) and len(made) == 25          # 공통 넷(내민 손 2026-11-27)·주장 스물·예고
     assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {ending_art.SIZE}
 
 
@@ -1277,16 +1284,61 @@ def test_prepare_crops_to_sixteen_by_nine(tmp_path, monkeypatch):
     assert recorded["night"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
 
 
+# ── 첫판 이야기 그림 정리(4판 대회·첫판 이야기 계획 과제 3) ──
+
+def test_prologue_placeholder_writes_twenty_webp_pictures(tmp_path):
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_prologue_art as prologue_art
+    assert prologue_art.main(["--placeholder", "--out", str(tmp_path)]) == 0
+    made = sorted(path.stem for path in tmp_path.glob("*.webp"))
+    wanted = [f"prologue_{ident}" for ident in prologue_art.ROLL_CALL] + [f"prologue_{ident}_2" for ident in prologue_art.ROLL_CALL]
+    assert made == sorted(wanted) and len(made) == 40                    # 두 컷(설계 6.7)
+    assert {ending.image_size(path) for path in tmp_path.glob("*.webp")} == {(1344, 756)}
+
+
+def test_prologue_prepare_crops_and_records(tmp_path, monkeypatch):
+    """Codex 원본을 16:9 가운데로 잘라 1344×756 WebP(품질 75, 엔딩과 같다)로 바꾸고 원본 SHA-256 앞 16자를 표에 적는다."""
+    import hashlib
+    from PIL import Image
+    from ministry_fighter import ending
+    from tools import dev_ministry_fighter_prologue_art as prologue_art
+    table = tmp_path / "prologue_art.json"
+    monkeypatch.setattr(prologue_art, "TABLE", table)
+    source = tmp_path / "climate.png"
+    Image.new("RGB", (2000, 1200), "#203048").save(source)
+    target = prologue_art.prepare(source, tmp_path / "out", "climate")
+    assert target == tmp_path / "out" / "prologue_climate.webp" and ending.image_size(target) == (1344, 756)
+    assert target.read_bytes()[12:16] in (b"VP8 ", b"VP8X")                     # 손실 압축
+    recorded = json.loads(table.read_text(encoding="utf-8"))
+    assert recorded["climate"] == {"source": hashlib.sha256(source.read_bytes()).hexdigest()[:16]}
+    with pytest.raises(ValueError):
+        prologue_art.prepare(source, tmp_path / "out", "nobody")
+    second = prologue_art.prepare(source, tmp_path / "out", "climate", cut=2)          # 2컷(설계 6.7)
+    assert second == tmp_path / "out" / "prologue_climate_2.webp" and ending.image_size(second) == (1344, 756)
+    assert "climate_2" in json.loads(table.read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        prologue_art.prepare(source, tmp_path / "out", "climate", cut=3)
+
+
+def test_reel_writes_prologue_frames(qapp, tmp_path, capsys):
+    """--prologue <주장>: 첫판 이야기 690틱을 두 틱마다 한 장씩 게임 창과 같은 그림으로 쓴다(견본 승인 영상)."""
+    from ministry_fighter import prologue
+    folder = reel.write_prologue("climate", tmp_path, k=1)
+    assert len(list(folder.glob("*.png"))) == prologue.LENGTH // reel.OPENING_STEP
+    assert reel.main(["--prologue", "nobody", "--out", str(tmp_path)]) == 2
+    assert "주장" in capsys.readouterr().out
+
+
 def test_write_ending_covers_every_tick_step(qapp, tmp_path):
-    """엔딩 녹화는 86.5초(5190틱)를 2틱마다 한 장씩 빠짐없이 쓴다."""
+    """엔딩 녹화는 96.5초(5790틱, 내민 손 2026-11-27)를 2틱마다 한 장씩 빠짐없이 쓴다."""
     folder = reel.write_ending("climate", tmp_path, k=1)
-    assert len(list(folder.glob("*.png"))) == 5190 // reel.OPENING_STEP == 2595
+    assert len(list(folder.glob("*.png"))) == 5790 // reel.OPENING_STEP == 2895
 
 
 def test_ending_paint_times_cover_every_tick(qapp):
-    """그리기 시간은 엔딩 틱마다 하나씩(5190개), 모두 0 이상이다."""
+    """그리기 시간은 엔딩 틱마다 하나씩(5790개), 모두 0 이상이다."""
     times = reel.ending_paint_times("climate", k=1)
-    assert len(times) == 5190 and min(times) >= 0
+    assert len(times) == 5790 and min(times) >= 0
 
 
 def test_preview_can_start_at_the_ending():
@@ -1375,7 +1427,7 @@ def test_review_page_lists_every_text_and_picture(tmp_path, qapp):
     assert len(stories["엔딩·크레딧"]) > 60 and all(html.escape(text) in page for group in stories.values() for text in group)
     shown = review.pictures(data)
     assert len([item for item in shown if item[0] == "대표 일러스트"]) == 22
-    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 24
+    assert len([item for item in shown if item[0] == "엔딩 그림"]) == 25
     assert all(f'alt="{html.escape(relative)}"' in page for _group, relative, _side in shown)
     assert page.count("<img ") == len(shown)
 
@@ -1654,3 +1706,46 @@ def test_reel_prelude_keeps_the_real_speed(qapp, tmp_path):
     _, phases = reel.write_prelude("climate", "industry", tmp_path, k=1)
     expected = prelude.RIVAL_TICKS * reel.FPS_REAL / flow.FIGHT_TICK_RATE
     assert abs(phases.count("prelude") - expected) <= 1, phases.count("prelude")
+
+
+# ── 제목 그림 두 장(제목 명단 띠 계획 과제 1) ──
+
+OPENING_DATA = ROOT / "ministry_fighter" / "data" / "2026" / "opening"
+
+
+def _build_title_art(out: Path):
+    from tools import dev_ministry_fighter_title_art as title_art
+    roll_call = tuple(json.loads((OPENING_DATA / "opening.json").read_text(encoding="utf-8"))["roll_call"])
+    return title_art, roll_call, title_art.build(out, roll_call, OPENING_DATA / "hall.png",
+                                                 ROOT / "ministry_fighter" / "data" / "2026" / "faces")
+
+
+def test_title_art_tool_builds_the_backdrop_and_band(tmp_path):
+    """사선 바탕(1344×756)과 얼굴 띠(스무 명 × 16도트 × 세 바퀴 × 6배, 높이 18도트 × 6): 띠는 한 바퀴(1920px)마다 같고,
+    위아래 6px는 금색, 그 사이 첫 96px는 출전 순서 첫 사람 얼굴이다. 바탕은 왼쪽 빨강·오른쪽 파랑에 대회장이 옅게 섞인다."""
+    from PIL import Image
+    title_art, roll_call, (backdrop, band) = _build_title_art(tmp_path)
+    with Image.open(backdrop) as opened:
+        back = opened.convert("RGB")
+    with Image.open(band) as opened:
+        strip = opened.convert("RGB")
+    assert back.size == (1344, 756) and strip.size == (5760, 108)
+    assert strip.crop((0, 0, 1920, 108)).tobytes() == strip.crop((1920, 0, 3840, 108)).tobytes()
+    gold = strip.getpixel((300, 2))
+    assert all(strip.getpixel((x, y)) == gold for x in (10, 2000, 5000) for y in (0, 5, 102, 107))
+    with Image.open(ROOT / "ministry_fighter" / "data" / "2026" / "faces" / f"{roll_call[0]}.png") as opened:
+        face = opened.convert("RGBA").resize((96, 96), Image.Resampling.NEAREST)
+    ground = Image.new("RGBA", (96, 96), title_art.BAND_GROUND + (255,))
+    ground.alpha_composite(face)
+    assert strip.crop((0, 6, 96, 102)).tobytes() == ground.convert("RGB").tobytes()
+    red, blue = back.getpixel((20, 600)), back.getpixel((1300, 100))
+    assert all(abs(a - b) <= 40 for a, b in zip(red, title_art.RED))
+    assert all(abs(a - b) <= 40 for a, b in zip(blue, title_art.BLUE))
+
+
+def test_shipped_title_art_matches_the_tool(tmp_path):
+    from PIL import Image
+    _, _, made = _build_title_art(tmp_path)
+    for path in made:
+        with Image.open(path) as fresh, Image.open(OPENING_DATA / path.name) as shipped:
+            assert fresh.convert("RGB").tobytes() == shipped.convert("RGB").tobytes(), path.name

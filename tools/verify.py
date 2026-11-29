@@ -568,7 +568,8 @@ MINISTRY_FIGHTER_FILES = (
     "ministry_fighter/licenses/components.json",
     "PySide6/plugins/imageformats/qwebp.dll",
 )
-MINISTRY_FIGHTER_ENDING_PICTURES = 24
+MINISTRY_FIGHTER_ENDING_PICTURES = 25        # 공통 넷(내민 손 2026-11-27)·주장 스물·예고
+MINISTRY_FIGHTER_PROLOGUE_PICTURES = 40      # 첫판 이야기 그림(주장마다 1컷·2컷, 첫판 이야기 설계 6.7 2026-11-27)
 
 
 def _embedded_names(exe):
@@ -589,7 +590,7 @@ def _ministry_fighter_data_names(root):
 
 
 def ministry_fighter_check(exe, root=ROOT):
-    """게임 폴더가 있으면 EXE에 게임 파일·묶은 게임 자료·엔딩 WebP·Qt WebP 플러그인·게임 모듈이 모두 있는지 확인한다."""
+    """게임 폴더가 있으면 EXE에 게임 파일·묶은 게임 자료·엔딩 WebP·첫판 이야기 WebP·Qt WebP 플러그인·게임 모듈이 모두 있는지 확인한다."""
     if not (Path(root) / "ministry_fighter").is_dir():
         return {"status": "skipped"}
     names = _embedded_names(exe)
@@ -607,13 +608,19 @@ def ministry_fighter_check(exe, root=ROOT):
     if len(endings) != MINISTRY_FIGHTER_ENDING_PICTURES:
         raise VerificationFailure(f"EXE의 정부대전 엔딩 WebP가 {len(endings)}장입니다"
                                   f"({MINISTRY_FIGHTER_ENDING_PICTURES}장이어야 합니다).")
+    prologues = [name for name in names if name.startswith("ministry_fighter/data/") and "/prologue/" in name
+                 and name.endswith(".webp")]
+    if len(prologues) != MINISTRY_FIGHTER_PROLOGUE_PICTURES:
+        raise VerificationFailure(f"EXE의 정부대전 첫판 이야기 WebP가 {len(prologues)}장입니다"
+                                  f"({MINISTRY_FIGHTER_PROLOGUE_PICTURES}장이어야 합니다).")
     tracked = git_output("ls-files", "--", "ministry_fighter/*.py", root=root).splitlines()
     expected = sorted("ministry_fighter" if Path(name).stem == "__init__" else f"ministry_fighter.{Path(name).stem}"
                       for name in tracked if name.count("/") == 1)
     gone = sorted(set(expected) - _pyz_module_names(exe))
     if not expected or gone:
         raise VerificationFailure(f"EXE에 없는 정부대전 모듈: {gone or '목록 없음'}")
-    return {"status": "passed", "endings": len(endings), "modules": len(expected), "data_files": len(wanted)}
+    return {"status": "passed", "endings": len(endings), "prologues": len(prologues), "modules": len(expected),
+            "data_files": len(wanted)}
 
 
 def app_module_check(exe, root=ROOT):

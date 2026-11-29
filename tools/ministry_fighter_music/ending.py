@@ -1,16 +1,17 @@
-"""우승·엔딩 곡: 관공서 익살과 감동 — 행사 마무리. 처음 한 번 26마디(정확히 65초: 엔딩 86.5초 가운데 크레딧 중간 예고 21.5초는 일시정지라 곡으로는 65초) → 우승 화면에서 8마디 되풀이.
+"""우승·엔딩 곡: 관공서 익살과 감동 — 행사 마무리. 처음 한 번 30마디(정확히 75초: 엔딩 96.5초 가운데 크레딧 중간 예고 21.5초는 일시정지라 곡으로는 75초) → 우승 화면에서 8마디 되풀이.
 
 B♭장조 96BPM(1마디 2.5초). 엔딩 장면(ending.json scenes)에 맞춘 차례:
 깨어남(0초~, 1~4마디: 조용한 반짝임) → 노을(9초~, 5~10마디: 제목 곡 선율을 느리게) → 겨울밤(24초~, 11~14마디: 눈송이
-종소리와 긴 음) → 주장(35초~, 15~18마디: 북이 돌아오며 올라간다) → 봄(45초~, 19~22마디: 밝게 다 함께) → 크레딧
-(56초~, 23~26마디: 제목 곡의 여는 팡파르) → 우승 화면(27~34마디: 제목 곡 행진을 부드럽게 되풀이).
+종소리와 긴 음) → 내민 손(35초~, 15~18마디: 낮고 조용한 받침 위 혼잣말 같은 선율이 마지막 마디에 밝은 화음으로 올라간다,
+2026-11-27) → 주장(45초~, 19~22마디: 북이 돌아오며 올라간다) → 봄(55초~, 23~26마디: 밝게 다 함께) → 크레딧
+(66초~, 27~30마디: 제목 곡의 여는 팡파르) → 우승 화면(31~38마디: 제목 곡 행진을 부드럽게 되풀이).
 제목 곡(tools/ministry_fighter_music/title.py)의 선율·팡파르를 다시 쓴다. 새로 지은 부분도 모두 새 선율이다.
 """
 from tools.ministry_fighter_music import parts, title
 from tools.ministry_fighter_music.score import BASS, HARMONY, LEAD, SPARKLE, Score
 
 BPM = 96
-FIRST = 104                      # 처음 한 번(26마디 = 65초)
+FIRST = 120                      # 처음 한 번(30마디 = 75초)
 END = FIRST + 32                 # 우승 화면 되풀이 8마디
 
 CHORDS = {   # 베이스 근음·5음, 받침, 반짝이(느린 8분), 찌르기
@@ -21,6 +22,7 @@ CHORDS = {   # 베이스 근음·5음, 받침, 반짝이(느린 8분), 찌르기
 WAKE = ["Bb", "Gm", "Eb", "F"]
 DUSK = ["Bb", "F7", "Bb", "Eb F", "Bb", "Gm"]
 NIGHT = ["Eb", "Bb", "Cm", "F"]
+COMFORT = ["Gm", "Eb", "Cm", "F7"]       # 내민 손: 단조로 머물다 마지막 마디가 딸림화음으로 열려 주장 장면의 B♭로 풀린다
 CAPTAIN = ["Bb", "Gm", "Eb", "F"]
 SPRING = ["Bb", "F", "Eb", "F"]
 
@@ -59,25 +61,28 @@ def song():
     # 겨울밤(11~14마디): 눈송이 종소리
     _bars(s, NIGHT, 40, bass="whole", harmony=None, sparkle_step=0.5, sparkle_velocity=38)
     s.line(LEAD, "G5:2 Bb5:2 | F5:4 | Eb5:2 G5:2 | F5:2 A5:2", 40, velocity=80, gate=0.97)
-    # 주장(15~18마디): 북이 돌아오며 올라간다
-    _bars(s, CAPTAIN, 56, bass="oompah", harmony="stabs", sparkle_step=None)
+    # 내민 손(15~18마디, 2026-11-27): 낮은 받침과 느린 반짝임 위에 조용한 선율, 마지막 마디에 올라가며 열린다
+    _bars(s, COMFORT, 56, bass="whole", harmony="pad", sparkle_step=1.0, sparkle_velocity=32)
+    s.line(LEAD, "D5:2 Bb4:2 | G4:4 | Eb5:2 D5:1 C5:1 | C5:1 D5:1 Eb5:1 F5:1", 56, velocity=72, gate=0.97)
+    # 주장(19~22마디): 북이 돌아오며 올라간다
+    _bars(s, CAPTAIN, 72, bass="oompah", harmony="stabs", sparkle_step=None)
     s.line(LEAD, "D5:.5 F5:.5 Bb5:1 A5:1 F5:1 | G5:.5 Bb5:.5 D6:1 C6:1 Bb5:1 | Bb5:.5 C6:.5 Eb6:1 D6:1 C6:1 | "
-                 "C6:2 A5:1 F5:1", 56, velocity=98, gate=0.9)
+                 "C6:2 A5:1 F5:1", 72, velocity=98, gate=0.9)
     for index, pattern in enumerate(("k...h...s...h...", "k...h...s...h...", "k...h...s...h...", "k...s...k.s.ssSS")):
-        s.drums(pattern, 56 + 4 * index, velocity=72)
-    # 봄(19~22마디): 밝게 다 함께
-    _bars(s, SPRING, 72, bass="oompah", harmony="stabs", sparkle_step=0.25, sparkle_velocity=48)
-    s.line(LEAD, "F5:1 Bb5:1 D6:1.5 C6:.5 | C6:1 A5:1 F5:2 | G5:1 Bb5:1 Eb6:1.5 D6:.5 | C6:1.5 D6:.5 C6:1 A5:1", 72,
+        s.drums(pattern, 72 + 4 * index, velocity=72)
+    # 봄(23~26마디): 밝게 다 함께
+    _bars(s, SPRING, 88, bass="oompah", harmony="stabs", sparkle_step=0.25, sparkle_velocity=48)
+    s.line(LEAD, "F5:1 Bb5:1 D6:1.5 C6:.5 | C6:1 A5:1 F5:2 | G5:1 Bb5:1 Eb6:1.5 D6:.5 | C6:1.5 D6:.5 C6:1 A5:1", 88,
            velocity=104, gate=0.9)
-    parts.drum_bars(s, 72, 4, "k.h.s.h.k.h.s.h.", fill="k.h.s.h.k.h.sSsS", velocity=84)
-    # 크레딧(23~26마디): 제목 곡의 여는 팡파르
-    s.line(LEAD, title.FANFARE, 88, velocity=108, gate=0.9)
-    s.line(HARMONY, title.FANFARE, 88, velocity=76, gate=0.9, shift=-12)
-    s.line(SPARKLE, "Bb5:.25 D6:.25 F6:.25 Bb6:.25 " * 3 + "r:1", 100, velocity=58, gate=0.8)
-    s.line(BASS, "Bb2:2 F2:2 Eb3:2 Bb2:2 F2:2 C3:2 Bb2:3 r:1", 88, velocity=112, gate=0.9)
+    parts.drum_bars(s, 88, 4, "k.h.s.h.k.h.s.h.", fill="k.h.s.h.k.h.sSsS", velocity=84)
+    # 크레딧(27~30마디): 제목 곡의 여는 팡파르
+    s.line(LEAD, title.FANFARE, 104, velocity=108, gate=0.9)
+    s.line(HARMONY, title.FANFARE, 104, velocity=76, gate=0.9, shift=-12)
+    s.line(SPARKLE, "Bb5:.25 D6:.25 F6:.25 Bb6:.25 " * 3 + "r:1", 116, velocity=58, gate=0.8)
+    s.line(BASS, "Bb2:2 F2:2 Eb3:2 Bb2:2 F2:2 C3:2 Bb2:3 r:1", 104, velocity=112, gate=0.9)
     for index, pattern in enumerate(("x...s...k...s...", "k...s...k...s.s.", "k.s.k.s.ssssSSSS", "x...........s.ss")):
-        s.drums(pattern, 88 + 4 * index, velocity=86)
-    # 우승 화면(27~34마디, 되풀이): 제목 곡 행진을 부드럽게
+        s.drums(pattern, 104 + 4 * index, velocity=86)
+    # 우승 화면(31~38마디, 되풀이): 제목 곡 행진을 부드럽게
     s.line(LEAD, title.MELODY["A"], FIRST, velocity=96, gate=0.88)
     title.accompany(s, title.A, FIRST, sparkle=False, first_bar=0)
     parts.drum_bars(s, FIRST, 8, "k.h.s.h.k.h.s.h.", fill="k.h.s.h.k.h.sSsS", velocity=72)
