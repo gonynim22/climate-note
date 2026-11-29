@@ -697,6 +697,7 @@ class CalendarDayButton(QWidget):
         # 알약(숫자 옆)과 접힌 모서리(기본 크기)는 레이아웃 밖 자식이다.
         self._calendar_scale = calendar_scale
         self._ddays = []
+        self._dday_reserve_rows = 0
         self._dday_chip_widgets = []
         self._dday_box = QWidget(self)
         self._dday_box.setObjectName("calendarDayDDayBox")
@@ -944,9 +945,14 @@ class CalendarDayButton(QWidget):
         """지금 보이는 D-Day 이름 칩(위에서 아래 순서)."""
         return [chip for chip in self._dday_chip_widgets if not chip.isHidden()]
 
-    def set_ddays(self, marks: list) -> None:
-        """이 날의 D-Day 표식(DDayMark 목록)을 보인다. set_events보다 먼저 불러야 칸 수가 맞는다."""
+    def set_ddays(self, marks: list, reserve_rows: int = 0) -> None:
+        """이 날의 D-Day 표식(DDayMark 목록)을 보인다. set_events보다 먼저 불러야 칸 수가 맞는다.
+
+        reserve_rows: 같은 주에서 가장 많은 이름 칩 줄 수. 여러 날 막대는 주마다 곧은 한 줄이라
+        같은 주의 중간·크게 칸이 모두 같은 높이를 비워야 막대 기준선(chips_container 위)이 맞는다.
+        """
         self._ddays = list(marks)
+        self._dday_reserve_rows = reserve_rows
         self._render_ddays()
 
     def _render_ddays(self) -> None:
@@ -956,13 +962,15 @@ class CalendarDayButton(QWidget):
             chip.deleteLater()
         self._dday_chip_widgets = []
         marks = self._ddays
+        expanded = self._mode == "expanded"
+        reserve = self._dday_reserve_rows if expanded else 0
         if not marks:
             self._dday_pill.hide()
             self._dday_corner.set_mark(None)
-            self._dday_box.hide()
+            self._set_dday_box_rows(reserve)  # 같은 주에 D-Day가 있으면 빈 자리만 맞춘다
             return
         first = marks[0]
-        if self._mode == "expanded":
+        if expanded:
             self._dday_corner.set_mark(None)
             scale = "large" if self._calendar_scale == "large" else "medium"
             self._dday_pill.set_mark(first, scale)
@@ -979,14 +987,24 @@ class CalendarDayButton(QWidget):
                 self._dday_box_layout.addWidget(chip)
                 chip.show()
                 self._dday_chip_widgets.append(chip)
-            self._dday_box.show()
+            self._set_dday_box_rows(max(reserve, len(entries)))
         else:
             self._dday_pill.hide()
-            self._dday_box.hide()
+            self._set_dday_box_rows(0)
             self._dday_corner.set_mark(first)
             self._dday_corner.show()
             self._dday_corner.raise_()
         self._place_dday_marks()
+
+    def _set_dday_box_rows(self, rows: int) -> None:
+        """이름 칩 줄 자리를 rows줄로 고정한다(0이면 숨김). 바꾼 즉시 배치를 다시 계산해
+        같은 호출 흐름의 set_events가 낡은 chips_container 높이로 칸 수를 세지 않게 한다."""
+        if rows > 0:
+            self._dday_box.setFixedHeight(rows * (self._chip_height + self._chip_spacing))
+            self._dday_box.show()
+        else:
+            self._dday_box.hide()
+        self._layout.activate()
 
     def _place_dday_marks(self) -> None:
         """알약은 날짜 숫자 오른쪽 6px·세로 가운데, 접힌 모서리는 칸 왼쪽 위(구분선이면 채움 안쪽 2px)."""
@@ -2809,9 +2827,16 @@ class MainCalendarWindow(QWidget):
             for col in range(segment.first_col, segment.last_col + 1):
                 lanes_by_day.setdefault(weeks[segment.row][col], []).append(segment.lane)
         dday_marks = self._dday_marks_for_range(first, last)
+        # 여러 날 막대는 주마다 곧은 한 줄이라 이름 칩 줄 자리는 주 단위로 같게 비운다(칸당 최대 2줄).
+        reserve_by_day = {}
+        for row in self._grid_cells:
+            days = [cell.target_date for cell in row if cell.target_date]
+            need = max((min(len(dday_marks.get(d, [])), 2) for d in days), default=0)
+            reserve_by_day.update(dict.fromkeys(days, need))
         for day, cell in self._day_cells.items():
             entries = month.get(day, [])
-            cell.set_ddays(dday_marks.get(day, []))  # 이름 칩 줄이 칸 수를 줄이므로 칩보다 먼저
+            # 이름 칩 줄이 칸 수를 줄이므로 칩보다 먼저
+            cell.set_ddays(dday_marks.get(day, []), reserve_rows=reserve_by_day.get(day, 0))
             cell._update_squares(self._cell_colors(entries, palette))
             cell.set_count(len(entries))
             if expanded:
@@ -4249,9 +4274,13 @@ class MainCalendarWindow(QWidget):
         self._refresh_dday_display()
 
     def _refresh_dday_display(self) -> None:
-        """달력 칸과 고른 날 목록 위의 D-Day 표시를 다시 그린다(읽기만, 칸은 다시 만들지 않는다)."""
-        self._refresh_month_data()
-        self._refresh_dday_rows()
+        """달력 칸과 고른 날 목록 위의 D-Day 표시를 다시 그린다(읽기만).
+
+        칸을 다시 만든다. 중간·크게의 칩 수와 주 높이는 서로 맞물려 정해져, 있는 칸에 이름 칩 줄만
+        넣으면 처음부터 그린 달력과 칩 수가 달라진다(일정 색 바꾸기와 같은 경로). D-Day 변경은 드물다.
+        """
+        self._refresh_calendar()
+        self._refresh_dday_rows()  # 고른 날이 보이는 달 밖이면 _refresh_calendar가 목록을 건드리지 않는다
 
     # ─── 집중 모드 위젯 ─────────────────────────────────────────
     def _on_new_focus_widget(self):

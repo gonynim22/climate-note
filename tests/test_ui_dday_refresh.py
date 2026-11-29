@@ -148,3 +148,35 @@ def test_no_database_writes(qtbot, monkeypatch):
     win._refresh_dday_display()
     QApplication.processEvents()
     assert win._day_cells[day].dday_pill.isVisible()
+
+
+def test_midnight_rollover_counts_down(qtbot, monkeypatch):
+    import ui_main
+    day, _ = _days_same_month()
+    db.create_dday_widget("연말 보고", day, x=100, y=100, color="#C4D5FF")
+    win = _window(qtbot, "large", day)
+    assert win._day_cells[day].dday_pill.text() == "D-11"
+    real_date = date
+
+    class _Tomorrow(real_date):
+        @classmethod
+        def today(cls):
+            return real_date.today() + timedelta(days=1)
+
+    monkeypatch.setattr(ui_main, "date", _Tomorrow)
+    win._check_day_rollover()
+    QApplication.processEvents()
+    assert win._day_cells[day].dday_pill.text() == "D-10"
+
+
+def test_import_complete_shows_imported_dday(qtbot):
+    day, _ = _days_same_month()
+    win = _window(qtbot, "large", day)
+    db.create_dday_widget("가져온 D-Day", day, x=100, y=100, color="#C4D5FF")
+    win._on_import_complete()
+    QApplication.processEvents()
+    shown = date.fromisoformat(day)
+    win._current_year, win._current_month = shown.year, shown.month
+    win._refresh_month_data()
+    QApplication.processEvents()
+    assert win._day_cells[day].dday_pill.isVisible()

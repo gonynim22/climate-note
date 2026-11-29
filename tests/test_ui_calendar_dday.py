@@ -113,3 +113,62 @@ def test_cell_without_dday_has_nothing(qtbot):
     assert not other.dday_pill.isVisible()
     assert not other.dday_corner.isVisible()
     assert other.dday_chips() == []
+
+
+def _span_week_day() -> date:
+    """내년 3월의 화~목 하루(앞뒤 하루가 같은 주에 들도록)."""
+    day = date(date.today().year + 1, 3, 10)
+    while day.weekday() not in (1, 2, 3):  # 월=0 … 일=6
+        day += timedelta(days=1)
+    return day
+
+
+def _rect(overlay, widget):
+    from PySide6.QtCore import QRectF
+    top_left = overlay._local(widget, QPoint(0, 0))
+    return QRectF(top_left.x(), top_left.y(), widget.width(), widget.height())
+
+
+@pytest.mark.parametrize("scale", ["medium", "large"])
+@pytest.mark.parametrize("dday_offset", [0, 1])  # 0: 막대 첫날, 1: 막대 가운데 날
+def test_span_bar_never_covers_dday_or_schedule_chips(qtbot, scale, dday_offset):
+    from schedule_rules import ScheduleOptions
+    middle = _span_week_day()
+    start, end = middle - timedelta(days=1), middle + timedelta(days=1)
+    dday = start + timedelta(days=dday_offset)
+    db.create_dday_widget("마감", dday.isoformat(), x=100, y=100, color="#C4D5FF")
+    db.add_schedule(start.isoformat(), "출장", "#4CC9F0",
+                    options=ScheduleOptions(end_date=end.isoformat()))
+    db.add_schedule(end.isoformat(), "회의", "#FFD166")  # 막대 마지막 날의 홑 일정
+    win = _window(qtbot, scale, dday.isoformat())
+    overlay = win._span_overlay
+    bars = overlay.bar_rects()
+    assert bars, "막대가 보여야 한다"
+    row = next(r for r in win._grid_cells if any(c.target_date == dday.isoformat() for c in r))
+    blockers = []
+    for cell in row:
+        blockers += [_rect(overlay, chip) for chip in cell.dday_chips()]
+        blockers += [_rect(overlay, chip) for chip in cell.chips_container.findChildren(QLabel)
+                     if chip.isVisible()]
+    for _bar, bar_rect in bars:
+        for rect in blockers:
+            assert not bar_rect.intersects(rect), (bar_rect, rect)
+
+
+def test_refresh_path_matches_rebuild_path(qtbot):
+    day = _iso(11)
+    for index in range(6):
+        db.add_schedule(day, f"일정 {index}", "#FFD166")
+    win = _window(qtbot, "medium", day)
+    db.create_dday_widget("연말 보고", day, x=100, y=100, color="#C4D5FF")
+
+    def visible_chips():
+        cell = win._day_cells[day]
+        return [c.text() for c in cell.chips_container.findChildren(QLabel) if c.isVisible()]
+
+    win._refresh_dday_display()
+    QApplication.processEvents()
+    after_refresh = visible_chips()
+    win._refresh_calendar()
+    QApplication.processEvents()
+    assert after_refresh == visible_chips()

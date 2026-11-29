@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 import database as db
 from ui_main import MainCalendarWindow
 
-TOOLTIP = "D-Day 위젯에서 고칠 수 있어요."
+TOOLTIP_TEXT = "D-Day 위젯에서 고칠 수 있어요."
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +57,7 @@ def test_row_tooltip(qtbot):
     day = _iso(11)
     db.create_dday_widget("연말 보고", day, x=100, y=100, color="#C4D5FF")
     win = _window(qtbot, "compact", day)
-    assert win._dday_rows_box.rows()[0].toolTip() == TOOLTIP
+    assert win._dday_rows_box.rows()[0].toolTip() == TOOLTIP_TEXT
 
 
 def test_row_double_click_does_nothing(qtbot):

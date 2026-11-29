@@ -17,7 +17,7 @@ PAST_OPACITY = 0.55  # 지난 D-Day(D+N)는 위젯처럼 흐리게
 PILL_GAP = 6         # 날짜 숫자와 알약 사이
 CORNER_SIZE = 14     # 기본 크기 칸의 접힌 모서리 한 변
 CORNER_RADIUS = 6    # 칸 바탕 모서리(border-radius 6px)에 맞춘다
-ROW_TOOLTIP = "D-Day 위젯에서 고칠 수 있어요."
+ROW_HINT_TEXT = "D-Day 위젯에서 고칠 수 있어요."
 
 
 def dday_ink(cover: str) -> str:
@@ -157,7 +157,7 @@ class _DDayRow(QFrame):
         self.setStyleSheet(
             f"#ddayRow{{background:#FFFFFF;border:2px solid {mark.cover};border-radius:8px;}}"
         )
-        self.setToolTip(ROW_TOOLTIP)  # 안쪽 라벨은 툴팁이 없어 이 줄의 툴팁이 보인다
+        self.setToolTip(ROW_HINT_TEXT)  # 안쪽 라벨은 툴팁이 없어 이 줄의 툴팁이 보인다
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 5, 8, 5)
         layout.setSpacing(8)

@@ -21,6 +21,7 @@
 
 - 2026-11-29: 시안 비교(1·2·3안, 표식 가·나·다) 뒤 사용자가 3안 + 가 선택. 시안은 claude.ai 디자인 캔버스 '최종안' 페이지, 설계 [D-Day 달력 표시 설계](../superpowers/specs/2026-11-29-dday-calendar-display-design.md), 계획 [구현 계획](../superpowers/plans/2026-11-29-dday-calendar-display.md).
 - 2026-11-29: 기존 시험 `test_legacy_format_date_with_pending_options_completes_selection`이 옛 자료 날짜 `2026-7-1` 선택에서 D-Day 조회의 `ValueError`를 잡았다. 고른 날짜를 `strptime("%Y-%m-%d")`로 정규화하도록 고치고 시험 `test_legacy_unpadded_selected_date_still_shows_row`를 더했다.
+- 2026-11-29 전체 검토(Opus): ① 여러 날 막대가 주마다 첫 칸 기준 곧은 줄이라 이름 칩이 있는 칸만 내려가면 막대가 이름 칩·홑 일정 칩을 덮었다 → 같은 주 중간·크게 칸이 이름 칩 줄 자리를 똑같이 비움(D-Day가 있는 주는 일정 칩 자리가 한 줄 줄어듦). ② 상수 `ROW_TOOLTIP`이 이름 끝 `ip` 규칙 위반 → `ROW_HINT_TEXT`. ③ 칸을 그대로 두고 갱신하면 칩 수가 처음 그린 달력과 달라짐 → D-Day 변경 때 칸을 다시 만듦. 모두 실패 시험을 먼저 썼다. 작은 것 3건(구분선 때 모서리 1px 틈, 아주 좁은 칸의 긴 알약, 조회 두 번)은 미룸.
 - 정한 값: 테두리는 Qt QSS가 소수 px를 쓰지 않아 크게 2px·중간 1px, 같은 날 셋 이상이면 `+N D-Day`로 줄임, 지난 D-Day 불투명도 0.55.
 
 ## 검증 증거
@@ -28,7 +29,9 @@
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
 |---|---|---|---|
 | 과제별 pytest(달력 칸·일정 패널·D-Day·데이터 수명 회귀) | 통과(298 / 330 중 1건 실패 → 고친 뒤 통과 / 224) | 작업 폴더 `.superpowers/sdd/…/t2reg.txt`·`t3reg.txt`·`t4reg.txt` | 작업 폴더에서 main `.venv` 사용 |
-| `quick --tests`(D-Day·달력·패널·테마·일정 입력·막대·패키징 12개 파일) | 통과(506 passed, 0 failures) | `20261129-125806-80911b96aa`, `output/harness/20261129-125806-80911b96aa/summary.md` | 커밋 7501dc7 + 문서 변경, 작업 폴더에서 main `.venv` 사용 |
+| `quick --tests`(D-Day·달력·패널·테마·일정 입력·막대·패키징 12개 파일) | 통과(506 passed) — 검토 전, 아래 실행으로 대체 | `20261129-125806-80911b96aa` | 커밋 7501dc7 + 문서 변경 |
+| 전체 검토(Opus, 새 맥락) | With fixes → 지적 3건 고침 | 작업 폴더 `.superpowers/sdd/…/progress.md`의 `Final:` 줄 | 막대 겹침·이름 끝 `ip` 상수·갱신 경로 칩 수 차이 |
+| `quick --tests`(위 12개 + 보안 규칙·데이터 수명·`test_ui.py`·칸 개수·구분선, 17개 파일) | 통과(727 passed, 0 failures) | `20261129-131303-b6a53e1d6b`, `output/harness/20261129-131303-b6a53e1d6b/summary.md` | 검토 수정 반영 뒤, 작업 폴더에서 main `.venv` 사용 |
 
 ## 미해결과 인계
 

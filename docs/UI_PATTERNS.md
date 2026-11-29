@@ -99,11 +99,11 @@
 - Uses its own dark `DDAY_COVER_COLORS` palette; do not reuse or mutate sticky-note palette constants.
 - Delete confirmation uses compact `QDialog` (200x100) instead of `MessageBox` to fit widget size.
 - **달력 D-Day 표시(2026-11-29, 표시 전용)**: 열린 D-Day(`db.get_open_dday_widgets()`, 읽기만)를 달력과 일정 목록에 보인다. 일정 DB·설정 키·Export·salt에 쓰지 않으며(테스트로 고정) 편집·삭제는 D-Day 위젯(크게는 미니 카드)에서만 한다. 계산은 Qt 없는 `dday_marks.py`(`marks_by_date`, 표기 D-N/D-Day/D+N), 위젯은 `ui_dday_marks.py`다.
-  - 중간·크게 칸: 날짜 숫자 오른쪽 6px에 커버색 알약(크게 18px/12px, 중간 15px/10px), 그 아래 자기 줄에 흰 바탕·커버색 테두리(크게 2px, 중간 1px) 이름 칩(높이·글자는 일정 칩과 같음)을 둔다. 이름 칩 줄은 `chips_container` 바로 위라 막대 오버레이와 칸 수 계산이 함께 밀린다(일정이 많으면 `+N 더`가 하나 빨리 나온다). 같은 날 셋 이상이면 첫 이름 칩과 흐린 `+N D-Day` 칩으로 줄인다.
+  - 중간·크게 칸: 날짜 숫자 오른쪽 6px에 커버색 알약(크게 18px/12px, 중간 15px/10px), 그 아래 자기 줄에 흰 바탕·커버색 테두리(크게 2px, 중간 1px) 이름 칩(높이·글자는 일정 칩과 같음)을 둔다. 이름 칩 줄은 `chips_container` 바로 위다. 여러 날 막대는 주마다 첫 칸의 `chips_container` 위를 기준으로 곧은 한 줄을 그리므로, 같은 주의 중간·크게 칸은 그 주에서 가장 많은 이름 칩 줄 수(칸당 최대 2)만큼 자리를 똑같이 비운다(`set_ddays(marks, reserve_rows)`). 그래서 D-Day가 있는 주는 모든 칸의 일정 칩 자리가 줄고, 일정이 많으면 `+N 더`가 하나 빨리 나온다(막대 겹침 시험으로 고정). 같은 날 셋 이상이면 첫 이름 칩과 흐린 `+N D-Day` 칩으로 줄인다.
   - 기본 크기 칸: 왼쪽 위 14px 접힌 모서리(커버색 삼각형, 구분선이면 2px 안쪽)만 둔다. 오른쪽 위는 공휴일 테마 점 자리다.
   - 일정 목록: 고른 날의 D-Day 줄(`DDayRowsBox`)을 `schedule_list` 바로 위, 목록 **밖**에 둔다. 그래서 `총 N개`·키보드 선택·인라인 편집·우클릭·검색에 끼지 않는다. 툴팁은 `D-Day 위젯에서 고칠 수 있어요.`이고 두 번 눌러도 아무것도 하지 않는다. 옛 자료의 0을 채우지 않은 날짜(`2026-7-1`)도 정규화해 찾는다.
   - 지난 D-Day는 알약·칩·모서리를 불투명도 0.55로 흐리게 한다. 색은 `dday_cover_color(저장색)`, 공휴일 테마 중이면 `theme.cover`다.
-  - 갱신: D-Day 만들기, 플로팅 위젯 편집·색 변경(`DDayWidgetWindow.widget_changed`), 삭제(`_on_dday_widget_closed`), 미니 카드 편집, 가져오기·초기화는 `_refresh_dday_display()`를 부른다. 자정·공휴일 테마·크기 전환은 `_refresh_calendar()`를 거쳐 따라온다. D-Day 조회 실패(`sqlite3.Error`·`OSError`)는 경고만 남기고 D-Day 표시만 뺀다.
+  - 갱신: D-Day 만들기, 플로팅 위젯 편집·색 변경(`DDayWidgetWindow.widget_changed`), 삭제(`_on_dday_widget_closed`), 미니 카드 편집, 가져오기·초기화는 `_refresh_dday_display()`를 부른다. 이 함수는 일정 색 바꾸기처럼 칸을 다시 만든다(`_refresh_calendar`). 칩 수와 주 높이가 맞물려 있어, 있는 칸에 이름 칩 줄만 넣으면 처음부터 그린 달력과 칩 수가 달라지기 때문이다. 자정·공휴일 테마·크기 전환은 `_refresh_calendar()`를 거쳐 따라온다. D-Day 조회 실패(`sqlite3.Error`·`OSError`)는 경고만 남기고 D-Day 표시만 뺀다.
   - 설계: [D-Day 달력 표시 설계](superpowers/specs/2026-11-29-dday-calendar-display-design.md).
 - In `large` mode the floating windows are hidden and mirrored in `DDaySidePanel` (`ui_dday_panel.py`) as a **3-column grid** of mini cards (no scroll; up to 5 = 2 rows). Each card has an X (`delete_requested(int)`) → main `_on_panel_dday_delete` confirms, deletes from DB, cleans the hidden floating window, refreshes the panel.
 
