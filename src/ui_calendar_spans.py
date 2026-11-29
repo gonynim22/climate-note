@@ -5,7 +5,7 @@
 """
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QMetaObject, QPoint, QRectF, Qt, Slot
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import QWidget
 
@@ -33,7 +33,6 @@ class CalendarSpanOverlay(QWidget):
         self._cells: list[list[QWidget]] = []
         self._bars: list[SpanBar] = []
         self._font_px = 10
-        self._want_shown = False
         section.installEventFilter(self)
         self.hide()
 
@@ -42,31 +41,8 @@ class CalendarSpanOverlay(QWidget):
         self._cells = [list(row) for row in cells]
         self._bars = list(bars)
         self._font_px = font_px
-        self._set_shown(visible and bool(self._bars))
+        self.setVisible(visible and bool(self._bars))
         self._sync_geometry()
-
-    def _set_shown(self, shown: bool) -> None:
-        """보이기는 새 칸이 다 보인 뒤에 한다.
-
-        달력을 다시 만든 직후의 새 칸은 Qt가 다음 이벤트 때 보인다. 그 전에 이 오버레이를 보이면 Qt가
-        창까지 부모 배치를 곧바로 다시 계산하는데, 그때 격자가 비어 있어 머리줄이 빈 몫을 받아 잠깐
-        커졌다(중간·크게에서 '오늘'·◀▶, 2026-11-29). 칸의 보이기 요청 뒤로 줄을 세워 미룬다.
-        """
-        self._want_shown = shown
-        if not shown:
-            self.hide()
-        elif self.isHidden():
-            if self.parentWidget().isVisible() and any(
-                    cell.isHidden() for row in self._cells for cell in row):
-                QMetaObject.invokeMethod(self, "_show_if_wanted", Qt.QueuedConnection)
-            else:
-                self.show()
-
-    @Slot()
-    def _show_if_wanted(self) -> None:
-        if self._want_shown and self.isHidden():
-            self.show()
-            self._sync_geometry()
 
     def clear(self) -> None:
         """칸을 새로 만들기 전에 옛 칸 참조를 놓는다(지워질 칸을 그리지 않는다)."""

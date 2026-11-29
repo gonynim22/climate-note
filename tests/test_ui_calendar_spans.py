@@ -293,12 +293,15 @@ class _HeaderResizes(QObject):
         return False
 
 
+@pytest.mark.parametrize("motion", [False, True])
 @pytest.mark.parametrize("scale,lines", [
     ("medium", False), ("large", False), ("compact", True), ("medium", True), ("large", True),
 ])
-def test_refresh_never_resizes_header_while_new_cells_are_hidden(qtbot, monkeypatch, scale, lines):
-    """새 칸은 Qt가 다음 이벤트 때 보이는데, 그 전에 막대·구분선 오버레이를 보이면 Qt가 부모 배치를
-    바로 계산해 빈 격자 몫까지 머리줄이 받아 잠깐 커졌다('오늘'·◀▶, 2026-11-29 사용자 보고)."""
+def test_refresh_never_resizes_header_while_new_cells_are_hidden(qtbot, monkeypatch, scale, lines, motion):
+    """새 칸이 아직 숨은 채로 막대·구분선 오버레이나 달 넘김 움직임 층을 보이면 Qt가 창 배치를 바로
+    계산해 빈 격자 몫까지 머리줄이 받아 잠깐 커졌다('오늘'·◀▶, 2026-11-29 사용자 보고)."""
+    import ui_motion
+    monkeypatch.setattr(ui_motion, "motion_allowed", lambda: motion)
     db.save_setting(db.SETTING_CALENDAR_GRID_LINES, "1" if lines else "0")
     db.add_schedule("2026-10-13", "기간", options=ScheduleOptions(end_date="2026-10-15"))
     win = calendar_window(qtbot, monkeypatch, scale)
@@ -306,10 +309,11 @@ def test_refresh_never_resizes_header_while_new_cells_are_hidden(qtbot, monkeypa
     height = header.height()
     watch = _HeaderResizes()
     header.installEventFilter(watch)
-    for step in (win._on_next_month, win._on_prev_month, win._refresh_calendar):
+    # 10월 → 9월 → 오늘(11월, 달이 바뀌어 밀림) → 10월(막대 있음) → 그대로 다시 그리기
+    for step in (win._on_prev_month, win._on_today_clicked, win._on_prev_month, win._refresh_calendar):
         step()
         assert watch.heights == [], f"{step.__name__}: 머리줄 {height}px → {watch.heights}"
-        qtbot.wait(80)
+        qtbot.wait(400 if motion else 80)  # 달 넘김 움직임(260ms)이 끝날 때까지
     assert header.height() == height
     assert win._span_overlay.isVisible() == (scale != "compact")
     assert win._grid_lines_overlay.isVisible() == lines

@@ -10,7 +10,7 @@
 """
 import math
 
-from PySide6.QtCore import QEvent, QMetaObject, QPoint, QPointF, Qt, Slot
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -26,36 +26,14 @@ class CalendarGridLines(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self._cells: list[list[QWidget]] = []
-        self._want_shown = False
         section.installEventFilter(self)
         self.hide()
 
     def set_cells(self, cells, *, visible: bool) -> None:
         """cells: 주마다 7칸(빈 칸 포함). visible: 설정 스위치가 켜졌는가."""
         self._cells = [list(row) for row in cells]
-        self._set_shown(visible and bool(self._cells))
+        self.setVisible(visible and bool(self._cells))
         self._sync_geometry()
-
-    def _set_shown(self, shown: bool) -> None:
-        """보이기는 새 칸이 다 보인 뒤에 한다(막대 오버레이 `CalendarSpanOverlay._set_shown`과 같은 이유).
-
-        새 칸이 아직 숨은 채로 이 오버레이를 보이면 Qt가 부모 배치를 곧바로 계산해 머리줄이 잠깐 커진다.
-        """
-        self._want_shown = shown
-        if not shown:
-            self.hide()
-        elif self.isHidden():
-            if self.parentWidget().isVisible() and any(
-                    cell.isHidden() for row in self._cells for cell in row):
-                QMetaObject.invokeMethod(self, "_show_if_wanted", Qt.QueuedConnection)
-            else:
-                self.show()
-
-    @Slot()
-    def _show_if_wanted(self) -> None:
-        if self._want_shown and self.isHidden():
-            self.show()
-            self._sync_geometry()
 
     def clear(self) -> None:
         """칸을 새로 만들기 전에 옛 칸 참조를 놓는다(지워질 칸을 그리지 않는다)."""

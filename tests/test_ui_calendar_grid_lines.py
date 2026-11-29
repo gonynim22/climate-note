@@ -284,9 +284,7 @@ def test_settings_switch_shares_holiday_row_and_applies_live(qtbot):
     assert holiday_right < label.mapTo(settings, QPoint(0, 0)).x()
     switch.setChecked(True)
     assert db.get_setting(db.SETTING_CALENDAR_GRID_LINES) == "1"
-    # 새 칸이 보인 다음 이벤트에 선을 보인다(머리줄이 잠깐 커지지 않게, test_ui_calendar_spans 참고).
-    qtbot.waitUntil(win._grid_lines_overlay.isVisible, timeout=1000)
-    assert win.calendar_grid.spacing() == 1
+    assert win._grid_lines_overlay.isVisible() and win.calendar_grid.spacing() == 1
     switch.setChecked(False)
     assert db.get_setting(db.SETTING_CALENDAR_GRID_LINES) == "0"
     assert not win._grid_lines_overlay.isVisible() and win.calendar_grid.spacing() == 2

@@ -2861,6 +2861,12 @@ class MainCalendarWindow(QWidget):
 
                 self.calendar_grid.addWidget(cell, row_idx, col_idx)
 
+        # 새 칸은 지금 보인다. Qt에 맡기면 다음 이벤트 때 보이는데, 그 사이 막대·구분선·움직임 층을
+        # 보이면 Qt가 창 배치를 곧바로 계산하며 빈 격자 몫을 머리줄이 받아 약 500px로 잠깐 커졌다
+        # (중간·크게의 '오늘'·◀▶, 2026-11-29). 한 칸만 보여도 격자가 세로로 늘어나 머리줄은 그대로다.
+        for row in self._grid_cells:
+            for cell in row:
+                cell.show()
         self._grid_lines_overlay.set_cells(self._grid_cells, visible=grid_lines)
         self._refresh_month_data()
 
