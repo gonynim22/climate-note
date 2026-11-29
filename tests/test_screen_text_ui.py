@@ -19,7 +19,7 @@ import database as db
 import optional_mini_apps
 import ui_main
 from screen_text import APP
-from screen_text.engine import ModelIntegrityError, RecognitionCancelled
+from screen_text.engine import ModelIntegrityError, RecognitionCancelled, RecognitionLimitError
 from screen_text.layout import Grid, GridCell, RecognizedBoxes, TextBox
 from screen_text.window import CONTENT_HEIGHT, CONTENT_WIDTH, SHADOW_MARGIN, ScreenTextWindow
 from ui_mini_apps import TILE_SLOTS, pocket_body_height
@@ -1026,3 +1026,584 @@ def test_fixing_the_marked_character_completes_the_check(qtbot, make):
     cursor.setPosition(5, QTextCursor.KeepAnchor)
     cursor.insertText("검")
     assert win.text_edit.extraSelections() == [] and win.status_label.text() == "확인 완료"
+
+
+# ── 향상된 읽기: 넓게 고른 작은 글씨 결과 위의 팝업(2026-11-29) ──
+ENHANCED = [TextBox(0, 0, 200, 16, "향상된 결과 글자", 0.99)]
+
+
+class EnhanceEngine(FakeEngine):
+    """평소 읽기는 '향상된 읽기 가능' 결과를, enhanced=True면 enhanced_result(예외·상자 목록)를 돌려준다."""
+
+    def __init__(self, boxes=SENTENCE, enhanced_result=None, gate=None, marked=True):
+        super().__init__(boxes)
+        self.modes, self.enhanced_gate, self.marked = [], gate, marked
+        self.enhanced_result = ENHANCED if enhanced_result is None else enhanced_result
+
+    def recognize(self, rgb, cancelled, enhanced=False):
+        self.modes.append(enhanced)
+        if not enhanced:
+            return RecognizedBoxes(self.boxes, can_enhance=True)
+        if self.enhanced_gate is not None:
+            self.enhanced_gate.wait(5)
+        if cancelled():
+            raise RecognitionCancelled
+        if isinstance(self.enhanced_result, Exception):
+            raise self.enhanced_result
+        return RecognizedBoxes(self.enhanced_result, enhanced=self.marked)
+
+
+def popup_shown(win):
+    return win.enhance_popup.isVisible()
+
+
+def enhanced_done(qtbot, win):
+    qtbot.waitUntil(lambda: win.stack.currentWidget() is win.result_page and not win._enhancing, timeout=5000)
+
+
+def test_popup_appears_only_for_enhanceable_results(qtbot, make):
+    plain = make(FakeEngine(SENTENCE))
+    recognized(qtbot, plain)
+    assert not popup_shown(plain) and plain._enhance_buffer is None
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert win.stack.currentWidget() is win.result_page and popup_shown(win)
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림"          # 결과는 뒤에 그대로 있다
+    assert win.enhance_try_button.text() == "향상된 읽기 시도" and win.enhance_skip_button.text() == "그대로 보기"
+    assert win.focusWidget() is win.enhance_try_button
+    texts = [label.text() for label in win.enhance_popup.findChildren(type(win.status_label))]
+    assert texts == ["글자가 작아 틀린 곳이 있을 수 있습니다.", "향상된 읽기를 시도할까요? 몇 초 더 걸립니다."]
+
+
+def test_popup_blocks_result_page_until_answered(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert not win.result_page.isEnabled()
+    QTest.keyClick(win.enhance_try_button, Qt.Key_Tab)
+    assert win.focusWidget() is win.enhance_skip_button
+    QTest.keyClick(win.enhance_skip_button, Qt.Key_Tab)
+    assert win.focusWidget() is win.enhance_try_button                              # 두 버튼만 돈다
+    QTest.keyClick(win.enhance_try_button, Qt.Key_Backtab)
+    assert win.focusWidget() is win.enhance_skip_button
+    win.start_capture()
+    assert win.isVisible() and not win._capture_timer.isActive()          # 뒤의 [다시 고르기]는 막혀 있다
+
+
+@pytest.mark.parametrize("how", ["button", "escape"])
+def test_skip_closes_popup_and_drops_buffer(qtbot, make, how):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    if how == "button":
+        win.enhance_skip_button.click()
+    else:
+        QTest.keyClick(win.enhance_try_button, Qt.Key_Escape)
+    assert win.isVisible() and not popup_shown(win) and win._enhance_buffer is None   # Esc는 창을 닫지 않는다
+    assert win.result_page.isEnabled() and win.focusWidget() is win.copy_button
+    win.hide()
+    win._reappear()
+    assert not popup_shown(win)                                           # 그 결과에서는 다시 띄우지 않는다
+
+
+def test_try_replaces_result_and_reads_the_same_image_enhanced(qtbot, make):
+    engine = EnhanceEngine()
+    win = make(engine)
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert engine.modes == [False, True]
+    assert win.text_edit.toPlainText() == "향상된 결과 글자"
+    assert not popup_shown(win) and win._enhance_buffer is None and not win.result_message_label.isVisible()
+    assert win.result_page.isEnabled() and not win.preview.pixmap().isNull()
+
+
+@pytest.mark.parametrize("result", [RecognitionLimitError(), RuntimeError("x"), [], "unmarked"], ids=["상한", "오류", "글자 없음", "2배 못 함"])
+def test_failed_enhanced_read_keeps_first_result_with_message(qtbot, make, result):
+    engine = EnhanceEngine(marked=result != "unmarked", enhanced_result=None if result == "unmarked" else result)
+    win = make(engine)
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림"
+    assert win.result_message_label.isVisible()
+    assert win.result_message_label.text() == "향상된 읽기를 하지 못했습니다. 처음 결과를 그대로 둡니다."
+    assert not popup_shown(win) and win._enhance_buffer is None and win.result_page.isEnabled()
+    assert win.focusWidget() is win.copy_button
+
+
+def test_user_cancel_returns_to_first_result_and_asks_again(qtbot, make):
+    gate = threading.Event()
+    win = make(EnhanceEngine(gate=gate))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    assert win.stack.currentWidget() is win.busy_page and not popup_shown(win)
+    win.cancel_button.click()
+    gate.set()
+    assert win.stack.currentWidget() is win.result_page and popup_shown(win) and win._enhance_buffer is not None
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림" and not win.result_message_label.isVisible()
+    assert win.focusWidget() is win.enhance_try_button
+
+
+def test_forced_cancel_brings_popup_back(qtbot, make):
+    gate = threading.Event()
+    win = make(EnhanceEngine(gate=gate))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    win.hide_owned_popups()
+    win.cancel_work()
+    win.hide()                                                            # 잠금·트레이 경로
+    gate.set()
+    win._reappear()
+    assert win.stack.currentWidget() is win.result_page and popup_shown(win)
+    assert win.focusWidget() is win.enhance_try_button
+
+
+def test_close_during_enhanced_read_drops_buffer_and_late_result(qtbot, make):
+    gate = threading.Event()
+    win = make(EnhanceEngine(gate=gate))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    win.close()
+    gate.set()
+    qtbot.wait(100)
+    assert win._enhance_buffer is None and not win._enhancing
+    win._reappear()
+    assert win.stack.currentWidget() is win.result_page and not popup_shown(win)
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림" and win.result_page.isEnabled()
+
+
+def test_close_with_unanswered_popup_counts_as_skip(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.close()
+    assert win._enhance_buffer is None
+    win._reappear()
+    assert not popup_shown(win) and win.result_page.isEnabled() and win.focusWidget() is win.copy_button
+
+
+def test_model_error_during_enhanced_read(qtbot, make):
+    win = make(EnhanceEngine(enhanced_result=ModelIntegrityError("x")))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert win.result_message_label.text() == "인식 모델을 확인하지 못했습니다."
+    assert not win.again_button.isEnabled() and not popup_shown(win) and win._enhance_buffer is None
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림"
+
+
+def test_shutdown_and_new_result_drop_the_buffer(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.shutdown()
+    assert win._enhance_buffer is None and not popup_shown(win) and win.result_page.isEnabled()
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.enhance_skip_button.click()
+    engine = FakeEngine(SENTENCE)
+    win._engine_factory = lambda: engine
+    win.release_model()
+    recognized(qtbot, win)
+    assert win._enhance_buffer is None and not popup_shown(win)          # 조건 밖 새 결과
+
+
+def test_help_round_trip_after_skip_does_not_ask_again(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.enhance_skip_button.click()
+    win._show_guide()
+    win._close_guide()
+    assert not popup_shown(win) and win.result_page.isEnabled()
+
+
+def test_window_fits_with_popup_and_popup_stays_inside(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert win.minimumSizeHint().width() <= win.width() and win.minimumSizeHint().height() <= win.height()
+    inside = QRect(win.enhance_popup.mapTo(win.surface, QPoint(0, 0)), win.enhance_popup.size())
+    assert win.surface.rect().contains(inside)
+    for button in (win.enhance_try_button, win.enhance_skip_button):
+        assert button.sizeHint().width() <= button.width()               # 글자가 잘리지 않는다
+
+
+# ── 향상된 읽기: 처음 결과와 향상된 결과 오가기 ──
+def enhanced_pair(qtbot, make, boxes=SENTENCE, enhanced_result=None):
+    win = make(EnhanceEngine(boxes, enhanced_result))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    return win
+
+
+def test_swap_button_appears_only_after_a_successful_enhanced_read(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert not win.swap_button.isVisible()
+    win.enhance_skip_button.click()
+    assert not win.swap_button.isVisible()
+    failed = make(EnhanceEngine(enhanced_result=RuntimeError("x")))
+    recognized(qtbot, failed)
+    failed.enhance_try_button.click()
+    enhanced_done(qtbot, failed)
+    assert not failed.swap_button.isVisible() and failed._other_result is None
+    win = enhanced_pair(qtbot, make)
+    assert win.swap_button.isVisible() and win.swap_button.text() == "처음 결과로"
+    assert win.again_button.geometry().right() < win.swap_button.geometry().left() < win.help_button.geometry().left()
+
+
+def test_swap_goes_back_and_forth_keeping_edits_on_both_sides(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.text_edit.setPlainText("처음 결과를 고침")
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    win.text_edit.setPlainText("향상된 결과를 고침")
+    win.swap_button.click()
+    assert win.text_edit.toPlainText() == "처음 결과를 고침" and win.swap_button.text() == "향상된 결과로"
+    win.swap_button.click()
+    assert win.text_edit.toPlainText() == "향상된 결과를 고침" and win.swap_button.text() == "처음 결과로"
+    win.copy_result()
+    assert QGuiApplication.clipboard().text() == "향상된 결과를 고침"       # 복사는 보이는 결과다
+
+
+def test_swap_keeps_table_edits_tab_and_unsure_count(qtbot, make):
+    win = enhanced_pair(qtbot, make, boxes=TABLE, enhanced_result=SENTENCE)
+    assert win.status_label.text() == "불확실한 곳 없음" and not win.table_tab.isVisible()
+    win.swap_button.click()                                               # 처음 결과: 표, 확인 필요 1곳
+    assert win.table_tab.isVisible() and win.table_tab.isChecked() and win.status_label.text() == "확인 필요 1곳"
+    win.table.item(2, 1).setText("51")
+    assert win.status_label.text() == "확인 완료"
+    win.swap_button.click()
+    assert win.status_label.text() == "불확실한 곳 없음" and not win.table_tab.isVisible()
+    win.swap_button.click()
+    assert win.table.item(2, 1).text() == "51" and win.status_label.text() == "확인 완료"
+    assert win.table.item(2, 1).background().color() != QColor("#FFE58A")
+    assert "51" in win.text_edit.toPlainText()                            # 글자 탭도 고친 표를 따른다
+
+
+def test_unsure_highlight_follows_each_result(qtbot, make):
+    win = enhanced_pair(qtbot, make, boxes=SUBSTRING, enhanced_result=SENTENCE)
+    assert win.status_label.text() == "불확실한 곳 없음" and not win.text_edit.extraSelections()
+    win.swap_button.click()
+    assert win.status_label.text() == "확인 필요 1곳" and len(win.text_edit.extraSelections()) == 1
+    mark = win._text_spans[0][0]                                          # 창이 쥔 확인 필요 칸의 커서
+    assert mark.selectedText() == "4" and mark.selectionStart() == win.text_edit.toPlainText().rindex("4")
+    win.swap_button.click()
+    assert win.status_label.text() == "불확실한 곳 없음" and not win.text_edit.extraSelections()
+
+
+def test_swap_keeps_a_cleared_unsure_mark_cleared(qtbot, make):
+    """처음 결과에서 확인 필요 글자를 고쳤으면, 다녀와도 다시 노랗게 되지 않는다."""
+    win = enhanced_pair(qtbot, make, boxes=SUBSTRING, enhanced_result=SENTENCE)
+    win.swap_button.click()
+    win._text_spans[0][0].insertText("7")
+    assert win.status_label.text() == "확인 완료"
+    win.swap_button.click()
+    win.swap_button.click()
+    assert win.text_edit.toPlainText().endswith("7") and win.status_label.text() == "확인 완료"
+    assert not win.text_edit.extraSelections()
+
+
+def test_new_result_and_shutdown_drop_the_pair(qtbot, make):
+    win = enhanced_pair(qtbot, make)
+    recognized(qtbot, win)                                                # [다시 고르기]로 새 결과
+    assert win._other_result is None and not win.swap_button.isVisible()
+    win = enhanced_pair(qtbot, make)
+    win.shutdown()
+    assert win._other_result is None and not win.swap_button.isVisible()
+
+
+@pytest.mark.parametrize("kind", ["empty", "limit"])
+def test_failed_recapture_keeps_the_pair(qtbot, make, kind):
+    win = enhanced_pair(qtbot, make)
+    win.text_edit.setPlainText("향상된 결과를 고침")
+    engine = FakeEngine([] if kind == "empty" else SENTENCE, error=None if kind == "empty" else RecognitionLimitError())
+    win._engine_factory = lambda: engine
+    win.release_model()
+    recognized(qtbot, win)
+    assert win.result_message_label.isVisible() and win.text_edit.toPlainText() == "향상된 결과를 고침"
+    assert win.swap_button.isVisible() and win.swap_button.text() == "처음 결과로"
+    win.swap_button.click()
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림"
+
+
+def test_close_and_help_keep_the_pair(qtbot, make):
+    win = enhanced_pair(qtbot, make)
+    win._show_guide()
+    win._close_guide()
+    win.close()
+    win._reappear()
+    assert win.swap_button.isVisible() and win.text_edit.toPlainText() == "향상된 결과 글자"
+    win.swap_button.click()
+    assert win.text_edit.toPlainText() == "환경 점검 결과 알림"
+
+
+def test_enter_on_swap_button_clicks_it(qtbot, make):
+    win = enhanced_pair(qtbot, make)
+    win.swap_button.setFocus()
+    QTest.keyClick(win.swap_button, Qt.Key_Return)
+    assert win.swap_button.text() == "향상된 결과로"
+
+
+def test_result_page_with_swap_button_fits_without_overlap(qtbot, make):
+    win = enhanced_pair(qtbot, make, boxes=TABLE)
+    for label in ("처음 결과로", "향상된 결과로"):
+        assert win.swap_button.text() == label
+        assert win.minimumSizeHint().width() <= win.width() and win.minimumSizeHint().height() <= win.height()
+        assert_no_overlap(win.result_page)
+        assert win.swap_button.sizeHint().width() <= win.swap_button.width()
+        win.swap_button.click()
+
+
+# ── 향상된 읽기: 검토에서 나온 결함(2026-11-29) ──
+class OverlapEngine:
+    """취소를 보지 않고 gate까지 도는 엔진. 한 엔진에서 동시에 도는 recognize 수를 센다."""
+
+    def __init__(self, gate):
+        self.gate, self.lock, self.running, self.peak, self.modes = gate, threading.Lock(), 0, 0, []
+
+    def recognize(self, rgb, cancelled, enhanced=False):
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            self.modes.append(enhanced)
+        try:
+            if enhanced:
+                self.gate.wait(5)
+            return RecognizedBoxes(ENHANCED, enhanced=True) if enhanced else RecognizedBoxes(SENTENCE, can_enhance=True)
+        finally:
+            with self.lock:
+                self.running -= 1
+
+
+def test_retry_right_after_cancel_does_not_run_two_reads_on_one_engine(qtbot, make):
+    """취소해도 돌던 모델 호출은 끝까지 돈다. 바로 다시 시도한 읽기가 같은 엔진에 겹쳐 들어가면 엔진의 중간 상태가 섞인다."""
+    gate = threading.Event()
+    engine = OverlapEngine(gate)
+    win = make(engine)
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    qtbot.waitUntil(lambda: engine.modes == [False, True], timeout=2000)     # 첫 향상된 읽기가 모델 안에 있다
+    win.cancel_button.click()
+    win.enhance_try_button.click()                                           # 바로 다시 시도
+    qtbot.wait(150)
+    assert engine.modes == [False, True] and engine.peak == 1                # 앞 읽기가 끝날 때까지 기다린다
+    gate.set()
+    enhanced_done(qtbot, win)
+    assert engine.peak == 1 and engine.modes == [False, True, True]
+    assert win.text_edit.toPlainText() == "향상된 결과 글자"
+
+
+def retyped_token_status(qtbot, make, round_trip):
+    """확인 필요 칸 '5l'을 '5'로 고친 뒤 끝에 'l'을 다시 친다. round_trip이면 그 사이에 결과를 다녀온다."""
+    win = enhanced_pair(qtbot, make, boxes=TABLE, enhanced_result=SENTENCE)
+    win.swap_button.click()                                                  # 처음 결과(표)
+    win.text_tab.click()
+    start = win.text_edit.toPlainText().index("5l")
+    cursor = win.text_edit.textCursor()
+    cursor.setPosition(start)
+    cursor.setPosition(start + 2, QTextCursor.KeepAnchor)
+    cursor.insertText("5")
+    if round_trip:
+        win.swap_button.click()
+        win.swap_button.click()
+    cursor = win.text_edit.textCursor()
+    cursor.setPosition(start + 1)
+    cursor.insertText("l")
+    return win.text_edit.toPlainText(), win.status_label.text(), len(win.text_edit.extraSelections())
+
+
+def test_round_trip_does_not_change_how_the_unsure_mark_follows_later_edits(qtbot, make):
+    assert retyped_token_status(qtbot, make, True) == retyped_token_status(qtbot, make, False)
+
+
+import screen_text.window as window_module
+
+
+@pytest.fixture(autouse=True)
+def no_popup_grace(monkeypatch):
+    """팝업이 뜬 직후 입력을 잠깐 무시하는 시간은 시험에서 끈다(그 동작만 따로 시험한다)."""
+    monkeypatch.setattr(window_module, "ENHANCE_GRACE_MS", 0)
+
+
+def test_popup_ignores_input_for_a_moment_after_it_appears(qtbot, make, monkeypatch):
+    """[취소]가 있던 자리에 [향상된 읽기 시도]가 뜬다. 취소를 두 번 누르거나 읽기가 끝나는 순간 누른 클릭이 시도로 넘어가면 안 된다."""
+    monkeypatch.setattr(window_module, "ENHANCE_GRACE_MS", 400)
+    engine = EnhanceEngine()
+    win = make(engine)
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    win.enhance_skip_button.click()
+    QTest.keyClick(win.enhance_try_button, Qt.Key_Escape)
+    assert popup_shown(win) and engine.modes == [False] and win._enhance_buffer is not None
+    qtbot.wait(450)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert engine.modes == [False, True]
+
+
+def test_cancel_button_and_try_button_share_the_same_spot(qtbot, make):
+    """위 시험이 필요한 까닭을 못 박는다. 배치가 바뀌어 겹치지 않게 되면 이 시험과 입력 무시 시간을 함께 다시 본다."""
+    gate = threading.Event()
+    win = make(EnhanceEngine(gate=gate))
+    recognized(qtbot, win)
+    spot = QRect(win.enhance_try_button.mapTo(win, QPoint(0, 0)), win.enhance_try_button.size())
+    win.enhance_try_button.click()
+    assert spot.intersects(QRect(win.cancel_button.mapTo(win, QPoint(0, 0)), win.cancel_button.size()))
+    win.cancel_work()
+    gate.set()
+
+
+def test_popup_cover_follows_a_resize_that_happens_while_hidden(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    win.hide()
+    win.resize(win.width() + 40, win.height() + 60)
+    win._reappear()
+    qtbot.wait(50)
+    assert popup_shown(win) and win.enhance_scrim.geometry() == win.stack.rect()
+    win.resize(win.width() - 20, win.height() - 30)                       # 보이는 동안의 크기 변경도 따른다
+    qtbot.wait(50)
+    assert win.enhance_scrim.geometry() == win.stack.rect()
+
+
+LONG_FIRST = [TextBox(0, 20 * k, 200, 16, f"줄 {k}", 0.99) for k in range(80)]
+LONG_ENHANCED = [TextBox(0, 20 * k, 200, 16, f"행 {k}", 0.99) for k in range(80)]
+
+
+def test_swap_keeps_the_place_being_read(qtbot, make):
+    """같은 자리를 견주려고 오간다. 누를 때마다 맨 위로 돌아가면 수백 줄 문서에서 다시 찾아 내려가야 한다."""
+    win = enhanced_pair(qtbot, make, boxes=LONG_FIRST, enhanced_result=LONG_ENHANCED)
+    bar = win.text_edit.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0, timeout=2000)
+    bar.setValue(bar.maximum() // 2)
+    value = bar.value()
+    assert value > 0
+    win.swap_button.click()
+    qtbot.wait(50)
+    assert win.text_edit.toPlainText().startswith("줄 0") and win.text_edit.verticalScrollBar().value() == value
+
+
+class LateEnhanceEngine(EnhanceEngine):
+    """향상된 읽기에서 취소를 보지 않고 늦게 결과를 돌려준다(실행 번호로 버려지는지 확인용)."""
+
+    def recognize(self, rgb, cancelled, enhanced=False):
+        if not enhanced:
+            return super().recognize(rgb, cancelled)
+        self.modes.append(True)
+        self.enhanced_gate.wait(5)
+        return RecognizedBoxes(ENHANCED, enhanced=True)
+
+
+@pytest.mark.parametrize("how", ["cancel", "forced", "close", "shutdown"])
+def test_late_enhanced_result_is_discarded(qtbot, make, how):
+    gate = threading.Event()
+    engine = LateEnhanceEngine(gate=gate)
+    win = make(engine)
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    qtbot.waitUntil(lambda: engine.modes == [False, True], timeout=2000)
+    {"cancel": win.cancel_button.click, "forced": win.cancel_work, "close": win.close, "shutdown": win.shutdown}[how]()
+    gate.set()
+    qtbot.wait(300)                                                       # 늦은 결과 신호가 도착할 시간
+    assert win._other_result is None and not win._enhancing and not win.swap_button.isVisible()
+    if how == "shutdown":
+        assert win.stack.currentWidget() is win.intro_page and win.text_edit.toPlainText() == "" and win._enhance_buffer is None
+    else:
+        assert win.stack.currentWidget() is win.result_page and win.text_edit.toPlainText() == "환경 점검 결과 알림"
+        assert (win._enhance_buffer is not None) == (how in ("cancel", "forced"))
+
+
+@pytest.mark.parametrize("reading", [False, True], ids=["팝업만", "향상된 읽기 도중"])
+def test_lock_and_unlock_keep_the_popup(qtbot, make, reading):
+    gate = threading.Event()
+    win = make(EnhanceEngine(gate=gate))
+    recognized(qtbot, win)
+    if reading:
+        win.enhance_try_button.click()
+    win.hide_owned_popups()                                               # 잠금: 취소·숨김·비활성
+    win.cancel_work()
+    win.hide()
+    win.setEnabled(False)
+    gate.set()
+    win.setEnabled(True)
+    win.show_near(QRect(100, 100, 64, 48), QGuiApplication.primaryScreen().availableGeometry())
+    assert win.stack.currentWidget() is win.result_page and popup_shown(win) and not win.result_page.isEnabled()
+    assert win.focusWidget() is win.enhance_try_button and win.text_edit.toPlainText() == "환경 점검 결과 알림"
+    win.enhance_skip_button.click()
+    assert win.result_page.isEnabled()
+
+
+def test_new_result_outside_the_condition_drops_a_pending_buffer(qtbot, make):
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert win._enhance_buffer is not None
+    engine = FakeEngine(SENTENCE)
+    win._engine_factory = lambda: engine
+    win.release_model()
+    recognized(qtbot, win)
+    assert win._enhance_buffer is None and not popup_shown(win) and win.result_page.isEnabled()
+
+
+def test_pixels_of_a_finished_read_are_not_kept(qtbot, make):
+    for engine in (FakeEngine(SENTENCE), FakeEngine([]), FakeEngine(SENTENCE, error=RuntimeError("x"))):
+        win = make(engine)
+        recognized(qtbot, win)
+        assert win._pending_buffer is None and win._enhance_buffer is None
+    gate = threading.Event()
+    win = make(FakeEngine(SENTENCE, gate=gate))
+    win._on_captured(image())
+    assert win._pending_buffer is not None
+    win.cancel_work()
+    gate.set()
+    assert win._pending_buffer is None
+    win = make(EnhanceEngine())
+    recognized(qtbot, win)
+    assert win._pending_buffer is None and win._enhance_buffer is not None   # 권할 수 있는 결과의 화소만 답할 때까지 둔다
+
+
+def test_enhanced_read_gets_the_same_pixels(qtbot, make):
+    seen = []
+
+    class Recording(EnhanceEngine):
+        def recognize(self, rgb, cancelled, enhanced=False):
+            seen.append((rgb.shape, rgb.tobytes()))
+            return super().recognize(rgb, cancelled, enhanced)
+
+    picture = image(64, 24)
+    picture.setPixelColor(5, 7, QColor("red"))
+    win = make(Recording())
+    recognized(qtbot, win, picture)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert len(seen) == 2 and seen[0] == seen[1] and seen[0][0] == (24, 64, 3)
+
+
+def test_cancelled_recapture_keeps_the_pair(qtbot, make):
+    win = enhanced_pair(qtbot, make)
+    gate = threading.Event()
+    engine = FakeEngine(TABLE, gate=gate)
+    win._engine_factory = lambda: engine
+    win.release_model()
+    win._on_captured(image())
+    win.cancel_button.click()
+    gate.set()
+    assert win.stack.currentWidget() is win.result_page and win.swap_button.isVisible() and not popup_shown(win)
+    assert win.text_edit.toPlainText() == "향상된 결과 글자"
+
+
+def test_failed_enhanced_read_keeps_edits_made_to_the_first_result(qtbot, make):
+    win = make(EnhanceEngine(enhanced_result=RecognitionLimitError()))
+    recognized(qtbot, win)
+    win.text_edit.setPlainText("고친 글자")
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert win.text_edit.toPlainText() == "고친 글자" and win.result_message_label.isVisible()
+    assert win._other_result is None and not win.swap_button.isVisible()
+
+
+def test_model_error_during_enhanced_read_blocks_capture_but_keeps_copy(qtbot, make):
+    win = make(EnhanceEngine(enhanced_result=ModelIntegrityError("x")))
+    recognized(qtbot, win)
+    win.enhance_try_button.click()
+    enhanced_done(qtbot, win)
+    assert not win.capture_button.isEnabled() and not win.again_button.isEnabled()
+    assert win.copy_button.isEnabled() and win.result_page.isEnabled() and not win.swap_button.isVisible()

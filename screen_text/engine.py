@@ -58,7 +58,11 @@ FRINGE_SPAN = BAR_SPAN["digit"]  # 띠가 안쪽 글자 전체보다 이 배수+
 FRINGE_SLACK = BAR_SLACK
 SMALL_TEXT_PX = 22         # 상자 높이 중앙값이 이보다 작으면 2배로 키워 다시 찾고 읽는다
 SMALL_TEXT_RECHECK_PX = 20  # 줄여 찾은 첫 결과로는 크게 보여 원래 크기로 다시 찾았을 때, 그 상자 높이가 이보다 작으면 2배로 읽는다
-RETRY_LOST = 0.3           # 2배로 찾은 상자가 1배 상자 폭을 이만큼 잃으면 위치 찾기 입력을 조금 줄여 한 번 더 찾는다
+# 향상된 읽기(사용자가 고를 때만, recognize(enhanced=True)): 넓게 골라 제품이 2배로 읽지 않는 작은 글씨를 2배로 읽는다
+ENHANCED_TEXT_PX = 16      # 1배로 다시 찾은 상자 높이 중앙값이 이보다 작을 때만. 16~19px는 득실이 섞였다(합성 144장 문턱 20: 나아짐 66·나빠짐 29)
+ENHANCED_MAX_SIDE = 5248   # 2배 그림의 긴 변 상한 = QHD 폭 2,560 + 여백 64의 2배. 이보다 넓은 영역은 재지 않았다
+ENHANCED_MIN_SCALE = 1.5   # 이때의 위치 찾기 배율 하한. 넓은 입력은 1.6배에서 글자 확률이 꺼져 줄이 조각났다(벤치 문서 19장 +117자 대 −62자, 2026-11-29)
+RETRY_LOST = 0.3          # 2배로 찾은 상자가 1배 상자 폭을 이만큼 잃으면 위치 찾기 입력을 조금 줄여 한 번 더 찾는다
 RETRY_SCALE = 0.97         # 그때 2배 이미지를 줄이는 비율. 정확히 2배인 입력에서만 위치 모델이 표의 한 열을 통째로 놓쳤다
 RETRY_RECOVERED = 0.1      # 다시 찾은 결과는 잃은 폭이 이보다 작을 때만 쓴다. 아니면 2배 결과를 그대로 둔다
 CHAR_UNSURE = 0.65         # 글자 확신도가 이보다 낮으면 그 글자만 확인 필요로 표시한다
@@ -938,19 +942,23 @@ class OcrEngine:
         if self._rec.get_outputs()[0].shape[-1] != len(self._charset) + 1:
             raise ModelIntegrityError("인식 모델과 사전이 맞지 않습니다")
 
-    def recognize(self, image, cancelled=lambda: False):
+    def recognize(self, image, cancelled=lambda: False, *, enhanced=False):
         """RGB 배열(H, W, 3)의 글자 상자와 표 격자·격자 밖 긴 세로선을 원본 좌표로 돌려준다(기운 스캔본은 바로 세운 뒤의 좌표).
         취소되면 RecognitionCancelled.
-        기운 스캔본이면 결과의 turned·skew에 돌린 각도가 있고 to_source(x, y)로 넣은 그림의 자리를 얻는다."""
+        기운 스캔본이면 결과의 turned·skew에 돌린 각도가 있고 to_source(x, y)로 넣은 그림의 자리를 얻는다.
+
+        넓게 고른 작은 글씨(ENHANCED_*)는 시간이 두 배쯤 들어 평소에는 2배로 읽지 않고 결과의 can_enhance만 True로 남긴다.
+        enhanced=True로 다시 부르면 그 영역을 2배로 읽고 결과의 enhanced가 True다(메모리가 모자라 2배로 못 읽었으면 False).
+        조건 밖 영역은 enhanced와 상관없이 같은 결과다."""
         try:
-            return self._recognize(image, cancelled)
+            return self._recognize(image, cancelled, enhanced)
         finally:
             # 취소·예외로 위치 찾기 도중에 나가도 미뤄 둔 일(화면 전체의 회색 그림·글자 픽셀 마스크·표 선 후보를 쥔다)을 다음 인식까지
             # 쥐고 있지 않는다
             self._waiting = ()
             self._components = None
 
-    def _recognize(self, image, cancelled):
+    def _recognize(self, image, cancelled, enhanced=False):
         if cancelled():
             raise RecognitionCancelled
         self._waiting = ()
@@ -1000,6 +1008,8 @@ class OcrEngine:
         text_height = _median_height(boxes)
         side = max(work.shape[:2])
         double = bool(boxes) and text_height < SMALL_TEXT_PX and 2 * side <= MAX_SIDE
+        wide = False            # 넓게 고른 작은 글씨: 사용자가 고를 때만(enhanced) 2배로 읽는다
+        min_scale = DET_SMALL_MIN_SCALE
         if not double and side > DET_LIMIT and (text_height * DET_LIMIT / side < SMALL_TEXT_PX or side > 2 * DET_LIMIT):
             # 줄여서 찾았더니 글자가 작았다(글자를 못 찾은 경우 포함). 반 넘게 줄인 첫 결과는 여러 줄이 한 덩어리가 되어 큰
             # 글자처럼 보이므로(4K 폭으로 고른 문단 다섯 줄이 높이 180px 상자 하나) 늘 원래 크기로 다시 찾는다. 줄인 상자는
@@ -1008,14 +1018,20 @@ class OcrEngine:
             again = self._detect_again(work, 1, cancelled)
             if again is not None:
                 boxes = again[1]
-                double = bool(boxes) and _median_height(boxes) < SMALL_TEXT_RECHECK_PX and 2 * side <= MAX_SIDE
+                recheck = _median_height(boxes)
+                double = bool(boxes) and recheck < SMALL_TEXT_RECHECK_PX and 2 * side <= MAX_SIDE
+                wide = bool(boxes) and not double and recheck < ENHANCED_TEXT_PX and MAX_SIDE < 2 * side <= ENHANCED_MAX_SIDE
+                if wide and enhanced:
+                    double, min_scale = True, ENHANCED_MIN_SCALE
+        enhanced_done = False
         if double:
-            again = self._detect_again(work, 2, cancelled, boxes)
+            again = self._detect_again(work, 2, cancelled, boxes, min_scale)
             if again is not None:
                 work, boxes = again
                 factor = 2
                 scale *= 2
                 margin *= 2
+                enhanced_done = wide
         if cancelled():
             raise RecognitionCancelled
         self._waiting = ()
@@ -1076,9 +1092,10 @@ class OcrEngine:
         # 세로선도 격자와 같은 좌표로 되돌린다(여백·배율·잘라 낸 띠). 아래는 반열림 끝이라 같은 식으로 되돌린다. 기운 그림은 바로 세운 뒤의 좌표다
         rules = [((x - DET_MARGIN) * factor / scale + trim_left, (top - DET_MARGIN) * factor / scale + trim_top,
                   (bottom - DET_MARGIN) * factor / scale + trim_top) for x, top, bottom in rules]
-        return RecognizedBoxes(out, grids, rules, turned=None if turned is None else (*turned, trim_left, trim_top))
+        return RecognizedBoxes(out, grids, rules, turned=None if turned is None else (*turned, trim_left, trim_top),
+                               can_enhance=wide and not enhanced, enhanced=enhanced_done)
 
-    def _detect_again(self, image, factor, cancelled, first=()):
+    def _detect_again(self, image, factor, cancelled, first=(), min_scale=None):
         """더 큰 입력으로 다시 찾는다. 메모리가 모자라면 None을 돌려 첫 결과로 계속한다.
 
         정확히 2배로 키운 입력에서 위치 모델이 글자를 통째로 놓칠 때가 있다(엑셀 표의 제목 열. 1.98배·2.02배에서는 찾는다).
@@ -1092,7 +1109,9 @@ class OcrEngine:
         try:
             work = double_size(image, self._pool) if factor == 2 else image
             side = max(work.shape[:2])
-            limit = max(DET_LIMIT_SMALL, round(side * DET_SMALL_MIN_SCALE / 2)) if factor == 2 else side
+            if min_scale is None:   # 부를 때의 상수를 읽는다(진단 도구가 상수를 덮어쓰고 이 함수를 직접 부른다)
+                min_scale = DET_SMALL_MIN_SCALE
+            limit = max(DET_LIMIT_SMALL, round(side * min_scale / 2)) if factor == 2 else side
             boxes = self._detect(work, cancelled, limit)
         except RecognitionCancelled:
             raise
