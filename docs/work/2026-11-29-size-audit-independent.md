@@ -91,6 +91,14 @@
 | DLL 106개 PE import 관계 | 통과 | 같은 파일 | `.venv` 사본 기준 |
 | Qt 창 띄워 올라오는 DLL 확인 | 통과 | 같은 파일 | 앱이 아닌 작은 창. **실제 EXE 실행 확인은 아님** |
 
+## 추가 결정(2026-11-29 밤): `opengl32sw.dll`도 뺀다
+
+- 사용자 질문과 답: 가속이 없는 PC는 실물로는 사실상 없고 가상 데스크톱·원격 접속·드라이버 미설치 때 생긴다. 앱이 OpenGL을 쓰지 않으므로 그런 PC에서도 이 예비 파일은 불리지 않는다는 것이 Claude 판단(가상 데스크톱 실기 확인은 아님). 틀려도 그 화면만 비고 데이터와 무관하며 이전 EXE로 되돌릴 수 있다.
+- 사용자 결정: "그럼 빼자. 릴리즈는 일단 나중에".
+- 반영: `build_app.UNUSED_QT_BINARIES`에 `pyside6/opengl32sw.dll` 추가, `tests/test_packaging.py`의 거르기 시험 갱신, `WORKFLOW.md` 문구 갱신. `tests/test_packaging.py`·`tests/test_verify.py` 115개 통과.
+- **아직 안 한 것: release·교대 실행.** 루트 `dist/`의 `DC9A7044…`(107.9MB)에는 이 파일이 그대로 들어 있고 출시일도 `2026. 11. 20.`이다. 다음 release 예상 크기 약 100MB.
+- 남긴 것은 그대로: `qdirect2d`·`qminimal`·`qtuiotouchplugin`, TLS·네트워크 상태 플러그인, 그림 형식 5개.
+
 ## 미해결과 인계
 
 - 더 줄이려면: `opengl32sw.dll`(7.66MB)·화면 플러그인 3개·TLS까지 빼면 약 99.7MB. 뺀 뒤 업무 PC·원격 접속에서 띄워 보는 확인이 필요하다(사용자 결정).

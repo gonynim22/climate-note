@@ -31,8 +31,9 @@ def without_openssl(entries):
 
 
 # ── 용량 줄이기(2026-11-29 전수 조사) ──────────────────────────────────────────────────────────────
-# Claude와 Codex가 따로 조사해 둘 다 "빼도 기능·모양·성능이 같다"고 본 것만 뺀다(약 9.9MB).
-# 근거와 판정이 갈려 남긴 것(opengl32sw.dll, 그림 형식·TLS 플러그인 등)은 docs/work/2026-11-29-size-audit-independent.md.
+# Claude와 Codex가 따로 조사해 둘 다 "빼도 기능·모양·성능이 같다"고 본 것(약 9.9MB)과, 판정이 갈렸지만 사용자가
+# 빼기로 정한 opengl32sw.dll(7.7MB)을 뺀다. 근거와 남긴 것(그림 형식·TLS 플러그인 등)은
+# docs/work/2026-11-29-size-audit-independent.md.
 
 # Qt 가상 키보드 플러그인과 그것만 끌어오는 DLL(EXE 안 폴더 포함 이름, 소문자). PySide6 훅이 platforminputcontexts를
 # 통째로 모으는데 앱은 Windows 기본 입력기를 쓰고 QT_IM_MODULE을 정하지 않는다. Qt6Quick·Qt6Qml 계열과 Qt6OpenGL은
@@ -46,6 +47,10 @@ UNUSED_QT_BINARIES = frozenset({
     "pyside6/qt6qmlmeta.dll",
     "pyside6/qt6qmlworkerscript.dll",
     "pyside6/qt6opengl.dll",
+    # 소프트웨어 OpenGL(7.7MB): 앱이 OpenGL 화면을 청했는데 PC의 OpenGL이 부실할 때만 Qt가 찾는 예비 파일이다.
+    # 앱은 OpenGL을 쓰지 않고(코드 0건, 창·게임 모두 일반 그리기), 끌어오는 DLL도 없다. 조사 때 Codex는 업무 PC 확인 뒤로
+    # 미루자고 했고, 2026-11-29 사용자가 빼기로 정했다(틀려도 그 화면만 비고 데이터와 무관, 이전 EXE로 되돌릴 수 있다).
+    "pyside6/opengl32sw.dll",
 })
 
 # 실행 중 읽는 앱 아이콘은 이것뿐이다(main.py의 트레이·창 아이콘). EXE 파일 아이콘은 build.spec의 icon=이 빌드 때

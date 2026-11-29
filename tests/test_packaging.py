@@ -418,10 +418,11 @@ def build_app_module():
     return build_app
 
 
-def test_without_unused_qt_drops_only_the_virtual_keyboard_chain():
-    # Qt 가상 키보드 플러그인과 그것만 끌어오는 DLL 8개(2026-11-29 전수 조사, PE import 대조). 앱이 쓰는 것은 남긴다.
+def test_without_unused_qt_drops_only_the_virtual_keyboard_chain_and_software_opengl():
+    # Qt 가상 키보드 플러그인과 그것만 끌어오는 DLL 8개(2026-11-29 전수 조사, PE import 대조), 그리고 사용자가 빼기로
+    # 정한 소프트웨어 OpenGL. 앱이 쓰는 것은 남긴다.
     keep = [(r"PySide6\Qt6Core.dll", "a", "BINARY"), (r"PySide6\Qt6Pdf.dll", "b", "BINARY"),
-            (r"PySide6\Qt6Network.dll", "c", "BINARY"), (r"PySide6\opengl32sw.dll", "d", "BINARY"),
+            (r"PySide6\Qt6Network.dll", "c", "BINARY"), (r"PySide6\Qt6Gui.dll", "d", "BINARY"),
             (r"PySide6\plugins\platforms\qwindows.dll", "e", "BINARY"),
             (r"PySide6\plugins\platforms\qoffscreen.dll", "f", "BINARY"),      # 변환·가림 작업 프로세스
             (r"PySide6\plugins\imageformats\qwebp.dll", "g", "BINARY"),
@@ -431,7 +432,7 @@ def test_without_unused_qt_drops_only_the_virtual_keyboard_chain():
             (r"PySide6\Qt6VirtualKeyboard.dll", "k", "BINARY"), ("PySide6/Qt6Quick.dll", "l", "BINARY"),
             (r"PySide6\QT6QML.DLL", "m", "BINARY"), (r"PySide6\Qt6QmlModels.dll", "n", "BINARY"),
             (r"PySide6\Qt6QmlMeta.dll", "o", "BINARY"), (r"PySide6\Qt6QmlWorkerScript.dll", "p", "BINARY"),
-            (r"PySide6\Qt6OpenGL.dll", "q", "BINARY")]
+            (r"PySide6\Qt6OpenGL.dll", "q", "BINARY"), (r"PySide6\opengl32sw.dll", "r", "BINARY")]
     build_app = build_app_module()
     assert len(build_app.UNUSED_QT_BINARIES) == len(drop)
     assert build_app.without_unused_qt(keep[:2] + drop + keep[2:]) == keep
