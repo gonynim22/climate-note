@@ -4086,6 +4086,7 @@ class MainCalendarWindow(QWidget):
             win._update_countdown()
             db.update_dday_widget(widget_id, name=name, target_date=target_date)
             self._refresh_dday_panel()
+            self._refresh_dday_display()
         dlg.deleteLater()
 
     def _on_panel_dday_delete(self, widget_id: int):
@@ -4203,6 +4204,7 @@ class MainCalendarWindow(QWidget):
             }
             win = DDayWidgetWindow(widget_id, data)
             win.widget_closed.connect(self._on_dday_widget_closed)
+            win.widget_changed.connect(self._on_dday_widget_changed)
             self._register_floating_widget(win)
             self._dday_windows[widget_id] = win
             if self._dday_in_panel_mode:
@@ -4210,6 +4212,7 @@ class MainCalendarWindow(QWidget):
                 self._refresh_dday_panel()
             else:
                 QTimer.singleShot(0, lambda: self._show_floating_widget(win))
+            self._refresh_dday_display()
 
     def _load_open_dday_widgets(self):
         from ui_dday import DDayWidgetWindow
@@ -4221,6 +4224,7 @@ class MainCalendarWindow(QWidget):
                     continue
                 win = DDayWidgetWindow(w["id"], w)
                 win.widget_closed.connect(self._on_dday_widget_closed)
+                win.widget_changed.connect(self._on_dday_widget_changed)
                 self._register_floating_widget(win, factor)
                 if self._dday_in_panel_mode:
                     win.hide()
@@ -4238,6 +4242,16 @@ class MainCalendarWindow(QWidget):
         win = self._dday_windows.pop(widget_id, None)
         if win:
             win.deleteLater()
+        self._refresh_dday_display()  # 플로팅 삭제와 미니 카드 삭제가 둘 다 여기를 지난다
+
+    def _on_dday_widget_changed(self, _widget_id: int) -> None:
+        """플로팅 D-Day의 이름·날짜·색이 저장됐다. 달력 표시만 다시 그린다."""
+        self._refresh_dday_display()
+
+    def _refresh_dday_display(self) -> None:
+        """달력 칸과 고른 날 목록 위의 D-Day 표시를 다시 그린다(읽기만, 칸은 다시 만들지 않는다)."""
+        self._refresh_month_data()
+        self._refresh_dday_rows()
 
     # ─── 집중 모드 위젯 ─────────────────────────────────────────
     def _on_new_focus_widget(self):
@@ -4633,6 +4647,7 @@ class MainCalendarWindow(QWidget):
             self._load_schedules()
         self._load_open_sticky_notes()
         self._load_open_dday_widgets()
+        self._refresh_dday_display()  # 가져온 D-Day를 달력에도 곧바로 보인다
         self._load_open_focus_widgets()
         if self._sticky_in_panel_mode and self._sticky_side_panel is not None:
             if not self._sticky_side_panel.reload():

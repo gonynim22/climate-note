@@ -314,6 +314,7 @@ class DDayCreateDialog(QDialog):
 class DDayWidgetWindow(QWidget):
     """독립 플로팅 D-Day 카운트다운 위젯"""
     widget_closed = Signal(int)
+    widget_changed = Signal(int)  # 이름·날짜·색을 저장한 뒤(달력 D-Day 표시가 따라 바뀐다)
 
     def __init__(self, widget_id: int, data: dict, parent=None):
         super().__init__(parent)
@@ -457,6 +458,7 @@ class DDayWidgetWindow(QWidget):
         self._render_cover()
         if save:
             db.update_dday_widget(self.widget_id, color=hex_color)
+            self.widget_changed.emit(self.widget_id)
 
     def _render_cover(self) -> None:
         """지금 보일 커버 색(테마가 있으면 테마, 없으면 저장색)으로 배경을 그린다."""
@@ -523,6 +525,7 @@ class DDayWidgetWindow(QWidget):
                 self.name_label.setText(name)
                 self._update_countdown()
                 db.update_dday_widget(self.widget_id, name=name, target_date=target_date)
+                self.widget_changed.emit(self.widget_id)
 
     # ─── 드래그 이동 ─────────────────────────────────────────────
     @staticmethod
