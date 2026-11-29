@@ -705,6 +705,37 @@ def test_bundle_check_accepts_environment_binaries_and_matching_qt(tmp_path, mon
     assert [item["name"] for item in result["qt_dlls"]] == ["PySide6/Qt6Core.dll"]
 
 
+def test_bundle_check_skips_qt_files_trimmed_for_size(tmp_path, monkeypatch):
+    # 용량 줄이기(2026-11-29): build.spec이 묶기 전에 빼는 Qt 파일은 TOC에는 있고 EXE에는 없다.
+    # 첫 release가 여기서 KeyError로 멈췄다(TOC의 Qt6VirtualKeyboard.dll을 EXE에서 찾으려 했다).
+    files = _bundle_env(tmp_path, monkeypatch)
+    plugin = tmp_path / "venv/PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll"
+    plugin.parent.mkdir(parents=True)
+    trimmed = {r"PySide6\Qt6Quick.dll": tmp_path / "venv/PySide6/Qt6Quick.dll",
+               r"PySide6\plugins\platforminputcontexts\qtvirtualkeyboardplugin.dll": plugin}
+    for path in trimmed.values():
+        path.write_bytes(b"trimmed")
+    toc = tmp_path / "Analysis-00.toc"
+    _write_toc(toc, {**files, **trimmed})
+    monkeypatch.setattr(verify, "_embedded_archive", lambda _exe: (list(files), lambda name: files[name].read_bytes()))
+    result = verify.bundle_check(toc, tmp_path / "app.exe")
+    assert [item["name"] for item in result["qt_dlls"]] == ["PySide6/Qt6Core.dll"]
+    assert result["trimmed_qt"] == ["PySide6/Qt6Quick.dll",
+                                    "PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll"]
+
+
+def test_bundle_check_rejects_trimmed_qt_file_left_in_exe(tmp_path, monkeypatch):
+    files = _bundle_env(tmp_path, monkeypatch)
+    left = {r"PySide6\Qt6Quick.dll": tmp_path / "venv/PySide6/Qt6Quick.dll"}
+    left[r"PySide6\Qt6Quick.dll"].write_bytes(b"left")
+    both = {**files, **left}
+    toc = tmp_path / "Analysis-00.toc"
+    _write_toc(toc, both)
+    monkeypatch.setattr(verify, "_embedded_archive", lambda _exe: (list(both), lambda name: both[name].read_bytes()))
+    with pytest.raises(verify.VerificationFailure, match="Qt6Quick.dll"):
+        verify.bundle_check(toc, tmp_path / "app.exe")
+
+
 def test_bundle_check_rejects_standalone_onnxruntime_in_final_exe(tmp_path, monkeypatch):
     files = _bundle_env(tmp_path, monkeypatch)
     toc = tmp_path / "Analysis-00.toc"

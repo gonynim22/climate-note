@@ -30,6 +30,75 @@ def without_openssl(entries):
             if entry[0].replace("\\", "/").rsplit("/", 1)[-1].lower() not in OPENSSL_FILE_NAMES]
 
 
+# ── 용량 줄이기(2026-11-29 전수 조사) ──────────────────────────────────────────────────────────────
+# Claude와 Codex가 따로 조사해 둘 다 "빼도 기능·모양·성능이 같다"고 본 것만 뺀다(약 9.9MB).
+# 근거와 판정이 갈려 남긴 것(opengl32sw.dll, 그림 형식·TLS 플러그인 등)은 docs/work/2026-11-29-size-audit-independent.md.
+
+# Qt 가상 키보드 플러그인과 그것만 끌어오는 DLL(EXE 안 폴더 포함 이름, 소문자). PySide6 훅이 platforminputcontexts를
+# 통째로 모으는데 앱은 Windows 기본 입력기를 쓰고 QT_IM_MODULE을 정하지 않는다. Qt6Quick·Qt6Qml 계열과 Qt6OpenGL은
+# 이 플러그인 하나를 거쳐서만 들어온다(DLL 106개의 PE import 대조). 일반 창에서 올라오지 않는 것도 확인했다.
+UNUSED_QT_BINARIES = frozenset({
+    "pyside6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll",
+    "pyside6/qt6virtualkeyboard.dll",
+    "pyside6/qt6quick.dll",
+    "pyside6/qt6qml.dll",
+    "pyside6/qt6qmlmodels.dll",
+    "pyside6/qt6qmlmeta.dll",
+    "pyside6/qt6qmlworkerscript.dll",
+    "pyside6/qt6opengl.dll",
+})
+
+# 실행 중 읽는 앱 아이콘은 이것뿐이다(main.py의 트레이·창 아이콘). EXE 파일 아이콘은 build.spec의 icon=이 빌드 때
+# icon_fixed_256.ico를 따로 박아 넣으므로 icon/ 폴더의 나머지 사본은 EXE 안에서 읽는 곳이 없다.
+RUNTIME_ICON_FILES = frozenset({"icon/icon_fixed_32.ico"})
+
+# Qt 번역(PySide6/translations)은 앱이 installTranslator를 부르지 않아 읽는 곳이 없다. 한국어·영어만 남긴다.
+KEPT_QT_TRANSLATION_SUFFIXES = ("_ko.qm", "_en.qm")
+
+# 앱이 부르지 않는 Python 모듈(build.spec의 excludes에 더한다). 앱 코드가 import하는 모듈은 여기에 넣지 않는다
+# (tests/test_packaging.py가 점 붙은 이름과 np.<묶음> 속성 사용까지 대조한다).
+UNUSED_MODULE_EXCLUDES = (
+    # numpy가 처음 부를 때만 불러오는 하위 묶음. 앱·onnxruntime은 쓰지 않는다(import 뒤 sys.modules에 없음).
+    # numpy.ma(np.median이 부른다)·numpy.linalg(numpy import 때 올라온다)는 빼지 않는다.
+    "numpy.random", "numpy.fft", "numpy.f2py", "numpy.polynomial", "numpy.testing", "numpy.matlib",
+    # Windows 이벤트 로그 기록기: logging.handlers.NTEventLogHandler만 연다. 앱은 RotatingFileHandler를 쓴다.
+    "winerror", "win32evtlog", "win32evtlogutil",
+    # 기록을 메일로 보내는 처리기(logging.handlers)와 urllib.request의 FTP 처리기가 그때 가서 불러오는 모듈.
+    "smtplib", "ftplib",
+    # sys.platform으로 갈려 Windows에서는 고르지 않는 구현.
+    "qframelesswindow.linux", "qframelesswindow.mac",
+    "qframelesswindow.utils.linux_utils", "qframelesswindow.utils.mac_utils",
+    "darkdetect._linux_detect", "darkdetect._mac_detect",
+    "ctypes._aix", "ctypes.macholib", "_aix_support",
+    # 이미 뺀 PIL이 없어 지금도 import에 실패하는 묶음(qfluentwidgets가 ImportError를 받아 흐림 없이 그린다).
+    "colorthief",
+    # 대화형 sqlite3 창과 프로세스 실행기(multiprocessing은 이미 뺐다. 앱은 스레드 실행기만 쓴다).
+    "sqlite3.__main__", "concurrent.futures.process",
+)
+
+
+def _bundle_name(entry) -> str:
+    return entry[0].replace("\\", "/").lower()
+
+
+def without_unused_qt(entries):
+    """PyInstaller 묶음 목록(이름, 원본, 종류)에서 UNUSED_QT_BINARIES의 파일만 뺀다. 순서는 유지한다."""
+    return [entry for entry in entries if _bundle_name(entry) not in UNUSED_QT_BINARIES]
+
+
+def without_unused_datas(entries):
+    """자료 목록에서 실행 중 읽지 않는 icon/ 사본과 한·영 밖의 Qt 번역만 뺀다. 순서는 유지한다."""
+    kept = []
+    for entry in entries:
+        name = _bundle_name(entry)
+        if name.startswith("icon/") and name not in RUNTIME_ICON_FILES:
+            continue
+        if name.startswith("pyside6/translations/") and not name.endswith(KEPT_QT_TRANSLATION_SUFFIXES):
+            continue
+        kept.append(entry)
+    return kept
+
+
 MINISTRY_FIGHTER_PACK = "build/ministry_fighter_data"   # 정부대전 게임 자료를 EXE용으로 묶은 폴더(저장소에 넣지 않는다)
 
 

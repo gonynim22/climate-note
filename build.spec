@@ -9,7 +9,10 @@ sys.path.insert(0, str(_SPEC_DIR))
 sys.path.insert(0, str(_SPEC_DIR / "src"))  # 앱 모듈(B안)
 
 from app_info import APP_DISPLAY_NAME, APP_VERSION
-from build_app import make_windows_version_info, ministry_fighter_data, without_openssl
+from build_app import (
+    UNUSED_MODULE_EXCLUDES, make_windows_version_info, ministry_fighter_data, without_openssl,
+    without_unused_datas, without_unused_qt,
+)
 
 block_cipher = None
 
@@ -163,7 +166,8 @@ a = Analysis(
         'PySide6.QtConcurrent',
         'PySide6.QtDBus',
         'PySide6.QtHttpServer',
-    ] + ([] if _NUMPY else ['numpy']),
+        # 앱이 부르지 않는 모듈(2026-11-29 용량 전수 조사, 목록과 근거는 build_app.UNUSED_MODULE_EXCLUDES)
+    ] + list(UNUSED_MODULE_EXCLUDES) + ([] if _NUMPY else ['numpy']),
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -172,9 +176,11 @@ a = Analysis(
 
 # ONNX Runtime 1.30.0의 Python CPU 엔진은 pybind11 확장을 쓴다. 훅이 함께 수집한 독립 DLL만 뺀다.
 a.binaries = [
-    entry for entry in without_openssl(a.binaries)
+    entry for entry in without_unused_qt(without_openssl(a.binaries))
     if entry[0].replace("\\", "/").lower() != "onnxruntime/capi/onnxruntime.dll"
 ]
+# 실행 중 읽지 않는 icon/ 사본과 한·영 밖의 Qt 번역을 뺀다(2026-11-29 용량 전수 조사, build_app.without_unused_datas).
+a.datas = without_unused_datas(a.datas)
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

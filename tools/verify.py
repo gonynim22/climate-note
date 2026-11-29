@@ -340,6 +340,8 @@ def save_report(run_dir, report):
         lines += ["", "## EXE 구성", "",
                   f"- BINARY {bundle['binary_entries']}개, 검증 환경 밖 {len(bundle['outside_environment'])}개",
                   f"- Qt DLL {len(bundle['qt_dlls'])}개: 검증 환경 원본과 바이트 동일"]
+        if bundle.get("trimmed_qt"):
+            lines.append(f"- 용량 줄이기로 뺀 Qt 파일 {len(bundle['trimmed_qt'])}개: EXE에 없음")
         if "app_modules" in bundle:
             lines.append(f"- src/ 앱 모듈 {bundle['app_modules']['expected']}개: 모두 EXE PYZ에 포함")
         if "openssl" in bundle:
@@ -437,11 +439,23 @@ def _binary_entries(value):
                 yield from _binary_entries(item)
 
 
+def _trimmed_qt_binaries():
+    """build.spec이 묶기 전에 빼는 Qt 파일 이름(build_app.UNUSED_QT_BINARIES, 폴더 포함 소문자)."""
+    sys.path[:0] = [str(ROOT), str(ROOT / APP_SOURCE_DIR)]
+    try:
+        from build_app import UNUSED_QT_BINARIES
+    finally:
+        del sys.path[:2]
+    return UNUSED_QT_BINARIES
+
+
 def bundle_check(toc_path, exe):
     """빌드 TOC의 BINARY 출처와 EXE 안 Qt DLL이 이 검증 환경의 원본인지 확인한다.
 
     Git Bash PATH의 mingw OpenSSL DLL이 섞인 적이 있다(2026-09-28). 직전 EXE와의
     바이트 동일은 Qt 업그레이드를 막으므로 통과 조건으로 쓰지 않는다.
+    Analysis TOC는 build.spec이 a.binaries를 거르기 전 목록이다. 용량 줄이기(2026-11-29)로 빼는 Qt 파일은
+    TOC에는 있고 EXE에는 없어야 하므로 바이트 대조에서 빼고, EXE에 남아 있으면 실패한다.
     """
     with open(toc_path, encoding="utf-8") as stream:
         entries = list(_binary_entries(ast.literal_eval(stream.read())))
@@ -461,10 +475,18 @@ def bundle_check(toc_path, exe):
     by_path = {name.replace("\\", "/").lower(): name for name in names}
     if "onnxruntime/capi/onnxruntime.dll" in by_path:
         raise VerificationFailure("EXE에 독립 onnxruntime.dll이 포함됐습니다.")
+    trimmed_names = _trimmed_qt_binaries()
+    left = sorted(by_path[name] for name in trimmed_names if name in by_path)
+    if left:
+        raise VerificationFailure(f"용량 줄이기로 빼기로 한 Qt 파일이 EXE에 들어 있습니다: {left}")
+    trimmed = sorted(name.replace("\\", "/") for name, _, _ in entries
+                     if name.replace("\\", "/").lower() in trimmed_names)
     qt = []
     for name, source, _ in entries:
         posix = name.replace("\\", "/")
         if not (Path(posix).name.startswith("Qt6") and posix.lower().endswith(".dll")):
+            continue
+        if posix.lower() in trimmed_names:
             continue
         embedded = read(by_path[posix.lower()])
         with open(source, "rb") as stream:
@@ -473,7 +495,7 @@ def bundle_check(toc_path, exe):
         qt.append({"name": posix, "sha256": hashlib.sha256(embedded).hexdigest()})
     if not qt:
         raise VerificationFailure("EXE에서 Qt DLL을 찾지 못했습니다.")
-    return {"binary_entries": len(entries), "outside_environment": outside, "qt_dlls": qt}
+    return {"binary_entries": len(entries), "outside_environment": outside, "qt_dlls": qt, "trimmed_qt": trimmed}
 
 
 # 배포 EXE에 있으면 안 되는 OpenSSL 파일(파일 이름 기준). build_app.OPENSSL_FILE_NAMES보다 넓게 본다:

@@ -258,7 +258,7 @@ def test_windows_version_parts_rejects_malformed_versions():
             _windows_version_parts(bad)
 
 
-def _spec_analysis(spec_dir, binaries=()):
+def _spec_analysis(spec_dir, binaries=(), datas=()):
     """build.spec을 가짜 Analysis·EXE로 실행한다. Analysis 인자와 EXE가 받은 위치 인자(exe_args)를 돌려준다.
     정부대전 자료 묶기(build_app.ministry_fighter_data, 실제로는 1~2분 걸리고 build/에 쓴다)는 부른 폴더만 적는다
     (packed)."""
@@ -271,7 +271,8 @@ def _spec_analysis(spec_dir, binaries=()):
 
     def analysis(*args, **kwargs):
         captured.update(kwargs)
-        return SimpleNamespace(pure=[], zipped_data=[], scripts=[], binaries=list(binaries), zipfiles=[], datas=[])
+        return SimpleNamespace(pure=[], zipped_data=[], scripts=[], binaries=list(binaries), zipfiles=[],
+                               datas=list(datas))
 
     def exe(*args, **kwargs):
         captured["exe_args"] = args
@@ -367,6 +368,107 @@ def test_build_spec_keeps_every_module_the_app_imports(tmp_path):
     used = (_imported_top_modules(ROOT / "screen_text") | _imported_top_modules(ROOT / "src")
             | _imported_top_modules(ROOT / "ministry_fighter"))
     assert not used & excludes, sorted(used & excludes)
+
+
+def _imported_module_names(paths):
+    """파일들이 절대 import하는 모듈의 점 붙은 전체 이름(`from a.b import c`는 a.b와 a.b.c 둘 다)."""
+    names = set()
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names.add(node.module)
+                names.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return names
+
+
+def test_build_spec_excludes_cover_no_submodule_the_app_imports(tmp_path):
+    # 용량 줄이기(2026-11-29)로 excludes에 numpy.random 같은 하위 모듈 이름이 들어갔다. 최상위 이름만 보는 위 시험은
+    # 앱이 `import numpy.random`을 새로 써도 못 잡으므로 점 붙은 이름과 앞머리로 대조한다(가림·main.py도 본다).
+    present_dir = tmp_path / "present"
+    for folder in ("screen_text", "ministry_fighter"):
+        (present_dir / folder).mkdir(parents=True)
+    excludes = set(_spec_analysis(present_dir)["excludes"])
+    paths = [ROOT / "main.py"]
+    for folder in ("src", "screen_text", "ministry_fighter", "redaction"):
+        paths.extend(sorted((ROOT / folder).glob("*.py")))
+    used = _imported_module_names(paths)
+    clash = sorted(name for name in used for item in excludes if name == item or name.startswith(item + "."))
+    assert not clash, clash
+
+
+def test_app_code_does_not_reach_trimmed_numpy_packages_by_attribute():
+    # numpy는 np.random·np.fft 같은 하위 묶음을 처음 부를 때 불러온다(import 문이 없어 위 시험에 안 잡힌다).
+    # EXE에서 뺀 묶음을 속성으로 부르면 소스 실행·pytest는 되고 EXE에서만 깨진다.
+    trimmed = {name.split(".", 1)[1] for name in build_app_module().UNUSED_MODULE_EXCLUDES
+               if name.startswith("numpy.")}
+    found = []
+    for folder in ("src", "screen_text", "ministry_fighter", "redaction"):
+        for path in sorted((ROOT / folder).glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Attribute) and node.attr in trimmed
+                        and isinstance(node.value, ast.Name) and node.value.id in ("np", "numpy")):
+                    found.append(f"{path.name}:{node.lineno} {node.value.id}.{node.attr}")
+    assert trimmed and not found, found
+
+
+def build_app_module():
+    import build_app
+    return build_app
+
+
+def test_without_unused_qt_drops_only_the_virtual_keyboard_chain():
+    # Qt 가상 키보드 플러그인과 그것만 끌어오는 DLL 8개(2026-11-29 전수 조사, PE import 대조). 앱이 쓰는 것은 남긴다.
+    keep = [(r"PySide6\Qt6Core.dll", "a", "BINARY"), (r"PySide6\Qt6Pdf.dll", "b", "BINARY"),
+            (r"PySide6\Qt6Network.dll", "c", "BINARY"), (r"PySide6\opengl32sw.dll", "d", "BINARY"),
+            (r"PySide6\plugins\platforms\qwindows.dll", "e", "BINARY"),
+            (r"PySide6\plugins\platforms\qoffscreen.dll", "f", "BINARY"),      # 변환·가림 작업 프로세스
+            (r"PySide6\plugins\imageformats\qwebp.dll", "g", "BINARY"),
+            (r"PySide6\plugins\imageformats\qpdf.dll", "h", "BINARY"),
+            ("other/Qt6Quick.dll", "i", "BINARY")]                             # 폴더가 다르면 건드리지 않는다
+    drop = [(r"PySide6\plugins\platforminputcontexts\qtvirtualkeyboardplugin.dll", "j", "BINARY"),
+            (r"PySide6\Qt6VirtualKeyboard.dll", "k", "BINARY"), ("PySide6/Qt6Quick.dll", "l", "BINARY"),
+            (r"PySide6\QT6QML.DLL", "m", "BINARY"), (r"PySide6\Qt6QmlModels.dll", "n", "BINARY"),
+            (r"PySide6\Qt6QmlMeta.dll", "o", "BINARY"), (r"PySide6\Qt6QmlWorkerScript.dll", "p", "BINARY"),
+            (r"PySide6\Qt6OpenGL.dll", "q", "BINARY")]
+    build_app = build_app_module()
+    assert len(build_app.UNUSED_QT_BINARIES) == len(drop)
+    assert build_app.without_unused_qt(keep[:2] + drop + keep[2:]) == keep
+
+
+def test_without_unused_datas_keeps_runtime_icon_and_korean_english_translations():
+    # 실행 중 읽는 아이콘은 icon_fixed_32.ico뿐이고(main.py), Qt 번역은 읽는 코드가 없다(한·영만 남긴다).
+    keep = [(r"icon\icon_fixed_32.ico", "a", "DATA"), (r"PySide6\translations\qtbase_ko.qm", "b", "DATA"),
+            ("PySide6/translations/qt_en.qm", "c", "DATA"), (r"fonts\Pretendard-Bold.ttf", "d", "DATA"),
+            (r"resources\icons\relation_map.svg", "e", "DATA"), (r"ministry_fighter\icon.png", "f", "DATA"),
+            (r"screen_text\icon.svg", "g", "DATA"), ("LICENSE", "h", "DATA")]
+    drop = [(r"icon\icon_fixed_256.ico", "i", "DATA"), (r"icon\icon_fixed_256.png", "j", "DATA"),
+            ("icon/climate_note_style16_continents_final.svg", "k", "DATA"),
+            (r"PySide6\translations\qtbase_de.qm", "l", "DATA"), (r"PySide6\translations\qt_help_ja.qm", "m", "DATA")]
+    assert build_app_module().without_unused_datas(keep[:3] + drop + keep[3:]) == keep
+
+
+def test_runtime_icon_is_the_one_main_reads():
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    for name in build_app_module().RUNTIME_ICON_FILES:
+        assert name.rsplit("/", 1)[-1] in source, name
+
+
+def test_build_spec_trims_unused_qt_files_and_datas_before_packing(tmp_path):
+    binaries = [("python313.dll", "a", "BINARY"), (r"PySide6\Qt6Quick.dll", "b", "BINARY")]
+    datas = [(r"icon\icon_fixed_32.ico", "c", "DATA"), (r"icon\icon_fixed_64.ico", "d", "DATA"),
+             (r"PySide6\translations\qtbase_fr.qm", "e", "DATA")]
+    exe_args = _spec_analysis(tmp_path, binaries=binaries, datas=datas)["exe_args"]
+    assert exe_args[2] == binaries[:1]
+    assert exe_args[4] == datas[:1]
+
+
+def test_build_spec_excludes_the_trimmed_modules(tmp_path):
+    excludes = set(_spec_analysis(tmp_path)["excludes"])
+    assert set(build_app_module().UNUSED_MODULE_EXCLUDES) <= excludes
+    # 남겨야 하는 것: np.median이 numpy.ma를 부르고, numpy는 import 때 linalg를 올린다(2026-11-29 실행 확인)
+    assert not {"numpy.ma", "numpy.linalg", "numpy.lib", "numpy._core"} & excludes
 
 
 def test_build_spec_bundles_screen_text_only_when_folder_exists(tmp_path):
