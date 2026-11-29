@@ -15,7 +15,8 @@
   - 떨어진 구현 과제: 다른 파일만 건드리는 과제는 별도 작업 폴더(worktree)에서.
 - **맡기지 않는 일**: push·태그·Release·main 합치기, 실사용 AppData·DB·salt 접근, 내가 지금 고치는 파일과 겹치는 수정.
 - **모델**: 코드·검토·조사는 `gpt-6.2-astra` / `xhigh`. 그림은 `gpt-6.2-sol` / `medium`.
-- **부르는 법**(도구 셸, 요청서는 stdin): `codex exec -m gpt-6.2-astra -c model_reasoning_effort="xhigh" -s read-only -C <폴더> -o <결과.md> < <요청서.md>`. 파일을 써야 하면 별도 작업 폴더에서 `-s workspace-write`로 연다. 설정 기본값(`danger-full-access`·묻지 않음)으로 돌리지 않는다.
+- **부르는 법**(도구 셸, 요청서는 stdin): `codex exec --ephemeral -m gpt-6.2-astra -c model_reasoning_effort="xhigh" -s read-only -C <폴더> -o <결과.md> < <요청서.md>`. 파일을 써야 하면 별도 작업 폴더에서 `-s workspace-write`로 연다. 설정 기본값(`danger-full-access`·묻지 않음)으로 돌리지 않는다.
+- **기록 안 남기기**(2026-11-29 사용자 결정): 그림을 포함한 모든 `codex exec`에 `--ephemeral`을 붙인다. 결과는 `-o` 파일과 작업 폴더로 받고 지난 대화를 이어 하지 않는다. 기록을 남기면 그림 한 장이 C의 `~/.codex`에 네 번(원본 PNG, 대화 기록에 두 번, 기록 DB) 쌓인다. 그림은 결과 폴더로 복사하게 요청한다. 원본 PNG는 `~/.codex/generated_images`에 하나 남는다.
 - **동시 실행**: 백그라운드로 띄우고 기다리는 동안 내 일을 한다. 단 quick·full·release나 무거운 평가와는 겹치지 않게 한다(CPU를 나눠 써서 묶기 시험이 120초 한도를 넘는다).
 - **결과 다루기**: Codex의 결과는 보고일 뿐 증거가 아니다. 코드와 시험으로 확인한 뒤 알리고, 사용자에게는 Codex가 한 일과 내가 한 일을 구분해 말한다.
 
