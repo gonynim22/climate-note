@@ -421,7 +421,7 @@ from ui_calendar_spans import CalendarSpanOverlay, SpanBar
 from ui_calendar_grid import LINES_SPACING, PLAIN_SPACING, CalendarGridLines
 from dday_marks import marks_by_date
 from ui_dday import dday_cover_color
-from ui_dday_marks import PILL_GAP, DDayCorner, DDayNameChip, DDayPill
+from ui_dday_marks import PILL_GAP, DDayCorner, DDayNameChip, DDayPill, DDayRowsBox
 from ui_schedule_alarm import ScheduleAlarmCard, ScheduleAlarmScheduler
 from ui_update import UpdateDot, UpdateGuideDialog, UpdateToast, show_update_guide
 from ui_update_check import UpdateCheckController
@@ -2668,6 +2668,9 @@ class MainCalendarWindow(QWidget):
         self._schedule_edit_timer = QTimer(self)
         self._schedule_edit_timer.setSingleShot(True)
         self._schedule_edit_timer.timeout.connect(self._run_pending_schedule_edit)
+        # 고른 날의 D-Day 줄(보기 전용). 목록 항목이 아니라 개수·편집·우클릭·검색에 끼지 않는다.
+        self._dday_rows_box = DDayRowsBox(self)
+        panel_layout.addWidget(self._dday_rows_box)
         panel_layout.addWidget(self.schedule_list, 1)
 
         # 상태 표시 라벨 (자동 저장 등) - 가장 하단으로 이동
@@ -2915,7 +2918,20 @@ class MainCalendarWindow(QWidget):
         except (sqlite3.Error, OSError) as e:
             _logger.error("일정 로드 실패: %s", e)
         self._update_count()
+        self._refresh_dday_rows()
         return True
+
+    def _refresh_dday_rows(self) -> None:
+        """고른 날의 D-Day 줄을 다시 그린다(읽기만)."""
+        marks = []
+        try:
+            # 검색 결과의 옛 자료는 '2026-7-1'처럼 0을 채우지 않은 날짜로 고를 수 있다.
+            day = datetime.strptime(self._selected_date or "", "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            day = ""  # 날짜로 읽을 수 없으면 D-Day 줄을 비운다(일정 목록은 그대로)
+        if day:
+            marks = self._dday_marks_for_range(day, day).get(day, [])
+        self._dday_rows_box.set_marks(marks)
 
     @staticmethod
     def _schedule_tooltip(content: str, options: ScheduleOptions, start: str) -> str:

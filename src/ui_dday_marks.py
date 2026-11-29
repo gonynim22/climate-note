@@ -6,7 +6,9 @@
 """
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from dday_marks import DDayMark
 from ui_dday import _dday_font
@@ -15,6 +17,7 @@ PAST_OPACITY = 0.55  # 지난 D-Day(D+N)는 위젯처럼 흐리게
 PILL_GAP = 6         # 날짜 숫자와 알약 사이
 CORNER_SIZE = 14     # 기본 크기 칸의 접힌 모서리 한 변
 CORNER_RADIUS = 6    # 칸 바탕 모서리(border-radius 6px)에 맞춘다
+ROW_TOOLTIP = "D-Day 위젯에서 고칠 수 있어요."
 
 
 def dday_ink(cover: str) -> str:
@@ -142,3 +145,62 @@ class DDayCorner(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.fillPath(path, QColor(self._color))
         painter.end()
+
+
+class _DDayRow(QFrame):
+    """일정 목록 위 D-Day 한 줄: 흰 바탕·커버색 테두리, 왼쪽 이름·오른쪽 알약. 보기 전용."""
+
+    def __init__(self, mark: DDayMark, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ddayRow")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(
+            f"#ddayRow{{background:#FFFFFF;border:2px solid {mark.cover};border-radius:8px;}}"
+        )
+        self.setToolTip(ROW_TOOLTIP)  # 안쪽 라벨은 툴팁이 없어 이 줄의 툴팁이 보인다
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 5, 8, 5)
+        layout.setSpacing(8)
+        name = QLabel(mark.name, self)
+        name.setTextFormat(Qt.PlainText)
+        name.setFont(_dday_font(14, QFont.Weight.DemiBold))
+        name.setStyleSheet(f"color:{dday_ink(mark.cover)};background:transparent;border:none;")
+        name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # 긴 이름이 패널 폭을 늘리지 않게
+        layout.addWidget(name, 1)
+        pill = DDayPill(self)
+        pill.set_mark(mark, "row")
+        pill.show()
+        layout.addWidget(pill, 0, Qt.AlignVCenter)
+
+
+class DDayRowsBox(QWidget):
+    """고른 날의 D-Day 줄 묶음. 일정 목록(QListWidget) 바깥에 있어 개수·편집·우클릭에 끼지 않는다."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ddayRowsBox")
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 2, 0, 4)
+        self._layout.setSpacing(4)
+        self._rows: list[QWidget] = []
+        self._divider = QFrame(self)
+        self._divider.setFixedHeight(1)
+        self._divider.setStyleSheet("background:#E8EBF0;border:none;")
+        self._layout.addSpacing(2)
+        self._layout.addWidget(self._divider)
+        self.hide()
+
+    def rows(self) -> list:
+        return list(self._rows)
+
+    def set_marks(self, marks: list) -> None:
+        for row in self._rows:
+            self._layout.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self._rows = []
+        for index, mark in enumerate(marks):
+            row = _DDayRow(mark, self)
+            self._layout.insertWidget(index, row)
+            self._rows.append(row)
+        self.setVisible(bool(marks))
