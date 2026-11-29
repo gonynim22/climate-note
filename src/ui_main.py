@@ -726,7 +726,8 @@ class CalendarDayButton(QWidget):
         self._update_squares(event_colors)
         self.set_count(count)
         self._set_style(False)
-        self.setCursor(Qt.PointingHandCursor)
+        if target_date:  # 이번 달 밖의 빈칸은 눌러도 아무 일이 없으니 손 모양을 두지 않는다
+            self.setCursor(Qt.PointingHandCursor)
         self._set_mode(mode)
         self._place_theme_dot()
 

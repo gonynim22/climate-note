@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QApplication, QGridLayout, QWidget
 
@@ -278,3 +278,51 @@ def test_two_bars_and_two_singles_keep_the_row_budget_and_week_heights(qtbot, mo
     assert crowded.chips_layout.count() == reference.chips_layout.count()
     assert crowded.minimumSizeHint().height() == reference.minimumSizeHint().height()
     assert max(heights()) - min(heights()) <= 1  # 남는 픽셀 나눔 1px 외에는 모든 주 줄이 같다
+
+
+class _HeaderResizes(QObject):
+    """머리줄 크기가 바뀐 기록(높이)."""
+
+    def __init__(self):
+        super().__init__()
+        self.heights = []
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize:
+            self.heights.append(event.size().height())
+        return False
+
+
+@pytest.mark.parametrize("scale,lines", [
+    ("medium", False), ("large", False), ("compact", True), ("medium", True), ("large", True),
+])
+def test_refresh_never_resizes_header_while_new_cells_are_hidden(qtbot, monkeypatch, scale, lines):
+    """새 칸은 Qt가 다음 이벤트 때 보이는데, 그 전에 막대·구분선 오버레이를 보이면 Qt가 부모 배치를
+    바로 계산해 빈 격자 몫까지 머리줄이 받아 잠깐 커졌다('오늘'·◀▶, 2026-11-29 사용자 보고)."""
+    db.save_setting(db.SETTING_CALENDAR_GRID_LINES, "1" if lines else "0")
+    db.add_schedule("2026-10-13", "기간", options=ScheduleOptions(end_date="2026-10-15"))
+    win = calendar_window(qtbot, monkeypatch, scale)
+    header = win._header_section
+    height = header.height()
+    watch = _HeaderResizes()
+    header.installEventFilter(watch)
+    for step in (win._on_next_month, win._on_prev_month, win._refresh_calendar):
+        step()
+        assert watch.heights == [], f"{step.__name__}: 머리줄 {height}px → {watch.heights}"
+        qtbot.wait(80)
+    assert header.height() == height
+    assert win._span_overlay.isVisible() == (scale != "compact")
+    assert win._grid_lines_overlay.isVisible() == lines
+    header.removeEventFilter(watch)
+
+
+@pytest.mark.parametrize("scale", ["compact", "medium", "large"])
+def test_only_date_cells_show_hand_cursor(qtbot, monkeypatch, scale):
+    """이번 달 밖의 빈칸은 눌러도 아무 일이 없으니 손 모양을 보이지 않는다(2026-11-29 사용자 보고)."""
+    win = calendar_window(qtbot, monkeypatch, scale)
+    cells = [cell for row in win._grid_cells for cell in row]
+    empty = [cell for cell in cells if not cell.target_date]
+    assert empty and len(empty) < len(cells)
+    for cell in cells:
+        expected = Qt.PointingHandCursor if cell.target_date else Qt.ArrowCursor
+        assert cell.cursor().shape() == expected, cell.target_date or "빈칸"
