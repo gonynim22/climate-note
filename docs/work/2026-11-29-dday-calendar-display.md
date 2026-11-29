@@ -1,6 +1,6 @@
 # 작업 기록: D-Day 달력 표시
 
-작성일: 2026-11-29 / 상태: 구현·자동 검사 끝, 수동 확인 전
+작성일: 2026-11-29 / 상태: main 합침·루트 dist 교체, 수동 확인 전
 
 ## 목표와 범위
 
@@ -32,9 +32,12 @@
 | `quick --tests`(D-Day·달력·패널·테마·일정 입력·막대·패키징 12개 파일) | 통과(506 passed) — 검토 전, 아래 실행으로 대체 | `20261129-125806-80911b96aa` | 커밋 7501dc7 + 문서 변경 |
 | 전체 검토(Opus, 새 맥락) | With fixes → 지적 3건 고침 | 작업 폴더 `.superpowers/sdd/…/progress.md`의 `Final:` 줄 | 막대 겹침·이름 끝 `ip` 상수·갱신 경로 칩 수 차이 |
 | `quick --tests`(위 12개 + 보안 규칙·데이터 수명·`test_ui.py`·칸 개수·구분선, 17개 파일) | 통과(727 passed, 0 failures) | `20261129-131303-b6a53e1d6b`, `output/harness/20261129-131303-b6a53e1d6b/summary.md` | 검토 수정 반영 뒤, 작업 폴더에서 main `.venv` 사용 |
+| `full`(main `c057a09`을 받은 `2157540`) | 통과(10,142 중 10,135 통과·7 건너뜀) | `20261129-131904-2813782034` | 작업 폴더 `output/harness/` |
+| PowerShell `release`(입력 `2157540`) | 통과(pytest 10,135 통과·7 건너뜀, OpenSSL 없는 검사 684 통과·1 건너뜀, 빌드, 격리 실행) | `20261129-134846-b8d5ec6540` | EXE 111,954,221 bytes, SHA-256 `ED179D32…D7BD431`, TOC의 Git·mingw 0 |
+| `exe_handoff_check`(`0B819A94…` → 새 EXE → `0B819A94…`) | 통과 | `20261129-142511-7e6575eff1` | v4.9와의 교대는 미실행 |
 
 ## 미해결과 인계
 
 - 남은 문제 / 수동 확인: 실제 EXE·소스 실행 화면에서 세 크기 모양, 테마 색, 긴 이름 말줄임 확인.
 - 변경한 정본 문서: [UI 계약](../UI_PATTERNS.md) 'D-Day Widgets' 절, [UI 상세 지침](../agent-guides/UI.md).
-- 배포·커밋·push 여부: 브랜치 `feat/dday-calendar`에 커밋만. main 합치기·push·release는 하지 않음.
+- 배포·커밋·push 여부: 2026-11-29 사용자 요청으로 main에 합침(`2157540`, ff), release 뒤 루트 `dist/` EXE를 `ED179D32…`로 바꿈(옛 `0B819A94…`는 `output/archive/dist-v5.0-20261129-0B819A94/`). push·Release 게시는 하지 않음. 작업 폴더 `.claude/worktrees/dday-calendar`와 브랜치는 남겨 둠.
