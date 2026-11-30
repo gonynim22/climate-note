@@ -2,7 +2,7 @@
 
 <div align="center">
   <br>
-  <img src="readme/badge-version.svg" alt="버전 v4.9">
+  <img src="readme/badge-version.svg" alt="버전 v5.0">
   <img src="readme/badge-windows.svg" alt="Windows 10 · 11">
   <img src="readme/badge-offline.svg" alt="네트워크 오프라인 전용">
   <img src="readme/badge-license.svg" alt="라이선스 GPL-3.0">
@@ -30,13 +30,14 @@
 
 ## <sub><img src="readme/icon-features.svg" width="26" height="26" alt=""></sub> 주요 기능
 
-- **캘린더** — 기본 · 중간 · 크게 세 가지 크기, 공휴일 · 음력 내장, 공휴일 테마
-- **일정** — 시작 시각 · 알림 · 반복 · 여러 날 기간, 반복 일정의 이 날만 수정
-- **위젯** — 스티키 노트, D-Day, 집중 모드(포모도로)
+- **캘린더** — 기본 · 중간 · 크게 세 가지 크기, 공휴일 · 음력 내장, 공휴일 테마, 날짜 칸 구분선
+- **일정** — 시작 시각 · 알림 · 반복 · 여러 날 기간, 반복 일정의 이 날만 수정, 색 · 이모지
+- **위젯** — 스티키 노트(할 일 체크 · 파일 연결), D-Day(달력 칸에도 표시), 집중 모드(포모도로), 캘린더와 따로 정하는 투명도
 - **바탕화면** — <kbd>Win</kbd> + <kbd>D</kbd>에도 남는 고정, 바로가기 사이드바, 트레이 상주
 - **검색** — 일정 · 메모 전체 검색, AI 법령정보 검색
-- **보안** — 이 PC에만 암호화 저장, PIN 잠금, 인터넷 접속 기본 꺼짐
-- **미니앱** — <sub><sub><img src="resources/icons/mini_apps/unit_converter.svg" width="22" height="22" alt=""></sub></sub> 단위 환산 &nbsp; <sub><sub><img src="resources/icons/mini_apps/date_time.svg" width="22" height="22" alt=""></sub></sub> 날짜/시간 계산 &nbsp; <sub><sub><img src="resources/icons/mini_apps/money_notation.svg" width="22" height="22" alt=""></sub></sub> 금액 표기 &nbsp; <sub><sub><img src="resources/icons/mini_apps/document_converter.svg" width="22" height="22" alt=""></sub></sub> 파일 변환 &nbsp; <sub><sub><img src="screen_text/icon.svg" width="22" height="22" alt=""></sub></sub> 화면 글자 따기
+- **보안** — 이 PC에만 암호화 저장, PIN 잠금, 자동 백업, 인터넷 접속 기본 꺼짐
+- **새 버전 알림** — 인터넷 접속을 켠 PC에서 새 버전이 나오면 알리고 받는 곳을 안내
+- **미니앱** — <sub><sub><img src="resources/icons/mini_apps/unit_converter.svg" width="22" height="22" alt=""></sub></sub> 단위 환산 &nbsp; <sub><sub><img src="resources/icons/mini_apps/date_time.svg" width="22" height="22" alt=""></sub></sub> 날짜/시간 계산 &nbsp; <sub><sub><img src="resources/icons/mini_apps/money_notation.svg" width="22" height="22" alt=""></sub></sub> 금액 표기 &nbsp; <sub><sub><img src="resources/icons/mini_apps/document_converter.svg" width="22" height="22" alt=""></sub></sub> 파일 변환 &nbsp; <sub><sub><img src="screen_text/icon.svg" width="22" height="22" alt=""></sub></sub> 화면 글자 따기 &nbsp; <sub><sub><img src="redaction/icon.svg" width="22" height="22" alt=""></sub></sub> 개인정보 가림
 
 ## <sub><img src="readme/icon-download.svg" width="26" height="26" alt=""></sub> 시작하기
 
