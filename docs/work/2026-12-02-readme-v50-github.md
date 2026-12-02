@@ -1,6 +1,6 @@
 # 작업 기록: README·소개 자료 v5.0 최신화와 GitHub 먼저 올리기
 
-작성일: 2026-12-02 / 상태: GitHub 반영 끝, Release 게시(사용자)·GitLab 맞추기 남음
+작성일: 2026-12-02 / 상태: GitHub 반영·Release v5.0 공개 끝, GitLab 맞추기 남음
 
 ## 목표와 범위
 
@@ -22,7 +22,8 @@
 - [x] 상세 안내 맨 위 v3.5 그림을 v5.0 13장으로 바꾸고 받는 곳·clone 주소·시험 수·소스 받는 곳을 고친다.
 - [x] 로컬 OSV 종료 코드 0, 링크·파일 존재 확인, 보기 페이지 브라우저 확인.
 - [x] GitHub에 main과 태그 `v5.0` push, Pages에서 두 페이지가 열림.
-- [ ] 사용자 몫: GitHub Release v5.0 만들고 EXE 첨부, GitLab이 열리면 같은 커밋·태그 push와 GitLab Release.
+- [x] GitHub Release v5.0 공개, EXE 첨부(2026-12-02, 아래 진행 참고).
+- [ ] GitLab이 열리면 같은 커밋·태그 push와 GitLab Release(사용자).
 
 ## 결정과 진행
 
@@ -33,6 +34,7 @@
 - 보기 페이지: 같은 주소(`climate-note-intro.html`·`climate-note-video.html`)를 새 내용으로 바꿨다. 흰 바탕, 화살표·키보드·밀기·점으로 넘김, `#번호`로 바로 열기. GIF는 받은 파일로 새 주소를 만들어 처음 장면부터 재생하고, 파일을 직접 열면(받기 실패) 그냥 주소로 보여 준다. 옛 '인터넷이 막힌 PC는 슬라이드 파일 받기' 줄은 GitLab raw 링크라 지우고 온나라 안내로 바꿨다.
 - 태그 `v5.0`: 루트 `dist` EXE `286237A2…`는 release `20261129-210846-f29d541cd4`(입력 `66d85cd`)에서 나왔고, 그 뒤 커밋은 문서·소개 자료뿐이라 앱 코드는 같다.
 - 2026-12-02(게시 뒤): 사용자 "소개 슬라이드는 이전 꺼로 복원, 그게 좋아" → `climate-note-intro/climate-note-intro.html`을 `b2c2bdf`(2026-11-04 판 11장)와 바이트 같게 되돌렸다. v5.0 그림 13장은 상세 안내 맨 위에만 쓰고, 상세 안내 문구를 '아래 그림은 v5.0 화면' · [소개 슬라이드] · [소개 영상]으로 맞췄다. 소개 영상(90초)은 그대로다. 되돌린 슬라이드의 '돌아가기'(기록이 없을 때)와 받기 링크는 GitLab 주소 그대로다.
+- 2026-12-02(오후): 사용자 "하단 v5.0 표시"로 되돌린 슬라이드 하단만 `기후노트 v5.0`으로 고침(`3ce7b69`). 상세 안내 해시 명령에 GitHub 파일 이름 `climate-note_v5.0.exe`를 더함(`8d187c5`). dist EXE(95.6MB)는 원격 전송 한도 30MB를 넘어, 사용자 승인으로 GitHub 초안 Release를 저장된 git 로그인 토큰·API로 만들고 EXE를 첨부했다(GitHub digest `286237a2…` 일치). 사용자 "릴리즈 노트가 너무 길어, README와 중복 제거" → 글을 새 기능 넷·SHA-256·README 안내 한 줄로 줄여 PATCH했는데, 그 시각(04:14:32 UTC)에 Release가 공개로 바뀌었다(`draft` 값을 빼고 고친 것이 원인으로 보임, 초안을 고칠 때는 `"draft": true`를 함께 보낸다). 사용자 "그대로 공개". 로그인 없이 `releases/latest`·직접 받기 주소가 열린다.
 - 알아 둘 점: 앱의 새 버전 알림은 GitLab API를 보므로 GitLab이 열리고 GitLab Release가 올라가기 전에는 v4.9 사용자에게 알림이 가지 않는다(오류 표시 없음). 슬라이드 마무리 장과 영상 끝 화면은 '온나라 · GitLab에서 받기'로 앱 안내와 같다.
 
 ## 검증 증거
@@ -50,7 +52,7 @@
 
 ## 미해결과 인계
 
-- 남은 문제 / 수동 확인: GitHub Release 게시와 EXE 첨부(사용자), GitLab 재개 뒤 맞추기, 온나라에서 영상 재생 확인.
+- 남은 문제 / 수동 확인: GitLab 재개 뒤 맞추기, 온나라에서 영상 재생 확인, 되돌린 소개 슬라이드 안 받기 링크가 GitLab 주소(점검 중이라 안 열림).
 - 변경한 정본 문서: [저장소 지침](../agent-guides/REPOSITORY.md)(GitHub 먼저 예외·외부 받는 곳·소개 자료 구성), `AGENTS.md` 저장소 줄.
 - 다음 행동: GitLab이 열리면 `git push origin <해시>:refs/heads/main`, `git push origin v5.0`, GitLab Release 게시.
 - 배포·커밋·push 여부: 사용자 요청으로 GitHub에 push(main `e1f65fd`·태그 `v5.0`, 이 기록 커밋도 뒤이어 GitHub에). GitLab은 점검 중이라 못 올림. Release 글 초안과 영문 이름 EXE 사본은 `output/release/v5.0-github/`(추적 안 함).
