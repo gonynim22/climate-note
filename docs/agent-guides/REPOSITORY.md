@@ -11,9 +11,10 @@
 - **동시 세션**: 여러 Claude 세션이 같은 로컬 `main`에 커밋한다. push 직전과 재시도 직전에 `git log origin/main..main`으로 올라갈 커밋을 확인하고, 커밋을 지정해 올린다(`git push origin <해시>:refs/heads/main` 성공 뒤 `git push github <origin/main 해시>:refs/heads/main`). 내 것이 아닌 커밋이 섞이면 먼저 사용자에게 묻는다. 2026-11-08 GitLab push가 HTTP 502로 끊긴 23초 사이 다른 세션의 README 커밋이 쌓여 재시도에 함께 올라갔다(서버 보안 검사가 2분 가까이 걸리면 502가 나지만 다시 시도하면 통과한다). 로컬과 원격이 갈라지면 `git rebase --autostash origin/main`으로 다시 쌓는다(같은 변경의 커밋은 자동으로 빠진다).
 
 - **제품 소개 슬라이드·영상**(v5.0판, 2026-12-02): GitLab·GitHub 모두 저장소 HTML을 화면으로 그리지 않으므로 README 버튼은 GitHub Pages(`main` 루트) 주소를 연다. 루트의 빈 `.nojekyll`은 Pages가 저장소를 Jekyll로 변환하지 않게 하는 파일이라 지우지 않는다.
-  - 슬라이드: `climate-note-intro/climate-note-intro.html`(13장 보기 페이지, 주소 `https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html`)이 `climate-note-intro/v5.0/slides/`의 GIF 12장과 마무리 PNG 1장을 한 장씩 보여 준다(GIF는 받은 파일로 새 주소를 만들어 처음 장면부터 다시 재생). 상세 안내 맨 위도 같은 그림을 쓴다. 원본은 추적하지 않는 `output/design/v50-promo-20261130/slides/`이고(`node render.mjs <이름> gif|png`), 결과 `out/s<번호>-<이름>.gif`를 같은 번호 이름으로 복사한다.
+  - 슬라이드: `climate-note-intro/climate-note-intro.html`(주소 `https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html`)은 **2026-11-04 판(11장, 글꼴·스크립트를 넣은 한 파일 빌드 결과)을 쓴다.** 2026-12-02에 v5.0 13장 보기 페이지로 바꿨다가 사용자가 "이전 꺼가 좋아"라고 해 같은 날 바이트 그대로 되돌렸다. 원본은 추적하지 않는 `output/design/promo-slides-20261103/`(재생성은 그 폴더 `REHEARSAL.md`). 안의 '돌아가기'(기록이 없을 때)와 받기 링크는 GitLab 주소다.
+  - 상세 안내 맨 위 그림: `climate-note-intro/v5.0/slides/`의 v5.0 GIF 12장과 마무리 PNG 1장. 원본은 추적하지 않는 `output/design/v50-promo-20261130/slides/`이고(`node render.mjs <이름> gif|png`), 결과 `out/s<번호>-<이름>.gif`를 같은 번호 이름으로 복사한다.
   - 영상: `climate-note-intro/climate-note-video.html`이 `climate-note-intro/v5.0/climate-note-v5.0.mp4`(90초, 1080p H.264·AAC, moov 앞, 약 27MB)와 `poster.jpg`를 `<video>`로 재생한다. 원본은 추적하지 않는 `output/design/showreel-dynamic-90s-20261201/out/kihu-note-v50-dynamic-90s_share.mp4`다.
-  - 옛 판(v4.x 슬라이드 한 파일 HTML, 75초 영상 HTML)은 git 기록에만 있다. 큰 텍스트 파일(17.6MB HTML)은 GitLab push 보안 검사가 2분을 넘겨 HTTP 502로 끊긴 적이 있으니(2026-11-08), 그림·영상은 HTML에 넣지 말고 따로 둔다.
+  - 옛 75초 영상 HTML은 git 기록에만 있다. 큰 텍스트 파일(17.6MB HTML)은 GitLab push 보안 검사가 2분을 넘겨 HTTP 502로 끊긴 적이 있으니(2026-11-08), 그림·영상은 HTML에 넣지 말고 따로 둔다.
   - 슬라이드 마무리 장과 영상 끝 화면의 받는 곳은 '온나라 · GitLab'이다(앱의 새 버전 안내와 같은 말, 기관 사용자용).
 
 - `main`이 정본이다. v3.5 시점의 부모 없는 orphan 커밋에서 시작하므로 v3.5 이전 개발 이력은 원격에 없고 로컬 `archive/local-v3.5` 브랜치에만 있다.

@@ -7,7 +7,7 @@ Windows 바탕화면에서 쓰는 **오프라인 전용** 캘린더·메모·위
 
 현재 소스 버전 **v5.0** (2026. 11. 29.) — 개인정보 가림 미니앱, 미니게임 「정부대전 2026」, D-Day 달력 표시, 화면 글자 따기 정확도(데이터 형식 변경 없음)
 
-> 아래 소개 슬라이드는 **v5.0 화면**입니다. [한 장씩 크게 보기](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html) · [소개 영상(90초)](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-video.html)
+> 아래 그림은 **v5.0 화면**입니다. [소개 슬라이드](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html) · [소개 영상(90초)](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-video.html)
 
 <img src="climate-note-intro/v5.0/slides/00-cover.gif" alt="기후노트 v5.0 소개 슬라이드 1: 모니터 안에서 기본·중간·크게로 바뀌는 캘린더">
 
