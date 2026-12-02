@@ -1,6 +1,6 @@
 # 작업 기록: 검색용 첫 페이지(GitHub Pages)
 
-작성일: 2026-12-02 / 상태: 페이지·사이트 지도 GitHub 반영. 저장소 주제어·홈페이지 주소(사용자 확인 대기), 검색엔진 등록(사용자 몫) 남음
+작성일: 2026-12-02 / 상태: 페이지·사이트 지도·저장소 주제어·홈페이지 주소 반영 끝. 검색엔진 등록(사용자 몫) 남음
 
 ## 목표와 범위
 
@@ -28,7 +28,7 @@
 
 ## 미해결과 인계
 
-- 사용자 확인 대기: GitHub 저장소 주제어(topics)와 홈페이지 주소를 첫 페이지로 채우기(저장소 설정 변경).
+- 저장소 설정(사용자 "응, 넣어줘", 2026-12-02): 홈페이지 `https://gonynim22.github.io/climate-note/`, 주제어 calendar · d-day · desktop-calendar · korean · ocr · offline · pomodoro · sticky-notes · todo · windows. 저장된 git 로그인 토큰으로 API를 호출했고(둘 다 HTTP 200), 로그인 없이 조회해 반영을 확인했다. 설명 문구는 그대로 두었다.
 - 사용자 몫: 네이버 서치어드바이저·구글 서치 콘솔 등록. URL 접두어 `https://gonynim22.github.io/climate-note/`로 등록하고 HTML 태그 방식으로 소유를 확인한다(받은 meta 태그를 `index.html` head에 넣어 올림). 사이트 지도 `https://gonynim22.github.io/climate-note/sitemap.xml`을 제출한다. 그 밖에 AlternativeTo 등록, 블로그 글, 유튜브 영상.
 - `robots.txt`는 도메인 맨 위(`gonynim22.github.io/robots.txt`)에만 둘 수 있어 만들지 않았다. 사이트 지도는 검색엔진 도구에서 직접 제출한다.
 - GitLab이 다시 열려 받기 링크를 바꾸게 되면 이 페이지의 받기 링크 셋도 함께 바꾼다.
