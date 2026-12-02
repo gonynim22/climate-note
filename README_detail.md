@@ -79,9 +79,10 @@ v4.5부터 v5.0까지는 DB v19를 씁니다(v4.5에서 일정 표에 열만 추
 
 > **처음 실행할 때 Windows SmartScreen 경고가 뜰 수 있습니다.** 코드 서명이 되어 있지 않기 때문입니다.
 > `추가 정보` → `실행`을 누르면 진행됩니다.
-> 받은 파일의 해시는 해당 버전의 검증 기록 또는 릴리스 정보의 SHA-256와 비교하세요. 확인 명령은 다음과 같습니다.
+> 받은 파일의 해시는 해당 버전의 검증 기록 또는 릴리스 정보의 SHA-256와 비교하세요. 확인 명령은 다음과 같습니다. GitHub Releases에서 받은 파일은 `climate-note_v5.0.exe`, 온나라에서 받은 파일은 `기후노트_v5.0.exe`이며 이름만 다르고 같은 파일입니다.
 >
 > ```powershell
+> Get-FileHash climate-note_v5.0.exe -Algorithm SHA256
 > Get-FileHash 기후노트_v5.0.exe -Algorithm SHA256
 > ```
 
