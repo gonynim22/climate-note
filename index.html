@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기후노트 — 무료 윈도우 바탕화면 달력 · 일정 · 메모 프로그램</title>
+<meta name="description" content="기후노트는 Windows 10·11 바탕화면에 늘 떠 있는 무료 달력 프로그램입니다. 일정 알림·반복, 스티키 메모, D-Day, 집중 타이머, 공휴일·음력을 설치 없이 EXE 하나로 쓰고, 데이터는 인터넷 없이 내 PC에만 암호화해 저장합니다.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://gonynim22.github.io/climate-note/">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="color-scheme" content="light">
+
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="기후노트">
+<meta property="og:title" content="기후노트 — 무료 윈도우 바탕화면 달력">
+<meta property="og:description" content="늘 보이는 곳에, 오늘 할 일. 일정·메모·D-Day·집중 모드를 바탕화면에. 설치 없이, 인터넷 없이 내 PC 안에서만.">
+<meta property="og:url" content="https://gonynim22.github.io/climate-note/">
+<meta property="og:image" content="https://gonynim22.github.io/climate-note/climate-note-intro/web/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="600">
+<meta property="og:image:alt" content="모니터 한 대와 두 대에 기후노트 바탕화면 달력을 띄운 모습">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="icon" type="image/svg+xml" href="icon/climate_note_style16_continents_final.svg">
+<link rel="icon" type="image/png" href="icon/icon_fixed_256.png">
+<link rel="apple-touch-icon" href="icon/icon_fixed_256.png">
+<script>if ('IntersectionObserver' in window) document.documentElement.classList.add('js');</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://gonynim22.github.io/climate-note/#website",
+      "url": "https://gonynim22.github.io/climate-note/",
+      "name": "기후노트",
+      "alternateName": ["Climate Note", "기후노트 바탕화면 달력"],
+      "inLanguage": "ko-KR"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://gonynim22.github.io/climate-note/#app",
+      "name": "기후노트",
+      "alternateName": "Climate Note",
+      "description": "Windows 10·11 바탕화면에 늘 떠 있는 무료 달력·일정·메모 프로그램. 일정 알림·반복, 스티키 메모, D-Day, 집중 타이머, 공휴일·음력, 업무 도구와 PC 안에서 도는 AI(화면 글자 따기·개인정보 가림)를 설치 없이 EXE 하나로 씁니다.",
+      "applicationCategory": "DesktopEnhancementApplication",
+      "applicationSubCategory": "바탕화면 달력",
+      "operatingSystem": "Windows 10, Windows 11",
+      "softwareVersion": "5.0",
+      "datePublished": "2026-11-29",
+      "inLanguage": "ko-KR",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" },
+      "downloadUrl": "https://github.com/gonynim22/climate-note/releases/latest",
+      "fileSize": "96MB",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "screenshot": "https://gonynim22.github.io/climate-note/climate-note-intro/web/og.jpg",
+      "url": "https://gonynim22.github.io/climate-note/",
+      "sameAs": ["https://github.com/gonynim22/climate-note"],
+      "author": { "@type": "Person", "name": "보문산불주먹" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://gonynim22.github.io/climate-note/#faq",
+      "mainEntity": [
+        { "@type": "Question", "name": "기후노트는 무료인가요?", "acceptedAnswer": { "@type": "Answer", "text": "네, 무료입니다. GPL-3.0 공개 소스라 누구나 쓰고 소스를 볼 수 있습니다." } },
+        { "@type": "Question", "name": "설치해야 하나요?", "acceptedAnswer": { "@type": "Answer", "text": "아니요. EXE 파일 하나를 실행하면 됩니다. 데이터는 이 PC의 %LOCALAPPDATA%\\MyDesktopCalendar 폴더에 저장됩니다." } },
+        { "@type": "Question", "name": "인터넷이 없어도 쓸 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 인터넷 접속은 처음부터 꺼져 있고, 공휴일·음력 자료도 프로그램 안에 들어 있습니다. 설정에서 인터넷 접속을 켜면 새 버전이 나왔을 때 알려 줍니다." } },
+        { "@type": "Question", "name": "맥이나 휴대폰에서도 쓸 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "아니요. Windows 10·11 전용입니다(Windows 11 권장)." } },
+        { "@type": "Question", "name": "새 버전으로 바꾸면 일정이 지워지나요?", "acceptedAnswer": { "@type": "Answer", "text": "지워지지 않습니다. 트레이에서 기후노트를 완전히 종료한 뒤 새 EXE를 실행하면 일정과 메모가 그대로 이어집니다. v4.5 이상은 EXE만 바꾸면 됩니다." } },
+        { "@type": "Question", "name": "다른 PC로 옮길 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "데이터는 이 PC와 Windows 계정에 묶여 있습니다. 설정의 내보내기로 12자 이상 암호를 건 파일을 만들고, 새 PC에서 가져오기로 옮깁니다." } }
+      ]
+    }
+  ]
+}
+</script>
+
+<style>
+  :root {
+    --ink: #0E1A2B;
+    --ink-2: #33415A;
+    --sub: #5B6678;
+    --line: #E2E7EE;
+    --panel: #EBEEF1;
+    --wash: #F5F7FA;
+    --navy: #022A5E;
+    --accent: #2563EB;
+    --accent-ink: #1D4ED8;
+    --pen: #E0464E;
+    --sticky: #FDF1A8;
+    --sticky-edge: #F2DE74;
+    --radius: 20px;
+    --shadow: 0 1px 2px rgba(14, 26, 43, 0.06), 0 18px 40px -22px rgba(14, 26, 43, 0.35);
+    --font: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body {
+    margin: 0;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 17px;
+    line-height: 1.7;
+    letter-spacing: -0.01em;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    -webkit-font-smoothing: antialiased;
+  }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; }
+  .wrap { width: min(1160px, 100% - 32px); margin-inline: auto; }
+
+  /* 머리줄 */
+  .top {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: saturate(1.4) blur(12px);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.2s ease;
+  }
+  .top.scrolled { border-bottom-color: var(--line); }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; font-size: 19px; letter-spacing: -0.03em; white-space: nowrap; }
+  .brand img { width: 30px; height: 30px; }
+  .brand small { color: var(--sub); font-weight: 600; font-size: 13px; letter-spacing: 0; }
+  .top nav { display: flex; align-items: center; gap: 4px; }
+  .top nav a.link { text-decoration: none; font-size: 15px; font-weight: 600; color: var(--ink-2); padding: 8px 12px; border-radius: 10px; }
+  .top nav a.link:hover { background: var(--wash); color: var(--ink); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    height: 54px; padding: 0 26px 0 22px;
+    border-radius: 14px;
+    font: inherit; font-size: 17px; font-weight: 800; letter-spacing: -0.01em;
+    text-decoration: none; white-space: nowrap;
+    transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  .btn svg { flex: none; }
+  .btn-primary { background: var(--accent); color: #FFFFFF; box-shadow: 0 14px 28px -14px rgba(37, 99, 235, 0.75); }
+  .btn-primary:hover { background: var(--accent-ink); }
+  .btn-primary:active, .btn-ghost:active { transform: translateY(1px); }
+  .btn-ghost { background: #FFFFFF; color: var(--ink); border: 1px solid var(--line); }
+  .btn-ghost:hover { border-color: #C7D0DC; background: var(--wash); }
+  .btn-sm { height: 40px; padding: 0 16px; border-radius: 11px; font-size: 15px; }
+  .btn:focus-visible, .top nav a:focus-visible, summary:focus-visible, .foot a:focus-visible { outline: 3px solid #93C5FD; outline-offset: 3px; }
+
+  /* 첫 화면 */
+  .hero { position: relative; padding: 72px 0 40px; overflow: hidden; }
+  .hero::before {
+    /* 달력 칸: 일주일 7칸 세로줄과 주 단위 가로줄 */
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 760px; z-index: -1;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 calc(100% / 7 - 1px), var(--line) calc(100% / 7 - 1px) calc(100% / 7)),
+      repeating-linear-gradient(180deg, transparent 0 131px, var(--line) 131px 132px);
+    -webkit-mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, rgba(0,0,0,0.55) 35%, transparent 75%);
+            mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, rgba(0,0,0,0.55) 35%, transparent 75%);
+    opacity: 0.75;
+  }
+  .hero-text { max-width: 860px; margin-inline: auto; text-align: center; }
+  .eyebrow { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
+  .eyebrow li { font-size: 14px; font-weight: 700; color: var(--ink-2); background: #FFFFFF; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; line-height: 1.4; }
+  .eyebrow li:first-child { color: var(--accent-ink); border-color: #C9D8FB; background: #F2F6FF; }
+  h1 { margin: 0; font-weight: 800; }
+  .h1-kicker { display: block; font-size: clamp(17px, 2.1vw, 21px); color: var(--sub); font-weight: 700; letter-spacing: -0.02em; margin-bottom: 12px; }
+  .h1-main { display: block; font-size: clamp(44px, 7.4vw, 88px); line-height: 1.12; letter-spacing: -0.055em; }
+  .today { position: relative; display: inline-block; z-index: 0; }
+  .today svg { position: absolute; left: -16%; top: -18%; width: 132%; height: 136%; z-index: -1; overflow: visible; pointer-events: none; }
+  .today path { fill: none; stroke: var(--pen); stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; vector-effect: non-scaling-stroke; }
+  .lead { margin: 26px auto 0; max-width: 640px; font-size: clamp(17px, 1.9vw, 19px); color: var(--ink-2); }
+  .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 32px; }
+  .cta-note { margin: 16px 0 0; font-size: 14px; color: var(--sub); line-height: 1.6; }
+  .cta-note b { color: var(--ink-2); font-weight: 700; }
+
+  .shot { margin: 52px auto 0; max-width: 1160px; border-radius: 28px; overflow: hidden; background: #E8F0FC; box-shadow: var(--shadow); }
+  .shot img { width: 100%; aspect-ratio: 1800 / 661; object-fit: cover; }
+  .shot-cap { text-align: center; margin: 14px 0 0; font-size: 14px; color: var(--sub); }
+
+  /* 한눈에 */
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 56px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: #FFFFFF; }
+  .facts li { padding: 22px 24px; border-left: 1px solid var(--line); }
+  .facts li:first-child { border-left: 0; }
+  .facts b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.03em; }
+  .facts span { display: block; font-size: 15px; color: var(--sub); line-height: 1.5; margin-top: 4px; }
+
+  /* 기능 */
+  section.block { padding: 96px 0 0; }
+  .sec-head { max-width: 720px; }
+  .sec-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: var(--accent-ink); letter-spacing: 0; margin: 0 0 10px; }
+  h2 { margin: 0; font-size: clamp(30px, 4.2vw, 46px); line-height: 1.22; letter-spacing: -0.045em; font-weight: 800; }
+  .sec-head p { margin: 14px 0 0; color: var(--ink-2); font-size: 18px; }
+
+  .feature { display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 56px; margin-top: 72px; }
+  .feature:nth-of-type(even) .media { order: 2; }
+  .media { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+  .media img { width: 100%; aspect-ratio: 835 / 720; object-fit: cover; }
+  .date { /* 달력 날짜 칸처럼 생긴 번호 */
+    display: inline-grid; place-items: start; width: 46px; height: 46px; padding: 5px 0 0 8px;
+    border: 1px solid var(--line); border-radius: 10px; background: #FFFFFF;
+    font-size: 15px; font-weight: 800; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums;
+    margin-bottom: 18px;
+  }
+  .feature:first-of-type .date { color: #FFFFFF; background: var(--navy); border-color: var(--navy); }
+  .tag { display: block; font-size: 14px; font-weight: 800; color: var(--accent-ink); margin-bottom: 8px; }
+  h3 { margin: 0; font-size: clamp(25px, 3vw, 34px); line-height: 1.28; letter-spacing: -0.04em; font-weight: 800; }
+  .feature p { margin: 16px 0 0; color: var(--ink-2); }
+  .feature ul { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .feature li { position: relative; padding-left: 24px; color: var(--ink-2); font-size: 16px; line-height: 1.6; }
+  .feature li::before { content: ""; position: absolute; left: 2px; top: 0.55em; width: 12px; height: 12px; border-radius: 3px; border: 2px solid #9AA8BC; }
+  .feature li.done::before { background: var(--accent); border-color: var(--accent); }
+  .feature li.done::after { content: ""; position: absolute; left: 6px; top: calc(0.55em + 2px); width: 4px; height: 7px; border: solid #FFFFFF; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+  .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 88px; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 26px 24px; background: #FFFFFF; transition: border-color 0.2s ease, transform 0.2s ease; }
+  .card:hover { border-color: #C7D0DC; transform: translateY(-2px); }
+  .card h4 { margin: 14px 0 0; font-size: 19px; letter-spacing: -0.03em; font-weight: 800; line-height: 1.4; }
+  .card p { margin: 8px 0 0; font-size: 15px; color: var(--sub); line-height: 1.65; }
+  .ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--wash); color: var(--navy); }
+
+  /* 만든 까닭: 포스트잇 */
+  .story { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 40px; }
+  .note {
+    position: relative; padding: 34px 32px 30px; border-radius: 6px;
+    background: var(--sticky);
+    box-shadow: 0 1px 1px rgba(0,0,0,0.04), 0 24px 36px -26px rgba(120, 92, 0, 0.55);
+    transform: rotate(-1.2deg);
+  }
+  .note::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 26px; background: var(--sticky-edge); border-radius: 6px 6px 0 0; opacity: 0.55; }
+  .note + .note { transform: rotate(1deg); background: #DDF4E4; }
+  .note + .note::before { background: #BFE8CC; }
+  .note h3 { font-size: clamp(22px, 2.4vw, 27px); position: relative; }
+  .note p { margin: 14px 0 0; color: #3C3A2E; font-size: 16.5px; }
+  .note + .note p { color: #263B2E; }
+  .note mark { background: linear-gradient(transparent 58%, rgba(255, 255, 255, 0.85) 58%); color: inherit; font-weight: 700; }
+
+  /* 받기 */
+  .get { margin-top: 40px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: stretch; }
+  .get-main { border-radius: 28px; padding: 40px; background: linear-gradient(160deg, #F2F6FF 0%, #FFFFFF 70%); border: 1px solid #D6E1FA; }
+  .get-main .ver { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .get-main .ver b { font-size: 52px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; }
+  .get-main .ver span { color: var(--sub); font-weight: 600; font-size: 15px; }
+  .get-main .cta { justify-content: flex-start; margin-top: 26px; }
+  .spec { margin: 26px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15px; color: var(--ink-2); }
+  .spec b { white-space: nowrap; }
+  .spec code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: var(--sub); word-break: break-all; }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 14px; }
+  .steps li { counter-increment: s; position: relative; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px 20px 70px; background: #FFFFFF; font-size: 16px; color: var(--ink-2); line-height: 1.6; }
+  .steps li::before { content: counter(s); position: absolute; left: 20px; top: 20px; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--navy); color: #FFFFFF; font-weight: 800; font-size: 16px; }
+  .steps b { display: block; color: var(--ink); font-size: 17px; margin-bottom: 2px; }
+  kbd { font-family: inherit; font-size: 0.9em; font-weight: 700; border: 1px solid #C7D0DC; border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; background: #FFFFFF; color: var(--ink); white-space: nowrap; }
+
+  /* 자주 묻는 질문 */
+  .faq { margin-top: 36px; border-top: 1px solid var(--line); }
+  .faq details { border-bottom: 1px solid var(--line); }
+  .faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 4px; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: ""; flex: none; width: 10px; height: 10px; border: solid var(--sub); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-3px); transition: transform 0.2s ease; }
+  .faq details[open] summary::after { transform: rotate(-135deg) translateY(-1px); }
+  .faq details p { margin: -6px 0 22px; padding: 0 4px; color: var(--ink-2); max-width: 760px; }
+  .faq code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.88em; background: var(--wash); border-radius: 6px; padding: 1px 6px; }
+
+  /* 바닥 */
+  .foot { margin-top: 110px; border-top: 1px solid var(--line); padding: 36px 0 48px; font-size: 14px; color: var(--sub); }
+  .foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px 32px; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .foot a { color: var(--ink-2); text-decoration: none; font-weight: 600; }
+  .foot a:hover { color: var(--accent-ink); text-decoration: underline; }
+  .foot p { margin: 0; line-height: 1.7; }
+
+  /* 움직임: 첫 화면은 차례로, 아래는 화면에 들어올 때 */
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  .hero .eyebrow { animation: rise 0.6s 0.05s both; }
+  .hero h1 { animation: rise 0.7s 0.15s both; }
+  .hero .today path { animation: draw 0.9s 0.75s cubic-bezier(0.6, 0, 0.3, 1) both; }
+  .hero .lead { animation: rise 0.7s 0.3s both; }
+  .hero .cta, .hero .cta-note { animation: rise 0.7s 0.42s both; }
+  .hero .shot { animation: rise 0.9s 0.55s both; }
+  .js .reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .js .reveal { opacity: 1; transform: none; }
+  }
+
+  /* 좁은 화면 */
+  @media (max-width: 960px) {
+    .feature { grid-template-columns: 1fr; gap: 28px; margin-top: 64px; }
+    .feature:nth-of-type(even) .media { order: 0; }
+    .more { grid-template-columns: 1fr 1fr; }
+    .get { grid-template-columns: 1fr; }
+    .facts { grid-template-columns: 1fr 1fr; }
+    .facts li:nth-child(3) { border-left: 0; }
+    .facts li:nth-child(n+3) { border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    .top nav a.link { display: none; }
+    .brand small { display: none; }
+    .hero { padding-top: 44px; }
+    .hero::before { height: 520px; background-size: auto, auto; }
+    .shot { border-radius: 18px; margin-top: 36px; }
+    .cta .btn { width: 100%; }
+    .story { grid-template-columns: 1fr; gap: 22px; }
+    .note, .note + .note { transform: none; }
+    .more { grid-template-columns: 1fr; }
+    .get-main { padding: 28px 22px; }
+    .get-main .ver b { font-size: 42px; }
+    .steps li { padding: 18px 18px 18px 62px; }
+    .steps li::before { left: 16px; top: 18px; }
+    section.block { padding-top: 80px; }
+  }
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="기후노트 첫 화면">
+      <img src="icon/climate_note_style16_continents_final.svg" alt="" width="30" height="30">
+      기후노트 <small>v5.0</small>
+    </a>
+    <nav aria-label="주요 메뉴">
+      <a class="link" href="#features">기능</a>
+      <a class="link" href="#why">만든 까닭</a>
+      <a class="link" href="#faq">자주 묻는 질문</a>
+      <a class="btn btn-primary btn-sm" href="#download">무료 받기</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-text">
+        <ul class="eyebrow" aria-label="요약">
+          <li>무료 · 공개 소스</li>
+          <li>설치 없이 EXE 하나</li>
+          <li>Windows 10 · 11</li>
+        </ul>
+        <h1>
+          <span class="h1-kicker">기후노트 — 윈도우 바탕화면 달력 · 일정 · 메모</span>
+          <span class="h1-main">늘 보이는 곳에,<br><span class="today">오늘<svg viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true"><path pathLength="100" d="M150 18 C 112 4, 40 10, 16 44 C -2 72, 30 108, 98 110 C 160 112, 196 86, 186 52 C 178 26, 140 12, 96 14"/></svg></span> 할 일.</span>
+        </h1>
+        <p class="lead">바탕화면에 달력과 일정, 할 일 메모, D-Day를 붙여 두는 무료 프로그램입니다. 창을 모두 내려도 그 자리에 남고, 인터넷 없이 내 PC 안에서만 동작합니다.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/gonynim22/climate-note/releases/latest">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            무료로 받기 · v5.0
+          </a>
+          <a class="btn btn-ghost" href="climate-note-intro/climate-note-video.html">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+            90초 소개 영상
+          </a>
+        </div>
+        <p class="cta-note">EXE 하나 · 약 96MB · 2026. 11. 29. 공개<br><b>공공기관 업무망 PC</b>는 온나라 커뮤니티(지식 › 업무용 프로그램에서 '기후노트' 검색) 게시글의 첨부파일로 받습니다.</p>
+      </div>
+      <figure class="shot" style="margin-bottom:0">
+        <picture>
+          <source type="image/webp" srcset="climate-note-intro/web/hero.webp">
+          <img src="climate-note-intro/web/hero.jpg" width="1800" height="661" fetchpriority="high" alt="기후노트 화면: 모니터 1대에는 바탕화면에 기본 크기 달력과 D-Day·스티키 메모를, 모니터 2대에는 오른쪽 모니터에 일정·메모·D-Day·집중 모드를 함께 펼친 확장 모드를 띄운 모습">
+        </picture>
+      </figure>
+      <p class="shot-cap">모니터 한 대에는 작게, 두 대면 오른쪽 모니터에 크게 펼쳐 둡니다.</p>
+
+      <ul class="facts reveal" aria-label="기후노트 한눈에">
+        <li><b>설치 없음</b><span>EXE 하나만 실행합니다</span></li>
+        <li><b>Win + D에도 그대로</b><span>바탕화면 보기에도 남습니다</span></li>
+        <li><b>인터넷 없이</b><span>내 PC에만 암호화해 저장합니다</span></li>
+        <li><b>무료</b><span>GPL-3.0 공개 소스입니다</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="sec-label">주요 기능</p>
+        <h2 id="features-title">바탕화면 달력에 필요한 것을<br>한곳에 모았습니다</h2>
+        <p>달력, 일정, 메모, D-Day, 집중 타이머부터 업무 도구와 PC 안에서 도는 AI까지. 따로따로 켜던 프로그램을 바탕화면 한 장으로 줄입니다.</p>
+      </div>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/01-desk.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/01-desk.webp">
+            <img src="climate-note-intro/web/01-desk.jpg" width="835" height="720" loading="lazy" decoding="async" alt="업무 창이 달력을 덮었다가, 바탕화면 보기를 누르자 창은 내려가고 기후노트 달력과 메모만 바탕화면에 남는 장면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">1</span>
+          <span class="tag">바탕화면 고정</span>
+          <h3>창을 모두 내려도,<br>달력은 그 자리에</h3>
+          <p>바탕화면 보기(<kbd>Win</kbd> + <kbd>D</kbd>)를 눌러도 기후노트는 바탕화면에 남습니다. 창을 닫아도 트레이에서 기다립니다.</p>
+          <ul>
+            <li class="done">기본 · 중간 · 크게, 세 가지 크기</li>
+            <li class="done">모니터 두 대면 오른쪽에 크게 펼치는 확장 모드</li>
+            <li class="done">자주 여는 파일 · 폴더를 바로가기 칸에</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/02-schedule.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/02-schedule.webp">
+            <img src="climate-note-intro/web/02-schedule.jpg" width="835" height="720" loading="lazy" decoding="async" alt="달력에 시각이 붙은 회의, 여러 날에 걸친 출장, 매주 반복되는 주간 회의가 표시된 기후노트 일정 화면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">2</span>
+          <span class="tag">일정 관리</span>
+          <h3>시작 시각, 여러 날 기간,<br>반복, 미리 알림까지</h3>
+          <p>날짜에 일정을 적고 시계 버튼 하나로 시각 · 기간 · 반복 · 알림을 더합니다. 반복 일정은 그날 하루만 따로 고칠 수 있습니다.</p>
+          <ul>
+            <li class="done">세 가지 색과 이모지로 일정 구분</li>
+            <li class="done">지난 일정은 검색으로 바로 찾기</li>
+            <li class="done">공휴일 · 음력 자료 내장</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/03-sticky.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/03-sticky.webp">
+            <img src="climate-note-intro/web/03-sticky.jpg" width="835" height="720" loading="lazy" decoding="async" alt="노란 스티키 메모에서 할 일을 체크하고, 초록 메모에 엑셀 파일을 이름표로 붙인 장면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">3</span>
+          <span class="tag">스티키 메모</span>
+          <h3>포스트잇 대신,<br>바탕화면 메모</h3>
+          <p>할 일은 체크 상자로 지우고, 관련 파일은 이름표로 붙여 <kbd>Ctrl</kbd> + 클릭으로 엽니다. 닫은 메모는 휴지통에 남아 언제든 되살릴 수 있습니다.</p>
+          <ul>
+            <li class="done">굵게 · 색 · 체크 상자 서식</li>
+            <li class="done">크게 모드에서는 메모마다 높이 조절</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/04-dday-focus.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/04-dday-focus.webp">
+            <img src="climate-note-intro/web/04-dday-focus.jpg" width="835" height="720" loading="lazy" decoding="async" alt="달력 날짜 칸에 D-값이 보이고, 옆에 D-Day 위젯과 집중 모드 타이머 위젯이 떠 있는 장면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">4</span>
+          <span class="tag">D-Day · 집중 모드</span>
+          <h3>남은 날은 세고,<br>지금은 집중</h3>
+          <p>D-Day는 바탕화면 위젯으로 띄우고, 달력 날짜 칸에도 D-값으로 보입니다. 집중 모드는 25 · 50 · 75분 집중과 휴식을 번갈아 재는 포모도로 타이머입니다.</p>
+        </div>
+      </article>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/08-tools.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/08-tools.webp">
+            <img src="climate-note-intro/web/08-tools.jpg" width="835" height="720" loading="lazy" decoding="async" alt="기후노트 미니앱 단위 환산 창에서 34평을 112.397제곱미터로 바꾸는 장면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">5</span>
+          <span class="tag">업무 도구</span>
+          <h3>단위, 날짜, 금액,<br>파일 변환까지</h3>
+          <p>평을 ㎡로, 이달의 근무일 수를, 금액을 공문서식 한글 병기로 바로 바꿉니다. 사진 · PDF · 표 파일도 원본은 그대로 두고 새 파일로 바꿉니다.</p>
+          <ul>
+            <li class="done">단위 환산 · 날짜/시간 계산</li>
+            <li class="done">금액 표기 · 파일 변환</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="feature reveal">
+        <div class="media">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="climate-note-intro/web/09-ai.jpg">
+            <source type="image/webp" srcset="climate-note-intro/web/09-ai.webp">
+            <img src="climate-note-intro/web/09-ai.jpg" width="835" height="720" loading="lazy" decoding="async" alt="화면에서 고른 표를 화면 글자 따기로 표 모양 그대로 옮겨 오는 장면">
+          </picture>
+        </div>
+        <div>
+          <span class="date">6</span>
+          <span class="tag">PC 안에서 도는 AI</span>
+          <h3>화면 글자는 옮기고,<br>개인정보는 가리고</h3>
+          <p>화면에서 고른 표와 글자를 모양 그대로 옮깁니다. 사진 · PDF 속 이름 · 연락처 · 주민등록번호 · 얼굴은 찾아서 보여 주고, 확인한 뒤 가려서 저장합니다.</p>
+          <ul>
+            <li class="done">화면 글자 따기(OCR)</li>
+            <li class="done">개인정보 가림 — 원본은 그대로</li>
+            <li class="done">인터넷 없이 PC 안의 작은 AI 모델로 처리</li>
+          </ul>
+        </div>
+      </article>
+
+      <div class="more">
+        <div class="card reveal">
+          <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="2"/></svg></div>
+          <h4>공휴일 테마 · 음력</h4>
+          <p>공휴일과 음력 자료가 들어 있어 인터넷 없이도 보입니다. 설날 · 추석 같은 날에는 달력이 그날의 색과 장식으로 바뀝니다.</p>
+        </div>
+        <div class="card reveal">
+          <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></div>
+          <h4>일정 검색 · AI 법령정보 검색</h4>
+          <p>지난 일정은 검색으로 찾고, 법령은 머리줄 검색창에서 국가법령정보센터 결과를 브라우저로 바로 엽니다.</p>
+        </div>
+        <div class="card reveal">
+          <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 9.5h18M9 4v14M15 4v14M8 21h8"/></svg></div>
+          <h4>내 화면에 맞게</h4>
+          <p>날짜 칸 구분선을 켜고 끄고, 달력과 위젯의 투명도를 따로 정합니다. 원하는 자리로 옮겨 둘 수 있습니다.</p>
+        </div>
+        <div class="card reveal">
+          <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><path d="M12 14.5v2"/></svg></div>
+          <h4>암호화 · PIN 잠금</h4>
+          <p>일정과 메모는 이 PC에만 암호화해 저장합니다. 자리를 비울 때는 PIN으로 화면을 잠급니다. 인터넷 접속은 처음부터 꺼져 있습니다.</p>
+        </div>
+        <div class="card reveal">
+          <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg></div>
+          <h4>자동 백업 · PC 옮기기 · 새 버전 알림</h4>
+          <p>자동 백업이 데이터를 지키고, 다른 PC로는 내보내기 · 가져오기로 옮깁니다. 인터넷 접속을 켠 PC에서는 새 버전이 나오면 알려 줍니다.</p>
+        </div>
+        <div class="card reveal">
+          <div class="ico"><img src="ministry_fighter/icon.png" width="26" height="26" alt="" loading="lazy"></div>
+          <h4>미니게임 「정부대전 2026」</h4>
+          <p>부처 스무 곳의 캐릭터로 겨루는 3대3 격투 게임입니다. 평일 근무시간에는 잠기고 점심시간 · 퇴근 뒤 · 주말에 열립니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="why" aria-labelledby="why-title">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="sec-label">만든 까닭</p>
+        <h2 id="why-title">종이 한 장, 시간 한 줌을<br>아끼려고 만들었습니다</h2>
+      </div>
+      <div class="story">
+        <div class="note reveal">
+          <h3>포스트잇 대신, 바탕화면에</h3>
+          <p>모니터 테두리와 책상 위를 덮은 포스트잇에서 시작했습니다. 붙이고, 적고, 또 잊어버리는 종이 메모를 바탕화면으로 옮기면 종이는 줄고 할 일은 늘 눈앞에 남습니다. <mark>종이 한 장이라도 아끼자는 마음</mark>을 담아 이름을 '기후노트'로 지었습니다.</p>
+        </div>
+        <div class="note reveal">
+          <h3>공공기관의 시간은 국민의 시간</h3>
+          <p>공공기관 직원의 시간은 <mark>국민 모두의 시간</mark>이기도 합니다. 일정과 자주 쓰는 업무 도구를 한곳에 모아, 찾고 옮겨 적느라 흘려보내는 시간을 줄이고 싶었습니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="download" aria-labelledby="download-title">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="sec-label">무료 받기</p>
+        <h2 id="download-title">지금 바로 받아서 쓰세요</h2>
+      </div>
+      <div class="get">
+        <div class="get-main reveal">
+          <div class="ver"><b>v5.0</b><span>2026. 11. 29. · Windows 10 · 11</span></div>
+          <div class="cta">
+            <a class="btn btn-primary" href="https://github.com/gonynim22/climate-note/releases/latest">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+              GitHub에서 무료로 받기
+            </a>
+          </div>
+          <ul class="spec">
+            <li>파일 <b>climate-note_v5.0.exe</b> · 약 96MB · 설치 없음</li>
+            <li>공공기관 업무망 PC는 온나라 커뮤니티 게시글 첨부파일(<b>기후노트_v5.0.exe</b>, 같은 파일)</li>
+            <li>Windows 10 이상(Windows 11 권장), Windows 전용</li>
+            <li>SHA-256 <code>286237A2615766AE4ADF1A62E629C52BA6015E77F53ABBF6186C873A7E574967</code></li>
+          </ul>
+        </div>
+        <ol class="steps">
+          <li class="reveal"><b>EXE 받기</b>GitHub Releases에서 EXE 파일 하나를 받습니다. 설치는 필요 없습니다.</li>
+          <li class="reveal"><b>실행하기</b>SmartScreen 경고가 뜨면 <kbd>추가 정보</kbd> → <kbd>실행</kbd>을 누릅니다. 코드 서명이 없어서 나오는 안내입니다.</li>
+          <li class="reveal"><b>새 버전으로 바꿀 때</b>트레이에서 기후노트를 완전히 종료한 뒤 새 EXE를 실행합니다. 일정과 메모는 그대로 이어집니다.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="sec-label">자주 묻는 질문</p>
+        <h2 id="faq-title">궁금한 점</h2>
+      </div>
+      <div class="faq reveal">
+        <details open>
+          <summary>기후노트는 무료인가요?</summary>
+          <p>네, 무료입니다. GPL-3.0 공개 소스라 누구나 쓰고 소스를 볼 수 있습니다.</p>
+        </details>
+        <details>
+          <summary>설치해야 하나요?</summary>
+          <p>아니요. EXE 파일 하나를 실행하면 됩니다. 데이터는 이 PC의 <code>%LOCALAPPDATA%\MyDesktopCalendar\</code> 폴더에 저장됩니다.</p>
+        </details>
+        <details>
+          <summary>인터넷이 없어도 쓸 수 있나요?</summary>
+          <p>네. 인터넷 접속은 처음부터 꺼져 있고, 공휴일 · 음력 자료도 프로그램 안에 들어 있습니다. 설정에서 인터넷 접속을 켜면 새 버전이 나왔을 때 알려 줍니다.</p>
+        </details>
+        <details>
+          <summary>맥이나 휴대폰에서도 쓸 수 있나요?</summary>
+          <p>아니요. Windows 10 · 11 전용입니다(Windows 11 권장).</p>
+        </details>
+        <details>
+          <summary>새 버전으로 바꾸면 일정이 지워지나요?</summary>
+          <p>지워지지 않습니다. 트레이에서 기후노트를 완전히 종료한 뒤 새 EXE를 실행하면 일정과 메모가 그대로 이어집니다. v4.5 이상은 EXE만 바꾸면 됩니다.</p>
+        </details>
+        <details>
+          <summary>다른 PC로 옮길 수 있나요?</summary>
+          <p>데이터는 이 PC와 Windows 계정에 묶여 있습니다. 설정의 내보내기로 12자 이상 암호를 건 파일을 만들고, 새 PC에서 가져오기로 옮깁니다.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div>
+      <p><b style="color:var(--ink)">기후노트</b> — 윈도우 바탕화면 달력 · 일정 · 메모</p>
+      <p>만든이: 기후에너지환경부 보문산불주먹 · GNU GPL v3.0</p>
+    </div>
+    <nav aria-label="더 보기">
+      <a href="https://github.com/gonynim22/climate-note/releases/latest">받기</a>
+      <a href="climate-note-intro/climate-note-intro.html">소개 슬라이드</a>
+      <a href="climate-note-intro/climate-note-video.html">소개 영상</a>
+      <a href="https://github.com/gonynim22/climate-note/blob/main/README_detail.md">상세 안내</a>
+      <a href="https://github.com/gonynim22/climate-note">소스 코드</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var top = document.getElementById('top');
+    function onScroll() { top.classList.toggle('scrolled', window.scrollY > 8); }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    if (!('IntersectionObserver' in window)) return;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(function (el) { io.observe(el); });
+  })();
+</script>
+</body>
+</html>
