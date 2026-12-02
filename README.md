@@ -7,12 +7,12 @@
   <img src="readme/badge-offline.svg" alt="네트워크 오프라인 전용">
   <img src="readme/badge-license.svg" alt="라이선스 GPL-3.0">
   <br><br>
-  <a href="https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases"><img src="readme/button-download.svg" alt="최신 버전 받기"></a>
+  <a href="https://github.com/gonynim22/climate-note/releases/latest"><img src="readme/button-download.svg" alt="최신 버전 받기"></a>
   <a href="https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html" target="_blank" rel="noopener noreferrer"><img src="readme/button-slides.svg" alt="소개 슬라이드"></a>
   <a href="https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-video.html" target="_blank" rel="noopener noreferrer"><img src="readme/button-video.svg" alt="소개 영상"></a>
   <a href="README_detail.md"><img src="readme/button-detail.svg" alt="상세 안내"></a>
   <br>
-  <sub>인터넷이 막힌 PC는 <a href="https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/raw/main/climate-note-intro/climate-note-intro.html?inline=false">소개 슬라이드 파일</a>을 받아 더블클릭하세요.</sub>
+  <sub>공공기관 업무망 PC는 온나라 커뮤니티 게시글의 첨부파일로 받습니다.</sub>
 </div>
 
 ## <sub><img src="icon/climate_note_style16_continents_final.svg" width="26" height="26" alt=""></sub> 앱의 목적
@@ -42,7 +42,7 @@
 
 ## <sub><img src="readme/icon-download.svg" width="26" height="26" alt=""></sub> 시작하기
 
-1. [**Releases**](https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases)에서 EXE 파일 하나를 받아 실행합니다. 설치는 필요 없습니다.
+1. [**Releases**](https://github.com/gonynim22/climate-note/releases/latest)에서 EXE 파일 하나를 받아 실행합니다. 설치는 필요 없습니다. 공공기관 업무망 PC는 온나라 커뮤니티(지식 › 업무용 프로그램에서 '기후노트' 검색) 게시글의 첨부파일로 받습니다.
 2. SmartScreen 경고가 뜨면 <kbd>추가 정보</kbd> → <kbd>실행</kbd>을 누르세요. 코드 서명이 없어서 나오는 경고입니다.
 3. 받은 파일은 릴리스 설명의 SHA-256과 비교할 수 있습니다: `Get-FileHash <파일명> -Algorithm SHA256`
 
@@ -68,7 +68,7 @@ v4.5 이상을 쓰고 있다면 EXE만 바꾸면 됩니다. 그보다 예전 버
 | **v4.3** | PIN 잠금을 쓰던 경우 PIN이 검증값으로 저장되어 v4.3 이상에서만 풀 수 있습니다. 새 내보내기는 12자 이상 암호를 씁니다(예전 4자리 PIN 파일도 가져올 수 있음). |
 | **v4.5** | 처음 실행하면 데이터가 새 형식(DB v19)으로 바뀝니다. 그 뒤로는 v4.4b 이하 EXE가 데이터를 바꾸지 않고 실행을 멈추고, 새로 내보낸 파일도 읽지 못합니다. |
 
-되돌릴 때 쓰는 보호본은 [상세 안내](README_detail.md), 버전별 새 기능은 [Releases](https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases)에 있습니다.
+되돌릴 때 쓰는 보호본과 버전별 새 기능은 [상세 안내](README_detail.md#다운로드)에 있습니다.
 
 </details>
 

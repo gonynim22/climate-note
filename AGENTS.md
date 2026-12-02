@@ -58,8 +58,8 @@
 
 ## 저장소·자료·지침 관리
 
-- `main`이 정본이고 GitLab `origin`이 먼저, GitHub `github`는 공개 미러다. push 요청은 두 곳을 뜻하되 GitLab 성공 뒤 동일 커밋·태그만 GitHub에 올린다. 동시 세션의 다른 커밋이 섞였으면 먼저 사용자에게 확인한다. 자세한 명령·재시도 규칙은 [저장소 지침](docs/agent-guides/REPOSITORY.md)을 따른다.
-- **`archive/local-v3.5`는 절대 push하지 않는다. `git push --all`·`git push --mirror`는 금지다.** 내부 `security/` 자료와 빌드 EXE는 커밋하지 않는다. GitHub 웹 업로드·직접 편집 커밋을 하지 않는다. GitLab Release 게시는 사용자가 직접 한다.
+- `main`이 정본이고 GitLab `origin`이 먼저, GitHub `github`는 공개 미러다. push 요청은 두 곳을 뜻하되 GitLab 성공 뒤 동일 커밋·태그만 GitHub에 올린다(공공 GitLab 점검 중에는 사용자 결정으로 GitHub 먼저, 재개 뒤 같은 커밋·태그로 맞춤). 외부인이 받는 곳은 GitHub Releases다. 동시 세션의 다른 커밋이 섞였으면 먼저 사용자에게 확인한다. 자세한 명령·재시도 규칙은 [저장소 지침](docs/agent-guides/REPOSITORY.md)을 따른다.
+- **`archive/local-v3.5`는 절대 push하지 않는다. `git push --all`·`git push --mirror`는 금지다.** 내부 `security/` 자료와 빌드 EXE는 커밋하지 않는다. GitHub 웹 업로드·직접 편집 커밋을 하지 않는다. Release 게시(GitLab·GitHub)는 사용자가 직접 한다.
 - `desgn_claude/`는 탐색·검색·분석에서 제외하고 사용자가 명시적으로 요청하기 전에는 내부를 읽지 않는다. 과거 계획·완료 기록·`output/`을 초기 파악용으로 일괄 읽지 않는다.
 - 버전별 검증·EXE 해시·실행 ID·과거 경위는 [릴리스 이력](docs/RELEASE_HISTORY.md)과 작업 기록에 남긴다. 라이선스·SBOM·PySide6/Qt 조건·서명·회사 PC 실기 확인 등 보류 과제를 증빙 없이 완료 처리하거나 삭제하지 않는다.
 - 이 파일은 핵심 규칙과 작업별 안내만 유지한다. 기능별 상세 계약·수정 이력은 해당 정본 문서와 `docs/agent-guides/`에 기록하고 안내 링크를 갱신한다. Codex 자동 읽기 기본 합산 한도 32KiB를 넘기지 않도록 크기를 확인한다. 상세 문서를 전부 자동 포함하는 지시를 추가하지 않는다.

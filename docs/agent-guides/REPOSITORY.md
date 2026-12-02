@@ -6,11 +6,15 @@
 
 - **origin**: `https://gitlab.aigov.go.kr/whrhkdrh/climate-note` — 기관 내부 GitLab, visibility **Public**
 
-- **github**: `https://github.com/gonynim22/climate-note` — GitLab의 공개 미러(2026-11-03 연결, `main`과 태그만). "push"는 두 곳 모두를 뜻한다. `git push origin main`이 성공한 뒤에만 `git push github main`을 실행한다(GitLab push 보안 검사가 거절한 커밋을 GitHub에 먼저 올리지 않도록 `origin`에 pushurl을 묶지 않는다). 새 태그는 `git push origin <태그>` 성공 후 `git push github <태그>`로 하나씩 올린다. EXE는 GitHub에 올리지 않고 README의 GitLab Releases 링크를 쓴다. **GitHub 웹 화면에서 파일 올리기·편집으로 직접 커밋하지 않는다.** GitHub는 항상 GitLab에 먼저 push한 커밋만 `git push github main`으로 받는다. 2026-11-04 웹 업로드 커밋 `1df3872`이 GitLab 커밋과 같은 파일인데도 기록이 갈라져 `git push github main`이 거절됐고, `git push --force-with-lease=main:<GitHub에만 있는 커밋> github main`으로 GitHub를 GitLab에 맞췄다. 다시 갈라지면 GitHub에만 있는 커밋의 내용이 GitLab에 이미 있는지 먼저 확인하고 같은 방법으로 맞춘다.
+- **github**: `https://github.com/gonynim22/climate-note` — GitLab의 공개 미러(2026-11-03 연결, `main`과 태그만). "push"는 두 곳 모두를 뜻한다. `git push origin main`이 성공한 뒤에만 `git push github main`을 실행한다(GitLab push 보안 검사가 거절한 커밋을 GitHub에 먼저 올리지 않도록 `origin`에 pushurl을 묶지 않는다). 새 태그는 `git push origin <태그>` 성공 후 `git push github <태그>`로 하나씩 올린다. **예외(2026-12-02 사용자 결정): 공공 GitLab이 점검으로 닫힌 동안(2026-11-12부터, 재개 미정)은 GitHub에 먼저 올리고, 다시 열리면 같은 커밋·태그를 `git push origin <해시>:refs/heads/main`·`git push origin <태그>`로 올려 맞춘다.** 먼저 올릴 때는 서버 보안 검사([보안 코딩 6절](../CODING_STANDARDS.md)) 대신 로컬 OSV-Scanner(`scan source --lockfile "requirements.txt:requirements-lock.txt"`)를 종료 코드 0까지 확인한다. 외부인이 받는 곳은 **GitHub Releases**다(GitLab Release 첨부는 로그인 없이 404라 외부인은 받을 수 없다). EXE는 저장소에 커밋하지 않고 Release 첨부로만 올리며, README의 받기 링크는 `https://github.com/gonynim22/climate-note/releases/latest`를 연다. **GitHub 웹 화면에서 파일 올리기·편집으로 직접 커밋하지 않는다.** GitHub는 항상 GitLab에 먼저 push한 커밋만 `git push github main`으로 받는다. 2026-11-04 웹 업로드 커밋 `1df3872`이 GitLab 커밋과 같은 파일인데도 기록이 갈라져 `git push github main`이 거절됐고, `git push --force-with-lease=main:<GitHub에만 있는 커밋> github main`으로 GitHub를 GitLab에 맞췄다. 다시 갈라지면 GitHub에만 있는 커밋의 내용이 GitLab에 이미 있는지 먼저 확인하고 같은 방법으로 맞춘다.
 
 - **동시 세션**: 여러 Claude 세션이 같은 로컬 `main`에 커밋한다. push 직전과 재시도 직전에 `git log origin/main..main`으로 올라갈 커밋을 확인하고, 커밋을 지정해 올린다(`git push origin <해시>:refs/heads/main` 성공 뒤 `git push github <origin/main 해시>:refs/heads/main`). 내 것이 아닌 커밋이 섞이면 먼저 사용자에게 묻는다. 2026-11-08 GitLab push가 HTTP 502로 끊긴 23초 사이 다른 세션의 README 커밋이 쌓여 재시도에 함께 올라갔다(서버 보안 검사가 2분 가까이 걸리면 502가 나지만 다시 시도하면 통과한다). 로컬과 원격이 갈라지면 `git rebase --autostash origin/main`으로 다시 쌓는다(같은 변경의 커밋은 자동으로 빠진다).
 
-- **제품 소개 슬라이드**(2026-11-04): `climate-note-intro/climate-note-intro.html`은 글꼴·스크립트를 모두 넣은 한 파일 빌드 결과이고, 소스는 추적하지 않는 `output/design/promo-slides-20261103/`다(재생성은 그 폴더 `REHEARSAL.md`). GitLab·GitHub 모두 저장소 HTML을 화면으로 그리지 않으므로 README 버튼은 GitHub Pages(`main` 루트) 주소 `https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html`을 열고, 인터넷이 막힌 PC용으로 GitLab raw `?inline=false` 내려받기 링크를 함께 둔다. 루트의 빈 `.nojekyll`은 Pages가 저장소를 Jekyll로 변환하지 않게 하는 파일이라 지우지 않는다. 제품 소개 영상(2026-11-08)은 같은 폴더의 `climate-note-video.html`(75초, 음악을 넣은 약 2.9MB 한 파일, 시작 화면을 눌러야 소리와 함께 재생)이고 README 버튼은 슬라이드처럼 Pages 주소를 연다. 소스는 추적하지 않는 `output/design/contest-intro-75s-20261025/`이고, 그 폴더 `NOTES.md` 순서로 만든 `out/` 파일을 `make_web.py`로 바꿔 넣는다. 원본에 넣었던 Microsoft Bahnschrift는 다시 배포할 수 없어 PC 글꼴(`local`)로만 쓰고, Pretendard는 파일에 넣지 않고 저장소 `fonts/`를 읽는다(넣으면 17.6MB가 되어 GitLab push 보안 검사가 2분을 넘겨 HTTP 502로 끊긴다). 그래서 글꼴 폴더가 없는 곳에서 연 파일은 시작하지 않으므로 내려받기 링크는 두지 않는다.
+- **제품 소개 슬라이드·영상**(v5.0판, 2026-12-02): GitLab·GitHub 모두 저장소 HTML을 화면으로 그리지 않으므로 README 버튼은 GitHub Pages(`main` 루트) 주소를 연다. 루트의 빈 `.nojekyll`은 Pages가 저장소를 Jekyll로 변환하지 않게 하는 파일이라 지우지 않는다.
+  - 슬라이드: `climate-note-intro/climate-note-intro.html`(13장 보기 페이지, 주소 `https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html`)이 `climate-note-intro/v5.0/slides/`의 GIF 12장과 마무리 PNG 1장을 한 장씩 보여 준다(GIF는 받은 파일로 새 주소를 만들어 처음 장면부터 다시 재생). 상세 안내 맨 위도 같은 그림을 쓴다. 원본은 추적하지 않는 `output/design/v50-promo-20261130/slides/`이고(`node render.mjs <이름> gif|png`), 결과 `out/s<번호>-<이름>.gif`를 같은 번호 이름으로 복사한다.
+  - 영상: `climate-note-intro/climate-note-video.html`이 `climate-note-intro/v5.0/climate-note-v5.0.mp4`(90초, 1080p H.264·AAC, moov 앞, 약 27MB)와 `poster.jpg`를 `<video>`로 재생한다. 원본은 추적하지 않는 `output/design/showreel-dynamic-90s-20261201/out/kihu-note-v50-dynamic-90s_share.mp4`다.
+  - 옛 판(v4.x 슬라이드 한 파일 HTML, 75초 영상 HTML)은 git 기록에만 있다. 큰 텍스트 파일(17.6MB HTML)은 GitLab push 보안 검사가 2분을 넘겨 HTTP 502로 끊긴 적이 있으니(2026-11-08), 그림·영상은 HTML에 넣지 말고 따로 둔다.
+  - 슬라이드 마무리 장과 영상 끝 화면의 받는 곳은 '온나라 · GitLab'이다(앱의 새 버전 안내와 같은 말, 기관 사용자용).
 
 - `main`이 정본이다. v3.5 시점의 부모 없는 orphan 커밋에서 시작하므로 v3.5 이전 개발 이력은 원격에 없고 로컬 `archive/local-v3.5` 브랜치에만 있다.
 
@@ -24,13 +28,13 @@
 
 - `main`은 보호 브랜치다. push/merge는 Maintainer 이상, 강제 push는 비활성이다. 동료는 Developer 권한으로 Merge Request를 통해 기여한다.
 
-- **빌드 산출물은 git에 커밋하지 않는다.** `dist/`는 `.gitignore` 대상이며 EXE 배포는 **GitLab Releases**(`/-/releases`)를 쓴다. EXE 하나가 약 55.6 MiB이고 PyInstaller 산출물은 델타 압축이 거의 되지 않아, 커밋하면 릴리스마다 통짜 블롭이 히스토리에 영구 누적된다(5개 릴리스면 약 300 MiB). 소스만 받으려는 사람도 전부 내려받게 되고, 나중에 빼려면 히스토리 재작성이 필요하다.
+- **빌드 산출물은 git에 커밋하지 않는다.** `dist/`는 `.gitignore` 대상이며 EXE 배포는 Release 첨부를 쓴다(외부 공개는 GitHub Releases, 기관 쪽은 GitLab Releases(`/-/releases`)와 온나라 게시글). EXE 하나가 약 55.6 MiB이고 PyInstaller 산출물은 델타 압축이 거의 되지 않아, 커밋하면 릴리스마다 통짜 블롭이 히스토리에 영구 누적된다(5개 릴리스면 약 300 MiB). 소스만 받으려는 사람도 전부 내려받게 되고, 나중에 빼려면 히스토리 재작성이 필요하다.
 
 - 전환 설계와 근거: [`docs/superpowers/specs/2026-08-18-gitlab-public-migration-design.md`](../../docs/superpowers/specs/2026-08-18-gitlab-public-migration-design.md)
 
 - 버전별 검증 결과·실행 ID·EXE 크기와 해시는 [릴리스 이력](../../docs/RELEASE_HISTORY.md)과 해당 작업 기록에 남기고, 이 파일에는 영구 규칙과 현재 계약만 둔다. 현재 버전의 최신 검증·EXE는 릴리스 이력 맨 위 항목, 현재 검증은 하네스 보고서와 해당 작업 기록을 본다. 릴리스 이력에는 v3.3~v3.6b 검증·미해결 조사·보류 항목과 2026-10-30에 이 절에서 옮긴 v3.7~v4.5 기록('AGENTS.md에서 옮긴 기록')이 있다.
 
-- GitLab Release 게시는 사용자가 직접 한다.
+- GitLab·GitHub Release 게시는 사용자가 직접 한다.
 
 - `desgn_claude/`는 임시 디자인 작업 폴더이며 Git 추적 대상이 아니다. 프로젝트 탐색·검색·분석 시 제외하고, 사용자가 해당 폴더를 명시적으로 요청하기 전에는 내부 파일을 읽지 않는다.
 

@@ -7,19 +7,33 @@ Windows 바탕화면에서 쓰는 **오프라인 전용** 캘린더·메모·위
 
 현재 소스 버전 **v5.0** (2026. 11. 29.) — 개인정보 가림 미니앱, 미니게임 「정부대전 2026」, D-Day 달력 표시, 화면 글자 따기 정확도(데이터 형식 변경 없음)
 
-> 아래 소개 슬라이드는 **v3.5 화면 기준**이며, 현재 소스 버전은 **v5.0**입니다.
+> 아래 소개 슬라이드는 **v5.0 화면**입니다. [한 장씩 크게 보기](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-intro.html) · [소개 영상(90초)](https://gonynim22.github.io/climate-note/climate-note-intro/climate-note-video.html)
 
-<img src="readme/슬라이드1.PNG" alt="기후노트 v3.5 소개 슬라이드 1">
+<img src="climate-note-intro/v5.0/slides/00-cover.gif" alt="기후노트 v5.0 소개 슬라이드 1: 모니터 안에서 기본·중간·크게로 바뀌는 캘린더">
 
-<img src="readme/슬라이드2.PNG" alt="기후노트 v3.5 소개 슬라이드 2">
+<img src="climate-note-intro/v5.0/slides/01-desk.gif" alt="소개 슬라이드 2: 늘 그 자리에 — Win+D를 눌러도 남는 바탕화면 고정">
 
-<img src="readme/슬라이드3.PNG" alt="기후노트 v3.5 소개 슬라이드 3">
+<img src="climate-note-intro/v5.0/slides/02-schedule.gif" alt="소개 슬라이드 3: 일정 — 시각·기간·반복·알림">
 
-<img src="readme/슬라이드4.PNG" alt="기후노트 v3.5 소개 슬라이드 4">
+<img src="climate-note-intro/v5.0/slides/03-sticky.gif" alt="소개 슬라이드 4: 스티키 노트 — 할 일 체크·파일 연결·휴지통">
 
-<img src="readme/슬라이드4a.PNG" alt="기후노트 v3.5 소개 슬라이드 4a">
+<img src="climate-note-intro/v5.0/slides/04-dday-focus.gif" alt="소개 슬라이드 5: D-Day와 집중 모드">
 
-<img src="readme/슬라이드5.PNG" alt="기후노트 v3.5 소개 슬라이드 5">
+<img src="climate-note-intro/v5.0/slides/05-holiday.gif" alt="소개 슬라이드 6: 공휴일 — 공휴일 테마·음력">
+
+<img src="climate-note-intro/v5.0/slides/06-find.gif" alt="소개 슬라이드 7: 찾고 여는 곳 — 바로가기·일정 검색·AI 법령">
+
+<img src="climate-note-intro/v5.0/slides/07-screen.gif" alt="소개 슬라이드 8: 내 화면에 맞게 — 칸 구분선·투명도·위치">
+
+<img src="climate-note-intro/v5.0/slides/08-tools.gif" alt="소개 슬라이드 9: 업무 도구 넷 — 단위 환산·날짜 계산·금액 표기·파일 변환">
+
+<img src="climate-note-intro/v5.0/slides/09-ai.gif" alt="소개 슬라이드 10: PC 안에서 도는 AI 둘 — 화면 글자 따기·개인정보 가림">
+
+<img src="climate-note-intro/v5.0/slides/10-secure.gif" alt="소개 슬라이드 11: 안심 — 암호화·PIN·오프라인">
+
+<img src="climate-note-intro/v5.0/slides/11-keep.gif" alt="소개 슬라이드 12: 바꿔도, 옮겨도 그대로 — 새 버전 알림·자동 백업·PC 옮기기">
+
+<img src="climate-note-intro/v5.0/slides/12-closing.png" alt="소개 슬라이드 13: 그리고 하나 더 — 미니게임 예고와 받는 곳">
 
 바탕화면에 캘린더 본체와 스티키 노트·D-Day·집중 모드 위젯을 따로 띄워 쓰는 구조입니다.
 캘린더 왼쪽은 자주 쓰는 파일·폴더를 등록하는 바로가기 사이드바입니다.
@@ -28,11 +42,11 @@ Windows 바탕화면에서 쓰는 **오프라인 전용** 캘린더·메모·위
 
 ## 다운로드
 
-실행 파일은 **[Releases](https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases)** 페이지에서 받습니다.
+실행 파일은 **[Releases](https://github.com/gonynim22/climate-note/releases/latest)** 페이지에서 받습니다. 공공기관 업무망 PC는 온나라 커뮤니티(지식 › 업무용 프로그램에서 '기후노트' 검색) 게시글의 첨부파일로 받습니다. v4.9 이하 EXE는 [공공 GitLab Releases](https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases)에 있습니다.
 
 **v5.0은 개인정보 가림 미니앱, 미니게임 「정부대전 2026」, D-Day 달력 표시를 더한 버전입니다.** 개인정보 가림은 사진·PDF 속 이름·연락처·주민등록번호·얼굴을 찾아 테두리로 보여 주고, 확인한 뒤 가려서 같은 형식으로 저장합니다(PC 안 소형 AI 모델로만 처리하며 원본은 그대로 둡니다). 「정부대전 2026」은 부처 스무 곳의 캐릭터로 겨루는 3대3 격투 미니게임으로, 평일 근무시간에는 잠깁니다. 열린 D-Day는 달력 날짜 칸에도 D-값으로 보입니다(화면 표시만 바뀌고 저장값은 그대로입니다). 화면 글자 따기는 2단 문서·통계표·단위 붙은 수를 더 잘 읽고, 작은 글씨를 넓게 고르면 2배로 다시 읽기를 권합니다. 데이터 형식(DB v19·내보내기 v4)은 v4.5 이상과 같아 EXE만 바꾸면 됩니다.
 
-버전별 주요 변경은 아래와 같습니다. 버전별 EXE 크기·SHA-256·검증 실행 ID는 [릴리스 이력](docs/RELEASE_HISTORY.md)과 각 버전의 [Releases](https://gitlab.aigov.go.kr/whrhkdrh/climate-note/-/releases) 설명에 있습니다.
+버전별 주요 변경은 아래와 같습니다. 버전별 EXE 크기·SHA-256·검증 실행 ID는 [릴리스 이력](docs/RELEASE_HISTORY.md)과 각 버전의 릴리스 설명에 있습니다.
 
 | 버전 | 주요 변경 |
 |:--|:--|
@@ -121,7 +135,7 @@ v4.5부터 v5.0까지는 DB v19를 씁니다(v4.5에서 일정 표에 열만 추
 ## 소스에서 실행 (개발자용)
 
 ```bash
-git clone https://gitlab.aigov.go.kr/whrhkdrh/climate-note.git
+git clone https://github.com/gonynim22/climate-note.git
 cd climate-note
 
 python -m venv .venv
@@ -151,7 +165,7 @@ v3.7부터는 [개발 하네스](docs/TESTING.md)를 기본 검증 경로로 사
 .\.venv\Scripts\python.exe tools/verify.py full
 ```
 
-DB·암호화·UI·보안·스트레스를 포함한 3,000개 이상의 테스트가 있습니다(v4.6 release 기준 3,423개).
+DB·암호화·UI·보안·스트레스를 포함한 10,000개 이상의 테스트가 있습니다(v5.0 release 기준 10,512개).
 실행별 격리 데이터와 검사 결과는 `output/harness/<run-id>/`에 보존합니다.
 `summary.md`에서 결과를, `result.json`에서 입력 해시·환경·실행 명령을 확인합니다.
 기존 `python -m pytest tests -q` 직접 실행도 지원합니다.
@@ -267,6 +281,6 @@ UI 프레임워크로 사용하는 `PySide6-Fluent-Widgets`가 GPLv3이므로, �
 
 문서 형식 변환은 별도 설치된 한글과 공식 HWPX 변환기를 이용하며 해당 제품의 사용권은 별도로 적용됩니다. 기후노트는 한컴 엔진이나 설치 프로그램을 포함하지 않습니다. [한컴 명세 사용권](https://www.store.hancom.com/support/downloadCenter/hwpOwpml)
 
-소스 저장소는 기관 내부 GitLab이므로 외부 수령자의 접근은 별도로 확인해야 합니다. 배포자는 전달한 EXE와 일치하는 소스·빌드 자료 및 필요한 의존 구성요소의 대응 소스를 제공할 경로를 함께 안내해야 합니다. [소스 안내](licenses/APP-NOTICE.txt)
+소스는 공개 저장소 [GitHub](https://github.com/gonynim22/climate-note)에서 받을 수 있습니다(공공 GitLab이 정본이며 GitHub는 공개 미러입니다). 배포자는 전달한 EXE와 일치하는 소스·빌드 자료 및 필요한 의존 구성요소의 대응 소스를 제공할 경로를 함께 안내해야 합니다. [소스 안내](licenses/APP-NOTICE.txt)
 
 만든이: 기후에너지환경부 보문산불주먹
