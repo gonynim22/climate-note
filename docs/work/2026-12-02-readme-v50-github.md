@@ -1,6 +1,6 @@
 # 작업 기록: README·소개 자료 v5.0 최신화와 GitHub 먼저 올리기
 
-작성일: 2026-12-02 / 상태: 진행 중
+작성일: 2026-12-02 / 상태: GitHub 반영 끝, Release 게시(사용자)·GitLab 맞추기 남음
 
 ## 목표와 범위
 
@@ -20,8 +20,8 @@
 - [x] README 받기 링크가 GitHub Releases(`/releases/latest`)를 연다. 업무망 PC는 온나라 첨부로 받는다고 안내한다.
 - [x] 소개 슬라이드 버튼이 v5.0 13장, 소개 영상 버튼이 90초 영상을 연다(같은 Pages 주소 유지).
 - [x] 상세 안내 맨 위 v3.5 그림을 v5.0 13장으로 바꾸고 받는 곳·clone 주소·시험 수·소스 받는 곳을 고친다.
-- [ ] 로컬 OSV 종료 코드 0, 링크·파일 존재 확인, 보기 페이지 브라우저 확인.
-- [ ] GitHub에 main과 태그 `v5.0` push, Pages에서 두 페이지가 열림.
+- [x] 로컬 OSV 종료 코드 0, 링크·파일 존재 확인, 보기 페이지 브라우저 확인.
+- [x] GitHub에 main과 태그 `v5.0` push, Pages에서 두 페이지가 열림.
 - [ ] 사용자 몫: GitHub Release v5.0 만들고 EXE 첨부, GitLab이 열리면 같은 커밋·태그 push와 GitLab Release.
 
 ## 결정과 진행
@@ -39,6 +39,12 @@
 | 명령/범위 | 상태(통과·실패·미실행) | 실행 ID / 결과 경로 | 검사 입력·유의사항 |
 |---|---|---|---|
 | 보기 페이지 브라우저 확인(로컬 서버 8768) | 통과 | — | 슬라이드 1→2 넘김, End로 13장, `#7` 바로 열기, 휴대폰 폭 375 가로 넘침 없음, 콘솔 오류 없음. 영상 90초·1920×1080 메타데이터 읽힘 |
+| 상대 링크·그림 경로(README·상세 안내·저장소 지침·보기 페이지 JS 목록) | 통과 | — | 없는 경로 0 |
+| 로컬 OSV-Scanner `scan source --lockfile requirements.txt:requirements-lock.txt` | 통과 | `output/harness/20260911-212909-security-6420ac33/bin/` 실행 파일 | 35개 패키지, No issues found, 종료 코드 0 |
+| 빌드 입력 대비 코드 차이 `git diff 66d85cd e1f65fd`(문서·`readme`·`climate-note-intro` 밖) | 통과 | — | 차이 없음 |
+| GitHub push | 통과 | main `fdb9625..e1f65fd`, 태그 `v5.0` → `e1f65fd` | 커밋을 지정해 올림(`git push github e1f65fd:refs/heads/main`) |
+| GitHub Pages 실제 주소 | 통과 | — | 두 페이지·GIF·mp4 응답(부분 받기 206, `image/gif`·`video/mp4`), 슬라이드 10번 받은 파일로 표시, 영상 90초·1920 메타데이터 |
+| GitHub 저장소 화면 | 통과 | — | README 받기 링크 `releases/latest`, 깨진 그림 0, 상세 안내 슬라이드 13장 모두 표시 |
 | 하네스(quick/data/full) | 미실행 | — | 앱 코드·테스트를 바꾸지 않았다 |
 
 ## 미해결과 인계
@@ -46,4 +52,4 @@
 - 남은 문제 / 수동 확인: GitHub Release 게시와 EXE 첨부(사용자), GitLab 재개 뒤 맞추기, 온나라에서 영상 재생 확인.
 - 변경한 정본 문서: [저장소 지침](../agent-guides/REPOSITORY.md)(GitHub 먼저 예외·외부 받는 곳·소개 자료 구성), `AGENTS.md` 저장소 줄.
 - 다음 행동: GitLab이 열리면 `git push origin <해시>:refs/heads/main`, `git push origin v5.0`, GitLab Release 게시.
-- 배포·커밋·push 여부: 사용자 요청으로 GitHub에 push(아래 기록).
+- 배포·커밋·push 여부: 사용자 요청으로 GitHub에 push(main `e1f65fd`·태그 `v5.0`, 이 기록 커밋도 뒤이어 GitHub에). GitLab은 점검 중이라 못 올림. Release 글 초안과 영문 이름 EXE 사본은 `output/release/v5.0-github/`(추적 안 함).
